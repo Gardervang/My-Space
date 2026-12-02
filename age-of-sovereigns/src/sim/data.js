@@ -2,16 +2,18 @@
 // taken from the GDD (ch. 0, 7, 9, 10, 11, 29) or derived from them where the
 // document leaves a value open. Every civilization reads the same definitions.
 
-export const DATA_VERSION = 'A.1';
+export const DATA_VERSION = 'C.1';
 
-export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods'];
+export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods', 'coal'];
+// Goods shown only once a realm has a use for them (progressive resource discovery, ch. 9).
+export const DORMANT_GOODS = { coal: 'coal_prospecting' };
 export const ALL_STOCKS = ['gold', ...GOODS];
 export const POOLS = ['unity', 'authority'];
 export const FIELDS = ['society', 'engineering', 'mysticism'];
 
 export const LABEL = {
   gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron',
-  equipment: 'Equipment', civgoods: 'Civilian goods', unity: 'Unity', authority: 'Authority',
+  equipment: 'Equipment', civgoods: 'Civilian goods', coal: 'Coal', unity: 'Unity', authority: 'Authority',
   society: 'Society', engineering: 'Engineering', mysticism: 'Mysticism',
 };
 
@@ -121,7 +123,45 @@ export const BUILDINGS = {
     desc: 'Scholars and copyists. Adds research work to all three fields.',
   },
 };
-export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library'];
+// ---- Prototype C: industrial and magical institutions. `env` is annual influence
+// pressure while staffed (ENV-01: ordinary staffed institution 1–2). ----
+Object.assign(BUILDINGS, {
+  colliery: {
+    label: 'Colliery', icon: '⛏', jobs: 500, upkeep: 2, days: 240, needs: 'coal_prospecting', path: 'industrial',
+    cost: { gold: 50, timber: 25, stone: 10 },
+    methods: { traditional: { label: 'Pit mining', in: { timber: 5 }, out: { coal: 50 } } },
+    env: { industrial: 1 },
+    desc: 'Digs coal from a known seam. Spoil heaps and smoke: +1 Industrial a year.',
+  },
+  factory: {
+    label: 'Manufactory', icon: '🏭', jobs: 600, upkeep: 4, days: 360, max: 1, needs: 'manufactories', needTier: 2, path: 'industrial',
+    cost: { gold: 150, stone: 60, iron: 40, timber: 30 },
+    methods: {
+      traditional: { label: 'Goods line', in: { coal: 20, iron: 10, timber: 10 }, out: { civgoods: 140 } },
+      arms: { label: 'Arms line', in: { coal: 15, iron: 25 }, out: { equipment: 40 } },
+    },
+    env: { industrial: 2 },
+    desc: 'Coal-fired machinery: far more output per worker, and heavy pollution (+2 Industrial a year).',
+  },
+  grove: {
+    label: 'Druidic grove', icon: '🌳', jobs: 200, upkeep: 2, days: 240, max: 1, needs: 'grove_rites', path: 'magical',
+    cost: { gold: 60, civgoods: 20 },
+    methods: { traditional: { label: 'Tending', in: { civgoods: 2 }, out: { mysticism: 3 } } },
+    env: { verdant: 2 }, unityCost: 30,
+    desc: 'A circle that nurtures the land (+2 Verdant a year). Verdant land feeds well but resists axe and plough, and spreads.',
+  },
+  ossuary: {
+    label: 'Ossuary', icon: '⚱', jobs: 200, upkeep: 3, days: 300, max: 1, needs: 'death_lore', path: 'magical',
+    cost: { gold: 80, stone: 30 },
+    methods: { traditional: { label: 'Rites of the dead', in: { civgoods: 3 }, out: { mysticism: 3 } } },
+    env: { deathly: 2 }, unityCost: 30,
+    desc: 'A house of bones and soul-lore (+2 Deathly a year). Under a reanimation law it raises labourers from the remains of the dead.',
+  },
+});
+BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, needs: 'blast_furnace', env: { industrial: 1 } };
+BUILDINGS.farm.methods.arcane = { label: 'Arcane cultivation', in: { civgoods: 1 }, out: { food: 11000 }, needs: 'grove_rites', envNeeds: { verdant: 20 } };
+BUILDINGS.forest.methods.living = { label: 'Living timber', in: {}, out: { timber: 80 }, needs: 'grove_rites', envNeeds: { verdant: 40 } };
+export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'colliery', 'factory', 'grove', 'ossuary'];
 
 // ---- Economy fixtures (ch. 9, 29) ----
 export const ECON = {
@@ -141,9 +181,9 @@ export const ECON = {
 
 // External merchants (a stand-in for the ch. 13 market until Prototype D adds trade).
 export const MARKET = {
-  ref: { food: 0.004, timber: 1.0, stone: 1.2, iron: 2.0, equipment: 5.0, civgoods: 2.5 },
+  ref: { food: 0.004, timber: 1.0, stone: 1.2, iron: 2.0, equipment: 5.0, civgoods: 2.5, coal: 1.4 },
   buyMult: 1.5, sellMult: 0.6,
-  monthlyLimit: { food: 20000, timber: 80, stone: 80, iron: 60, equipment: 40, civgoods: 60 },
+  monthlyLimit: { food: 20000, timber: 80, stone: 80, iron: 60, equipment: 40, civgoods: 60, coal: 60 },
 };
 
 // ---- Frontier (ch. 7 fixtures) ----
@@ -174,12 +214,20 @@ export const TECHS = {
   surveying_tools:     { field: 'engineering', cost: 120, label: 'Surveying instruments', effect: 'Surveys take 25 days instead of 45.' },
   masonry:             { field: 'engineering', cost: 120, label: 'Masonry', effect: '+1 quarry district in hills and mountains.' },
   deep_excavation:     { field: 'engineering', cost: 300, label: 'Deep excavation', req: ['surveying_tools'], effect: 'Re-surveying hills and mountains can find deep iron seams.' },
-  mechanical_principles: { field: 'engineering', cost: 300, label: 'Mechanical principles', req: ['masonry'], effect: 'Machinery investigations become possible (used from Prototype C).' },
+  mechanical_principles: { field: 'engineering', cost: 300, label: 'Mechanical principles', req: ['masonry'], effect: 'Gears, cranks and pumps: the foundation of the industrial path.' },
+  // Industrial path (Prototype C)
+  coal_prospecting:    { field: 'engineering', cost: 300, label: 'Coal prospecting', req: ['mechanical_principles'], path: 'industrial', effect: 'Coal seams in surveyed land are recognised; collieries can be dug (50 coal a month).' },
+  blast_furnace:       { field: 'engineering', cost: 720, label: 'Blast furnaces', req: ['coal_prospecting'], path: 'industrial', effect: 'Mines may use Coke smelting: 65 iron from 15 coal, no timber. Adds Industrial pressure.' },
+  manufactories:       { field: 'engineering', cost: 720, label: 'Manufactories', req: ['blast_furnace'], path: 'industrial', effect: 'Towns may build a Manufactory: 140 civilian goods (or 40 equipment) a month from coal and iron, with 600 workers.' },
   // Mysticism — Age I: no reliable magic, only folklore and inquiry
   systematic_inquiry:  { field: 'mysticism', cost: 120, label: 'Systematic inquiry', effect: 'Surveys document anomalies instead of dismissing them as old stones.' },
   folk_remedies:       { field: 'mysticism', cost: 120, label: 'Folk remedies', effect: 'Famine deaths are halved while herbalists are funded.' },
   star_calendars:      { field: 'mysticism', cost: 300, label: 'Star calendars', req: ['systematic_inquiry'], effect: 'Harvest timing halves food spoilage.' },
-  ruin_lore:           { field: 'mysticism', cost: 300, label: 'Ruin lore', req: ['systematic_inquiry'], effect: 'Documented ruins can be catalogued; investigation arrives in Prototype B.' },
+  ruin_lore:           { field: 'mysticism', cost: 300, label: 'Ruin lore', req: ['systematic_inquiry'], effect: 'Old sites are catalogued: surveyors recognise what kind of ruin they have found.' },
+  // Magical path (Prototype C): dormant until the realm finds actual evidence (ch. 12).
+  grove_rites:         { field: 'mysticism', cost: 300, label: 'Grove rites', evidence: 'verdant', path: 'magical', effect: 'Nature communion: build a Druidic grove. Farms on Verdant land (20+) may use Arcane cultivation: 11,000 food.' },
+  death_lore:          { field: 'mysticism', cost: 300, label: 'Death lore', evidence: 'deathly', path: 'magical', effect: 'Necromancy: build an Ossuary, a house of bones and soul-lore.' },
+  reanimation:         { field: 'mysticism', cost: 720, label: 'Reanimation', req: ['death_lore'], path: 'magical', effect: 'The dead can be raised as labourers, if the realm permits it by law. They need no food and never tire.' },
 };
 
 // ---- Traditions (ch. 11, TRD-01 fixtures: adoption 50, nodes 50/75/100) ----
@@ -211,4 +259,47 @@ export const THREATS = {
   wolves: { label: 'Dire wolf packs' },
   brigands: { label: 'Brigand stronghold' },
   haunting: { label: 'Restless spirits' },
+};
+
+// ---- Environmental influence (ENV-01). Rates are the GDD's provisional fixtures. ----
+export const INFLUENCES = {
+  verdant:    { label: 'Verdant',    color: '#4f9a3c', decay: 3, spreads: true,
+    desc: 'Living, growing land. Rich harvests for those who work with it; costly to clear and build on.' },
+  deathly:    { label: 'Deathly',    color: '#7a6690', decay: 2, spreads: 'sourced',
+    desc: 'Land steeped in death. The dead can be sustained here; the living sicken, sorrow and bear fewer children.' },
+  industrial: { label: 'Industrial', color: '#9a6a3e', decay: 6, spreads: false,
+    desc: 'Smoke, spoil and soot. Heavy industry runs here; living people breathe the cost.' },
+};
+export const INFLUENCE_ORDER = ['verdant', 'deathly', 'industrial'];
+export const OPPOSED = { verdant: 'industrial', industrial: 'verdant' };
+export const STAGES = [
+  { min: 0,  name: 'Trace' },
+  { min: 20, name: 'Touched' },
+  { min: 40, name: 'Transformed' },
+  { min: 60, name: 'Dominant' },
+  { min: 80, name: 'Saturated' },
+];
+export const HYBRIDS = {
+  'deathly+verdant': 'Deathbloom forest',
+  'industrial+verdant': 'Grown works',
+  'deathly+industrial': 'Soul-fired wasteland',
+};
+// Natural sources placed by world generation (local actors, ch. 14).
+export const ENV_ACTORS = {
+  grove:  { label: 'Ancient grove',  kind: 'verdant', pressure: 3, evidence: 'verdant',
+    text: 'an ancient grove where the trees seem to listen' },
+  barrow: { label: 'Barrow field',   kind: 'deathly', pressure: 2, evidence: 'deathly',
+    text: 'a barrow field where the dead do not lie quiet' },
+};
+export const ENV = {
+  clampUp: 4, clampDown: -6, spillRate: 0.02, spillCap: 2, hysteresis: 5,
+  farmResistance: 1, restorePressure: 3, restoreCost: { gold: 6, civgoods: 1 },
+};
+// Reanimation law and the Reanimated transformation state (BIO-01).
+export const REANIMATION = {
+  permitAuthority: 60, permitLegitimacy: -8, repealAuthority: 30,
+  remainsRate: 0.0015,   // share of the living whose remains become available each month
+  raiseShare: 1, ossuaryCap: 80, raiseCost: { gold: 1 }, perRaised: 10,
+  crumbleUnsustained: 0.05, crumbleSustained: 0.005,
+  happinessAll: -4, happinessHost: -8, hostShare: 0.1,
 };

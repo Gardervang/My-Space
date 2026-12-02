@@ -1,7 +1,7 @@
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
-import { THREATS } from '../sim/data.js';
+import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 
 const TERRAIN_TONE = {
@@ -100,6 +100,15 @@ export class MapView {
       let c = TERRAIN_TONE[p.terrain];
       if (this.mode === 'terrain') return { c: k === 1 ? mix(c, FOG, 0.35) : c };
       const owner = p.owner !== null ? st.civs[p.owner] : null;
+      if (this.mode === 'environment') {
+        // ENV-01 map mode: influence intensity over a muted ground; only surveyed land is known.
+        const ground = mix(c, [46, 44, 40], 0.6);
+        if (k < 2 || !p.env) return { c: k === 1 ? mix(ground, FOG, 0.4) : ground, owner };
+        const present = INFLUENCE_ORDER.filter(x => (p.env[x] || 0) >= 5).sort((a, b) => p.env[b] - p.env[a]);
+        if (!present.length) return { c: ground, owner };
+        const tint = (x) => mix(ground, hexRgb(INFLUENCES[x].color), Math.min(0.9, 0.12 + p.env[x] / 105));
+        return { c: tint(present[0]), c2: present[1] && p.env[present[1]] >= 20 ? tint(present[1]) : null, owner };
+      }
       if (this.mode === 'expansion') {
         if (p.owner === me.id) c = mix(c, hexRgb(me.color), p.settlement ? 0.55 : 0.3);
         else if (me.charters.some(ch => ch.prov === p.id)) c = mix(c, [200, 170, 90], 0.45);
@@ -130,6 +139,7 @@ export class MapView {
         const pc = provColor[p];
         c = pc.c;
         if (pc.frontier && ((x + y) % 7 < 2)) c = mix(c, hexRgb(pc.owner.color), 0.55);
+        if (pc.c2 && ((x + y) % 10 < 4)) c = pc.c2;
         c = [c[0] + (n - 0.5) * 10, c[1] + (n - 0.5) * 10, c[2] + (n - 0.5) * 8];
         if (border[i]) {
           // realm border vs province border
@@ -207,6 +217,7 @@ export class MapView {
         this.badge(ctx, mx, my, ss && ss.sanctum === 'sealed' ? '▣' : '◈', col, labelSize); mx += labelSize * 1.4;
       }
       if (k === 2 && p.deposits.iron && !p.settlement) { this.badge(ctx, mx, my, 'Fe', '#5a554b', labelSize); mx += labelSize * 1.4; }
+      if (k === 2 && p.envActor) { this.badge(ctx, mx, my, p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? '#3f7a33' : '#5e4f73', labelSize); mx += labelSize * 1.4; }
       const ch = st.civs.flatMap(c => c.charters.map(x => ({ c, x }))).filter(o => o.x.prov === p.id);
       for (const o of ch) {
         const frac = 1 - o.x.daysLeft / o.x.total;
@@ -345,6 +356,7 @@ export class MapView {
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
     let t = `${p.name} · ${owner}`;
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)})`;
+    if (k === 2 && p.env) t += ' · ' + INFLUENCE_ORDER.filter(x => p.env[x]).map(x => `${INFLUENCES[x].label} ${Math.round(p.env[x])} (${STAGES[(p.envStage || {})[x] || 0].name.toLowerCase()})`).join(', ');
     return t;
   }
 }

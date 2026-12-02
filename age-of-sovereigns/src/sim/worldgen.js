@@ -73,10 +73,10 @@ function makeName(rng, used) {
 }
 
 export const CIV_DEFS = [
-  { name: 'Kingdom of Aldmere', short: 'Aldmere', color: '#3f6fa8', ancestry: 'human', heraldry: 'lion' },
-  { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer' },
-  { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree' },
-  { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain' },
+  { name: 'Kingdom of Aldmere', short: 'Aldmere', color: '#3f6fa8', ancestry: 'human', heraldry: 'lion', path: 'conventional' },
+  { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer', path: 'industrial' },
+  { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree', path: 'verdant' },
+  { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain', path: 'deathly' },
 ];
 
 export function generateWorld(seed) {
@@ -295,6 +295,36 @@ function generateAttempt(seed, attempt) {
   const ruins = provinces.filter(p => p.ruin);
   const offset = rng.int(0, 2);
   ruins.forEach((p, i) => { p.siteVariant = variants[(i + offset) % 3]; });
+
+  // Prototype C, drawn after everything above so earlier facts are unchanged:
+  // coal seams, and natural sources of environmental influence (local actors).
+  for (const p of provinces) {
+    p.deposits.coal = 0;
+    const t = p.terrain;
+    const chance = t === 'hills' ? 0.5 : t === 'mountains' ? 0.35 : t === 'marsh' ? 0.3 : t === 'forest' ? 0.2 : 0.1;
+    if (rng() < chance) p.deposits.coal = rng.int(1, 2);
+  }
+  const wild = provinces.filter(p => !startSet.has(p.id) && !p.ruin && !p.threat);
+  const pickActor = (pred, n) => {
+    const pool = wild.filter(p => !p.envActor && pred(p)).map(p => [rng(), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const out = [];
+    for (const p of pool) {
+      if (out.length >= n) break;
+      if (out.some(q => q.neighbors.includes(p.id))) continue;
+      out.push(p);
+    }
+    return out;
+  };
+  let groves = pickActor(q => q.terrain === 'forest' || q.terrain === 'marsh', 2);
+  if (groves.length < 2) groves = groves.concat(pickActor(q => q.terrain !== 'mountains' && !groves.some(g => g === q || g.neighbors.includes(q.id)), 2 - groves.length));
+  for (const p of groves) {
+    p.envActor = 'grove'; const v = rng.int(55, 75);
+    p.env = { verdant: v }; p.envStage = { verdant: v >= 60 ? 3 : 2 };
+  }
+  for (const p of pickActor(q => q.terrain !== 'mountains', 2)) {
+    p.envActor = 'barrow'; const v = rng.int(40, 55);
+    p.env = { deathly: v }; p.envStage = { deathly: 2 };
+  }
 
   const geo = { w: W, h: H, cells, border };
   return { provinces, realms: bestSet, geo };

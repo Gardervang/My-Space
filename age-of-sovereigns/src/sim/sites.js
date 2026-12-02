@@ -13,6 +13,7 @@
 import { rand } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
+import { hasTalent, partyHas } from './talents.js';
 
 // ------------------------------------------------------------------ professions
 export const ATTRS = ['str', 'dex', 'sta', 'int', 'wis', 'cha'];
@@ -53,7 +54,7 @@ export function makeCharacter(state, civId, ancestry, profession, stream, level 
   const c = {
     id: null, civ: civId, name: `${pickR(n.first)} ${pickR(n.last)}`, ancestry, profession, attrs, prof,
     trait: pickR(TRAITS), level: 1, xp: 0, attrPoints: 0, talentPoints: 1, attrSpent: 0,
-    health: 'healthy', healDays: 0, status: 'home', accomplishments: {}, deeds: [], kills: 0,
+    health: 'healthy', healDays: 0, status: 'home', accomplishments: {}, deeds: [], kills: 0, talents: [],
   };
   if (level > 1) grantXp(c, xpForLevel(level), null);
   return c;
@@ -191,7 +192,8 @@ export function cohesion(state, members, shared = 0) {
   if (members.length < 2) return null;
   let sum = 0, n = 0;
   for (let i = 0; i < members.length; i++) for (let j = i + 1; j < members.length; j++) { sum += affinity(state, members[i], members[j]); n++; }
-  return Math.max(0, Math.min(100, Math.round(60 + sum / n + Math.max(-10, Math.min(10, shared)))));
+  const legend = partyHas(members, 'command_f') ? 10 : 0;
+  return Math.max(0, Math.min(100, Math.round(60 + sum / n + Math.max(-10, Math.min(10, shared)) + legend)));
 }
 export function cohesionMod(c) {
   if (c === null) return 0;
@@ -206,15 +208,37 @@ export function situational(state, exp, actor, ap) {
   if (actor.health === 'injured') items.push(['Injured', -2]);
   const prog = (exp ? state.provinces[exp.site].site.progress?.[`${exp.civ}:${exp.node}`] : 0) || 0;
   if (prog) items.push(['Earlier partial progress', Math.min(4, prog)]);
+  const party = exp ? chars(state, exp.members).filter(c => c && c.health !== 'dead' && c.health !== 'grave') : [actor];
   if (ap.coop && exp) {
-    const m = chars(state, exp.members).filter(c => c.health !== 'dead' && c.health !== 'grave');
-    const cm = cohesionMod(cohesion(state, m, exp.shared || 0));
+    const cm = cohesionMod(cohesion(state, party, exp.shared || 0));
     if (cm) items.push([`Party cohesion`, cm]);
-    const helpers = m.filter(c => c !== actor && c.health === 'healthy').length;
-    if (helpers) items.push([`${helpers} helping`, Math.min(2, helpers)]);
+    const helpers = party.filter(c => c !== actor && c.health === 'healthy').length;
+    if (helpers) items.push([`${helpers} helping`, Math.min(partyHas(party, 'command_b') ? 3 : 2, helpers)]);
+    if (partyHas(party, 'command_a')) items.push(['Rally', 1]);
+    if (partyHas(party, 'command_d')) items.push(['Coordinated assault', 1]);
   }
+  // talents (ch. 12): each applies once, to the context it names
+  const tag = ap.tag;
+  if ((tag === 'Survival' || tag === 'Physical') && party.some(c => c !== actor && hasTalent(c, 'command_c'))) items.push(['Tactical assessment', 1]);
+  if (tag === 'Physical') {
+    const n = (hasTalent(actor, 'offence_a') ? 1 : 0) + (hasTalent(actor, 'offence_d') ? 1 : 0);
+    if (n) items.push(['Weapon training', n]);
+  }
+  if ((ap.id === 'force' || ap.id === 'fight') && hasTalent(actor, 'offence_b')) items.push(['Powerful strike', 1]);
+  if (ap.id === 'fight' && hasTalent(actor, 'offence_c')) items.push(['Armour penetration', 2]);
+  if (exp && exp.node === 'guardian') {
+    if (partyHas(party, 'protection_b')) items.push(['Resistance practice', 1]);
+    if ((ap.id === 'sneak' || ap.id === 'password') && state.provinces[exp.site].site.variant === 'wardens' && partyHas(party, 'protection_c')) items.push(['Counterspell', 2]);
+  }
+  if (ap.attr === 'sta' && hasTalent(actor, 'defence_a')) items.push(['Shield training', 2]);
+  if (ap.attr === 'dex' && hasTalent(actor, 'precision_a')) items.push(['Quick reflexes', 1]);
+  if (tag === 'Stealth' && hasTalent(actor, 'precision_b')) items.push(['Marksmanship', 1]);
+  if (tag === 'Intellectual' && exp && hasTalent(actor, 'utility_b')) items.push(['Efficient casting', 1]);
   if (exp && exp.policy === 'cautious') items.push(['Careful preparation', 1]);
-  if (exp && exp.fatigue) items.push(['Fatigue', -exp.fatigue]);
+  if (exp && exp.fatigue) {
+    const f = partyHas(party, 'command_e') ? Math.floor(exp.fatigue / 2) : exp.fatigue;
+    if (f) items.push(['Fatigue', -f]);
+  }
   const total = Math.max(-6, Math.min(6, items.reduce((s, [, v]) => s + v, 0)));
   return { items, total };
 }
@@ -359,7 +383,7 @@ export function launch(state, civ, siteId, memberIds, policy) {
   const exp = {
     id: state.nextId++, civ: civ.id, members: [...memberIds], site: siteId, policy,
     phase: 'out', daysLeft: Math.max(3, travel), travelDays: Math.max(3, travel),
-    node: null, decision: null, acting: null, attempted: {}, supplies: (POLICIES[policy] || POLICIES.balanced).supplies,
+    node: null, decision: null, acting: null, attempted: {}, supplies: (POLICIES[policy] || POLICIES.balanced).supplies + (partyHas(chars(state, memberIds), 'logistics_a') ? 15 : 0),
     fatigue: 0, shared: 0, log: [], outcome: null, started: state.day,
   };
   for (const c of chars(state, memberIds)) c.status = 'away';
@@ -390,6 +414,14 @@ export function choose(state, exp, optionId, actorId) {
 }
 
 function injure(state, exp, c, severity) {
+  const party = chars(state, exp.members).filter(m => m.health !== 'dead');
+  if (!exp.warded && partyHas(party.filter(m => m.health === 'healthy' || m.health === 'injured'), 'protection_a')) {
+    exp.warded = true;
+    elog(state, exp, `A ward flares: the harm meant for ${c.name} is turned aside.`);
+    return;
+  }
+  if (severity === 'death' && (hasTalent(c, 'offence_f') || partyHas(party, 'protection_f'))) { severity = 'grave'; elog(state, exp, `${c.name} survives what should have been a killing blow.`); }
+  if (severity === 'grave' && partyHas(party, 'protection_d')) { severity = 'injured'; elog(state, exp, 'A barrier takes the worst of it.'); }
   const before = c.health;
   if (severity === 'death') {
     c.health = 'dead'; c.status = 'dead';
@@ -398,14 +430,15 @@ function injure(state, exp, c, severity) {
     log(state, c.civ, `${c.name} died in the ruins of ${state.provinces[exp.site].name}.`, true);
     return;
   }
-  c.health = before === 'injured' || severity === 'grave' ? 'grave' : 'injured';
+  c.health = (before === 'injured' && !partyHas(party, 'protection_d')) || severity === 'grave' ? 'grave' : 'injured';
   c.healDays = c.health === 'grave' ? 240 : 90;
   elog(state, exp, `${c.name} is ${c.health === 'grave' ? 'gravely injured' : 'injured'}.`);
   // field treatment: a healthy physician may reduce severity one step (recovery from a nonfatal failure)
-  const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && (m.prof.physician || 0) > 0)
-    .sort((a, b) => (b.prof.physician || 0) - (a.prof.physician || 0))[0];
+  const healer = (m) => Math.max(m.prof.physician || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.priest || 0, m.prof.scholar || 0, m.prof.physician || 0) : 0);
+  const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
+    .sort((a, b) => healer(b) - healer(a))[0];
   if (doc) {
-    const mod = attrMod(doc.attrs.wis) + Math.floor((doc.prof.physician || 0) / 2);
+    const mod = attrMod(doc.attrs.wis) + Math.floor(healer(doc) / 2);
     const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
     if (roll + mod >= 12) {
       c.health = c.health === 'grave' ? 'injured' : 'healthy';
@@ -442,7 +475,8 @@ function resolveCheck(state, exp) {
   const sit = situational(state, exp, actor, ap);
   const mod = attrMod(effectiveAttr(actor, ap.attr)) + Math.floor(profFor(actor, ap) / 2) + sit.total;
   const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
-  const margin = roll + mod - dc;
+  let margin = roll + mod - dc;
+  if (margin <= -10 && ap.id === 'fight' && hasTalent(actor, 'offence_e')) margin = -9;
   const detail = `(d20 ${roll} ${mod >= 0 ? '+' : '−'} ${Math.abs(mod)} vs DC ${dc})`;
   if (margin >= 0) {
     elog(state, exp, `${margin >= 5 ? 'Exceptional success' : 'Success'} ${detail}. ${ap.ok}`);
@@ -470,11 +504,11 @@ function resolveCheck(state, exp) {
     exp.fatigue = Math.min(3, exp.fatigue + 1);
     exp.attempted[`${exp.node}:${ap.id}:${actor.id}`] = true;
     if (ap.fail === 'injury') { elog(state, exp, `Major failure ${detail}.`); injure(state, exp, actor, 'injured'); }
-    else { exp.supplies = Math.max(0, exp.supplies - 10); elog(state, exp, `Major failure ${detail}. Ten days of supplies are lost to the effort.`); }
+    else { const lost = partyHas(chars(state, exp.members), 'logistics_b') ? 5 : 10; exp.supplies = Math.max(0, exp.supplies - lost); elog(state, exp, `Major failure ${detail}. ${lost} days of supplies are lost to the effort.`); }
   } else {
     exp.attempted[`${exp.node}:${ap.id}:${actor.id}`] = true;
     if (ap.fail === 'injury') { elog(state, exp, `Disastrous failure ${detail}.`); injure(state, exp, actor, ap.lethal ? 'death' : 'grave'); }
-    else { exp.supplies = Math.max(0, exp.supplies - 15); exp.fatigue = 3; elog(state, exp, `Disastrous failure ${detail}. The party is exhausted and supplies are spoiled.`); }
+    else { exp.supplies = Math.max(0, exp.supplies - (partyHas(chars(state, exp.members), 'logistics_b') ? 8 : 15)); exp.fatigue = 3; elog(state, exp, `Disastrous failure ${detail}. The party is exhausted and supplies are spoiled.`); }
   }
   if (ap.id === 'force' && margin < 0 && site.guardian === 'active') { site.guardian = 'alerted'; elog(state, exp, 'The noise has roused whatever guards this place.'); }
   // back to the same node for a new decision
@@ -585,6 +619,9 @@ export function tickExpeditions(state) {
     if (exp.phase === 'out') {
       exp.phase = 'site';
       elog(state, exp, `The party reaches the ruin at ${state.provinces[exp.site].name}.`);
+      const det = chars(state, exp.members).find(c => hasTalent(c, 'utility_a'));
+      const ev = (state.civs[exp.civ].evidence[exp.site] ||= {});
+      if (det && !ev.hint) { ev.hint = true; elog(state, exp, `${det.name} reads the place: ${VARIANTS[state.provinces[exp.site].site.variant].hint}`); }
       enterNode(state, exp, 'causeway');
     } else if (exp.phase === 'home') {
       exp.phase = 'done';
@@ -603,9 +640,10 @@ export function monthlyCharacters(state, civ) {
   const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
   const wage = roster.length;
   if (wage) post(civ, 'gold', -Math.min(wage, civ.stock.gold), 'adventurers');
+  const medic = roster.some(c => c.status === 'home' && c.health === 'healthy' && hasTalent(c, 'restoration_a'));
   for (const c of roster) {
     if (c.healDays > 0) {
-      c.healDays = Math.max(0, c.healDays - 30);
+      c.healDays = Math.max(0, c.healDays - 30 * (medic ? 2 : 1) * (hasTalent(c, 'defence_b') ? 2 : 1));
       if (c.healDays === 0 && c.health !== 'healthy') {
         if (c.health === 'grave') { c.health = 'injured'; c.healDays = 60; } else { c.health = 'healthy'; log(state, civ.id, `${c.name} has recovered.`); }
       }

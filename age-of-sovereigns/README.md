@@ -1,10 +1,13 @@
-# Age of Sovereigns — Prototype B (First discovery)
+# Age of Sovereigns — Prototype C (Paths of development)
 
-A playable browser build of milestones **A · Foundation** and **B · First discovery** from the
-*Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives a seeded map, time with
-pause, a monthly ledger, ordinary surveys, frontier claims, settlement development and a basic AI.
-Prototype B adds a named adventuring party, persistent ancient sites, encounter checks with exact
-odds, character progression and a discovery that changes what your realm can build. It has no
+A playable browser build of milestones **A · Foundation**, **B · First discovery** and **C · Paths
+of development** from the *Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives
+a seeded map, time with pause, a monthly ledger, ordinary surveys, frontier claims, settlement
+development and a basic AI. Prototype B adds a named adventuring party, persistent ancient sites,
+encounter checks with exact odds, character progression and a discovery that changes what your
+realm can build. Prototype C adds conventional, industrial and magical development paths with real
+costs, environmental influence (Verdant, Deathly, Industrial) with its own map mode, one population
+transformation (the Reanimated) and the 30-node starter talent set. It has no
 build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
@@ -49,10 +52,33 @@ half again as long to research, and sealing earns Unity and legitimacy instead.
 Measured with the starting party and a sensible player: reach the sanctum and recover the relic in
 84% of first visits on Cautious, 55% on Balanced and 22% on Bold (80 seeds each).
 
+## Prototype C · Paths of development
+
+| GDD scope (Prototype C)                    | Here                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Conventional, industrial and magical paths | Conventional: the Prototype A economy. Industrial: coal prospecting → collieries → coke smelting → manufactories. Magical: grove rites (nature communion) and death lore → reanimation |
+| Real economic and political costs          | Pollution (happiness, habitability, farms), Unity for magical institutions, legitimacy and Authority for the reanimation law, spreading land, restoration bills |
+| Verdant, Deathly, Industrial (ENV-01)      | `src/sim/env.js`: annual Δ = sources + spillover − resistance − decay, clamped −6…+4; stages with 5-point hysteresis; opposed pressure; effects through habitability, methods, farm output, building cost, happiness and births |
+| Environment map mode                       | The fourth map mode; surveyed land only; hybrids striped                                    |
+| One transformation state (BIO-01)          | The Reanimated: raised from the remains of the realm's own dead by ossuaries under a reanimation law. A separate segment that works but neither eats, pays tax nor votes; crumbles away from deathly land |
+| 30-node starter talents (CHR-01)           | `src/sim/talents.js`: Command, Offence, Protection complete; Governance, Logistics, Defence, Precision, Restoration, Utility A/B; proficiency and deed gates; magic dormant without a known discipline |
+
+Magic starts dormant. It becomes researchable only when your surveyors find real evidence: an
+ancient grove (♣) for nature communion, a barrow field (⚱) for necromancy. Coal becomes a visible
+good only once the realm knows how to use it. A realm's identity (Industrial, Verdant, Deathbound,
+Mystic or Conventional) emerges from the institutions it actually runs; it is never a menu choice.
+
+Measured trade-offs: each seed is played twice, once with every realm conventional and once with
+the AI personalities (Aldmere conventional, Karak Dun industrial, Vey verdant, Deepholt deathly),
+and each realm is compared with its own conventional self after 50 years. Industry makes far more
+goods and equipment for some happiness and farm output; necromancy enlarges the workforce by about
+a third at a heavy cost in happiness and food; nature communion grows more food per farm and gives
+up goods to sustain its groves. `node tests/sim.test.mjs` prints the current numbers.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, ai, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, ai, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -70,6 +96,10 @@ no stock goes negative, every monthly ledger reconciles, population always equal
 births − deaths, and province ownership stays valid. Prototype B gates: odds are exact for every
 modifier and DC, each ruin variant admits four routes to the sanctum, recovering a relic leads to
 research and a new building method, and an opportunity is suspended (not lost) when its relic
-leaves your custody.
+leaves your custody. Prototype C gates: the ENV-01 fixtures (decay rates, spillover formula and cap,
+non-propagating Industrial, sourced Deathly spread, the −6…+4 clamp, hysteresis, opposed pressure),
+magic dormant without evidence, the reanimation state machine stage by stage, conservation of the
+Reanimated (present = raised − crumbled − laid to rest), the 30-node talent graph and its gates, and
+paired equal-start campaigns showing each path's benefit and cost.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.

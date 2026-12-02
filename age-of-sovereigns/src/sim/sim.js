@@ -1,4 +1,4 @@
-// Age of Sovereigns — Prototype A simulation core.
+// Age of Sovereigns — simulation core (Prototypes A–C).
 // No DOM here: the browser UI and the headless test harness both drive this module.
 //
 // Day order (ch. 28): validate queued commands → advance movement/arrivals →
@@ -15,6 +15,15 @@ import {
   tickExpeditions, monthlyCharacters, startingParty, refreshHall, launch, choose, whyNotExpedition,
   hireCost, discoveryAvailable, discoveryCost, VARIANTS, ATTRS,
 } from './sites.js';
+import {
+  monthlyEnvironment, payRestoration, envHabDelta, envOutputFactor, envBuildMult, envHappiness, envGrowth,
+  methodEnvOk, methodEnvText, computeStage,
+} from './env.js';
+import {
+  evidenceFromSurvey, whyNotLaw, setLaw, whyNotLayToRest, layToRest, monthlyReanimation, reanimationHappiness,
+} from './paths.js';
+import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
+import { INFLUENCES, ENV } from './data.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -46,7 +55,7 @@ export function ageOf(day) {
 export function newGame(seed, opts = {}) {
   const world = generateWorld(seed);
   const state = {
-    version: 2, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    version: 3, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
     characters: [], expeditions: [], items: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
@@ -67,7 +76,7 @@ export function newGame(seed, opts = {}) {
       id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry,
       ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
       capital: realm[0],
-      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80 },
+      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0 },
       unity: 50, authority: 100, legitimacy: ECON.legitimacyBase,
       troops: 1000, readiness: 1, troopsAway: 0,
       research: {}, known: {},
@@ -77,7 +86,8 @@ export function newGame(seed, opts = {}) {
       charters: [], offices: 1,
       marketUsed: {}, arrears: 0,
       ledger: null, lastLedger: null,
-      stats: { births: 0, deaths: 0 },
+      stats: { births: 0, deaths: 0, raised: 0, crumbled: 0, laid: 0 },
+      laws: { reanimation: 'forbidden' }, magic: {}, path: def.path,
       aiLog: [], lastAiMonth: -1,
       evidence: {}, discoveries: [], hall: null,
     };
@@ -91,7 +101,7 @@ export function newGame(seed, opts = {}) {
       const p = state.provinces[pid];
       p.owner = i; p.control = 100;
       p.settlement = { tier, buildings: [], construction: [], upgrade: null };
-      p.pop = { ancestry: anc, civilians, frac: 0 };
+      p.pop = { ancestry: anc, civilians, frac: 0, undead: 0, ufrac: 0 };
       for (const t of buildings) p.settlement.buildings.push({ id: state.nextId++, type: t, method: 'traditional' });
     };
     // Reference start (ch. 29): three settled provinces, ~25,000 people incl. 1,000 troops.
@@ -139,6 +149,24 @@ export function migrate(state) {
       refreshHall(state, civ);
     }
     state.version = 2;
+  }
+  if (state.version === 2) {
+    const w = generateWorld(state.seed);
+    state.provinces.forEach((p, i) => {
+      const q = w.provinces[i];
+      p.deposits.coal = q.deposits.coal || 0;
+      if (q.envActor) { p.envActor = q.envActor; p.env = { ...q.env }; p.envStage = { ...q.envStage }; }
+      if (p.pop) { p.pop.undead ||= 0; p.pop.ufrac ||= 0; }
+    });
+    state.civs.forEach((civ, i) => {
+      civ.stock.coal ||= 0;
+      civ.laws ||= { reanimation: 'forbidden' }; civ.magic ||= {}; civ.path ||= CIV_DEFS[i].path;
+      Object.assign(civ.stats, { raised: 0, crumbled: 0, laid: 0, ...civ.stats });
+      if (civ.ledger) { civ.ledger.opening.coal = civ.stock.coal; civ.ledger.flows.coal = {}; }
+    });
+    for (const c of state.characters) c.talents ||= [];
+    for (const civ of state.civs) for (const c of civ.hall || []) c.talents ||= [];
+    state.version = 3;
   }
   return state;
 }
@@ -228,6 +256,7 @@ export function slotCap(state, civ, p, type) {
     case 'quarry': return t.quarry + (p.deposits.stone && civ.knowledge[p.id] === 2 ? 2 : 0) +
       ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0);
     case 'mine': return civ.knowledge[p.id] === 2 ? p.deposits.iron + (civ.deepSurveyed[p.id] ? p.deposits.deepIron : 0) : 0;
+    case 'colliery': return civ.knowledge[p.id] === 2 && has(civ, 'coal_prospecting') ? (p.deposits.coal || 0) : 0;
     case 'smithy': case 'workshop': return (b.max || 99) + (hasNode(civ, 'prosperity', 'guild_halls') ? 1 : 0);
     default: return b.max || 99;
   }
@@ -241,10 +270,11 @@ export function slotsUsed(p) {
 }
 export function housingCap(p) {
   if (!p.settlement || !p.pop) return 0;
-  const hab = ANCESTRIES[p.pop.ancestry].hab[p.terrain];
+  const hab = Math.max(10, ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p));
   return Math.round(TIERS[p.settlement.tier].housing * (0.5 + hab / 200));
 }
-export function workers(p) { return p.pop ? Math.floor(p.pop.civilians * ECON.workerShare) : 0; }
+// Reanimated labourers work but are not citizens: no food, no goods, no taxes.
+export function workers(p) { return p.pop ? Math.floor(p.pop.civilians * ECON.workerShare) + (p.pop.undead || 0) : 0; }
 export function jobs(p) {
   return p.settlement ? p.settlement.buildings.reduce((s, b) => s + BUILDINGS[b.type].jobs, 0) : 0;
 }
@@ -284,7 +314,8 @@ export function adminLoad(state, civ) {
   return load;
 }
 export function adminCapacity(civ) {
-  return FRONTIER.officeLoadCap * civ.offices + (has(civ, 'frontier_law') ? 2 : 0) + (hasNode(civ, 'expansion', 'adopt') ? FRONTIER.officeLoadCap : 0);
+  return FRONTIER.officeLoadCap * civ.offices + (has(civ, 'frontier_law') ? 2 : 0) + (hasNode(civ, 'expansion', 'adopt') ? FRONTIER.officeLoadCap : 0) +
+    (civ.steward ? 1 : 0);
 }
 export function charterSlots(civ) {
   return civ.offices + (hasNode(civ, 'expansion', 'adopt') ? 1 : 0);
@@ -296,17 +327,30 @@ export function charterCost(state, civ) {
 
 // ------------------------------------------------------------------ validators
 // Each returns null when allowed or a plain-language reason when blocked.
+// Construction cost in this province (Verdant land is costlier to build on).
+export function buildCost(p, type) {
+  const base = BUILDINGS[type].cost, m = p ? envBuildMult(p) : 1;
+  if (m === 1) return { ...base };
+  const out = {};
+  for (const k in base) out[k] = k === 'civgoods' ? base[k] : Math.ceil(base[k] * m);
+  return out;
+}
 export function whyNotBuild(state, civ, p, type) {
   if (p.owner !== civ.id) return 'Not your province';
   if (!p.settlement) return 'No settlement here yet';
+  const def = BUILDINGS[type];
+  if (def.needs && !has(civ, def.needs)) return `Requires ${TECHS[def.needs].label}`;
+  if (def.needTier && p.settlement.tier < def.needTier) return `Needs a ${TIERS[def.needTier].name.toLowerCase()} or larger`;
   if (slotsUsed(p) >= TIERS[p.settlement.tier].slots) return `All ${TIERS[p.settlement.tier].slots} building slots are used`;
   const cap = slotCap(state, civ, p, type);
   if (countType(p, type) >= cap) {
     if (type === 'mine' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known iron deposit' : 'Province not surveyed';
+    if (type === 'colliery' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known coal seam' : 'Province not surveyed';
     if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
     return `Limit of ${cap} here`;
   }
-  return missingText(civ, BUILDINGS[type].cost);
+  if (def.unityCost && civ.unity < def.unityCost) return `Needs ${def.unityCost} Unity`;
+  return missingText(civ, buildCost(p, type));
 }
 export function whyNotUpgrade(state, civ, p) {
   if (p.owner !== civ.id || !p.settlement) return 'No settlement';
@@ -406,6 +450,12 @@ export function whyNotRecruit(state, civ) {
   if (state.operations.some(o => o.civ === civ.id && o.type === 'recruit')) return 'Already training recruits';
   return missingText(civ, MILITARY.recruitCost);
 }
+// Effective strength your troops face (Sustained Ward halves restless spirits).
+export function threatStrength(state, civ, p) {
+  const s = p.threat.strength;
+  if (p.threat.kind === 'haunting' && state.characters.some(c => c.civ === civ.id && c.status === 'home' && c.health === 'healthy' && hasTalent(c, 'protection_e'))) return Math.round(s / 2);
+  return s;
+}
 export function threatOdds(civ, troops, strength) {
   const power = troops * (0.4 + 0.6 * civ.readiness);
   return power / (power + strength * 1.2);
@@ -430,8 +480,10 @@ export function applyCommand(state, cmd) {
     case 'build': {
       why = whyNotBuild(state, civ, p, cmd.building); if (why) break;
       const def = BUILDINGS[cmd.building];
-      payCost(civ, def.cost, 'construction');
-      p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: { ...def.cost } });
+      const cost = buildCost(p, cmd.building);
+      payCost(civ, cost, 'construction');
+      if (def.unityCost) post(civ, 'unity', -def.unityCost, 'institutions');
+      p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: cost });
       break;
     }
     case 'cancelBuild': {
@@ -454,6 +506,7 @@ export function applyCommand(state, cmd) {
       const m = b && BUILDINGS[b.type].methods[cmd.method];
       if (p?.owner !== civ.id || !m) { why = 'Unknown method'; break; }
       if (m.needs && !has(civ, m.needs)) { why = `Requires ${TECHS[m.needs].label}`; break; }
+      if (!methodEnvOk(p, m)) { why = `Needs ${methodEnvText(m)} land here`; break; }
       b.method = cmd.method;
       break;
     }
@@ -621,6 +674,34 @@ export function applyCommand(state, cmd) {
       r.active = d.tech; r.progress = 0; r.cost = discoveryCost(d);
       break;
     }
+    case 'talent': {
+      const c = state.characters.find(x => x.id === cmd.char && x.civ === civ.id);
+      why = whyNotTalent(state, c, cmd.node); if (why) break;
+      learnTalent(c, cmd.node);
+      break;
+    }
+    case 'law': {
+      why = whyNotLaw(state, civ, cmd.value); if (why) break;
+      setLaw(state, civ, cmd.value);
+      break;
+    }
+    case 'layToRest': {
+      why = whyNotLayToRest(state, civ, p); if (why) break;
+      layToRest(state, civ, p);
+      break;
+    }
+    case 'restore': {
+      if (!p || p.owner !== civ.id) { why = 'Not your province'; break; }
+      if (!INFLUENCES[cmd.kind] || !(p.env && p.env[cmd.kind])) { why = 'Nothing to restore'; break; }
+      if (p.restore) { why = 'A restoration project is already running here'; break; }
+      p.restore = { civ: civ.id, kind: cmd.kind, paid: false, since: state.day };
+      break;
+    }
+    case 'cancelRestore': {
+      if (!p || !p.restore || p.restore.civ !== civ.id) { why = 'No project to stop'; break; }
+      delete p.restore;
+      break;
+    }
     case 'delegate': {
       civ.ai = !!cmd.on;
       break;
@@ -670,6 +751,8 @@ function completeSurvey(state, civ, p) {
     civ.deepSurveyed[p.id] = true;
     if (p.deposits.deepIron) found.push(`a deep iron seam (+${p.deposits.deepIron})`);
   }
+  if (p.deposits.coal && has(civ, 'coal_prospecting') && !(civ.coalSeen ||= {})[p.id]) { civ.coalSeen[p.id] = true; found.push(`a coal seam (${p.deposits.coal} pit${p.deposits.coal > 1 ? 's' : ''})`); }
+  if (first) evidenceFromSurvey(state, civ, p, found);
   if (p.threat && first) found.push(`a ${THREATS[p.threat.kind].label.toLowerCase()} (about ${roundStrength(p.threat.strength)} strong)`);
   if (p.ruin && first) {
     if (has(civ, 'systematic_inquiry')) { found.push(`an ancient site. ${VARIANTS[p.site.variant].hint}`); (civ.evidence[p.id] ||= {}).hint = true; }
@@ -776,7 +859,7 @@ export function tick(state) {
 
 function resolveClear(state, civ, op, p) {
   if (!p.threat) { op.phase = 'return'; op.daysLeft = op.back; return; }
-  const odds = threatOdds(civ, op.people, p.threat.strength);
+  const odds = threatOdds(civ, op.people, threatStrength(state, civ, p));
   const roll = rand(state, 'war:' + civ.id);
   const casualtyRoll = rand(state, 'war:' + civ.id);
   const win = roll < odds;
@@ -795,7 +878,7 @@ function resolveClear(state, civ, op, p) {
 // ------------------------------------------------------------------ research (RES-01)
 export function techAvailable(civ, id) {
   const t = TECHS[id];
-  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]);
+  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && (!t.evidence || !!civ.magic?.[t.evidence]);
 }
 function drawOffers(state, civ, field) {
   const r = civ.research[field];
@@ -821,8 +904,11 @@ function monthly(state) {
     const d = Math.max(-FRONTIER.maxControlStep, Math.min(FRONTIER.maxControlStep, target - p.control));
     p.control = Math.max(0, Math.min(100, p.control + d));
   }
+  monthlyEnvironment(state, dateOf(state.day).month);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
+    monthlyReanimation(state, civ);
+    payRestoration(state, civ);
     closeLedger(state, civ);
     openLedger(civ);
     civ.marketUsed = {};
@@ -831,6 +917,10 @@ function monthly(state) {
 
 function settleCiv(state, civ) {
   const provs = settledProvinces(state, civ);
+  // Governance talents apply only for a character at home in the realm's service.
+  const home = state.characters.filter(c => c.civ === civ.id && c.status === 'home' && c.health !== 'dead');
+  civ.steward = home.some(c => hasTalent(c, 'governance_a'));
+  civ.budgetReview = home.some(c => hasTalent(c, 'governance_b'));
   const fieldsGain = { society: ECON.baseResearch, engineering: ECON.baseResearch, mysticism: ECON.baseResearch };
   let unityGain = ECON.baseUnity;
 
@@ -840,10 +930,11 @@ function settleCiv(state, civ) {
     const st = staffing(p);
     const prod = productivity(p);
     for (const b of p.settlement.buildings) {
-      const m = BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional;
+      let m = BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional;
+      if (!methodEnvOk(p, m)) m = BUILDINGS[b.type].methods.traditional; // land no longer supports it
       const scale = (st.get(b.id) ?? 0) * prod;
       if (scale <= 0) continue;
-      runs.push({ p, b, m, scale });
+      runs.push({ p, b, m, scale, env: envOutputFactor(p, b, m === BUILDINGS[b.type].methods[b.method] ? b.method : 'traditional') });
     }
   }
   const demand = {};
@@ -856,7 +947,7 @@ function settleCiv(state, civ) {
     for (const k in run.m.in) f = Math.min(f, avail[k]);
     run.f = f;
     for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
-    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f;
+    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env;
     lastFulfil.set(run.b.id, f);
   }
   for (const k in out) {
@@ -907,7 +998,7 @@ function settleCiv(state, civ) {
   post(civ, 'gold', tax, 'taxes');
   const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
   const expenses = [
-    ['administration', ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * (civ.offices - 1)],
+    ['administration', (ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * (civ.offices - 1)) * (civ.budgetReview ? 0.9 : 1)],
     ['military upkeep', soldiers * ECON.troopUpkeep],
     ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0)],
   ];
@@ -935,6 +1026,11 @@ function settleCiv(state, civ) {
     if (r.progress >= (r.cost || t.cost)) {
       civ.known[r.active] = state.day;
       log(state, civ.id, `${civ.short} mastered ${t.label}. ${t.effect}`);
+      if (r.active === 'coal_prospecting') {
+        const seams = state.provinces.filter(q => civ.knowledge[q.id] === 2 && q.deposits.coal);
+        for (const q of seams) (civ.coalSeen ||= {})[q.id] = true;
+        log(state, civ.id, seams.length ? `Prospectors re-read old survey notes: coal in ${seams.map(q => q.name).join(', ')}.` : 'No coal is known in surveyed land yet. New surveys will look for it.');
+      }
       r.offers = r.offers.filter(x => x !== r.active);
       civ.discoveries = (civ.discoveries || []).filter(d => d.tech !== r.active);
       r.offerHistory.push(r.active);
@@ -953,7 +1049,7 @@ function settleCiv(state, civ) {
     const n = p.pop.civilians;
     let delta;
     if (foodFulfil < 0.999) delta = -n * (1 - foodFulfil) * ECON.starvation * famineFactor;
-    else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil);
+    else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil) * envGrowth(p);
     else delta = -(n - K) * 0.02;
     const exact = delta + p.pop.frac;
     const whole = exact >= 0 ? Math.floor(exact) : -Math.floor(-exact);
@@ -970,7 +1066,8 @@ function settleCiv(state, civ) {
     const temple = p.settlement.buildings.some(b => b.type === 'temple') ? BUILDINGS.temple.amenity + (hasNode(civ, 'prosperity', 'festivals') ? 6 : 0) : 0;
     const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
     const threatNear = !warded && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
-    const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + threatNear;
+    const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + threatNear +
+      envHappiness(p) + reanimationHappiness(civ, p);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));

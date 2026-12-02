@@ -13,7 +13,7 @@
 <body>
 
 <header class="hud" id="hud">
-  <div class="hud__brand"><a href="../index.html" title="Back to Wounds &amp; Steel">◂</a> <b>Age of Sovereigns</b> <span>Prototype B</span></div>
+  <div class="hud__brand"><a href="../index.html" title="Back to Wounds &amp; Steel">◂</a> <b>Age of Sovereigns</b> <span>Prototype C</span></div>
   <div class="hud__res" id="hud-res"></div>
   <div class="hud__time">
     <div class="hud__date" id="hud-date">—</div>
@@ -33,11 +33,13 @@
     <div class="maptip" id="maptip" hidden></div>
     <div class="toasts" id="toasts" aria-live="polite"></div>
     <section class="decision" id="decision" hidden aria-live="polite"></section>
+    <div class="legend" id="legend" hidden></div>
     <div class="mapbar">
       <div class="modes" role="group" aria-label="Map mode">
         <button data-mode="political" class="on">Political</button>
         <button data-mode="terrain">Terrain</button>
         <button data-mode="expansion">Expansion</button>
+        <button data-mode="environment">Environment</button>
       </div>
       <div class="age" id="age">I · Age of Mortals</div>
       <div class="zoom"><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="fit" aria-label="Fit map">⤢</button></div>
@@ -61,7 +63,7 @@
 
 <div class="modal" id="start" hidden>
   <div class="modal__card">
-    <p class="eyebrow">Prototype B · First discovery</p>
+    <p class="eyebrow">Prototype C · Paths of development</p>
     <h1>Age of Sovereigns</h1>
     <p class="lede">The old world fell. A new age awaits. Choose a people, survey the land around you, claim the frontier and build a realm that can feed, house and equip itself.</p>
     <div class="realms" id="realm-pick"></div>
@@ -80,6 +82,8 @@
         <li><b>Settle</b>: once a frontier province reaches 61 control, send 1,000 settlers from a nearby settlement to found a village.</li>
         <li><b>Develop</b>: buildings need free slots and idle workers. Watch the top bar: each good shows its stock and last month's change.</li>
         <li><b>Explore ruins</b>: your three adventurers can enter any surveyed ancient site (◈). Inside, you choose how to get past each obstacle; the odds are shown before you commit. What you find there can change what your realm can build.</li>
+        <li><b>Choose a path</b>: stay conventional, industrialise with coal, or, once your surveyors find real evidence of magic, tend druidic groves or delve into death lore. Each path changes the land (see the Environment map) and has real costs.</li>
+        <li><b>Talents</b>: adventurers spend talent points in the Expeditions tab. Magic talents stay dormant until your realm knows a discipline.</li>
         <li>Your AI rivals follow exactly the same rules. The Economy tab explains every number.</li>
       </ul>
     </details>

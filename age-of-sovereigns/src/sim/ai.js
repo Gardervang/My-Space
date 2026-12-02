@@ -6,13 +6,16 @@ import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER } from './data
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
-  workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath,
+  workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
 } from './sim.js';
 import { TIERS } from './data.js';
 import { rand } from './rng.js';
 import {
   nodeView, choose, whyNotExpedition, knownSites, discoveryAvailable, PROFESSIONS, hireCost,
 } from './sites.js';
+import { aiPickTalent } from './talents.js';
+import { whyNotLaw, permits } from './paths.js';
+import { stageOf, envOf, methodEnvOk } from './env.js';
 
 export function advance(state) {
   tick(state);
@@ -68,7 +71,9 @@ export function planCiv(state, civ) {
   for (const f of FIELDS) {
     const r = civ.research[f];
     if (r.active || !r.offers.length) continue;
-    const choice = [...r.offers].sort((a, b) => RESEARCH_PRIORITY.indexOf(a) - RESEARCH_PRIORITY.indexOf(b))[0];
+    const prio = researchPriority(civ);
+    const rank = (id) => { const i = prio.indexOf(id); return i < 0 ? 99 : i; };
+    const choice = [...r.offers].sort((a, b) => rank(a) - rank(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
   // methods unlocked by research
@@ -79,7 +84,9 @@ export function planCiv(state, civ) {
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'traditional' }, `Revert a farm in ${p.name}: equipment is short.`);
     if (b.type === 'smithy' && b.method === 'traditional' && has(civ, 'refined_metallurgy'))
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'refined' }, `Adopt refined forging in ${p.name}.`);
+    pathMethods(state, civ, p, b);
   }
+  pathPolicies(state, civ);
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);
@@ -108,7 +115,8 @@ export function planCiv(state, civ) {
   }
 
   // --- materials the realm cannot produce: import while solvent
-  for (const g of ['timber', 'stone', 'iron']) {
+  const usesCoal = settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory' || (b.type === 'mine' && b.method === 'coke')));
+  for (const g of usesCoal ? ['timber', 'stone', 'iron', 'coal'] : ['timber', 'stone', 'iron']) {
     if (civ.stock[g] < 60 && netFlow(civ, g) <= 0 && civ.stock.gold > 300) {
       const qty = Math.min(marketRoom(civ, g), 40);
       if (qty > 0 && !whyNotTrade(state, civ, g, qty)) act(state, civ, { type: 'trade', good: g, qty }, `Import ${qty} ${g}: stock is low and not growing.`);
@@ -117,11 +125,13 @@ export function planCiv(state, civ) {
 
   // --- construction: fill free slots where there are idle workers
   const need = buildNeeds(state, civ, lm);
+  makeRoomForPath(state, civ, need);
   for (const p of settledProvinces(state, civ)) {
     const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
-    if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 250) continue;
+    if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
     const options = Object.keys(BUILDINGS)
-      .map(t => ({ t, score: need[t] + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
+      .filter(t => idle >= 250 || BUILDINGS[t].path)
+      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spare(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
     if (options.length) {
@@ -153,7 +163,7 @@ export function planCiv(state, civ) {
     if (!p.threat || civ.knowledge[p.id] < 2) continue;
     const send = Math.min(civ.troops - 200, Math.round(p.threat.strength * 3.2 / 50) * 50);
     if (send < 100) continue;
-    if (threatOdds(civ, send, p.threat.strength) >= 0.7 && !whyNotClear(state, civ, p, send))
+    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= 0.7 && !whyNotClear(state, civ, p, send))
       act(state, civ, { type: 'clear', prov: p.id, troops: send }, `Send ${send} troops against the threat in ${p.name}.`);
   }
 
@@ -187,6 +197,12 @@ function buildNeeds(state, civ, lm) {
   if (n('equipment') < 3 || civ.stock.equipment < 60) need.smithy = 1.2;
   if ((lm.cgFulfil ?? 1) < 1 || n('civgoods') < 4) need.workshop = 2;
   need.temple = 0.9; need.library = 0.6;
+  need.colliery = 0; need.factory = 0; need.grove = 0; need.ossuary = 0;
+  if (civ.path === 'industrial') {
+    need.colliery = civ.stock.coal < 150 || n('coal') < 15 ? 2.4 : 0.5;
+    need.factory = 2.6;
+  } else if (civ.path === 'verdant') need.grove = 2.6;
+  else if (civ.path === 'deathly') need.ossuary = 2.6;
   return need;
 }
 
@@ -196,6 +212,7 @@ function provinceValue(state, civ, p) {
   v += slotCap(state, civ, p, 'mine') * 1.2;
   v += Math.min(2, slotCap(state, civ, p, 'quarry')) * 0.4 + Math.min(2, slotCap(state, civ, p, 'forest')) * 0.4;
   if (p.river) v += 0.5;
+  if (civ.path === 'industrial' && has(civ, 'coal_prospecting') && civ.knowledge[p.id] === 2) v += (p.deposits.coal || 0) * 1.5;
   return v;
 }
 
@@ -217,6 +234,10 @@ function nearestUnsurveyed(state, civ, from) {
 function planAdventurers(state, civ) {
   const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
   for (const c of roster) {
+    for (let guard = 0; guard < 20 && c.talentPoints > 0; guard++) {
+      const id = aiPickTalent(state, c);
+      if (!id || !applyCommand(state, { civ: civ.id, type: 'talent', char: c.id, node: id }).ok) break;
+    }
     while (c.attrPoints > 0) {
       const a = PROFESSIONS[c.profession].attrs.find(x => c.attrs[x] < 20);
       if (!a) break;
@@ -241,4 +262,79 @@ function planAdventurers(state, civ) {
   const sites = knownSites(state, civ).filter(p => !whyNotExpedition(state, civ, p.id, members, 'balanced'))
     .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
   if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, members, policy: 'balanced' }, `Send an expedition to the ruin at ${sites[0].name}.`);
+}
+
+// ------------------------------------------------------------------ development paths (Prototype C)
+// Personalities lean toward a path; every action still passes the same validators.
+const PATH_TECHS = {
+  conventional: [],
+  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories'],
+  verdant: ['grove_rites', 'systematic_inquiry'],
+  deathly: ['death_lore', 'reanimation', 'systematic_inquiry'],
+};
+const AVOID = {
+  conventional: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories'],
+  industrial: ['grove_rites', 'death_lore', 'reanimation'],
+  verdant: ['death_lore', 'reanimation', 'blast_furnace', 'manufactories'],
+  deathly: ['grove_rites', 'manufactories'],
+};
+function researchPriority(civ) {
+  const path = civ.path || 'conventional';
+  const avoid = AVOID[path] || [];
+  return [...(PATH_TECHS[path] || []), ...RESEARCH_PRIORITY.filter(t => !(PATH_TECHS[path] || []).includes(t)), ...avoid]
+    .filter((t, i, a) => a.indexOf(t) === i && (!avoid.includes(t) || a.lastIndexOf(t) === i));
+}
+
+function pathMethods(state, civ, p, b) {
+  const path = civ.path;
+  const m = (id) => BUILDINGS[b.type].methods[id];
+  const set = (method, why) => act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method }, why);
+  if (path === 'industrial' && b.type === 'mine' && b.method !== 'coke' && has(civ, 'blast_furnace') && civ.stock.coal > 80 && netFlow(civ, 'coal') > 5)
+    set('coke', `Fire the mine in ${p.name} with coke: more iron, no timber.`);
+  if (b.type === 'mine' && b.method === 'coke' && civ.stock.coal < 20) set('traditional', `Return the mine in ${p.name} to charcoal: coal is short.`);
+  if (b.type === 'factory' && b.method === 'traditional' && civ.stock.equipment < 40 && civ.stock.civgoods > 200) set('arms', `Turn the manufactory in ${p.name} to arms.`);
+  if (b.type === 'factory' && b.method === 'arms' && civ.stock.equipment > 200) set('traditional', `Turn the manufactory in ${p.name} back to goods.`);
+  if (path === 'verdant' && b.type === 'farm' && b.method !== 'arcane' && has(civ, 'grove_rites') && methodEnvOk(p, m('arcane')) && civ.stock.civgoods > 30)
+    set('arcane', `Adopt arcane cultivation on the Verdant fields of ${p.name}.`);
+  if (path === 'verdant' && b.type === 'forest' && b.method !== 'living' && has(civ, 'grove_rites') && methodEnvOk(p, m('living')))
+    set('living', `Harvest living timber in ${p.name}.`);
+}
+
+function pathPolicies(state, civ) {
+  // the reanimation law: a deathly realm adopts it once it can afford the political cost
+  if (civ.path === 'deathly' && !permits(civ) && !whyNotLaw(state, civ, 'permitted') && civ.authority >= 90 && civ.legitimacy >= 50)
+    act(state, civ, { type: 'law', value: 'permitted' }, 'Permit the raising of the dead: labour without bread.');
+  if (permits(civ) && civ.legitimacy < 25 && !whyNotLaw(state, civ, 'forbidden'))
+    act(state, civ, { type: 'law', value: 'forbidden' }, 'Forbid reanimation: the realm\'s legitimacy is collapsing.');
+  // restoration: fund a project against influences that harm this realm's way of life
+  const harmful = { conventional: ['industrial', 'deathly', 'verdant'], industrial: ['verdant', 'deathly'], verdant: ['industrial', 'deathly'], deathly: ['industrial', 'verdant'] }[civ.path || 'conventional'];
+  if (civ.stock.gold < 300) return;
+  for (const p of settledProvinces(state, civ)) {
+    if (p.restore) continue;
+    const k = harmful.find(k => stageOf(p, k) >= 1 && !(k === 'verdant' && stageOf(p, k) < 2));
+    if (k && act(state, civ, { type: 'restore', prov: p.id, kind: k }, `Fund restoration against ${k} land in ${p.name}.`)) break;
+  }
+  for (const p of settledProvinces(state, civ)) if (p.restore && !envOf(p, p.restore.kind)) act(state, civ, { type: 'cancelRestore', prov: p.id }, `Restoration in ${p.name} is complete.`);
+}
+
+// A path institution that cannot find a free slot may replace a duplicate
+// smithy or workshop in a full settlement with idle workers.
+function makeRoomForPath(state, civ, need) {
+  const want = ['factory', 'grove', 'ossuary'].filter(t => need[t] > 2 && has(civ, BUILDINGS[t].needs));
+  if (!want.length) return;
+  const provs = settledProvinces(state, civ);
+  for (const t of want) {
+    if (provs.some(p => countType(p, t) > 0)) continue;
+    if (provs.some(p => !whyNotBuild(state, civ, p, t))) continue;
+    for (const p of provs) {
+      if (slotsUsed(p) < TIERS[p.settlement.tier].slots || (BUILDINGS[t].needTier || 0) > p.settlement.tier) continue;
+      if (workers(p) - jobs(p) < BUILDINGS[t].jobs / 2) continue;
+      const bs = p.settlement.buildings;
+      const dup = ['smithy', 'workshop'].find(x => bs.filter(b => b.type === x).length > 1) ||
+        ['forest', 'quarry'].find(x => bs.some(b => b.type === x) && civ.stock[x === 'forest' ? 'timber' : 'stone'] > 200);
+      if (!dup) continue;
+      const b = bs.filter(x => x.type === dup).pop();
+      if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Clear a ${BUILDINGS[dup].label.toLowerCase()} in ${p.name} to make room for a ${BUILDINGS[t].label.toLowerCase()}.`)) return;
+    }
+  }
 }

@@ -11,7 +11,7 @@ import {
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
   marketPrice, marketRoom, traditionCost, has, hasNode, roundStrength, moveDays, findPath, surveyDays,
-  storageCaps, lastFulfil, isConnected,
+  storageCaps, lastFulfil, isConnected, buildCost, threatStrength,
 } from '../sim/sim.js';
 import { CIV_DEFS } from '../sim/worldgen.js';
 import {
@@ -20,6 +20,10 @@ import {
   checkModifier, passChance, approachDc, whyNotApproach,
 } from '../sim/sites.js';
 import { advance } from '../sim/ai.js';
+import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
+import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
+import { BRANCHES, TALENTS, TALENT, whyNotTalent, branchAccess } from '../sim/talents.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } from '../sim/data.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 
@@ -53,7 +57,9 @@ function costLine(cost) {
   return Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : k}`).join(' · ');
 }
 const me = () => state.civs[state.playerCiv];
-const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods' };
+const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal' };
+// Progressive resource discovery: a dormant good appears once the realm has a use for it.
+const goodVisible = (m, g) => !DORMANT_GOODS[g] || has(m, DORMANT_GOODS[g]) || m.stock[g] > 0;
 
 // ------------------------------------------------------------------ boot
 function boot() {
@@ -193,7 +199,7 @@ function renderHud() {
   hudDirty = false;
   const m = me();
   const caps = storageCaps(state, m);
-  const items = GOODS.map(g => {
+  const items = GOODS.filter(g => goodVisible(m, g)).map(g => {
     const net = m.lastLedger ? netFlow(m, g) : 0;
     const warn = g === 'food' ? m.stock.food < (m.lastMonth?.foodNeed || 25000) * 2 : net < 0 && m.stock[g] < -net * 3;
     return `<div class="res${warn ? ' warn' : ''}" data-tipres="${g}"><span class="res__k">${SHORT[g]}</span><span class="res__v">${fmt(m.stock[g])}</span><span class="res__d">${signed(net)}</span></div>`;
@@ -268,9 +274,11 @@ function provincePanel() {
     if (p.deposits.iron) facts.push(`Iron deposit: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}`);
     if (m.deepSurveyed[p.id] && p.deposits.deepIron) facts.push(`Deep iron seam: +${p.deposits.deepIron} mine${p.deposits.deepIron > 1 ? 's' : ''}`);
     if (p.deposits.stone) facts.push('Good building stone (+2 quarries)');
-    if (p.ruin) facts.push(has(m, 'systematic_inquiry') ? '◈ Documented anomaly: Sundered ruins. Expeditions arrive in Prototype B.' : 'Old stones the locals avoid. Systematic inquiry could tell you more.');
+    if (p.deposits.coal && has(m, 'coal_prospecting')) facts.push(`Coal seam: room for ${p.deposits.coal} colliery${p.deposits.coal > 1 ? ' pits' : ''}`);
+    if (p.envActor) facts.push(p.envActor === 'grove' ? 'An ancient grove: the trees here seem to listen (a natural Verdant source)' : 'A barrow field: the dead here do not lie quiet (a natural Deathly source)');
     const caps = [['farm', 'Farms'], ['forest', 'Forest camps'], ['quarry', 'Quarries'], ['mine', 'Mines']].map(([t, n]) => `${n} ${slotCap(state, m, p, t)}`).join(' · ');
     h += `<h3>Survey</h3><p class="small">District room: ${caps}</p>${facts.map(f => `<p class="small">• ${esc(f)}</p>`).join('') || '<p class="small muted">No notable deposits.</p>'}`;
+    h += landBlock(p);
     if (p.threat) h += threatBlock(p);
     if (p.site) h += siteBlock(p);
   } else {
@@ -298,7 +306,7 @@ function threatBlock(p) {
   const why = whyNotClear(state, m, p, suggest);
   h += `<div class="row"><input type="number" id="clear-n" min="100" step="50" value="${suggest}" aria-label="Troops to send">
     <button class="btn" ${act('clear', { prov: p.id })} ${why && why !== 'Send at least 100 troops' && !why.startsWith('Only') ? 'disabled' : ''}>Send troops</button>
-    <span class="small muted">Officers' estimate: ${Math.round(threatOdds(m, suggest, p.threat.strength) * 100)}% with ${suggest}</span></div>`;
+    <span class="small muted">Officers' estimate: ${Math.round(threatOdds(m, suggest, threatStrength(state, m, p)) * 100)}% with ${suggest}</span></div>`;
   if (why) h += `<div class="why">${esc(why)}</div>`;
   return h;
 }
@@ -311,7 +319,8 @@ function settlementBlock(p) {
   const st = staffing(p);
   let h = `<h3>${tier.name}</h3><dl class="kv">
     <dt>Residents</dt><dd>${p.pop.civilians.toLocaleString('en')} ${ANCESTRIES[p.pop.ancestry].label.toLowerCase()}s</dd>
-    <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain]})</dd>
+    <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p)}${envHabDelta(p) ? `, ${envHabDelta(p)} from the land` : ''})</dd>
+    ${p.pop.undead ? `<dt>Reanimated</dt><dd>${p.pop.undead.toLocaleString('en')} labourers (not citizens)</dd>` : ''}
     <dt>Workers / jobs</dt><dd>${w.toLocaleString('en')} / ${j.toLocaleString('en')}${w > j ? ` · ${(w - j).toLocaleString('en')} idle` : ''}</dd>
     <dt>Happiness</dt><dd>${Math.round(p.happiness)}</dd>
     <dt>Stability</dt><dd>${Math.round(p.stability)} · output ×${productivity(p).toFixed(2)}</dd>
@@ -323,14 +332,16 @@ function settlementBlock(p) {
   for (const b of s.buildings) {
     const def = BUILDINGS[b.type];
     // methods from discovered (ruin) techs stay hidden until the realm has found them
-    const methods = Object.entries(def.methods).filter(([, mm]) => !mm.needs || !TECHS[mm.needs].discovered || has(m, mm.needs) || (m.discoveries || []).some(d => d.tech === mm.needs) || m.research[TECHS[mm.needs].field]?.active === mm.needs);
+    const methods = Object.entries(def.methods).filter(([, mm]) => !mm.needs || !(TECHS[mm.needs].discovered || TECHS[mm.needs].evidence) || has(m, mm.needs) || (m.discoveries || []).some(d => d.tech === mm.needs) || m.research[TECHS[mm.needs].field]?.active === mm.needs);
+    const envOff = !methodEnvOk(p, def.methods[b.method] || def.methods.traditional);
     const f = lastFulfil.get(b.id);
     const staff = st.get(b.id) ?? 0;
     const m0 = def.methods[b.method];
     const io = [Object.entries(m0.in).map(([k, v]) => `−${v} ${k === 'civgoods' ? 'goods' : k}`).join(' '), Object.entries(m0.out).map(([k, v]) => `+${v} ${k === 'civgoods' ? 'goods' : k}`).join(' ')].filter(Boolean).join(' → ');
     h += `<div class="bitem"><span class="ico">${def.icon}</span><div><div class="nm">${def.label}</div>
       <div class="sub">staffed ${Math.round(staff * 100)}%${f !== undefined && f < 0.999 ? ` · inputs ${Math.round(f * 100)}%` : ''} · ${io}</div>
-      ${methods.length > 1 ? `<select ${act('method', { prov: p.id, id: b.id })} aria-label="Production method">${methods.map(([id, mm]) => `<option value="${id}" ${id === b.method ? 'selected' : ''} ${mm.needs && !has(m, mm.needs) ? 'disabled' : ''}>${mm.label}${mm.needs && !has(m, mm.needs) ? ' (needs ' + TECHS[mm.needs].label + ')' : ''}</option>`).join('')}</select>` : ''}
+      ${envOff ? `<div class="sub" style="color:var(--bad)">The land no longer supports this method; it runs as ${def.methods.traditional.label.toLowerCase()}.</div>` : ''}
+      ${methods.length > 1 ? `<select ${act('method', { prov: p.id, id: b.id })} aria-label="Production method">${methods.map(([id, mm]) => { const lock = mm.needs && !has(m, mm.needs) ? TECHS[mm.needs].label : !methodEnvOk(p, mm) ? methodEnvText(mm) + ' land' : ''; return `<option value="${id}" ${id === b.method ? 'selected' : ''} ${lock ? 'disabled' : ''}>${mm.label}${lock ? ' (needs ' + lock + ')' : ''}</option>`; }).join('')}</select>` : ''}
       </div><button class="x" title="Demolish" ${act('demolish', { prov: p.id, id: b.id })}>×</button></div>`;
   }
   for (const c of s.construction) {
@@ -345,9 +356,10 @@ function settlementBlock(p) {
     const def = BUILDINGS[t];
     const why = whyNotBuild(state, m, p, t);
     const cap = slotCap(state, m, p, t);
-    if (cap === 0 && countType(p, t) === 0 && (t === 'mine' || t === 'forest' || t === 'quarry' || t === 'farm')) continue;
+    if (cap === 0 && countType(p, t) === 0 && (t === 'mine' || t === 'forest' || t === 'quarry' || t === 'farm' || t === 'colliery')) continue;
+    if (def.needs && !has(m, def.needs)) continue; // dormant until the realm knows how
     h += `<button class="opt" ${act('build', { prov: p.id, building: t })} ${why ? 'disabled' : ''} data-tip="${esc(`<b>${def.label}</b><p class='small'>${def.desc}</p><p class='small'>${def.jobs} jobs · upkeep ${def.upkeep} gold/mo · ${Math.round(def.days / 30)} months to build</p>`)}">
-      <b>${def.icon} ${def.label}</b><span>${costLine(def.cost)}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`;
+      <b>${def.icon} ${def.label}</b><span>${costLine(buildCost(p, t))}${def.unityCost ? ` · ${def.unityCost} Unity` : ''}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`;
   }
   h += '</div>';
   const next = TIERS[s.tier + 1];
@@ -441,6 +453,7 @@ function realmPanel() {
     h += `<div class="row"><span class="chip owner" style="background:${c.color}">${esc(c.short)}</span><span class="small">${known ? `${ownedProvinces(state, c).filter(p => m.knowledge[p.id] > 0).length} known provinces · ${ANCESTRIES[c.ancestry].label}` : 'Not yet met'}</span></div>`;
   }
 
+  h += pathBlock(m);
   const relics = state.items.filter(i => i.holder === m.id);
   if (relics.length) h += `<h3>Treasury of relics</h3>${relics.map(i => `<p class="small"><b>${esc(i.name)}</b> — from ${esc(state.provinces[i.origin].name)}. ${esc(i.desc)}</p>`).join('')}`;
   h += `<h3>Game</h3><div class="row"><button class="btn" ${act('save')}>Save</button><button class="btn" ${act('export')}>Export file</button><button class="btn" ${act('import')}>Import file</button><button class="btn" ${act('newgame')}>New game</button></div>
@@ -499,7 +512,7 @@ function knowledgePanel() {
         return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok ? '' : 'disabled'}><b>${TECHS[d.tech].label}<span class="badge">Discovered</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}</span></button>`;
       }).join('') + r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work</span></button>`).join('');
     } else if (r.offers.length) {
-      h += r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work · ~${Math.ceil(TECHS[id].cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[id].effect)}</span></button>`).join('');
+      h += r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}${TECHS[id].path ? `<span class="badge">${TECHS[id].path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${TECHS[id].cost} work · ~${Math.ceil(TECHS[id].cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[id].effect)}</span></button>`).join('');
     } else h += '<p class="small muted">This field has nothing more to offer from ordinary study. Further knowledge will come from discoveries, contact and investigation (Prototype B).</p>';
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
     if (known.length) h += `<p class="small muted">Known: ${known.map(id => TECHS[id].label).join(', ')}</p>`;
@@ -527,6 +540,81 @@ function chroniclePanel() {
   return `<h2>Chronicle</h2><ul class="chron">${entries.map(e => `<li class="${e.civ === m.id ? '' : 'pub'}"><span class="d">${formatDate(e.day)}</span>${esc(e.text)}</li>`).join('')}</ul>`;
 }
 
+
+
+// ------------------------------------------------------------------ land and paths (Prototype C)
+function landBlock(p) {
+  const m = me();
+  const f = envForecast(state, p);
+  const kinds = INFLUENCE_ORDER.filter(k => envOf(p, k) > 0 || f[k]);
+  if (!kinds.length) return '<h3>Land</h3><p class="small muted">Ordinary land: no lasting influence.</p>';
+  const hyb = hybridName(p);
+  let h = `<h3>Land</h3>${hyb ? `<p class="small"><b>${esc(hyb)}</b>: two strong influences meet here.</p>` : ''}`;
+  const srcs = envSources(state, p);
+  for (const k of kinds) {
+    const I = envOf(p, k), e = f[k];
+    const st = stageOf(p, k);
+    const parts = e ? [
+      e.pressure ? `sources +${e.pressure}` : '', e.opp ? `opposed −${e.opp}` : '', e.spill ? `spread from neighbours +${e.spill}` : '',
+      ...e.res.map(([n, v]) => `${n.toLowerCase()} −${v}`), e.decay ? `fading −${e.decay}` : '',
+    ].filter(Boolean).join(', ') : '';
+    h += `<div class="field"><div class="field__h"><span><span class="swatch" style="background:${INFLUENCES[k].color}"></span>${INFLUENCES[k].label} · ${STAGES[st].name}</span><span class="num">${Math.round(I)}${e && Math.round(e.next) !== Math.round(I) ? ` → ${Math.round(e.next)} next year` : ''}</span></div>
+      ${bar(I / 100)}<p class="small muted">${parts ? 'Next year: ' + esc(parts) + (e.raw !== e.delta ? ` (limited to ${e.delta > 0 ? '+' : ''}${e.delta})` : '') : ''}</p>
+      ${srcs.filter(s => s.kind === k).map(s => `<p class="small">• Source: ${esc(s.label)} (+${s.pressure}/yr)</p>`).join('')}
+      <p class="small">${esc(envEffectText(k, st))}</p></div>`;
+  }
+  if (p.owner === m.id) {
+    if (p.restore) h += `<p class="note">Restoration against ${INFLUENCES[p.restore.kind].label} land: −${ENV.restorePressure} a year for ${ENV.restoreCost.gold} gold and ${ENV.restoreCost.civgoods} goods a month${p.restore.paid ? '' : ' (unpaid last month)'}.</p><div class="row"><button class="btn" ${act('cancelRestore', { prov: p.id })}>Stop the project</button></div>`;
+    else h += `<div class="row">${kinds.filter(k => envOf(p, k) > 0).map(k => `<button class="btn" ${act('restore', { prov: p.id, kind: k })}>Restore against ${INFLUENCES[k].label}</button>`).join('')}</div><p class="small muted">Restoration: −${ENV.restorePressure} a year for ${ENV.restoreCost.gold} gold and ${ENV.restoreCost.civgoods} goods a month.</p>`;
+    if (p.pop?.undead) {
+      const why = whyNotLayToRest(state, m, p);
+      h += `<div class="row"><button class="btn" ${act('layToRest', { prov: p.id })} ${why ? 'disabled' : ''}>Lay ${p.pop.undead.toLocaleString('en')} reanimated to rest</button><span class="small muted">+2 legitimacy; their labour is lost.</span></div>`;
+    }
+  }
+  return h;
+}
+
+function envEffectText(k, st) {
+  if (st === 0) return 'Trace: signs only, no effect yet.';
+  if (k === 'industrial') return `Pollution: −${3 * st} happiness, −${5 * st} habitability, farms −${5 * st}%${st >= 2 ? '; collieries and manufactories +10%' : ''}.`;
+  if (k === 'deathly') return `Death-taint: −${4 * st} happiness, −${5 * st} habitability, farms −${10 * st}%, births −${20 * st}%. The raised dead are sustained here.`;
+  return `Living land: arcane cultivation possible (20+)${st >= 2 ? ', living timber (40+), forest camps +25%, construction +' + (st >= 3 ? 50 : 25) + '%' : ''}${st >= 3 ? `, ordinary farms −${10 * (st - 2)}%` : ''}${st <= 2 ? ', +2 happiness' : ''}.`;
+}
+
+function pathBlock(m) {
+  const pp = pathProfile(state, m);
+  let h = `<h3>Development</h3><p class="small"><b>${esc(pp.identity)}</b> · institutions: ${pp.counts.conventional} conventional, ${pp.counts.industrial} industrial, ${pp.counts.magical} magical</p>
+    <p class="small muted">Identity follows what your realm actually runs. Industry pollutes; magic changes the land and, sometimes, the people.</p>`;
+  const magic = Object.keys(m.magic || {});
+  h += `<p class="small">Magic: ${magic.length ? 'evidence of ' + magic.map(k => INFLUENCES[k].label.toLowerCase()).join(' and ') + ' power has been found' : 'dormant. No one in your service has seen anything folklore cannot explain.'}</p>`;
+  // the transformation state machine
+  const stg = transformStage(state, m);
+  if (stg >= 1) {
+    const undead = totalUndead(state, m);
+    h += `<h3>Law · Reanimation</h3><ol class="stages">${TRANSFORM_STAGES.map((s, i) => `<li class="${i < stg ? 'done' : i === stg ? 'now' : ''}"><b>${s.label}</b>${i === stg + 1 || (i === stg && i < 6) ? ` <span class="muted">${esc(i === stg ? '' : s.need)}</span>` : ''}</li>`).join('')}</ol>
+      <dl class="kv"><dt>Reanimated labourers</dt><dd>${undead.toLocaleString('en')}</dd><dt>Raised / crumbled / laid to rest</dt><dd>${(m.stats.raised || 0).toLocaleString('en')} / ${(m.stats.crumbled || 0).toLocaleString('en')} / ${(m.stats.laid || 0).toLocaleString('en')}</dd></dl>
+      <p class="small muted">The raised work but eat nothing, pay no tax and have no voice. While the law permits raising, every province is ${-REANIMATION.happinessAll} less happy, and those where the dead outnumber a tenth of the living ${-REANIMATION.happinessHost} more. Away from deathly land or an ossuary they crumble quickly.</p>`;
+    const want = permits(m) ? 'forbidden' : 'permitted';
+    const why = whyNotLaw(state, m, want);
+    h += `<div class="row"><button class="btn ${permits(m) ? '' : 'solid'}" ${act('law', { value: want })} ${why ? 'disabled' : ''}>${permits(m) ? `Forbid raising (${REANIMATION.repealAuthority} Authority)` : `Permit raising the dead (${REANIMATION.permitAuthority} Authority, legitimacy ${REANIMATION.permitLegitimacy})`}</button></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
+  }
+  return h;
+}
+
+function talentBlock(c) {
+  const learned = new Set(c.talents || []);
+  let h = `<details class="talents"${c.talentPoints ? ' open' : ''}><summary>Talents · ${learned.size} learned${c.talentPoints ? ` · <b>${c.talentPoints} to spend</b>` : ''}</summary>`;
+  for (const [bid, b] of Object.entries(BRANCHES)) {
+    const acc = branchAccess(state, c, bid);
+    const nodes = TALENTS.filter(t => t.branch === bid);
+    if (acc && b.magic && !nodes.some(t => learned.has(t.id))) { h += `<div class="tb off"><span class="tb__n">${b.tree} · ${b.label}</span><span class="small muted">${esc(acc)}</span></div>`; continue; }
+    h += `<div class="tb${acc ? ' off' : ''}"${acc ? ` title="${esc(acc)}"` : ''}><span class="tb__n">${b.tree} · ${b.label}</span><span class="nodes">${nodes.map(t => {
+      const own = learned.has(t.id); const why = own ? null : whyNotTalent(state, c, t.id);
+      return `<button class="node ${own ? 'on' : why ? '' : 'can'}" ${own || why ? 'aria-disabled="true"' : act('talent', { char: c.id, node: t.id })} data-tip="${esc(`<b>${t.letter} · ${t.label}</b><p class='small'>${t.effect}</p>${!own && why ? `<p class='small muted'>${why}</p>` : ''}`)}">${t.letter}</button>`;
+    }).join('')}</span></div>`;
+  }
+  return h + '</details>';
+}
 
 // ------------------------------------------------------------------ expeditions (Prototype B)
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
@@ -557,8 +645,9 @@ function heroCard(c, opts = {}) {
     ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
     <div class="small">${esc(profs)}</div>
-    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${c.status === 'away' ? 'on expedition' : c.status} · ${healthLabel(c)} · ` : ''}${c.civ !== null ? `${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}${c.talentPoints && c.civ !== null ? ` · ${c.talentPoints} talent points banked` : ''}</div>
+    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${c.status === 'away' ? 'on expedition' : c.status} · ${healthLabel(c)} · ` : ''}${c.civ !== null ? `${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
+    ${opts.train ? talentBlock(c) : ''}
     ${opts.extra || ''}</div>`;
 }
 
@@ -662,6 +751,9 @@ function bindGlobal() {
   document.querySelector('.modes').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !map) return;
     map.mode = b.dataset.mode; map.dirtyBase = true;
+    const lg = $('#legend');
+    lg.hidden = map.mode !== 'environment';
+    lg.innerHTML = INFLUENCE_ORDER.map(k => `<span><span class="swatch" style="background:${INFLUENCES[k].color}"></span>${INFLUENCES[k].label}</span>`).join('') + '<span class="muted">· surveyed land only</span>';
     document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('on', x === b));
   });
   document.querySelector('.zoom').addEventListener('click', (e) => {
