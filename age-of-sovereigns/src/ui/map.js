@@ -201,7 +201,11 @@ export class MapView {
       let mx = x - labelSize * 1.4;
       const my = y + labelSize * 1.6;
       if (k === 2 && p.threat) { this.badge(ctx, mx, my, '⚔', '#7E2B22', labelSize); mx += labelSize * 1.4; }
-      if (k === 2 && p.ruin) { this.badge(ctx, mx, my, '◈', '#4f5f7a', labelSize); mx += labelSize * 1.4; }
+      if (k === 2 && p.ruin) {
+        const ss = p.site;
+        const col = !ss ? '#4f5f7a' : ss.sanctum === 'sealed' ? '#3a3a3a' : ss.flooded ? '#2f5f78' : ss.sanctum === 'taken' ? '#6b5a3a' : '#4f5f7a';
+        this.badge(ctx, mx, my, ss && ss.sanctum === 'sealed' ? '▣' : '◈', col, labelSize); mx += labelSize * 1.4;
+      }
       if (k === 2 && p.deposits.iron && !p.settlement) { this.badge(ctx, mx, my, 'Fe', '#5a554b', labelSize); mx += labelSize * 1.4; }
       const ch = st.civs.flatMap(c => c.charters.map(x => ({ c, x }))).filter(o => o.x.prov === p.id);
       for (const o of ch) {
@@ -233,6 +237,22 @@ export class MapView {
         ctx.setLineDash([]);
       }
       this.drawShield(ctx, x, y, labelSize * 0.95, st.civs[ex.civ].color, ex.task?.surveying ? '?' : '✦');
+    }
+    // expedition parties: own always, others when the site is known
+    for (const e of st.expeditions || []) {
+      if (e.phase === 'done') continue;
+      if (e.civ !== me.id && me.knowledge[e.site] !== 2) continue;
+      const home = st.provinces[st.civs[e.civ].capital], site = st.provinces[e.site];
+      let t = 1;
+      if (e.phase === 'out') t = 1 - e.daysLeft / Math.max(1, e.travelDays);
+      else if (e.phase === 'home') t = e.daysLeft / Math.max(1, e.travelDays);
+      const x = X(home.lx) + (X(site.lx) - X(home.lx)) * t + (e.phase === 'site' ? -labelSize * 1.6 : 0);
+      const y = Y(home.ly) + (Y(site.ly) - Y(home.ly)) * t - labelSize * 0.9;
+      if (e.civ === me.id && e.phase !== 'site') {
+        ctx.setLineDash([2, 5]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(214,178,94,.55)';
+        ctx.beginPath(); ctx.moveTo(X(home.lx), Y(home.ly)); ctx.lineTo(X(site.lx), Y(site.ly)); ctx.stroke(); ctx.setLineDash([]);
+      }
+      this.drawShield(ctx, x, y, labelSize * 0.95, st.civs[e.civ].color, e.civ === me.id && e.decision ? '!' : '☖');
     }
     // troops marching against threats
     for (const op of st.operations) {

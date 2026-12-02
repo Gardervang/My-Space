@@ -9,13 +9,40 @@ import {
   workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath,
 } from './sim.js';
 import { TIERS } from './data.js';
+import { rand } from './rng.js';
+import {
+  nodeView, choose, whyNotExpedition, knownSites, discoveryAvailable, PROFESSIONS, hireCost,
+} from './sites.js';
 
 export function advance(state) {
   tick(state);
+  for (const exp of state.expeditions) {
+    if (exp.decision && exp.phase === 'site' && state.civs[exp.civ].ai) autoDecide(state, exp);
+  }
   if (state._aiQueue) {
     const q = state._aiQueue; delete state._aiQueue;
     for (const id of q) planCiv(state, state.civs[id]);
   }
+}
+
+// Expedition leader's judgement for AI realms (and delegated player parties):
+// take the best known odds, avoid deadly options unless clearly better, withdraw when odds are poor.
+export function autoDecide(state, exp) {
+  const civ = state.civs[exp.civ];
+  const view = nodeView(state, exp);
+  if (view.choices) {
+    const site = state.provinces[exp.site].site;
+    if (site.sanctum !== 'intact') { choose(state, exp, 'document'); return; }
+    const r = rand(state, 'ai:sanctum:' + civ.id);
+    choose(state, exp, r < 0.6 ? 'recover' : r < 0.9 ? 'document' : 'seal');
+    return;
+  }
+  const scored = view.options.filter(o => !o.why).map(o => ({
+    o, s: o.chance - (o.ap.lethal ? 0.25 : 0) - (o.ap.id === 'advance' ? 0.35 : 0) - (o.ap.fail === 'injury' ? 0.05 : 0),
+  })).sort((a, b) => b.s - a.s);
+  if (!scored.length || scored[0].s < 0.25) { choose(state, exp, 'withdraw'); return; }
+  const best = scored[0].o;
+  choose(state, exp, best.ap.id, best.actor ? best.actor.id : null);
 }
 
 export function advanceDays(state, n) { for (let i = 0; i < n; i++) advance(state); }
@@ -53,6 +80,9 @@ export function planCiv(state, civ) {
     if (b.type === 'smithy' && b.method === 'traditional' && has(civ, 'refined_metallurgy'))
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'refined' }, `Adopt refined forging in ${p.name}.`);
   }
+
+  // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
+  planAdventurers(state, civ);
 
   // --- traditions
   for (const [fam, node] of TRADITION_ORDER) {
@@ -182,4 +212,33 @@ function nearestUnsurveyed(state, civ, from) {
     }
   }
   return null;
+}
+
+function planAdventurers(state, civ) {
+  const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
+  for (const c of roster) {
+    while (c.attrPoints > 0) {
+      const a = PROFESSIONS[c.profession].attrs.find(x => c.attrs[x] < 20);
+      if (!a) break;
+      applyCommand(state, { civ: civ.id, type: 'train', char: c.id, attr: a });
+    }
+  }
+  // discovered research opportunities take priority in their field
+  for (const d of civ.discoveries || []) {
+    if (discoveryAvailable(state, civ, d)) act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${d.tech}.`);
+  }
+  // hire to cover missing professions
+  if (roster.length < 5 && civ.stock.gold > 350 && civ.hall && civ.hall.length) {
+    const have = new Set(roster.map(c => c.profession));
+    const idx = civ.hall.findIndex(c => !have.has(c.profession));
+    if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 300) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession}.`);
+  }
+  // one expedition at a time
+  if (state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) return;
+  const ready = roster.filter(c => c.status === 'home' && c.health === 'healthy');
+  if (ready.length < 2 || civ.stock.gold < 200) return;
+  const members = ready.sort((a, b) => b.level - a.level).slice(0, 4).map(c => c.id);
+  const sites = knownSites(state, civ).filter(p => !whyNotExpedition(state, civ, p.id, members, 'balanced'))
+    .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
+  if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, members, policy: 'balanced' }, `Send an expedition to the ruin at ${sites[0].name}.`);
 }

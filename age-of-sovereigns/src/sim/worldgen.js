@@ -289,6 +289,13 @@ function generateAttempt(seed, attempt) {
   });
   shuffled.slice(nThreats, nThreats + rng.int(3, 4)).forEach(p => { p.ruin = true; });
 
+  // Hidden truth of each ruin (Prototype B): who built it. Drawn last so earlier
+  // world facts are unchanged for existing seeds.
+  const variants = ['engineers', 'wardens', 'archivists'];
+  const ruins = provinces.filter(p => p.ruin);
+  const offset = rng.int(0, 2);
+  ruins.forEach((p, i) => { p.siteVariant = variants[(i + offset) % 3]; });
+
   const geo = { w: W, h: H, cells, border };
   return { provinces, realms: bestSet, geo };
 }

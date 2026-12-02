@@ -210,4 +210,5 @@ export const THREATS = {
   bandits: { label: 'Bandit camp' },
   wolves: { label: 'Dire wolf packs' },
   brigands: { label: 'Brigand stronghold' },
+  haunting: { label: 'Restless spirits' },
 };

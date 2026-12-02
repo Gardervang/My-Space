@@ -9,6 +9,8 @@ import { newGame, totalPopulation, whyNotBuild, settledProvinces, workers, jobs 
 import { advance, advanceDays } from '../src/sim/ai.js';
 import { serialize, deserialize, stateHash } from '../src/sim/save.js';
 import { BUILDING_ORDER } from '../src/sim/data.js';
+import { passChance, grantXp, xpForLevel, nodeView, NODES, VARIANTS, makeCharacter } from '../src/sim/sites.js';
+import { applyCommand } from '../src/sim/sim.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -31,12 +33,25 @@ function checkInvariants(state, label) {
     if (c.authority < 0 || c.authority > 500) errs.push(`${label}: ${c.short} authority ${c.authority}`);
     if (c.troops < 0 || c.troopsAway < 0) errs.push(`${label}: ${c.short} troops ${c.troops}/${c.troopsAway}`);
     for (const ch of c.charters) if (state.provinces[ch.prov].owner !== null) errs.push(`${label}: ${c.short} charter on owned land`);
+    // named characters: one assignment at a time, the dead never act
+    const active = state.expeditions.filter(e => e.civ === c.id && e.phase !== 'done');
+    const ids = active.flatMap(e => e.members);
+    if (new Set(ids).size !== ids.length) errs.push(`${label}: ${c.short} has a character in two expeditions`);
+    for (const e of active) for (const id of e.members) {
+      const ch = state.characters.find(x => x.id === id);
+      if (!ch) errs.push(`${label}: expedition member ${id} missing`);
+      else if (ch.status === 'home') errs.push(`${label}: ${ch.name} is home while on an expedition`);
+    }
     // Population conservation: now = start + births − deaths (transfers never create people)
     const expected = c._startPop + c.stats.births - c.stats.deaths;
     const actual = totalPopulation(state, c);
     if (expected !== actual) errs.push(`${label}: ${c.short} population ${actual} ≠ start + births − deaths ${expected}`);
   }
   for (const v of state.violations) errs.push(`${label}: ${v}`);
+  // relics exist once, with a valid holder
+  const origins = state.items.map(i => i.origin);
+  if (new Set(origins).size !== origins.length) errs.push(`${label}: a relic was duplicated`);
+  for (const i of state.items) if (!state.civs[i.holder]) errs.push(`${label}: relic with no holder`);
   return errs;
 }
 
@@ -113,6 +128,116 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   console.log(`    provinces per realm at year ${YEARS}: mean ${avg(summary.provinces)} (${range(summary.provinces)}); settled ${avg(summary.settled)} (${range(summary.settled)})`);
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
   console.log(`    ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+}
+
+
+// ---------------------------------------------------------------- 5. Prototype B fixtures
+console.log('Encounters and characters (EXP-01, CHR-01)');
+{
+  // exact probabilities against all 20 rolls
+  let ok = true;
+  for (let mod = -12; mod <= 18; mod++) for (const dc of [12, 18, 24, 30, 36]) {
+    let n = 0; for (let r = 1; r <= 20; r++) if (r + mod >= dc) n++;
+    if (passChance(mod, dc) !== n / 20) ok = false;
+  }
+  ok ? pass('pass chance is exact for every modifier and DC band') : fail('pass chance mismatch');
+  // XP curve, points and idempotence
+  const xpOk = xpForLevel(1) === 0 && xpForLevel(2) === 100 && xpForLevel(3) === Math.round(100 * 2 ** 1.8);
+  xpOk ? pass('XP(L) = round(100 × (L − 1)^1.8)') : fail('XP curve wrong');
+  const { state } = newGame(3);
+  const c = makeCharacter(state, 0, 'human', 'scholar', 't', 1);
+  grantXp(c, 400, 'deed-1'); grantXp(c, 400, 'deed-1');
+  (c.xp === 400) ? pass('the same accomplishment ID grants XP once') : fail(`XP duplicated: ${c.xp}`);
+  (c.level === 3 && c.talentPoints === 3 && c.attrPoints === 1) ? pass('level 3: three talent points, one attribute point') : fail(`points wrong L${c.level} T${c.talentPoints} A${c.attrPoints}`);
+}
+
+console.log('The ancient site (Prototype B gates)');
+{
+  // Run a scripted expedition with a single specialist whose checks always pass,
+  // choosing the given approach at each node. Returns the node sequence reached.
+  function runRoute(variant, profession, plan, seed = 21) {
+    const { state } = newGame(seed);
+    const civ = state.civs[0];
+    const site = state.provinces.find(p => p.site);
+    site.site.variant = variant;
+    civ.knowledge[site.id] = 2;
+    civ.stock.gold = 5000;
+    const hero = makeCharacter(state, civ.id, civ.ancestry, profession, 'fixture', 1);
+    hero.id = state.nextId++; for (const a in hero.attrs) hero.attrs[a] = 30; hero.prof = { [profession]: 20 };
+    state.characters.push(hero); state.provinces[civ.capital].pop.civilians -= 1;
+    const r = applyCommand(state, { civ: civ.id, type: 'expedition', site: site.id, members: [hero.id], policy: 'cautious' });
+    if (!r.ok) return { err: r.reason };
+    const exp = state.expeditions.at(-1);
+    const seen = [];
+    for (let d = 0; d < 400 && exp.phase !== 'done'; d++) {
+      if (exp.decision) {
+        seen.push(exp.node);
+        const want = plan[exp.node];
+        const res = applyCommand(state, { civ: civ.id, type: 'expChoose', exp: exp.id, option: want || 'withdraw' });
+        if (!res.ok) return { err: `${exp.node}: ${res.reason}`, seen };
+      }
+      advance(state);
+    }
+    return { state, civ, exp, seen, site };
+  }
+  const routes = {
+    scholarly: ['scholar', { causeway: 'path', door: 'translate', hall: 'records', guardian: 'password', sanctum: 'document' }],
+    mechanical: ['engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' }],
+    stealth: ['rogue', { causeway: 'path', door: 'pick', hall: 'advance', guardian: 'sneak', sanctum: 'recover' }],
+    martial: ['warrior', { causeway: 'clear', door: 'force', hall: 'advance', guardian: 'fight', sanctum: 'seal' }],
+  };
+  let allOk = true;
+  // the scholarly route reads the records first, then advances to the guardian
+  for (const v of Object.keys(VARIANTS)) {
+    for (const [name, [prof, plan]] of Object.entries(routes)) {
+      let hallVisits = 0;
+      const dyn = new Proxy(plan, { get: (t, k) => {
+        if (k === 'hall' && name === 'scholarly') return hallVisits++ === 0 ? 'records' : 'advance';
+        if (k === 'causeway' && prof === 'warrior') return 'clear';
+        return t[k];
+      } });
+      // Feasible = reachable by some seed: dangerous checks (DC 24) can fail even for the best.
+      let res;
+      for (let seed = 21; seed < 31; seed++) {
+        hallVisits = 0;
+        res = runRoute(v, prof, dyn, seed);
+        if (!res.err && res.seen.includes('sanctum') && res.exp.phase === 'done') break;
+      }
+      if (res.err || !res.seen.includes('sanctum') || res.exp.phase !== 'done') { allOk = false; fail(`${v}/${name}: ${res.err || 'did not reach the sanctum'} (${(res.seen || []).join(' → ')})`); }
+    }
+  }
+  if (allOk) pass('every hidden truth admits scholarly, mechanical, stealth and martial routes to the sanctum');
+
+  // a discovery changes a real development option
+  {
+    const res = runRoute('archivists', 'engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
+    const { state, civ } = res;
+    const farm = state.provinces[civ.capital].settlement.buildings.find(b => b.type === 'farm');
+    const before = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: civ.capital, id: farm.id, method: 'precursor' });
+    const d = civ.discoveries.find(x => x.tech === 'precursor_agronomy');
+    const relic = state.items.find(i => i.holder === civ.id);
+    const r1 = applyCommand(state, { civ: civ.id, type: 'researchDiscovery', tech: 'precursor_agronomy' });
+    if (civ.research.society.active && civ.research.society.active !== 'precursor_agronomy') { civ.research.society.active = null; applyCommand(state, { civ: civ.id, type: 'researchDiscovery', tech: 'precursor_agronomy' }); }
+    for (let i = 0; i < 365 * 4 && !civ.known.precursor_agronomy; i++) advance(state);
+    const after = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: civ.capital, id: farm.id, method: 'precursor' });
+    (!before.ok && d && relic && after.ok) ? pass('recovering the Codex → research opportunity → farms can use Precursor rotation') : fail(`discovery chain broken: before ${before.ok}, opp ${!!d}, relic ${!!relic}, research ${r1.ok}, after ${after.ok}`);
+    // custody: the opportunity is suspended while the relic is elsewhere
+    const { state: s2, civ: c2 } = runRoute('archivists', 'engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
+    s2.items.find(i => i.holder === c2.id).holder = (c2.id + 1) % 4;
+    c2.research.society.active = null;
+    const blocked = applyCommand(s2, { civ: c2.id, type: 'researchDiscovery', tech: 'precursor_agronomy' });
+    !blocked.ok ? pass('without the relic in custody, the opportunity is suspended but kept') : fail('opportunity usable without the relic');
+    (c2.discoveries.some(x => x.tech === 'precursor_agronomy')) ? pass('the suspended opportunity keeps its evidence ID') : fail('opportunity lost');
+  }
+  // information parity: the password option is hidden without evidence
+  {
+    const { state } = newGame(21);
+    const civ = state.civs[0]; const site = state.provinces.find(p => p.site);
+    civ.knowledge[site.id] = 2;
+    const exp = { id: 999, civ: civ.id, members: state.characters.filter(c => c.civ === civ.id).map(c => c.id), site: site.id, node: 'guardian', attempted: {}, phase: 'site' };
+    const pw = nodeView(state, exp).options.find(o => o.ap.id === 'password');
+    pw && pw.why ? pass('the old command cannot be used until the records are read') : fail('password usable without evidence');
+  }
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

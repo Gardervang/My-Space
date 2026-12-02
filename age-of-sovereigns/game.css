@@ -146,6 +146,45 @@ table.ledger tr.total td{border-top:1px solid var(--line);font-weight:700}
 .tip td{padding:1px 0}.tip td+td{text-align:right;padding-left:12px}
 .tip b{font-family:var(--display);letter-spacing:.06em;text-transform:uppercase;font-size:13px;color:var(--brass-hi)}
 
+/* ---------- Expeditions ---------- */
+.decision{position:absolute;left:12px;bottom:56px;width:min(470px,calc(100% - 24px));max-height:calc(100% - 80px);overflow-y:auto;background:rgba(22,21,17,.97);border:1px solid var(--brass);border-radius:6px;box-shadow:0 20px 60px rgba(0,0,0,.6);padding:16px 18px;z-index:6}
+.decision[hidden]{display:none}
+.decision .eyebrow{display:flex;justify-content:space-between;gap:8px}
+.decision h2{font-family:var(--display);font-size:26px;text-transform:uppercase;margin:4px 0 6px;line-height:1}
+.decision .story{font-size:15px;color:var(--bone);margin:0 0 10px}
+.decision .elog{font-size:12.5px;color:var(--bone-dim);border-left:2px solid var(--line);padding-left:8px;margin:8px 0}
+.decision .elog div{margin:2px 0}
+.party{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
+.pm{font-size:12px;border:1px solid var(--line);border-radius:3px;padding:2px 6px;font-family:var(--display);letter-spacing:.03em}
+.pm.injured{border-color:#a0702a;color:#e0b070}.pm.grave{border-color:var(--bad);color:var(--bad)}.pm.dead{text-decoration:line-through;color:var(--ash)}
+.appr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;background:var(--slate-2);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin:6px 0}
+.appr b{font-family:var(--display);font-size:16px;font-weight:600}
+.appr .tag{font-family:var(--display);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--brass);margin-left:6px}
+.appr .meta{grid-column:1/-1;font-size:12px;color:var(--bone-dim);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.appr select{background:var(--slate);color:var(--bone);border:1px solid var(--line);border-radius:3px;font-size:12px;padding:2px}
+.odds{font-family:var(--data);font-size:18px;font-weight:700;text-align:right}
+.odds.hi{color:var(--good)}.odds.mid{color:var(--brass-hi)}.odds.lo{color:var(--bad)}
+.appr.off{opacity:.5}
+.appr .go{grid-row:span 1}
+.lethal{color:var(--bad)}
+.hero{background:var(--slate-2);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin-bottom:8px}
+.hero__h{display:flex;justify-content:space-between;align-items:baseline;gap:6px}
+.hero__h b{font-family:var(--display);font-size:17px;letter-spacing:.02em}
+.attrs{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin:6px 0}
+.attr{text-align:center;background:var(--slate);border:1px solid var(--line);border-radius:3px;padding:2px 0;font-family:var(--data);font-size:12px;position:relative}
+.attr small{display:block;font-family:var(--display);font-size:10px;color:var(--ash);letter-spacing:.08em}
+.attr button{position:absolute;top:-7px;right:-5px;width:16px;height:16px;border-radius:50%;border:0;background:var(--brass);color:var(--ink);font-size:11px;line-height:16px;padding:0;font-weight:700}
+.pick{display:flex;align-items:center;gap:8px;padding:5px 6px;border:1px solid var(--line);border-radius:4px;margin:4px 0;background:var(--slate-2);cursor:pointer;font-size:14px}
+.pick.on{border-color:var(--brass);background:var(--slate-3)}
+.pick input{accent-color:var(--brass)}
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin:6px 0}
+.seg button{flex:1;background:none;border:0;border-right:1px solid var(--line);padding:6px;font-family:var(--display);text-transform:uppercase;font-size:12px;letter-spacing:.06em;color:var(--bone-dim)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--slate-3);color:var(--brass-hi)}
+select.full{width:100%;background:var(--slate-2);color:var(--bone);border:1px solid var(--line);border-radius:4px;padding:6px;font-family:var(--lore);font-size:14px}
+.disc{border-color:var(--brass)!important}
+.disc .badge{font-family:var(--display);font-size:10px;letter-spacing:.12em;text-transform:uppercase;background:var(--brass);color:var(--ink);padding:1px 5px;border-radius:2px;margin-left:6px}
+
 /* ---------- Start modal ---------- */
 .modal{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:radial-gradient(120% 90% at 50% 0%,rgba(176,141,79,.12),transparent 60%),rgba(10,10,8,.88);padding:16px;overflow-y:auto}
 .modal[hidden]{display:none}
@@ -188,4 +227,8 @@ table.ledger tr.total td{border-top:1px solid var(--line);font-weight:700}
   .tabs button{font-size:12px;letter-spacing:.02em;padding:10px 6px 8px;flex:1 0 auto}
   .modal__card{padding:20px 16px}
   .startrow .solid{margin-left:0}
+  .decision{position:fixed;left:8px;right:8px;bottom:8px;width:auto;max-height:75vh}
 }
+
+.seg button small{display:block;font-family:var(--data);font-size:10px;letter-spacing:0;text-transform:none;opacity:.75;margin-top:2px}
+.decision{z-index:6}

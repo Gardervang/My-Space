@@ -14,6 +14,11 @@ import {
   storageCaps, lastFulfil, isConnected,
 } from '../sim/sim.js';
 import { CIV_DEFS } from '../sim/worldgen.js';
+import {
+  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, VARIANTS, NODES, POLICIES, nodeView, cohesion, chars, expeditionCost,
+  whyNotExpedition, knownSites, siteSummary, xpForLevel, hireCost, discoveryAvailable, discoveryCost, situational,
+  checkModifier, passChance, approachDc, whyNotApproach,
+} from '../sim/sites.js';
 import { advance } from '../sim/ai.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
@@ -26,6 +31,10 @@ let state = null, geo = null, map = null;
 let speedIdx = 0, lastSpeed = 2, acc = 0, lastT = 0;
 let tab = 'province', selected = null;
 let panelDirty = true, hudDirty = true, lastSig = '', seenChron = null, lastPanelDay = -1;
+// expedition UI state (not saved)
+const plan = { site: null, members: new Set(), policy: 'balanced' };
+let decisionKey = '', decisionHidden = false, decisionDirty = true;
+const actorPick = {};
 
 // ------------------------------------------------------------------ formatting
 function fmt(n) {
@@ -95,6 +104,7 @@ function start(s, g) {
   map.fit();
   setSpeed(0);
   tab = 'province'; setTab('province');
+  plan.site = null; plan.members.clear(); decisionKey = ''; decisionHidden = false; decisionDirty = true;
   panelDirty = hudDirty = true;
   if (!lastT) requestAnimationFrame(frame);
 }
@@ -113,6 +123,7 @@ function frame(t) {
     if (sig !== lastSig) { lastSig = sig; map.dirtyBase = true; panelDirty = true; }
     if (hudDirty) renderHud();
     if (panelDirty || (state.day - lastPanelDay >= 5 && speedIdx > 0)) renderPanel();
+    if (decisionDirty) renderDecision();
     map.draw(t);
   }
   requestAnimationFrame(frame);
@@ -127,13 +138,24 @@ function afterDay() {
     seenChron = last;
     panelDirty = true;
   }
+  const pending = myDecision();
+  const key = pending ? `${pending.id}:${pending.node}:${Object.keys(pending.attempted).length}:${pending.log.length}` : '';
+  if (key !== decisionKey) {
+    decisionKey = key; decisionDirty = true;
+    if (pending) { decisionHidden = false; setSpeed(0); }
+  }
+  if (state.expeditions.some(e => e.civ === state.playerCiv && e.phase !== 'done')) decisionDirty = decisionDirty || state.day % 3 === 0;
   if (state.day % 365 === 0) autosave();
+}
+
+function myDecision() {
+  return state.expeditions.find(e => e.civ === state.playerCiv && e.phase === 'site' && e.decision) || null;
 }
 
 function signature() {
   const m = me();
   let s = state.day >> 5;
-  const parts = [m.knowledge.join(''), state.provinces.map(p => `${p.owner ?? '-'}${p.settlement ? p.settlement.tier : 0}${p.threat ? 't' : ''}${p.control >= 61 ? 'c' : ''}`).join(''),
+  const parts = [m.knowledge.join(''), state.provinces.map(p => `${p.owner ?? '-'}${p.settlement ? p.settlement.tier : 0}${p.threat ? 't' : ''}${p.control >= 61 ? 'c' : ''}${p.site ? p.site.sanctum[0] + (p.site.flooded ? 'f' : '') : ''}`).join(''),
     state.civs.map(c => c.charters.map(x => x.prov).join(',')).join('|'), map.mode];
   return parts.join('/') + (tab === 'economy' ? s : '');
 }
@@ -142,7 +164,7 @@ function signature() {
 function cmd(c) {
   const r = applyCommand(state, { civ: state.playerCiv, ...c });
   if (!r.ok) toast(r.reason, true);
-  panelDirty = hudDirty = true; map.dirtyBase = true;
+  panelDirty = hudDirty = decisionDirty = true; map.dirtyBase = true;
   return r.ok;
 }
 
@@ -222,7 +244,7 @@ function renderPanel() {
   const scroll = el.scrollTop;
   const active = document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null;
   if (active) return; // don't clobber a field being typed in
-  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, chronicle: chroniclePanel })[tab]();
+  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, expeditions: expeditionsPanel, chronicle: chroniclePanel })[tab]();
   el.scrollTop = scroll;
 }
 
@@ -250,6 +272,7 @@ function provincePanel() {
     const caps = [['farm', 'Farms'], ['forest', 'Forest camps'], ['quarry', 'Quarries'], ['mine', 'Mines']].map(([t, n]) => `${n} ${slotCap(state, m, p, t)}`).join(' · ');
     h += `<h3>Survey</h3><p class="small">District room: ${caps}</p>${facts.map(f => `<p class="small">• ${esc(f)}</p>`).join('') || '<p class="small muted">No notable deposits.</p>'}`;
     if (p.threat) h += threatBlock(p);
+    if (p.site) h += siteBlock(p);
   } else {
     h += `<p class="small muted">Its terrain is known but its resources and dangers are not. Survey it to find out.</p>`;
   }
@@ -299,7 +322,8 @@ function settlementBlock(p) {
   h += '<h3>Buildings</h3><div class="blist">';
   for (const b of s.buildings) {
     const def = BUILDINGS[b.type];
-    const methods = Object.entries(def.methods);
+    // methods from discovered (ruin) techs stay hidden until the realm has found them
+    const methods = Object.entries(def.methods).filter(([, mm]) => !mm.needs || !TECHS[mm.needs].discovered || has(m, mm.needs) || (m.discoveries || []).some(d => d.tech === mm.needs) || m.research[TECHS[mm.needs].field]?.active === mm.needs);
     const f = lastFulfil.get(b.id);
     const staff = st.get(b.id) ?? 0;
     const m0 = def.methods[b.method];
@@ -417,6 +441,8 @@ function realmPanel() {
     h += `<div class="row"><span class="chip owner" style="background:${c.color}">${esc(c.short)}</span><span class="small">${known ? `${ownedProvinces(state, c).filter(p => m.knowledge[p.id] > 0).length} known provinces · ${ANCESTRIES[c.ancestry].label}` : 'Not yet met'}</span></div>`;
   }
 
+  const relics = state.items.filter(i => i.holder === m.id);
+  if (relics.length) h += `<h3>Treasury of relics</h3>${relics.map(i => `<p class="small"><b>${esc(i.name)}</b> — from ${esc(state.provinces[i.origin].name)}. ${esc(i.desc)}</p>`).join('')}`;
   h += `<h3>Game</h3><div class="row"><button class="btn" ${act('save')}>Save</button><button class="btn" ${act('export')}>Export file</button><button class="btn" ${act('import')}>Import file</button><button class="btn" ${act('newgame')}>New game</button></div>
     <p class="small muted">Seed ${state.seed}. Autosaves every new year in this browser.</p>`;
   return h;
@@ -461,9 +487,17 @@ function knowledgePanel() {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 8;
     h += `<div class="field"><div class="field__h"><span>${LABEL[f]}</span><span class="num">${(+rate).toFixed(1)}/mo</span></div>`;
+    const discs = (m.discoveries || []).filter(d => TECHS[d.tech].field === f);
     if (r.active) {
       const t = TECHS[r.active];
-      h += `<p class="small"><b>${t.label}</b>: ${Math.floor(r.progress)} / ${t.cost} work · about ${Math.ceil((t.cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / t.cost)}<p class="small muted">${esc(t.effect)}</p>`;
+      const cost = r.cost || t.cost;
+      h += `<p class="small"><b>${t.label}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
+      for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (discovered) can start when this field is free.</p>`;
+    } else if (discs.length) {
+      h += discs.map(d => {
+        const ok = discoveryAvailable(state, m, d);
+        return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok ? '' : 'disabled'}><b>${TECHS[d.tech].label}<span class="badge">Discovered</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}</span></button>`;
+      }).join('') + r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work</span></button>`).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work · ~${Math.ceil(TECHS[id].cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[id].effect)}</span></button>`).join('');
     } else h += '<p class="small muted">This field has nothing more to offer from ordinary study. Further knowledge will come from discoveries, contact and investigation (Prototype B).</p>';
@@ -491,6 +525,134 @@ function chroniclePanel() {
   const m = me();
   const entries = state.chronicle.filter(e => e.civ === m.id || e.pub || e.civ === null).slice(-120).reverse();
   return `<h2>Chronicle</h2><ul class="chron">${entries.map(e => `<li class="${e.civ === m.id ? '' : 'pub'}"><span class="d">${formatDate(e.day)}</span>${esc(e.text)}</li>`).join('')}</ul>`;
+}
+
+
+// ------------------------------------------------------------------ expeditions (Prototype B)
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+function healthLabel(c) {
+  return { healthy: 'healthy', injured: `injured (${c.healDays} days)`, grave: `gravely injured (${c.healDays} days)`, dead: 'dead' }[c.health];
+}
+function oddsClass(p) { return p >= 0.65 ? 'hi' : p >= 0.4 ? 'mid' : 'lo'; }
+
+function siteBlock(p) {
+  const m = me();
+  const known = siteSummary(state, m, p);
+  const ev = m.evidence[p.id] || {};
+  let h = `<h3>Ancient site</h3><p class="small">${ev.hint ? esc(VARIANTS[p.site.variant].hint) : 'A ruin from before the Sundering. Its builders and purpose are unknown.'}</p>`;
+  if (known.length) h += known.map(k => `<p class="small">• ${esc(k)}</p>`).join('');
+  const mine = state.expeditions.find(e => e.civ === m.id && e.site === p.id && e.phase !== 'done');
+  if (mine) h += `<p class="note">Your expedition is ${mine.phase === 'out' ? `on the road (${days(mine.daysLeft)})` : mine.phase === 'site' ? 'inside the ruin' : 'returning home'}.</p>`;
+  else {
+    const why = p.site.sanctum === 'sealed' ? 'The ruin has been sealed' : p.site.flooded ? 'The vault has flooded' : null;
+    h += `<div class="row"><button class="btn solid" ${act('planHere', { prov: p.id })} ${why ? 'disabled' : ''}>Plan an expedition</button></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
+  }
+  return h;
+}
+
+function heroCard(c, opts = {}) {
+  const next = xpForLevel(c.level + 1), prev = xpForLevel(c.level);
+  const profs = Object.entries(c.prof).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${PROFESSIONS[k].label} ${v}`).join(' · ');
+  return `<div class="hero"><div class="hero__h"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${PROFESSIONS[c.profession].label} · ${ANCESTRIES[c.ancestry].label}</span></div>
+    ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
+    <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
+    <div class="small">${esc(profs)}</div>
+    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${c.status === 'away' ? 'on expedition' : c.status} · ${healthLabel(c)} · ` : ''}${c.civ !== null ? `${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}${c.talentPoints && c.civ !== null ? ` · ${c.talentPoints} talent points banked` : ''}</div>
+    ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
+    ${opts.extra || ''}</div>`;
+}
+
+function expeditionsPanel() {
+  const m = me();
+  const roster = state.characters.filter(c => c.civ === m.id && c.health !== 'dead');
+  const active = state.expeditions.filter(e => e.civ === m.id && e.phase !== 'done');
+  let h = `<h2>Expeditions</h2><p class="small muted">Named adventurers explore ancient sites. Inside, you choose an approach for each obstacle: odds are exact, and unknown dangers stay unknown. Each adventurer is paid 1 gold a month.</p>`;
+
+  for (const e of active) {
+    const site = state.provinces[e.site];
+    const members = chars(state, e.members);
+    const coh = cohesion(state, members.filter(c => c.health !== 'dead'), e.shared || 0);
+    const where = e.phase === 'out' ? `On the road to ${site.name}: ${days(e.daysLeft)}` : e.phase === 'home' ? `Returning home: ${days(e.daysLeft)}` : e.acting ? `${NODES[e.node].title}: attempt under way (${days(e.daysLeft)})` : `${NODES[e.node].title}: awaiting orders`;
+    h += `<h3>${esc(site.name)}</h3><p class="small"><b>${esc(where)}</b> · supplies ${e.supplies} days${coh !== null ? ` · cohesion ${coh}` : ''}</p>
+      <div class="party">${members.map(c => `<span class="pm ${c.health}">${esc(c.name.split(' ')[0])} · ${healthLabel(c)}</span>`).join('')}</div>
+      <div class="elog">${e.log.slice(-4).map(l => `<div>${esc(l.text)}</div>`).join('')}</div>
+      <div class="row">${e.decision ? `<button class="btn solid" ${act('openDecision')}>Give orders</button>` : ''}${e.phase !== 'home' ? `<button class="btn" ${act('expRecall', { exp: e.id })}>Recall</button>` : ''}</div>`;
+  }
+
+  // planning
+  const sites = knownSites(state, m);
+  h += '<h3>Plan an expedition</h3>';
+  if (!sites.length) h += '<p class="small muted">No ancient sites are known yet. Ruins (◈) appear when your surveyors survey a province that holds one.</p>';
+  else {
+    if (plan.site === null || !sites.some(p => p.id === plan.site)) plan.site = sites[0].id;
+    const ready = roster.filter(c => c.status === 'home' && c.health === 'healthy');
+    for (const id of [...plan.members]) if (!ready.some(c => c.id === id)) plan.members.delete(id);
+    const memberIds = [...plan.members];
+    const why = whyNotExpedition(state, m, plan.site, memberIds, plan.policy);
+    const dist = findPath(state, m.capital, plan.site);
+    const days = dist ? dist.slice(1).reduce((s, id) => s + moveDays(state, id), 0) : 0;
+    h += `<select class="full" data-act="planSite" aria-label="Destination">${sites.map(p => `<option value="${p.id}" ${p.id === plan.site ? 'selected' : ''}>${esc(p.name)}${p.site.sanctum === 'sealed' ? ' (sealed)' : p.site.flooded ? ' (flooded)' : p.site.sanctum === 'taken' ? ' (emptied)' : ''}</option>`).join('')}</select>
+      <p class="small muted">About ${days} days from your capital. ${siteSummary(state, m, state.provinces[plan.site]).join('. ') || 'Nothing is known of what lies inside.'}</p>`;
+    h += ready.length ? ready.map(c => `<div class="pick ${plan.members.has(c.id) ? 'on' : ''}" ${act('planToggle', { id: c.id })}><input type="checkbox" ${plan.members.has(c.id) ? 'checked' : ''} tabindex="-1" aria-hidden="true"><span><b>${esc(c.name)}</b> <span class="muted small">L${c.level} ${PROFESSIONS[c.profession].label}</span></span></div>`).join('') : '<p class="small muted">No one is home and fit to travel.</p>';
+    const sel = chars(state, memberIds);
+    if (sel.length > 1) h += `<p class="small">Party cohesion: <b>${cohesion(state, sel, 0)}</b> <span class="muted">(60 + how well these people get on)</span></p>`;
+    h += `<div class="seg">${Object.entries(POLICIES).map(([k, v]) => `<button class="${plan.policy === k ? 'on' : ''}" ${act('planPolicy', { policy: k })}>${v.label}<small>${v.supplies} days${v.note ? ' · ' + v.note : ''}</small></button>`).join('')}</div>
+      <div class="row"><button class="btn solid" ${act('launch')} ${why ? 'disabled' : ''}>Set out</button><span class="small muted">${memberIds.length ? costLine(expeditionCost(memberIds.length, plan.policy)) : 'Choose adventurers'}</span></div>${why && memberIds.length ? `<div class="why">${esc(why)}</div>` : ''}`;
+  }
+
+  h += `<h3>Your adventurers (${roster.length})</h3>`;
+  h += roster.map(c => heroCard(c, { train: true, extra: c.status === 'home' ? `<div class="row"><button class="btn" ${act('dismiss', { char: c.id })}>Dismiss</button></div>` : '' })).join('');
+  const fallen = state.characters.filter(c => c.civ === m.id && c.health === 'dead');
+  if (fallen.length) h += `<p class="small muted">Fallen: ${fallen.map(c => esc(c.name)).join(', ')}</p>`;
+
+  h += '<h3>Adventurers\' hall</h3><p class="small muted">New candidates arrive each December. Hiring takes one person from your capital into your service.</p>';
+  h += (m.hall || []).map((c, i) => heroCard(c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button></div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
+
+  const done = state.expeditions.filter(e => e.civ === m.id && e.phase === 'done').slice(-4).reverse();
+  if (done.length) {
+    h += '<h3>Past expeditions</h3>' + done.map(e => `<details class="small"><summary>${esc(state.provinces[e.site].name)} — ${esc(e.outcome || 'returned')} (${formatDate(e.ended)})</summary><div class="elog">${e.log.map(l => `<div>${esc(l.text)}</div>`).join('')}</div></details>`).join('');
+  }
+  return h;
+}
+
+function renderDecision() {
+  decisionDirty = false;
+  const el = $('#decision');
+  const e = state ? myDecision() : null;
+  if (!e || decisionHidden) { el.hidden = true; return; }
+  const site = state.provinces[e.site];
+  const view = nodeView(state, e);
+  const members = chars(state, e.members);
+  let h = `<p class="eyebrow"><span>Expedition · ${esc(site.name)}</span><span>${e.supplies} days of supplies</span></p><h2>${esc(view.title)}</h2>
+    <p class="story">${esc(view.text)}</p>
+    <div class="party">${members.map(c => `<span class="pm ${c.health}">${esc(c.name)} · ${PROFESSIONS[c.profession].label} ${c.prof[c.profession]}</span>`).join('')}</div>
+    <div class="elog">${e.log.slice(-3).map(l => `<div>${esc(l.text)}</div>`).join('')}</div>`;
+  if (view.choices) {
+    if (view.warning && site.site.sanctum === 'intact') h += `<p class="note">${esc(view.warning)}</p>`;
+    for (const c of view.choices) {
+      const disabled = site.site.sanctum !== 'intact' && c.id !== 'document';
+      h += `<div class="appr ${disabled ? 'off' : ''}"><div><b>${esc(c.label)}</b></div><button class="btn solid" ${act('expChoose', { exp: e.id, option: c.id })} ${disabled ? 'disabled' : ''}>Choose</button><div class="meta">${esc(c.desc)}</div></div>`;
+    }
+  } else {
+    for (const o of view.options) {
+      const key = `${e.id}:${o.ap.id}`;
+      let actor = o.actor, mod = o.mod, chance = o.chance;
+      const eligible = o.ap.attr ? members.filter(c => !whyNotApproach(state, e, c, o.ap)) : [];
+      if (o.ap.attr && actorPick[key] && eligible.some(c => c.id === actorPick[key])) {
+        actor = members.find(c => c.id === actorPick[key]);
+        mod = checkModifier(state, e, actor, o.ap); chance = passChance(mod, o.dc);
+      }
+      const sit = actor ? situational(state, e, actor, o.ap) : null;
+      const pickSel = o.ap.attr && eligible.length > 1 ? `<select data-pick="${key}" aria-label="Who attempts it">${eligible.map(c => { const md = checkModifier(state, e, c, o.ap); return `<option value="${c.id}" ${actor && c.id === actor.id ? 'selected' : ''}>${esc(c.name.split(' ')[0])} (${Math.round(passChance(md, o.dc) * 100)}%)</option>`; }).join('')}</select>` : actor ? `<span>${esc(actor.name)}</span>` : '';
+      h += `<div class="appr ${o.why ? 'off' : ''}"><div><b>${esc(o.ap.label)}</b><span class="tag">${esc(o.ap.tag)}</span></div>
+        <div class="odds ${o.ap.attr ? oddsClass(chance) : 'hi'}">${o.ap.attr ? Math.round(chance * 100) + '%' : '—'}</div>
+        <div class="meta">${o.ap.attr ? `${ATTR_LABEL[o.ap.attr]} + ${PROFESSIONS[o.ap.prof].label}${o.ap.altProf ? '/' + PROFESSIONS[o.ap.altProf].label : ''} · DC ${o.dc}${sit && sit.items.length ? ' · ' + sit.items.map(([n, v]) => `${n} ${v > 0 ? '+' : ''}${v}`).join(', ') : ''}` : 'No check'} · ${days(o.ap.days)} · <span class="${o.ap.lethal ? 'lethal' : ''}">${esc(o.risk)}</span>${pickSel ? ' · ' + pickSel : ''}${o.why ? ` · <span class="why">${esc(o.why)}</span>` : ''}</div>
+        <div class="meta"><button class="btn solid" ${act('expChoose', { exp: e.id, option: o.ap.id })} ${o.why || (o.ap.attr && chance === 0) ? 'disabled' : ''}>Attempt</button></div></div>`;
+    }
+  }
+  h += `<div class="row"><button class="btn" ${act('expChoose', { exp: e.id, option: 'withdraw' })}>Withdraw</button><button class="btn" ${act('hideDecision')}>Decide later</button><span class="small muted">While waiting, the party uses a day of supplies each day.</span></div>`;
+  el.innerHTML = h;
+  el.hidden = false;
 }
 
 // ------------------------------------------------------------------ events
@@ -522,7 +684,20 @@ function bindGlobal() {
   });
   panel.addEventListener('change', (e) => {
     const s = e.target.closest('select[data-act]');
-    if (s) handle('method', { ...JSON.parse(s.dataset.arg), method: s.value });
+    if (!s) return;
+    if (s.dataset.act === 'planSite') { plan.site = s.value === '' ? null : +s.value; panelDirty = true; return; }
+    handle('method', { ...JSON.parse(s.dataset.arg), method: s.value });
+  });
+  const dec = $('#decision');
+  dec.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]');
+    if (!b || b.tagName === 'SELECT' || b.disabled) return;
+    handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
+  });
+  dec.addEventListener('change', (e) => {
+    const s = e.target.closest('select[data-pick]');
+    if (!s) return;
+    actorPick[s.dataset.pick] = +s.value; decisionDirty = true;
   });
 
   // tooltips
@@ -564,6 +739,15 @@ function handle(a, arg) {
       break;
     }
     case 'newgame': setSpeed(0); $('#start').hidden = false; break;
+    case 'planHere': plan.site = arg.prov; setTab('expeditions'); break;
+    case 'planToggle': plan.members.has(arg.id) ? plan.members.delete(arg.id) : plan.members.add(arg.id); panelDirty = true; break;
+    case 'planPolicy': plan.policy = arg.policy; panelDirty = true; break;
+    case 'launch':
+      if (cmd({ type: 'expedition', site: plan.site, members: [...plan.members], policy: plan.policy })) { plan.members.clear(); toast('The expedition sets out.'); }
+      break;
+    case 'openDecision': decisionHidden = false; decisionDirty = true; break;
+    case 'hideDecision': decisionHidden = true; decisionDirty = true; break;
+    case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option, actor: actorPick[`${arg.exp}:${arg.option}`] || null }); break;
     default: cmd({ type: a, ...arg });
   }
 }

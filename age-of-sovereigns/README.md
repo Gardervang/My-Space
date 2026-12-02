@@ -1,9 +1,11 @@
-# Age of Sovereigns — Prototype A (Foundation)
+# Age of Sovereigns — Prototype B (First discovery)
 
-A playable browser build of milestone **A · Foundation** from the *Age of Sovereigns Game Design
-Document v1.3* (ch. 29): a seeded map, time with pause, a monthly ledger, ordinary surveys,
-frontier claims, settlement development and a basic AI. It has no build step: plain ES modules,
-served as static files (GitHub Pages).
+A playable browser build of milestones **A · Foundation** and **B · First discovery** from the
+*Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives a seeded map, time with
+pause, a monthly ledger, ordinary surveys, frontier claims, settlement development and a basic AI.
+Prototype B adds a named adventuring party, persistent ancient sites, encounter checks with exact
+odds, character progression and a discovery that changes what your realm can build. It has no
+build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
 
@@ -24,10 +26,33 @@ Beyond the minimum: two tradition families (Unity), local threats you clear with
 foreign merchants as a stand-in for trade, production-method switching (crop rotation,
 refined forging), storage limits, and an autopilot that hands your realm to the AI council.
 
+## Prototype B · First discovery
+
+| GDD scope (Prototype B)               | Here                                                                                           |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Named adventuring party               | Three starting adventurers (scholar, warrior, engineer or rogue); a hall of hires each December |
+| One persistent ancient site           | Every ruin keeps its state: cleared causeway, opened or forced door, guardian, sanctum          |
+| Three feasible branches               | Each ruin has a hidden truth (engineers, wardens, archivists); each admits scholarly, mechanical, stealth and martial routes |
+| Basic character progression (CHR-01)  | XP(L) = round(100·(L−1)^1.8), idempotent per accomplishment; talent and attribute points; proficiency grows with success |
+| Encounter checks (EXP-01)             | d20 + attribute + proficiency/2 + situational vs DC 12/18/24; margin bands from exceptional to catastrophic |
+| One consequential discovery           | Recover, document or seal the sanctum. The discovery opens a research option that unlocks a new production method |
+
+How a visit plays: choose who goes and how (Cautious: 90 days of supplies and +1 to every check;
+Balanced: 60 days; Bold: 40 days, cheapest). At each obstacle the decision card lists every
+approach with its exact odds, who would attempt it, the risk if it fails and every modifier. A
+partial failure gives +2 to the next attempt; a major failure injures or costs supplies and bars
+that person from that approach for the rest of the visit; only a lethal approach can kill. Progress
+persists, so a party that withdraws can come back and continue. What you do with the relic matters:
+recovering it angers the site (a haunting, a flood or lost legitimacy, by site), documenting takes
+half again as long to research, and sealing earns Unity and legitimacy instead.
+
+Measured with the starting party and a sensible player: reach the sanctum and recover the relic in
+84% of first visits on Cautious, 55% on Balanced and 22% on Bold (80 seeds each).
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, ai, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, ai, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -42,6 +67,9 @@ node tests/sim.test.mjs --quick   # 10 seeds × 20 years
 The tests check the chapter 29 technical-prototype gates. The same seed always gives the same
 state, and saving then loading changes nothing (the state hashes match). Across all 100 runs,
 no stock goes negative, every monthly ledger reconciles, population always equals start +
-births − deaths, and province ownership stays valid.
+births − deaths, and province ownership stays valid. Prototype B gates: odds are exact for every
+modifier and DC, each ruin variant admits four routes to the sanctum, recovering a relic leads to
+research and a new building method, and an opportunity is suspended (not lost) when its relic
+leaves your custody.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.
