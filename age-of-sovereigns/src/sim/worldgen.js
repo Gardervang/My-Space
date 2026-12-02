@@ -1,0 +1,294 @@
+// Seeded world generation (ch. 3). Pure function of the seed: same seed → same map,
+// same hidden facts. The raster is presentation geometry; province facts go into state.
+
+import { makeLocalRng, hashString } from './rng.js';
+
+export const MAP_W = 600;
+export const MAP_H = 400;
+export const PROVINCE_COUNT = 30;
+export const CIV_COUNT = 4;
+
+function valueNoise(rng, gw, gh) {
+  const g = new Float32Array((gw + 1) * (gh + 1));
+  for (let i = 0; i < g.length; i++) g[i] = rng();
+  const at = (x, y) => g[(((y % gh) + gh) % gh) * (gw + 1) + (((x % gw) + gw) % gw)];
+  return (x, y) => {
+    const x0 = Math.floor(x), y0 = Math.floor(y);
+    const fx = x - x0, fy = y - y0;
+    const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+}
+
+function fbm(rng, octaves) {
+  const layers = [];
+  for (let o = 0; o < octaves; o++) {
+    const cells = 4 * 2 ** o;
+    layers.push({ n: valueNoise(rng, cells, Math.ceil(cells * MAP_H / MAP_W) + 1), cells, amp: 0.5 ** o });
+  }
+  const total = layers.reduce((s, l) => s + l.amp, 0);
+  return (x, y) => {
+    let v = 0;
+    for (const l of layers) v += l.n((x / MAP_W) * l.cells, (y / MAP_W) * l.cells) * l.amp;
+    return v / total;
+  };
+}
+
+// Simple binary heap for Dijkstra growth
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  push(key, val) {
+    const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
+  }
+  pop() {
+    const k = this.k, v = this.v; const topV = v[0], topK = k[0];
+    const lk = k.pop(), lv = v.pop();
+    if (k.length) {
+      let i = 0; const n = k.length;
+      for (;;) {
+        let c = 2 * i + 1; if (c >= n) break;
+        if (c + 1 < n && k[c + 1] < k[c]) c++;
+        if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c;
+      }
+      k[i] = lk; v[i] = lv;
+    }
+    this.lastKey = topK; return topV;
+  }
+  get size() { return this.k.length; }
+}
+
+const SYL_A = ['Ar', 'Bel', 'Cor', 'Dun', 'El', 'Fen', 'Gar', 'Hal', 'Ist', 'Kel', 'Lor', 'Mar', 'Nor', 'Os', 'Pel', 'Rav', 'Sal', 'Tor', 'Ul', 'Vey', 'Wen', 'Yr', 'Ash', 'Bryn', 'Cal', 'Dra', 'Ess', 'Gwen', 'Harn', 'Lys'];
+const SYL_B = ['an', 'or', 'en', 'is', 'ow', 'ath', 'mer', 'ric', 'dal', 'wyn', 'mar', 'ost', 'el', 'ant', 'ung', 'iel'];
+const SYL_C = ['mere', 'ford', 'holt', 'moor', 'reach', 'vale', 'crag', 'fell', 'wick', 'mark', 'dale', 'gate', 'barrow', 'heath', 'stead', 'marsh'];
+
+function makeName(rng, used) {
+  for (let t = 0; t < 50; t++) {
+    const n = rng() < 0.5 ? rng.pick(SYL_A) + rng.pick(SYL_C) : rng.pick(SYL_A) + rng.pick(SYL_B) + (rng() < 0.4 ? rng.pick(SYL_C) : '');
+    if (!used.has(n)) { used.add(n); return n; }
+  }
+  return 'Province ' + used.size;
+}
+
+export const CIV_DEFS = [
+  { name: 'Kingdom of Aldmere', short: 'Aldmere', color: '#3f6fa8', ancestry: 'human', heraldry: 'lion' },
+  { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer' },
+  { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree' },
+  { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain' },
+];
+
+export function generateWorld(seed) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const w = generateAttempt(seed, attempt);
+    if (w) return w;
+  }
+  throw new Error('worldgen: no valid world for seed ' + seed);
+}
+
+function generateAttempt(seed, attempt) {
+  const rng = makeLocalRng(hashString('world:' + seed + ':' + attempt));
+  const W = MAP_W, H = MAP_H, N = W * H;
+
+  // 1. Land mask: elliptical falloff + fBm, keep the largest connected landmass.
+  const elev = fbm(rng, 5);
+  const warp = fbm(rng, 3);
+  const land = new Uint8Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const nx = (x / W - 0.5) * 2, ny = (y / H - 0.5) * 2;
+    const d = Math.sqrt(nx * nx * 0.95 + ny * ny * 1.05);
+    const v = elev(x, y) * 0.9 + warp(x * 1.7, y * 1.7) * 0.35 - d * 0.62;
+    land[y * W + x] = v > 0.08 ? 1 : 0;
+  }
+  // largest component
+  const comp = new Int32Array(N).fill(-1);
+  let best = -1, bestSize = 0, cid = 0;
+  const stack = [];
+  for (let i = 0; i < N; i++) {
+    if (!land[i] || comp[i] >= 0) continue;
+    let size = 0; stack.push(i); comp[i] = cid;
+    while (stack.length) {
+      const c = stack.pop(); size++;
+      const x = c % W, y = (c / W) | 0;
+      if (x > 0 && land[c - 1] && comp[c - 1] < 0) { comp[c - 1] = cid; stack.push(c - 1); }
+      if (x < W - 1 && land[c + 1] && comp[c + 1] < 0) { comp[c + 1] = cid; stack.push(c + 1); }
+      if (y > 0 && land[c - W] && comp[c - W] < 0) { comp[c - W] = cid; stack.push(c - W); }
+      if (y < H - 1 && land[c + W] && comp[c + W] < 0) { comp[c + W] = cid; stack.push(c + W); }
+    }
+    if (size > bestSize) { bestSize = size; best = cid; }
+    cid++;
+  }
+  for (let i = 0; i < N; i++) land[i] = comp[i] === best ? 1 : 0;
+
+  // 2. Province seeds: dart throwing on land with a shrinking minimum distance.
+  const landCells = [];
+  for (let i = 0; i < N; i++) if (land[i]) landCells.push(i);
+  const seeds = [];
+  let minD = Math.sqrt(bestSize / PROVINCE_COUNT) * 0.95;
+  while (seeds.length < PROVINCE_COUNT) {
+    let placed = false;
+    for (let t = 0; t < 4000 && seeds.length < PROVINCE_COUNT; t++) {
+      const c = rng.pick(landCells);
+      const x = c % W, y = (c / W) | 0;
+      if (seeds.every(s => (s.x - x) ** 2 + (s.y - y) ** 2 >= minD * minD)) { seeds.push({ x, y, c }); placed = true; }
+    }
+    if (!placed || seeds.length < PROVINCE_COUNT) minD *= 0.92;
+  }
+
+  // 3. Grow provinces with noisy Dijkstra so borders are organic and contiguous.
+  const cells = new Int16Array(N).fill(-1);
+  const rough = fbm(rng, 4);
+  const heap = new Heap();
+  seeds.forEach((s, i) => heap.push(0, s.c * 64 + i));
+  const dist = new Float32Array(N).fill(Infinity);
+  seeds.forEach(s => { dist[s.c] = 0; });
+  while (heap.size) {
+    const packed = heap.pop(); const d = heap.lastKey;
+    const c = Math.floor(packed / 64), p = packed % 64;
+    if (cells[c] >= 0) continue;
+    cells[c] = p;
+    const x = c % W, y = (c / W) | 0;
+    const nb = [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, y > 0 ? c - W : -1, y < H - 1 ? c + W : -1];
+    for (const n of nb) {
+      if (n < 0 || !land[n] || cells[n] >= 0) continue;
+      const nx = n % W, ny = (n / W) | 0;
+      const nd = d + 0.6 + rough(nx * 2.2, ny * 2.2) * 1.6;
+      if (nd < dist[n]) { dist[n] = nd; heap.push(nd, n * 64 + p); }
+    }
+  }
+
+  // 4. Adjacency, area, coast, label points.
+  const P = PROVINCE_COUNT;
+  const adj = Array.from({ length: P }, () => new Set());
+  const area = new Array(P).fill(0);
+  const coastal = new Array(P).fill(false);
+  const sx = new Array(P).fill(0), sy = new Array(P).fill(0);
+  const border = new Uint8Array(N);
+  for (let c = 0; c < N; c++) {
+    const p = cells[c]; if (p < 0) continue;
+    const x = c % W, y = (c / W) | 0;
+    area[p]++; sx[p] += x; sy[p] += y;
+    const nb = [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, y > 0 ? c - W : -1, y < H - 1 ? c + W : -1];
+    for (const n of nb) {
+      if (n < 0) { border[c] = 1; continue; }
+      const q = cells[n];
+      if (q < 0) { coastal[p] = true; border[c] = 1; }
+      else if (q !== p) { adj[p].add(q); border[c] = 1; }
+    }
+  }
+  const meanArea = area.reduce((a, b) => a + b, 0) / P;
+  if (Math.min(...area) < meanArea * 0.25) return null;
+
+  // distance-to-border transform → label point = most interior cell
+  const dt = new Int32Array(N).fill(1e9);
+  const queue = [];
+  for (let c = 0; c < N; c++) if (cells[c] >= 0 && border[c]) { dt[c] = 0; queue.push(c); }
+  for (let qi = 0; qi < queue.length; qi++) {
+    const c = queue[qi]; const x = c % W, y = (c / W) | 0;
+    const nb = [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, y > 0 ? c - W : -1, y < H - 1 ? c + W : -1];
+    for (const n of nb) if (n >= 0 && cells[n] === cells[c] && dt[n] > dt[c] + 1) { dt[n] = dt[c] + 1; queue.push(n); }
+  }
+  const lx = new Array(P).fill(0), ly = new Array(P).fill(0), ld = new Array(P).fill(-1);
+  for (let c = 0; c < N; c++) {
+    const p = cells[c]; if (p < 0) continue;
+    if (dt[c] > ld[p]) { ld[p] = dt[c]; lx[p] = c % W; ly[p] = (c / W) | 0; }
+  }
+
+  // 5. Terrain from an independent elevation/moisture field sampled at the label point.
+  const height = fbm(rng, 3), moist = fbm(rng, 3);
+  const used = new Set();
+  const provinces = [];
+  for (let p = 0; p < P; p++) {
+    const h = height(lx[p] * 1.3, ly[p] * 1.3) + rng() * 0.12;
+    const m = moist(lx[p] * 1.3 + 99, ly[p] * 1.3) + rng() * 0.1;
+    let terrain;
+    if (h > 0.66) terrain = 'mountains';
+    else if (h > 0.56) terrain = 'hills';
+    else if (m > 0.6) terrain = 'forest';
+    else if (m < 0.3 && h < 0.42) terrain = 'marsh';
+    else terrain = m > 0.5 && rng() < 0.5 ? 'forest' : 'plains';
+    provinces.push({
+      id: p, name: makeName(rng, used), terrain,
+      river: (terrain === 'plains' || terrain === 'marsh') && rng() < 0.45,
+      coastal: coastal[p], area: area[p],
+      neighbors: [...adj[p]].sort((a, b) => a - b),
+      lx: lx[p], ly: ly[p], cx: Math.round(sx[p] / area[p]), cy: Math.round(sy[p] / area[p]),
+      deposits: { iron: 0, stone: false, deepIron: 0 },
+      threat: null, ruin: false,
+    });
+  }
+
+  // 6. Starting realms: four well-separated capitals, each with two neighbours.
+  const graphDist = (from) => {
+    const d = new Array(P).fill(Infinity); d[from] = 0; const q = [from];
+    for (let i = 0; i < q.length; i++) for (const n of provinces[q[i]].neighbors) if (d[n] === Infinity) { d[n] = d[q[i]] + 1; q.push(n); }
+    return d;
+  };
+  const allD = provinces.map(p => graphDist(p.id));
+  const candidates = provinces.filter(p => p.neighbors.length >= 3).map(p => p.id);
+  let bestSet = null, bestScore = -1;
+  for (let t = 0; t < 400; t++) {
+    const set = [rng.pick(candidates)];
+    while (set.length < CIV_COUNT) {
+      let far = -1, farD = -1;
+      for (const c of candidates) {
+        if (set.includes(c)) continue;
+        const md = Math.min(...set.map(s => allD[s][c])) + rng() * 0.5;
+        if (md > farD) { farD = md; far = c; }
+      }
+      set.push(far);
+    }
+    const minPair = Math.min(...set.flatMap((a, i) => set.slice(i + 1).map(b => allD[a][b])));
+    if (minPair < 2) continue;
+    // need two private neighbours per capital
+    const taken = new Set(set);
+    const realms = [];
+    let ok = true;
+    for (const cap of set) {
+      const ns = provinces[cap].neighbors.filter(n => !taken.has(n) && !set.some(o => o !== cap && allD[o][n] <= 1))
+        .sort((x, y) => provinces[y].neighbors.length - provinces[x].neighbors.length);
+      if (ns.length < 2) { ok = false; break; }
+      const two = ns.slice(0, 2); two.forEach(n => taken.add(n)); realms.push([cap, ...two]);
+    }
+    if (!ok) continue;
+    const score = minPair * 10 + rng();
+    if (score > bestScore) { bestScore = score; bestSet = realms; }
+  }
+  if (!bestSet) return null;
+
+  // Starting geography supports the reference start economy (GDD ch. 29 fixture).
+  bestSet.forEach((realm, i) => {
+    const anc = CIV_DEFS[i].ancestry;
+    const [cap, a, b] = realm.map(id => provinces[id]);
+    cap.terrain = anc === 'dwarf' ? 'hills' : 'plains'; cap.river = anc !== 'dwarf';
+    if (anc === 'dwarf') { cap.deposits.stone = true; }
+    a.terrain = anc === 'dwarf' ? 'plains' : 'forest'; a.river = anc === 'dwarf';
+    b.terrain = anc === 'dwarf' ? 'mountains' : 'hills'; b.river = false;
+    b.deposits.iron = 2; b.deposits.stone = true;
+  });
+  const startSet = new Set(bestSet.flat());
+
+  // 7. Hidden facts: deposits, independent threats, ancient ruins.
+  for (const p of provinces) {
+    if (startSet.has(p.id)) continue;
+    const t = p.terrain;
+    if (t === 'hills' || t === 'mountains') {
+      if (rng() < 0.6) p.deposits.iron = rng.int(1, 3);
+      if (rng() < 0.6) p.deposits.stone = true;
+      if (rng() < 0.5) p.deposits.deepIron = rng.int(1, 2);
+    } else if (rng() < 0.15) p.deposits.iron = 1;
+    if (t === 'plains' && rng() < 0.25) p.deposits.stone = true;
+  }
+  const free = provinces.filter(p => !startSet.has(p.id));
+  const shuffled = free.map(p => [rng(), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const nThreats = rng.int(5, 7);
+  shuffled.slice(0, nThreats).forEach(p => {
+    const kind = p.terrain === 'forest' || p.terrain === 'mountains' ? (rng() < 0.6 ? 'wolves' : 'bandits') : (rng() < 0.3 ? 'brigands' : 'bandits');
+    p.threat = { kind, strength: kind === 'brigands' ? rng.int(600, 900) : rng.int(200, 550) };
+  });
+  shuffled.slice(nThreats, nThreats + rng.int(3, 4)).forEach(p => { p.ruin = true; });
+
+  const geo = { w: W, h: H, cells, border };
+  return { provinces, realms: bestSet, geo };
+}

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Age of Sovereigns — Prototype A</title>
+<meta name="description" content="Age of Sovereigns: a fantasy grand strategy prototype. Survey, claim, settle and develop a young realm after the Sundering.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700;800&family=Spectral:ital,wght@0,400;0,500;1,400&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="game.css">
+</head>
+<body>
+
+<header class="hud" id="hud">
+  <div class="hud__brand"><a href="../index.html" title="Back to Wounds &amp; Steel">◂</a> <b>Age of Sovereigns</b> <span>Prototype A</span></div>
+  <div class="hud__res" id="hud-res"></div>
+  <div class="hud__time">
+    <div class="hud__date" id="hud-date">—</div>
+    <div class="speed" id="speed" role="group" aria-label="Game speed">
+      <button data-speed="0" title="Pause (Space)">❚❚</button>
+      <button data-speed="1" title="1 day/s (1)">▸</button>
+      <button data-speed="2" title="3 days/s (2)">▸▸</button>
+      <button data-speed="3" title="8 days/s (3)">▸▸▸</button>
+      <button data-speed="4" title="20 days/s (4)">▸▸▸▸</button>
+    </div>
+  </div>
+</header>
+
+<main class="layout">
+  <section class="mapwrap" id="mapwrap">
+    <canvas id="map" aria-label="Map of the realms"></canvas>
+    <div class="maptip" id="maptip" hidden></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+    <div class="mapbar">
+      <div class="modes" role="group" aria-label="Map mode">
+        <button data-mode="political" class="on">Political</button>
+        <button data-mode="terrain">Terrain</button>
+        <button data-mode="expansion">Expansion</button>
+      </div>
+      <div class="age" id="age">I · Age of Mortals</div>
+      <div class="zoom"><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="fit" aria-label="Fit map">⤢</button></div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <nav class="tabs" id="tabs" role="tablist">
+      <button data-tab="province" class="on">Province</button>
+      <button data-tab="realm">Realm</button>
+      <button data-tab="economy">Economy</button>
+      <button data-tab="knowledge">Knowledge</button>
+      <button data-tab="chronicle">Chronicle</button>
+    </nav>
+    <div class="panel" id="panel"></div>
+  </aside>
+</main>
+
+<div class="tip" id="tip" hidden></div>
+
+<div class="modal" id="start" hidden>
+  <div class="modal__card">
+    <p class="eyebrow">Prototype A · Foundation</p>
+    <h1>Age of Sovereigns</h1>
+    <p class="lede">The old world fell. A new age awaits. Choose a people, survey the land around you, claim the frontier and build a realm that can feed, house and equip itself.</p>
+    <div class="realms" id="realm-pick"></div>
+    <div class="startrow">
+      <label>World seed <input id="seed" inputmode="numeric" maxlength="9"></label>
+      <button class="ghost" id="reroll" title="Random seed">⚄</button>
+      <button class="solid" id="begin">Begin</button>
+      <button class="ghost" id="continue" hidden>Continue saved realm</button>
+    </div>
+    <details class="howto">
+      <summary>How to play</summary>
+      <ul>
+        <li><b>Time</b> runs on its own. Pause with <kbd>Space</kbd>; speeds <kbd>1</kbd>–<kbd>4</kbd>. Orders can be given while paused.</li>
+        <li><b>Survey</b>: click a province, then send your surveyors. Surveys reveal deposits, threats and old ruins.</li>
+        <li><b>Claim</b>: surveyed, unclaimed land next to land you control can be chartered for Authority. Charters take a year.</li>
+        <li><b>Settle</b>: once a frontier province reaches 61 control, send 1,000 settlers from a nearby settlement to found a village.</li>
+        <li><b>Develop</b>: buildings need free slots and idle workers. Watch the top bar: each good shows its stock and last month's change.</li>
+        <li>Your AI rivals follow exactly the same rules. The Economy tab explains every number.</li>
+      </ul>
+    </details>
+  </div>
+</div>
+
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>

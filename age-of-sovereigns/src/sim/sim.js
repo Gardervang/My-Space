@@ -1,0 +1,913 @@
+// Age of Sovereigns — Prototype A simulation core.
+// No DOM here: the browser UI and the headless test harness both drive this module.
+//
+// Day order (ch. 28): validate queued commands → advance movement/arrivals →
+// advance projects/charters/operations → at month end settle the ledger.
+
+import {
+  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, AGES, ANCESTRIES,
+  TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
+  TRADITIONS, TRADITION_COSTS, THREATS,
+} from './data.js';
+import { rand } from './rng.js';
+import { generateWorld, CIV_DEFS } from './worldgen.js';
+
+const r2 = (x) => Math.round(x * 100) / 100;
+// Transient (not saved): input fulfilment of each building in the last production pass.
+export const lastFulfil = new Map();
+
+// ------------------------------------------------------------------ calendar
+export function dateOf(day) {
+  const year = Math.floor(day / 365) + 1;
+  let d = day % 365, m = 0;
+  while (d >= MONTH_DAYS[m]) { d -= MONTH_DAYS[m]; m++; }
+  return { year, month: m, day: d + 1 };
+}
+export function formatDate(day) {
+  const { year, month, day: dd } = dateOf(day);
+  return `${dd} ${MONTH_NAMES[month]} ${year} AS`;
+}
+export function isMonthEnd(day) {
+  const a = dateOf(day), b = dateOf(day + 1);
+  return a.month !== b.month;
+}
+export function ageOf(day) {
+  const y = Math.floor(day / 365);
+  let age = AGES[0];
+  for (const a of AGES) if (y >= a.from) age = a;
+  return age;
+}
+
+// ------------------------------------------------------------------ new game
+export function newGame(seed, opts = {}) {
+  const world = generateWorld(seed);
+  const state = {
+    version: 1, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    rng: {},
+    provinces: world.provinces.map(p => ({
+      ...p,
+      owner: null, control: 0, settlement: null,
+      pop: null, happiness: 50, stability: 50,
+    })),
+    civs: [], explorers: [], operations: [], chronicle: [],
+    playerCiv: opts.playerCiv ?? 0,
+    violations: [],
+  };
+  const geo = world.geo;
+
+  world.realms.forEach((realm, i) => {
+    const def = CIV_DEFS[i];
+    const civ = {
+      id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry,
+      ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
+      capital: realm[0],
+      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80 },
+      unity: 50, authority: 100, legitimacy: ECON.legitimacyBase,
+      troops: 1000, readiness: 1, troopsAway: 0,
+      research: {}, known: {},
+      traditions: {}, traditionHistory: [],
+      knowledge: new Array(state.provinces.length).fill(0), // 0 unknown, 1 discovered, 2 surveyed
+      deepSurveyed: new Array(state.provinces.length).fill(false),
+      charters: [], offices: 1,
+      marketUsed: {}, arrears: 0,
+      ledger: null, lastLedger: null,
+      stats: { births: 0, deaths: 0 },
+      aiLog: [], lastAiMonth: -1,
+    };
+    for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
+    state.civs.push(civ);
+
+    // starting provinces: capital Town, two Villages; ~25,000 people in all
+    const [cap, a, b] = realm;
+    const anc = def.ancestry;
+    const setup = (pid, tier, civilians, buildings) => {
+      const p = state.provinces[pid];
+      p.owner = i; p.control = 100;
+      p.settlement = { tier, buildings: [], construction: [], upgrade: null };
+      p.pop = { ancestry: anc, civilians, frac: 0 };
+      for (const t of buildings) p.settlement.buildings.push({ id: state.nextId++, type: t, method: 'traditional' });
+    };
+    // Reference start (ch. 29): three settled provinces, ~25,000 people incl. 1,000 troops.
+    if (anc === 'dwarf') {
+      setup(cap, 2, 10500, ['farm', 'workshop', 'smithy', 'temple', 'library']);
+      setup(a, 1, 8000, ['farm', 'farm', 'farm']);
+      setup(b, 1, 4500, ['mine', 'forest', 'quarry']);
+    } else {
+      setup(cap, 2, 11000, ['farm', 'farm', 'workshop', 'smithy', 'temple', 'library']);
+      setup(a, 1, 6500, ['farm', 'forest']);
+      setup(b, 1, 6500, ['farm', 'quarry', 'mine']);
+    }
+    for (const pid of realm) {
+      civ.knowledge[pid] = 2;
+      for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
+    }
+    state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
+  });
+  for (const civ of state.civs) {
+    for (const f of FIELDS) drawOffers(state, civ, f);
+    openLedger(civ);
+  }
+  log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
+  return { state, geo };
+}
+
+export function attachGeo(state) {
+  return generateWorld(state.seed).geo;
+}
+
+// ------------------------------------------------------------------ helpers
+export function log(state, civId, text, pub = false) {
+  state.chronicle.push({ day: state.day, civ: civId, text, pub });
+  if (state.chronicle.length > 400) state.chronicle.splice(0, state.chronicle.length - 400);
+}
+function aiNote(civ, state, text) {
+  civ.aiLog.push({ day: state.day, text });
+  if (civ.aiLog.length > 30) civ.aiLog.shift();
+}
+
+export function settledProvinces(state, civ) {
+  return state.provinces.filter(p => p.owner === civ.id && p.settlement);
+}
+export function ownedProvinces(state, civ) {
+  return state.provinces.filter(p => p.owner === civ.id);
+}
+export function has(civ, techId) { return !!civ.known[techId]; }
+export function hasNode(civ, fam, node) {
+  const t = civ.traditions[fam];
+  return !!(t && (node === 'adopt' ? t.adopted : t.nodes.includes(node)));
+}
+
+function canPay(civ, cost) {
+  for (const k in cost) if ((civ.stock[k] ?? 0) < cost[k] - 1e-9) return false;
+  return true;
+}
+function costText(cost) {
+  return Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'civilian goods' : k}`).join(', ');
+}
+export function missingText(civ, cost) {
+  const miss = Object.entries(cost).filter(([k, v]) => (civ.stock[k] ?? 0) < v).map(([k, v]) => `${Math.ceil(v - civ.stock[k])} ${k === 'civgoods' ? 'civilian goods' : k}`);
+  return miss.length ? 'Need ' + miss.join(', ') + ' more' : null;
+}
+
+// ------------------------------------------------------------------ ledger (ch. 9)
+// closing = opening + Σ flows; every change goes through post().
+export function openLedger(civ) {
+  const l = { opening: {}, flows: {} };
+  for (const k of ALL_STOCKS) { l.opening[k] = civ.stock[k]; l.flows[k] = {}; }
+  l.opening.unity = civ.unity; l.flows.unity = {};
+  l.opening.authority = civ.authority; l.flows.authority = {};
+  civ.ledger = l;
+}
+export function post(civ, res, amt, cat) {
+  amt = r2(amt);
+  if (amt === 0) return;
+  const cur = res === 'unity' ? civ.unity : res === 'authority' ? civ.authority : civ.stock[res];
+  const next = r2(cur + amt);
+  if (next < -1e-9) throw new Error(`Ledger violation: ${civ.short} ${res} would go negative (${cur} + ${amt}, ${cat})`);
+  if (res === 'unity') civ.unity = next;
+  else if (res === 'authority') civ.authority = next;
+  else civ.stock[res] = next;
+  const f = civ.ledger.flows[res];
+  f[cat] = r2((f[cat] || 0) + amt);
+}
+function payCost(civ, cost, cat) {
+  for (const k in cost) post(civ, k, -cost[k], cat);
+}
+function closeLedger(state, civ) {
+  const l = civ.ledger;
+  l.closing = {};
+  for (const k of [...ALL_STOCKS, 'unity', 'authority']) {
+    const closing = k === 'unity' ? civ.unity : k === 'authority' ? civ.authority : civ.stock[k];
+    l.closing[k] = closing;
+    const sum = r2(l.opening[k] + Object.values(l.flows[k]).reduce((a, b) => a + b, 0));
+    if (Math.abs(sum - closing) > 0.05) state.violations.push(`${formatDate(state.day)} ${civ.short} ${k}: ledger ${sum} ≠ stock ${closing}`);
+    if (closing < 0) state.violations.push(`${formatDate(state.day)} ${civ.short} ${k} negative`);
+  }
+  civ.lastLedger = l;
+}
+
+// ------------------------------------------------------------------ geography
+export function slotCap(state, civ, p, type) {
+  const t = TERRAIN[p.terrain];
+  const b = BUILDINGS[type];
+  switch (type) {
+    case 'farm': return t.farm + (p.river ? 2 : 0) + (p.river && has(civ, 'irrigation') ? 1 : 0);
+    case 'forest': return t.forest;
+    case 'quarry': return t.quarry + (p.deposits.stone && civ.knowledge[p.id] === 2 ? 2 : 0) +
+      ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0);
+    case 'mine': return civ.knowledge[p.id] === 2 ? p.deposits.iron + (civ.deepSurveyed[p.id] ? p.deposits.deepIron : 0) : 0;
+    case 'smithy': case 'workshop': return (b.max || 99) + (hasNode(civ, 'prosperity', 'guild_halls') ? 1 : 0);
+    default: return b.max || 99;
+  }
+}
+export function countType(p, type) {
+  const s = p.settlement; if (!s) return 0;
+  return s.buildings.filter(b => b.type === type).length + s.construction.filter(c => c.type === type).length;
+}
+export function slotsUsed(p) {
+  const s = p.settlement; return s ? s.buildings.length + s.construction.length : 0;
+}
+export function housingCap(p) {
+  if (!p.settlement || !p.pop) return 0;
+  const hab = ANCESTRIES[p.pop.ancestry].hab[p.terrain];
+  return Math.round(TIERS[p.settlement.tier].housing * (0.5 + hab / 200));
+}
+export function workers(p) { return p.pop ? Math.floor(p.pop.civilians * ECON.workerShare) : 0; }
+export function jobs(p) {
+  return p.settlement ? p.settlement.buildings.reduce((s, b) => s + BUILDINGS[b.type].jobs, 0) : 0;
+}
+
+// Staffing: farms first (food security), then everything else proportionally.
+export function staffing(p) {
+  const out = new Map();
+  if (!p.settlement) return out;
+  let w = workers(p);
+  const bs = p.settlement.buildings;
+  const farms = bs.filter(b => b.type === 'farm');
+  const farmJobs = farms.reduce((s, b) => s + BUILDINGS.farm.jobs, 0);
+  const fFarm = farmJobs ? Math.min(1, w / farmJobs) : 1;
+  for (const b of farms) out.set(b.id, fFarm);
+  w = Math.max(0, w - farmJobs * fFarm);
+  const rest = bs.filter(b => b.type !== 'farm');
+  const restJobs = rest.reduce((s, b) => s + BUILDINGS[b.type].jobs, 0);
+  const fRest = restJobs ? Math.min(1, w / restJobs) : 1;
+  for (const b of rest) out.set(b.id, fRest);
+  return out;
+}
+export function productivity(p) {
+  return Math.min(1.2, Math.max(0.8, 1 + 0.004 * (p.stability - 50)));
+}
+
+export function isConnected(state, civ, p) {
+  return p.neighbors.some(n => { const q = state.provinces[n]; return q.owner === civ.id && q.control >= FRONTIER.connectedControl; });
+}
+
+// ------------------------------------------------------------------ frontier load (ch. 7)
+export function adminLoad(state, civ) {
+  let load = civ.charters.length;
+  for (const p of ownedProvinces(state, civ)) {
+    if (p.settlement) continue;
+    load += p.control < FRONTIER.connectedControl ? 1 : 0.25;
+  }
+  return load;
+}
+export function adminCapacity(civ) {
+  return FRONTIER.officeLoadCap * civ.offices + (has(civ, 'frontier_law') ? 2 : 0) + (hasNode(civ, 'expansion', 'adopt') ? FRONTIER.officeLoadCap : 0);
+}
+export function charterSlots(civ) {
+  return civ.offices + (hasNode(civ, 'expansion', 'adopt') ? 1 : 0);
+}
+export function charterCost(state, civ) {
+  const over = 1 + Math.max(0, adminLoad(state, civ) / adminCapacity(civ) - 1);
+  return Math.ceil(FRONTIER.charterAuthority * over);
+}
+
+// ------------------------------------------------------------------ validators
+// Each returns null when allowed or a plain-language reason when blocked.
+export function whyNotBuild(state, civ, p, type) {
+  if (p.owner !== civ.id) return 'Not your province';
+  if (!p.settlement) return 'No settlement here yet';
+  if (slotsUsed(p) >= TIERS[p.settlement.tier].slots) return `All ${TIERS[p.settlement.tier].slots} building slots are used`;
+  const cap = slotCap(state, civ, p, type);
+  if (countType(p, type) >= cap) {
+    if (type === 'mine' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known iron deposit' : 'Province not surveyed';
+    if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
+    return `Limit of ${cap} here`;
+  }
+  return missingText(civ, BUILDINGS[type].cost);
+}
+export function whyNotUpgrade(state, civ, p) {
+  if (p.owner !== civ.id || !p.settlement) return 'No settlement';
+  const s = p.settlement;
+  if (s.upgrade) return 'Already being upgraded';
+  const next = TIERS[s.tier + 1];
+  if (!next) return 'Already the highest tier';
+  if (p.pop.civilians < next.needPop) return `Needs ${next.needPop.toLocaleString('en')} residents`;
+  if (next.needBuilding && !s.buildings.some(b => b.type === next.needBuilding)) return `Needs a ${BUILDINGS[next.needBuilding].label.toLowerCase()}`;
+  return missingText(civ, next.cost);
+}
+export function whyNotClaim(state, civ, p) {
+  if (p.owner !== null) return p.owner === civ.id ? 'Already yours' : `Owned by ${state.civs[p.owner].short}`;
+  if (civ.knowledge[p.id] < 2) return 'Survey it first';
+  if (civ.charters.some(c => c.prov === p.id)) return 'Charter already in progress';
+  if (p.threat) return `${THREATS[p.threat.kind].label} blocks a lawful claim`;
+  if (!isConnected(state, civ, p)) return 'Not adjacent to land you control (61+ control)';
+  if (civ.charters.length >= charterSlots(civ)) return 'Charter office is busy';
+  const cost = charterCost(state, civ);
+  if (civ.authority < cost) return `Needs ${cost} Authority`;
+  return null;
+}
+export function settleCost(civ) {
+  const c = { ...FRONTIER.settleCost };
+  if (hasNode(civ, 'expansion', 'settler_societies')) { delete c.civgoods; c.gold -= 30; }
+  return c;
+}
+export function settleSource(state, civ, p) {
+  // nearest owned settlement with enough people, by graph distance through owned land
+  const d = new Map([[p.id, 0]]); const q = [p.id]; let best = null;
+  for (let i = 0; i < q.length; i++) {
+    const cur = state.provinces[q[i]];
+    for (const n of cur.neighbors) {
+      const np = state.provinces[n];
+      if (d.has(n) || np.owner !== civ.id) continue;
+      d.set(n, d.get(cur.id) + 1); q.push(n);
+      if (np.settlement && np.pop.civilians >= FRONTIER.settleMinSource && (!best || np.pop.civilians > best.pop.civilians && d.get(n) <= d.get(best.id))) best = np;
+    }
+  }
+  return best;
+}
+export function whyNotSettle(state, civ, p) {
+  if (p.owner !== civ.id) return 'You must own the province';
+  if (p.settlement) return 'Already settled';
+  if (state.operations.some(o => o.type === 'settle' && o.prov === p.id)) return 'Settlers already on the way';
+  if (p.control < FRONTIER.connectedControl) return `Control ${Math.floor(p.control)} — needs ${FRONTIER.connectedControl}`;
+  if (p.threat) return 'A local threat must be dealt with';
+  if (!settleSource(state, civ, p)) return `No connected settlement with ${FRONTIER.settleMinSource.toLocaleString('en')}+ residents`;
+  return missingText(civ, settleCost(civ));
+}
+export function whyNotResearch(state, civ, field, tech) {
+  const r = civ.research[field];
+  if (r.active) return 'A project is already running in this field';
+  if (!r.offers.includes(tech)) return 'Not on offer';
+  return null;
+}
+export function traditionCost(civ, kind) {
+  const completed = Object.values(civ.traditions).filter(t => t.nodes.length === 3).length;
+  const mult = 1 + 0.1 * completed;
+  return Math.round((kind === 'adopt' ? TRADITION_COSTS.adopt : TRADITION_COSTS.nodes[kind]) * mult);
+}
+export function whyNotTradition(state, civ, fam, nodeIdx) {
+  const t = civ.traditions[fam];
+  if (nodeIdx === 'adopt') {
+    if (t) return 'Already adopted';
+    if (Object.keys(civ.traditions).length >= 6) return 'All six tradition slots are full';
+    const cost = traditionCost(civ, 'adopt');
+    return civ.unity >= cost ? null : `Needs ${cost} Unity`;
+  }
+  if (!t) return 'Adopt the tradition first';
+  const node = TRADITIONS[fam].nodes[nodeIdx];
+  if (t.nodes.includes(node.id)) return 'Already taken';
+  if (nodeIdx > 0 && !t.nodes.includes(TRADITIONS[fam].nodes[nodeIdx - 1].id)) return 'Take the previous node first';
+  const cost = traditionCost(civ, nodeIdx);
+  return civ.unity >= cost ? null : `Needs ${cost} Unity`;
+}
+export function marketPrice(civ, good, side) {
+  const ref = MARKET.ref[good];
+  const charters = hasNode(civ, 'prosperity', 'adopt');
+  return ref * (side === 'buy' ? (charters ? 1.25 : MARKET.buyMult) : (charters ? 0.75 : MARKET.sellMult));
+}
+export function marketRoom(civ, good) {
+  return MARKET.monthlyLimit[good] - (civ.marketUsed[good] || 0);
+}
+export function whyNotTrade(state, civ, good, qty) {
+  if (!GOODS.includes(good) || !qty) return 'Nothing to trade';
+  if (Math.abs(qty) > marketRoom(civ, good)) return `Merchants handle only ${marketRoom(civ, good).toLocaleString('en')} more this month`;
+  if (qty > 0) {
+    const cost = r2(qty * marketPrice(civ, good, 'buy'));
+    return civ.stock.gold >= cost ? null : `Costs ${Math.ceil(cost)} gold`;
+  }
+  return civ.stock[good] >= -qty ? null : 'Not enough in stock';
+}
+export function whyNotRecruit(state, civ) {
+  const cap = state.provinces[civ.capital];
+  if (!cap.pop || cap.pop.civilians < MILITARY.recruitBatch + 2000) return 'Capital cannot spare the recruits';
+  if (state.operations.some(o => o.civ === civ.id && o.type === 'recruit')) return 'Already training recruits';
+  return missingText(civ, MILITARY.recruitCost);
+}
+export function threatOdds(civ, troops, strength) {
+  const power = troops * (0.4 + 0.6 * civ.readiness);
+  return power / (power + strength * 1.2);
+}
+export function whyNotClear(state, civ, p, troops) {
+  if (!p.threat) return 'No known threat';
+  if (civ.knowledge[p.id] < 2) return 'Survey the province to locate it';
+  if (state.operations.some(o => o.type === 'clear' && o.prov === p.id && o.civ === civ.id)) return 'A force is already on its way';
+  if (!p.neighbors.some(n => state.provinces[n].owner === civ.id) && p.owner !== civ.id) return 'Must border your territory';
+  if (troops < 100) return 'Send at least 100 troops';
+  if (troops > civ.troops) return `Only ${civ.troops} troops at home`;
+  return null;
+}
+
+// ------------------------------------------------------------------ commands
+export function applyCommand(state, cmd) {
+  const civ = state.civs[cmd.civ];
+  if (!civ) return { ok: false, reason: 'No such realm' };
+  const p = cmd.prov !== undefined ? state.provinces[cmd.prov] : null;
+  let why = null;
+  switch (cmd.type) {
+    case 'build': {
+      why = whyNotBuild(state, civ, p, cmd.building); if (why) break;
+      const def = BUILDINGS[cmd.building];
+      payCost(civ, def.cost, 'construction');
+      p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: { ...def.cost } });
+      break;
+    }
+    case 'cancelBuild': {
+      const s = p?.settlement; const i = s ? s.construction.findIndex(c => c.id === cmd.id) : -1;
+      if (p?.owner !== civ.id || i < 0) { why = 'Nothing to cancel'; break; }
+      // Work already done is spent; materials not yet used return in proportion.
+      const c = s.construction[i]; const share = c.daysLeft / c.total;
+      for (const k in c.paid) post(civ, k, Math.floor(c.paid[k] * share * 100) / 100, 'construction refund');
+      s.construction.splice(i, 1);
+      break;
+    }
+    case 'demolish': {
+      const s = p?.settlement; const i = s ? s.buildings.findIndex(b => b.id === cmd.id) : -1;
+      if (p?.owner !== civ.id || i < 0) { why = 'Nothing to demolish'; break; }
+      s.buildings.splice(i, 1);
+      break;
+    }
+    case 'setMethod': {
+      const b = p?.settlement?.buildings.find(x => x.id === cmd.id);
+      const m = b && BUILDINGS[b.type].methods[cmd.method];
+      if (p?.owner !== civ.id || !m) { why = 'Unknown method'; break; }
+      if (m.needs && !has(civ, m.needs)) { why = `Requires ${TECHS[m.needs].label}`; break; }
+      b.method = cmd.method;
+      break;
+    }
+    case 'upgrade': {
+      why = whyNotUpgrade(state, civ, p); if (why) break;
+      const next = TIERS[p.settlement.tier + 1];
+      payCost(civ, next.cost, 'construction');
+      p.settlement.upgrade = { toTier: p.settlement.tier + 1, daysLeft: next.days, total: next.days };
+      break;
+    }
+    case 'explore': {
+      const ex = state.explorers.find(e => e.id === cmd.explorer && e.civ === civ.id);
+      if (!ex) { why = 'No such explorer'; break; }
+      const path = findPath(state, ex.prov, cmd.target);
+      if (!path) { why = 'No route'; break; }
+      ex.path = path.slice(1); ex.task = { type: 'survey', target: cmd.target };
+      ex.daysLeft = ex.path.length ? moveDays(state, ex.path[0]) : surveyDays(civ);
+      if (!ex.path.length) ex.task.surveying = true;
+      break;
+    }
+    case 'claim': {
+      why = whyNotClaim(state, civ, p); if (why) break;
+      const cost = charterCost(state, civ);
+      post(civ, 'authority', -cost, 'frontier charters');
+      civ.charters.push({ prov: p.id, daysLeft: FRONTIER.charterDays, total: FRONTIER.charterDays, cost });
+      log(state, civ.id, `${civ.short} opened a frontier charter for ${p.name}.`, true);
+      break;
+    }
+    case 'cancelClaim': {
+      const i = civ.charters.findIndex(c => c.prov === cmd.prov);
+      if (i < 0) { why = 'No charter'; break; }
+      civ.charters.splice(i, 1); // Authority already committed is not refunded (work was done)
+      break;
+    }
+    case 'settle': {
+      why = whyNotSettle(state, civ, p); if (why) break;
+      const src = settleSource(state, civ, p);
+      const cost = settleCost(civ);
+      payCost(civ, cost, 'colonization');
+      src.pop.civilians -= FRONTIER.settlers;
+      state.operations.push({ id: state.nextId++, civ: civ.id, type: 'settle', prov: p.id, from: src.id, people: FRONTIER.settlers, daysLeft: FRONTIER.settleDays, total: FRONTIER.settleDays });
+      break;
+    }
+    case 'research': {
+      why = whyNotResearch(state, civ, cmd.field, cmd.tech); if (why) break;
+      const r = civ.research[cmd.field];
+      r.active = cmd.tech; r.progress = 0;
+      break;
+    }
+    case 'tradition': {
+      why = whyNotTradition(state, civ, cmd.family, cmd.node); if (why) break;
+      const cost = traditionCost(civ, cmd.node);
+      post(civ, 'unity', -cost, 'traditions');
+      if (cmd.node === 'adopt') civ.traditions[cmd.family] = { adopted: true, nodes: [] };
+      else civ.traditions[cmd.family].nodes.push(TRADITIONS[cmd.family].nodes[cmd.node].id);
+      const label = cmd.node === 'adopt' ? TRADITIONS[cmd.family].adopt.label : TRADITIONS[cmd.family].nodes[cmd.node].label;
+      civ.traditionHistory.push({ day: state.day, family: cmd.family, node: cmd.node });
+      log(state, civ.id, `${civ.short} embraced the tradition of ${label}.`);
+      if (cmd.node === 0 && cmd.family === 'expansion') {
+        state.explorers.push({ id: state.nextId++, civ: civ.id, prov: civ.capital, path: [], daysLeft: 0, task: null, name: 'Pathfinders' });
+      }
+      break;
+    }
+    case 'trade': {
+      why = whyNotTrade(state, civ, cmd.good, cmd.qty); if (why) break;
+      const q = cmd.qty;
+      if (q > 0) {
+        post(civ, 'gold', -r2(q * marketPrice(civ, cmd.good, 'buy')), 'imports');
+        post(civ, cmd.good, q, 'imports');
+      } else {
+        post(civ, cmd.good, q, 'exports');
+        post(civ, 'gold', r2(-q * marketPrice(civ, cmd.good, 'sell')), 'exports');
+      }
+      civ.marketUsed[cmd.good] = (civ.marketUsed[cmd.good] || 0) + Math.abs(q);
+      break;
+    }
+    case 'recruit': {
+      why = whyNotRecruit(state, civ); if (why) break;
+      payCost(civ, MILITARY.recruitCost, 'recruitment');
+      const cap = state.provinces[civ.capital];
+      cap.pop.civilians -= MILITARY.recruitBatch;
+      state.operations.push({ id: state.nextId++, civ: civ.id, type: 'recruit', people: MILITARY.recruitBatch, daysLeft: MILITARY.recruitDays, total: MILITARY.recruitDays });
+      break;
+    }
+    case 'disband': {
+      const n = Math.min(cmd.n || MILITARY.recruitBatch, civ.troops);
+      if (n <= 0 || civ.troops - n < 0) { why = 'No troops to disband'; break; }
+      civ.troops -= n;
+      state.provinces[civ.capital].pop.civilians += n;
+      break;
+    }
+    case 'clear': {
+      why = whyNotClear(state, civ, p, cmd.troops); if (why) break;
+      civ.troops -= cmd.troops; civ.troopsAway += cmd.troops;
+      const from = civ.capital;
+      const path = findPath(state, from, p.id) || [from, p.id];
+      const days = path.slice(1).reduce((s, id) => s + moveDays(state, id), 0);
+      state.operations.push({ id: state.nextId++, civ: civ.id, type: 'clear', prov: p.id, people: cmd.troops, daysLeft: days, total: days, back: days });
+      break;
+    }
+    case 'office': {
+      if (cmd.delta > 0) civ.offices += 1;
+      else if (civ.offices > 1 && civ.charters.length < charterSlots(civ)) civ.offices -= 1;
+      else why = 'Cannot close the office while it is busy';
+      break;
+    }
+    case 'delegate': {
+      civ.ai = !!cmd.on;
+      break;
+    }
+    default: why = 'Unknown command';
+  }
+  return why ? { ok: false, reason: why } : { ok: true };
+}
+
+// ------------------------------------------------------------------ movement
+export function moveDays(state, toId) {
+  const p = state.provinces[toId];
+  return Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
+}
+export function surveyDays(civ) {
+  let d = EXPLORE.surveyDays;
+  if (has(civ, 'surveying_tools')) d = 25;
+  return d;
+}
+export function findPath(state, from, to) {
+  if (from === to) return [from];
+  const prev = new Map([[from, -1]]); const q = [from];
+  for (let i = 0; i < q.length; i++) {
+    for (const n of state.provinces[q[i]].neighbors) {
+      if (prev.has(n)) continue; prev.set(n, q[i]);
+      if (n === to) {
+        const path = [to]; let c = q[i];
+        while (c !== -1) { path.unshift(c); c = prev.get(c); }
+        return path;
+      }
+      q.push(n);
+    }
+  }
+  return null;
+}
+function discover(state, civ, pid) {
+  civ.knowledge[pid] = Math.max(civ.knowledge[pid], 1);
+  for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
+}
+function completeSurvey(state, civ, p) {
+  const first = civ.knowledge[p.id] < 2;
+  civ.knowledge[p.id] = 2;
+  const found = [];
+  if (p.deposits.iron && first) found.push(`iron (${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''})`);
+  if (p.deposits.stone && first) found.push('good building stone');
+  if (has(civ, 'deep_excavation') && !civ.deepSurveyed[p.id] && (p.terrain === 'hills' || p.terrain === 'mountains')) {
+    civ.deepSurveyed[p.id] = true;
+    if (p.deposits.deepIron) found.push(`a deep iron seam (+${p.deposits.deepIron})`);
+  }
+  if (p.threat && first) found.push(`a ${THREATS[p.threat.kind].label.toLowerCase()} (about ${roundStrength(p.threat.strength)} strong)`);
+  if (p.ruin && first) found.push(has(civ, 'systematic_inquiry') ? 'a documented anomaly: Sundered ruins' : 'old stones that locals avoid');
+  log(state, civ.id, `Survey of ${p.name} complete${found.length ? ': ' + found.join(', ') : '. Nothing remarkable found'}.`);
+}
+export function roundStrength(s) { return Math.round(s / 50) * 50; }
+
+// ------------------------------------------------------------------ daily tick
+export function tick(state) {
+  // explorers
+  for (const ex of state.explorers) {
+    if (!ex.task) continue;
+    const civ = state.civs[ex.civ];
+    ex.daysLeft--;
+    if (ex.daysLeft > 0) continue;
+    if (ex.path.length) {
+      ex.prov = ex.path.shift();
+      discover(state, civ, ex.prov);
+      if (ex.path.length) ex.daysLeft = moveDays(state, ex.path[0]);
+      else { ex.task.surveying = true; ex.daysLeft = surveyDays(civ); }
+    } else if (ex.task.surveying) {
+      completeSurvey(state, civ, state.provinces[ex.prov]);
+      ex.task = null;
+    }
+  }
+  // construction & upgrades
+  for (const p of state.provinces) {
+    const s = p.settlement; if (!s) continue;
+    for (let i = s.construction.length - 1; i >= 0; i--) {
+      const c = s.construction[i];
+      if (--c.daysLeft <= 0) {
+        s.construction.splice(i, 1);
+        s.buildings.push({ id: c.id, type: c.type, method: 'traditional' });
+        if (p.owner !== null) log(state, p.owner, `${BUILDINGS[c.type].label} completed in ${p.name}.`);
+      }
+    }
+    if (s.upgrade && --s.upgrade.daysLeft <= 0) {
+      s.tier = s.upgrade.toTier; s.upgrade = null;
+      log(state, p.owner, `${p.name} grew into a ${TIERS[s.tier].name.toLowerCase()}.`, true);
+    }
+  }
+  // charters
+  for (const civ of state.civs) {
+    for (let i = civ.charters.length - 1; i >= 0; i--) {
+      const ch = civ.charters[i]; const p = state.provinces[ch.prov];
+      if (p.owner !== null || p.threat) {
+        civ.charters.splice(i, 1);
+        log(state, civ.id, `The charter for ${p.name} lapsed: ${p.owner !== null ? state.civs[p.owner].short + ' secured it first' : 'a hostile force holds it'}.`);
+        continue;
+      }
+      if (!isConnected(state, civ, p)) continue; // paused, not refunded
+      if (--ch.daysLeft <= 0) {
+        civ.charters.splice(i, 1);
+        p.owner = civ.id;
+        p.control = hasNode(civ, 'expansion', 'wardens') ? 50 : FRONTIER.initialControl;
+        log(state, civ.id, `${civ.short} now holds ${p.name} as frontier land.`, true);
+        for (const rival of state.civs) {
+          if (rival === civ) continue;
+          const j = rival.charters.findIndex(c => c.prov === p.id);
+          if (j >= 0) { rival.charters.splice(j, 1); log(state, rival.id, `The charter for ${p.name} lapsed: ${civ.short} secured it first.`); }
+        }
+      }
+    }
+  }
+  // operations
+  for (let i = state.operations.length - 1; i >= 0; i--) {
+    const op = state.operations[i];
+    if (--op.daysLeft > 0) continue;
+    const civ = state.civs[op.civ];
+    const p = op.prov !== undefined ? state.provinces[op.prov] : null;
+    if (op.type === 'recruit') {
+      civ.troops += op.people;
+      state.operations.splice(i, 1);
+      log(state, civ.id, `${op.people} recruits finished training.`);
+    } else if (op.type === 'settle') {
+      state.operations.splice(i, 1);
+      if (p.owner === civ.id && !p.settlement) {
+        p.settlement = { tier: 1, buildings: [], construction: [], upgrade: null };
+        p.pop = { ancestry: state.provinces[op.from].pop?.ancestry || civ.ancestry, civilians: op.people, frac: 0 };
+        p.control = 100;
+        log(state, civ.id, `Settlers founded the village of ${p.name}.`, true);
+      } else {
+        // settlers return home: people are never created or lost silently
+        const home = state.provinces[op.from].pop ? state.provinces[op.from] : state.provinces[civ.capital];
+        home.pop.civilians += op.people;
+        log(state, civ.id, `Settlers bound for ${p.name} turned back.`);
+      }
+    } else if (op.type === 'clear') {
+      if (op.phase !== 'return') resolveClear(state, civ, op, p);
+      else {
+        civ.troops += op.people; civ.troopsAway -= op.people;
+        state.operations.splice(i, 1);
+      }
+    }
+  }
+
+  if (isMonthEnd(state.day)) monthly(state);
+  state.day++;
+}
+
+function resolveClear(state, civ, op, p) {
+  if (!p.threat) { op.phase = 'return'; op.daysLeft = op.back; return; }
+  const odds = threatOdds(civ, op.people, p.threat.strength);
+  const roll = rand(state, 'war:' + civ.id);
+  const casualtyRoll = rand(state, 'war:' + civ.id);
+  const win = roll < odds;
+  const losses = Math.min(op.people, Math.round(p.threat.strength * (win ? 0.15 + 0.2 * casualtyRoll : 0.35 + 0.3 * casualtyRoll)));
+  op.people -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses;
+  if (win) {
+    log(state, civ.id, `${civ.short}'s soldiers cleared the ${THREATS[p.threat.kind].label.toLowerCase()} in ${p.name}, losing ${losses}.`, true);
+    p.threat = null;
+  } else {
+    p.threat.strength = Math.max(100, Math.round(p.threat.strength - op.people * 0.3));
+    log(state, civ.id, `The attack on the ${THREATS[p.threat.kind].label.toLowerCase()} in ${p.name} failed; ${losses} soldiers died.`, true);
+  }
+  op.phase = 'return'; op.daysLeft = op.back;
+}
+
+// ------------------------------------------------------------------ research (RES-01)
+export function techAvailable(civ, id) {
+  const t = TECHS[id];
+  return !civ.known[id] && (t.req || []).every(r => civ.known[r]);
+}
+function drawOffers(state, civ, field) {
+  const r = civ.research[field];
+  const pool = Object.keys(TECHS).filter(id => TECHS[id].field === field && techAvailable(civ, id) && !r.offers.includes(id) && r.active !== id);
+  while (r.offers.length < 3 && pool.length) {
+    const i = Math.floor(rand(state, `research:${civ.id}:${field}`) * pool.length);
+    r.offers.push(pool.splice(i, 1)[0]);
+  }
+}
+export function researchRate(state, civ, field) {
+  return civ.lastGains ? civ.lastGains[field] : ECON.baseResearch;
+}
+
+// ------------------------------------------------------------------ monthly settlement
+function monthly(state) {
+  for (const civ of state.civs) settleCiv(state, civ);
+  // frontier control & ownership hygiene
+  for (const p of state.provinces) {
+    if (p.owner === null || p.settlement) continue;
+    const civ = state.civs[p.owner];
+    let target = isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45;
+    if (p.threat) target -= 30;
+    const d = Math.max(-FRONTIER.maxControlStep, Math.min(FRONTIER.maxControlStep, target - p.control));
+    p.control = Math.max(0, Math.min(100, p.control + d));
+  }
+  for (const civ of state.civs) {
+    closeLedger(state, civ);
+    openLedger(civ);
+    civ.marketUsed = {};
+  }
+}
+
+function settleCiv(state, civ) {
+  const provs = settledProvinces(state, civ);
+  const fieldsGain = { society: ECON.baseResearch, engineering: ECON.baseResearch, mysticism: ECON.baseResearch };
+  let unityGain = ECON.baseUnity;
+
+  // 1. Production pass: inputs are limited by stock at the start of the pass.
+  const runs = [];
+  for (const p of provs) {
+    const st = staffing(p);
+    const prod = productivity(p);
+    for (const b of p.settlement.buildings) {
+      const m = BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional;
+      const scale = (st.get(b.id) ?? 0) * prod;
+      if (scale <= 0) continue;
+      runs.push({ p, b, m, scale });
+    }
+  }
+  const demand = {};
+  for (const run of runs) for (const k in run.m.in) demand[k] = (demand[k] || 0) + run.m.in[k] * run.scale;
+  const avail = {};
+  for (const k in demand) avail[k] = Math.min(1, demand[k] > 0 ? Math.max(0, civ.stock[k] - 0.05) / demand[k] : 1);
+  const out = {};
+  for (const run of runs) {
+    let f = 1;
+    for (const k in run.m.in) f = Math.min(f, avail[k]);
+    run.f = f;
+    for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
+    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f;
+    lastFulfil.set(run.b.id, f);
+  }
+  for (const k in out) {
+    if (k === 'unity') unityGain += out[k];
+    else if (k in fieldsGain) fieldsGain[k] += out[k];
+    else post(civ, k, out[k], 'production');
+  }
+  if (has(civ, 'public_archives')) for (const run of runs) if (run.b.type === 'library') for (const f of Object.keys(fieldsGain)) fieldsGain[f] += 2 * run.scale * run.f;
+
+  // 2. Consumption: food for everyone once (civilians, soldiers, settlers in transit).
+  let civilians = 0;
+  for (const p of provs) civilians += p.pop.civilians;
+  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0);
+  const soldiers = civ.troops + civ.troopsAway;
+  const foodNeed = Math.round((civilians + transit + soldiers) * ANCESTRIES[civ.ancestry].food);
+  const foodGot = Math.min(foodNeed, civ.stock.food);
+  post(civ, 'food', -foodGot, 'consumption');
+  const foodFulfil = foodNeed ? foodGot / foodNeed : 1;
+
+  const cgNeed = r2(civilians * ECON.civgoodsPerPerson);
+  const cgGot = Math.min(cgNeed, civ.stock.civgoods);
+  post(civ, 'civgoods', -cgGot, 'households');
+  const cgFulfil = cgNeed ? cgGot / cgNeed : 1;
+
+  const eqNeed = r2(soldiers / 100 * ECON.equipmentPer100Troops);
+  const eqGot = Math.min(eqNeed, civ.stock.equipment);
+  post(civ, 'equipment', -eqGot, 'army upkeep');
+  const eqFulfil = eqNeed ? eqGot / eqNeed : 1;
+  civ.readiness = r2(civ.readiness + (eqFulfil - civ.readiness) * 0.25);
+
+  // spoilage and storage (ch. 9: perishable food, storage caps)
+  let spoil = ECON.spoilage;
+  if (has(civ, 'star_calendars')) spoil /= 2;
+  if (hasNode(civ, 'prosperity', 'granaries')) spoil /= 2;
+  const caps = storageCaps(state, civ, foodNeed);
+  const overFood = Math.max(0, civ.stock.food - caps.food);
+  post(civ, 'food', -Math.floor((civ.stock.food - overFood) * spoil + overFood * 0.25), 'spoilage');
+  for (const g of GOODS) {
+    if (g === 'food') continue;
+    const over = civ.stock[g] - caps[g];
+    if (over > 0) post(civ, g, -Math.floor(over * 0.1 * 100) / 100, 'storage losses');
+  }
+
+  // 3. Treasury: taxes, then expenses paid in priority order; unpaid becomes arrears.
+  let tax = 0;
+  for (const p of provs) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p);
+  post(civ, 'gold', tax, 'taxes');
+  const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
+  const expenses = [
+    ['administration', ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * (civ.offices - 1)],
+    ['military upkeep', soldiers * ECON.troopUpkeep],
+    ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0)],
+  ];
+  let unpaid = 0;
+  for (const [cat, amt] of expenses) {
+    const paid = Math.min(r2(amt), civ.stock.gold);
+    post(civ, 'gold', -paid, cat);
+    unpaid += r2(amt) - paid;
+  }
+  civ.arrears = r2(unpaid);
+
+  // 4. Commitment pools
+  const authGain = 1 + civ.legitimacy / 35;
+  addPool(civ, 'unity', unityGain);
+  addPool(civ, 'authority', authGain);
+  civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + (unpaid > 0 ? -2 : (ECON.legitimacyBase - civ.legitimacy) * 0.1)));
+  civ.lastGains = { unity: r2(unityGain), authority: r2(authGain), ...Object.fromEntries(Object.entries(fieldsGain).map(([k, v]) => [k, r2(v)])) };
+
+  // 5. Research: one active project per field.
+  for (const f of FIELDS) {
+    const r = civ.research[f];
+    if (!r.active) continue;
+    r.progress = r2(r.progress + fieldsGain[f]);
+    const t = TECHS[r.active];
+    if (r.progress >= t.cost) {
+      civ.known[r.active] = state.day;
+      log(state, civ.id, `${civ.short} mastered ${t.label}. ${t.effect}`);
+      r.offers = r.offers.filter(x => x !== r.active);
+      r.offerHistory.push(r.active);
+      r.active = null; r.progress = 0;
+      drawOffers(state, civ, f);
+    }
+  }
+  // fields that were empty may get new offers once prerequisites unlock (field setup)
+  for (const f of FIELDS) if (!civ.research[f].offers.length) drawOffers(state, civ, f);
+
+  // 6. Population (aggregated communities, ch. 10)
+  const famineFactor = has(civ, 'folk_remedies') ? 0.5 : 1;
+  for (const p of provs) {
+    const anc = ANCESTRIES[p.pop.ancestry];
+    const K = housingCap(p);
+    const n = p.pop.civilians;
+    let delta;
+    if (foodFulfil < 0.999) delta = -n * (1 - foodFulfil) * ECON.starvation * famineFactor;
+    else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil);
+    else delta = -(n - K) * 0.02;
+    const exact = delta + p.pop.frac;
+    const whole = exact >= 0 ? Math.floor(exact) : -Math.floor(-exact);
+    p.pop.frac = r2(exact - whole);
+    p.pop.civilians = Math.max(0, n + whole);
+    if (whole > 0) civ.stats.births += whole; else civ.stats.deaths += -whole;
+  }
+
+  // 7. Happiness and stability (ch. 10 prototype formula)
+  for (const p of provs) {
+    const w = workers(p), j = jobs(p);
+    const unemployment = w ? Math.max(0, w - j) / w : 0;
+    const crowd = p.pop.civilians > housingCap(p) ? -10 : 0;
+    const temple = p.settlement.buildings.some(b => b.type === 'temple') ? BUILDINGS.temple.amenity + (hasNode(civ, 'prosperity', 'festivals') ? 6 : 0) : 0;
+    const threatNear = p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
+    const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + threatNear;
+    p.happiness = Math.max(0, Math.min(100, r2(happy)));
+    const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
+    const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));
+    p.stability = r2(p.stability + (target - p.stability) * 0.2);
+  }
+  civ.lastMonth = { foodNeed, foodFulfil: r2(foodFulfil), cgNeed, cgFulfil: r2(cgFulfil), eqNeed, eqFulfil: r2(eqFulfil), tax: r2(tax), expenses: expenses.map(([c, a]) => [c, r2(a)]), unpaid: r2(unpaid) };
+
+  if (civ.ai) state._aiQueue = (state._aiQueue || []).concat(civ.id);
+}
+
+// Storage: food keeps for about eight months of demand; other goods in warehouses
+// sized by settlement tiers. Stock above the cap decays (rot, theft, weathering).
+export function storageCaps(state, civ, foodNeed) {
+  const tiers = settledProvinces(state, civ).reduce((s, p) => s + p.settlement.tier, 0);
+  const need = foodNeed ?? civ.lastMonth?.foodNeed ?? 25000;
+  const caps = { food: Math.round(need * (hasNode(civ, 'prosperity', 'granaries') ? 12 : 8)) };
+  for (const g of GOODS) if (g !== 'food') caps[g] = 300 + 150 * tiers;
+  return caps;
+}
+
+function addPool(civ, pool, amt) {
+  const cap = CAPS[pool];
+  const cur = pool === 'unity' ? civ.unity : civ.authority;
+  const add = Math.max(0, Math.min(amt, cap - cur));
+  post(civ, pool, add, 'generation');
+}
+
+// ------------------------------------------------------------------ queries for UI/tests
+export function nationalStability(state, civ) {
+  const ps = settledProvinces(state, civ);
+  const pop = ps.reduce((s, p) => s + p.pop.civilians, 0);
+  return pop ? ps.reduce((s, p) => s + p.stability * p.pop.civilians, 0) / pop : 0;
+}
+export function totalPopulation(state, civ) {
+  const civilians = settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
+  const transit = state.operations.filter(o => o.civ === civ.id && o.type !== 'clear').reduce((s, o) => s + o.people, 0);
+  return civilians + transit + civ.troops + civ.troopsAway;
+}
+export function netFlow(civ, res) {
+  const l = civ.lastLedger; if (!l) return 0;
+  return r2(Object.values(l.flows[res]).reduce((a, b) => a + b, 0));
+}
