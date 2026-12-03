@@ -716,3 +716,80 @@ export const START = {
     lizardfolk: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
+
+// ------------------------------------------------------------------ government (GDD ch. 5, vertical slice)
+// Authority: how the realm is ruled. It decides succession, legitimacy, internal power and some
+// diplomacy. `bonus` uses the standing-bonus keys (bonus.js); `succession` is read by government.js.
+//   legit: legitimacy target (points)   b_<building>: that building's output (percent)
+//   recruitCost, recruitDays, charter, buildUpkeep (percent)   portGold (gold a month per port)
+//   opsDc (DC of your own operations' checks)
+export const AUTHORITIES = {
+  hereditary_monarchy: {
+    label: 'Hereditary monarchy', title: 'Monarch', heir: [18, 40],
+    desc: 'A dynasty rules. Successions are orderly while the crown is respected; a weak crown passing to an heir invites a crisis.',
+    bonus: { legit: 5 }, succession: 'heir',
+  },
+  elective_monarchy: {
+    label: 'Elective monarchy', title: 'Elect', heir: [40, 60], needs: 'civil_service',
+    desc: 'The great houses elect the sovereign. Each election costs Authority in favours, but the elected begin with a fresh mandate.',
+    bonus: { authority: 0.5 }, succession: 'election',
+  },
+  tribal_confederation: {
+    label: 'Tribal confederation', title: 'High Chief', heir: [25, 45],
+    desc: 'The clans follow a chief they choose among themselves. Close to their warriors and to each other, but a death sets the clans against one another.',
+    bonus: { unity: 1, march: 10, recruitExp: 5, legit: -5 }, succession: 'clans',
+  },
+  merchant_republic: {
+    label: 'Merchant republic', title: 'Doge', heir: [45, 65], needs: 'guild_charters',
+    desc: 'The guilds elect a doge for a term. Trade and envoys come easily; every election costs gold, and an elected doge never dies in office without a vote to follow.',
+    bonus: { tax: 10, diploCap: 1, b_market: 25 }, succession: 'term', term: 6,
+  },
+  theocracy: {
+    label: 'Theocracy', title: 'Hierarch', heir: [40, 60],
+    desc: 'The clergy rule in the name of the faith. The people are devout and united; the councils choose a successor without strife.',
+    bonus: { unity: 2, happiness: 2, research: -1 }, succession: 'council', needsBuilding: 'temple',
+  },
+  military_autocracy: {
+    label: 'Military autocracy', title: 'Marshal', heir: [35, 55], needs: 'drill_regulations',
+    desc: 'The army rules. Soldiers are cheap to keep and fight hard, but a marshal\'s death is settled by the strongest general, and a weak army means a coup.',
+    bonus: { authority: 1, combat: 5, upkeep: -10, happiness: -2 }, succession: 'generals',
+  },
+};
+export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);
+
+// Civics: how its institutions work. Two slots, a third with Civil service. `excl`: cannot stand
+// together; `auth`: allowed only under these authorities.
+export const CIVICS = {
+  // military
+  warrior_culture:   { family: 'Military', label: 'Warrior culture', desc: 'Every grown child learns arms: recruits start seasoned and fight harder.', bonus: { recruitExp: 10, combat: 4 } },
+  standing_army:     { family: 'Military', label: 'Standing army', desc: 'Regiments in permanent pay: recruits are raised in less than half the time, and kept for less.', bonus: { recruitDays: -50, upkeep: -10, tax: -5 }, excl: ['citizen_militia'] },
+  citizen_militia:   { family: 'Military', label: 'Citizen militia', desc: 'Townsfolk drill on feast days: towns defend themselves and recruits cost little, though they are green.', bonus: { defence: 30, recruitCost: -40, recruitExp: -10 }, excl: ['standing_army'] },
+  fortress_society:  { family: 'Military', label: 'Fortress society', desc: 'Every town a stronghold: walls go up for half the cost and garrisons hold harder.', bonus: { defence: 15 }, wallsCost: 0.5 },
+  frontier_rangers:  { family: 'Military', label: 'Frontier rangers', desc: 'Scouts know every path: armies march faster and surveyors find their way.', bonus: { march: 15, survey: -20 } },
+  // economic
+  merchant_guilds:   { family: 'Economic', label: 'Merchant guilds', desc: 'Chartered guilds run the markets and send factors abroad: markets earn more and one more envoy is free for trade.', bonus: { b_market: 30, diploCap: 1 } },
+  agrarian_commonwealth: { family: 'Economic', label: 'Agrarian commonwealth', desc: 'Freeholders own their fields: farms yield more and families grow.', bonus: { b_farm: 10, growth: 5 } },
+  master_craftsmen:  { family: 'Economic', label: 'Master craftsmen', desc: 'Guild masters train apprentices for years: workshops and smithies produce more.', bonus: { b_workshop: 15, b_smithy: 15 } },
+  mining_consortium: { family: 'Economic', label: 'Mining consortium', desc: 'Investors pool their gold in deep works: mines and quarries produce more.', bonus: { b_mine: 15, b_quarry: 15 } },
+  maritime_traders:  { family: 'Economic', label: 'Maritime traders', desc: 'Ships carry the realm\'s wares: every port you hold earns gold each month.', bonus: { portGold: 4 } },
+  // political
+  noble_houses:      { family: 'Political', label: 'Noble houses', desc: 'Great families hold land of the crown: Authority flows and new land is chartered cheaply.', bonus: { authority: 1, charter: -20 }, auth: ['hereditary_monarchy', 'elective_monarchy', 'military_autocracy'] },
+  efficient_bureaucracy: { family: 'Political', label: 'Efficient bureaucracy', desc: 'Clerks, ledgers and audits: buildings cost less to keep.', bonus: { buildUpkeep: -20 } },
+  rule_of_law:       { family: 'Political', label: 'Rule of law', desc: 'Courts above the ruler: the people are content and other courts trust your word.', bonus: { happiness: 3, opinion: 5, legit: 5 }, excl: ['court_intrigue'] },
+  regional_autonomy: { family: 'Political', label: 'Regional autonomy', desc: 'Towns govern themselves: the frontier holds and towns are content, but the centre commands less.', bonus: { control: 10, happiness: 3, authority: -0.5 } },
+  court_intrigue:    { family: 'Political', label: 'Court intrigue', desc: 'Whisperers in every hall: your operations abroad succeed more often.', bonus: { opsDc: -2, opinion: -3 }, excl: ['rule_of_law'] },
+  // religious
+  monastic_society:  { family: 'Religious', label: 'Monastic society', desc: 'Monasteries copy texts and tend the sick: Unity grows and the realm studies a little more.', bonus: { unity: 1, research: 1 } },
+  divine_right:      { family: 'Religious', label: 'Divine right', desc: 'The ruler is chosen by the gods: legitimacy stands high.', bonus: { legit: 10, authority: 0.5 }, auth: ['hereditary_monarchy', 'elective_monarchy', 'theocracy'] },
+  ancestral_traditions: { family: 'Religious', label: 'Ancestral traditions', desc: 'The dead are honoured at every hearth: Unity grows and successions are calm.', bonus: { unity: 2 }, calmSuccession: true },
+  // knowledge
+  scholarly_society: { family: 'Knowledge', label: 'Scholarly society', desc: 'Learning is prized: libraries and academies produce more.', bonus: { b_library: 25, b_academy: 25, research: 1 } },
+  adventurer_culture:{ family: 'Knowledge', label: 'Adventurer culture', desc: 'Young people seek fortune abroad: companies move unseen and surveyors range far.', bonus: { opsDc: -1, survey: -15 } },
+};
+export const CIVIC_ORDER = Object.keys(CIVICS);
+export const GOV = {
+  slots: 2, extraSlotTech: 'civil_service',
+  civicCost: { unity: 100 }, swapCost: { unity: 100, authority: 50 }, swapLegit: 5, civicCooldownDays: 730,
+  reformCost: { authority: 200, unity: 200 }, reformLegit: 20, reformCooldownDays: 3650,
+  crisisLegit: 40, // below this a hereditary succession turns to crisis
+};

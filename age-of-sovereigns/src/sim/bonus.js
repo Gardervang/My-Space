@@ -4,17 +4,22 @@
 //   upkeep (percent of military upkeep)  recruitExp (flat)       combat, defence, siege (percent)
 //   march, survey (percent of days)      control (frontier target) opinion (others' view of us)
 //   diploCap (treaty capacity)
+// Government adds: legit (legitimacy target), b_<building> (that building's output, percent),
+//   recruitCost, recruitDays, charter, buildUpkeep (percent), portGold (per port), opsDc (own ops)
+// Sources: known techniques, adopted tradition nodes, the realm's authority and its civics.
 // Bonuses are derived from state, never stored, so saves and the ledger are unaffected.
-import { TECHS, TRADITIONS } from './data.js';
+import { TECHS, TRADITIONS, AUTHORITIES, CIVICS } from './data.js';
 
 const cache = new WeakMap();
 function table(civ) {
-  const sig = Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
+  const sig = (civ.authorityType || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
   const hit = cache.get(civ);
   if (hit && hit.sig === sig) return hit.t;
   const t = {};
   const add = (b) => { if (b) for (const k in b) t[k] = (t[k] || 0) + b[k]; };
   for (const id in civ.known) add(TECHS[id]?.bonus);
+  add(AUTHORITIES[civ.authorityType || 'hereditary_monarchy']?.bonus);
+  for (const id of civ.civics || []) add(CIVICS[id]?.bonus);
   for (const [fam, tr] of Object.entries(civ.traditions || {})) {
     const def = TRADITIONS[fam]; if (!def) continue;
     if (tr.adopted) add(def.adopt.bonus);

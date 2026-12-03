@@ -1498,6 +1498,89 @@ console.log('Special operations of the vertical slice (OPS-01: sabotage, rescue,
   }
 }
 
+console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
+{
+  const { AUTHORITIES, CIVICS, GOV } = await import('../src/sim/data.js');
+  const G = await import('../src/sim/government.js');
+  const { charterCost, recruitCost, recruitDays, buildCost } = await import('../src/sim/sim.js');
+  const { stageDc } = await import('../src/sim/ops.js');
+  Object.keys(AUTHORITIES).length === 6 && Object.keys(CIVICS).length === 20 ? pass('six authorities and 20 civics (vertical-slice targets)') : fail('counts');
+  const { state } = newGame(9, { mapSize: 'vertical', allAI: true, noWar: true });
+  state.civs.every(c => AUTHORITIES[c.authorityType] && c.civics.length === GOV.slots && c.ruler && c.reign) ? pass(`every court starts with a form of rule, two civics and a named ruler (${state.civs.slice(0, 3).map(c => `${c.short}: ${AUTHORITIES[c.authorityType].label}, ${c.ruler}`).join('; ')})`) : fail('starting governments');
+  const g = G.sanitizeGovernment('merchant_republic', ['noble_houses', 'standing_army', 'citizen_militia', 'rule_of_law']);
+  g.civics.join() === 'standing_army,rule_of_law' ? pass('a starting choice drops civics the authority forbids or that clash (noble houses in a republic; militia beside a standing army)') : fail(`sanitize ${g.civics}`);
+  const A = state.civs[0];
+  advanceDays(state, 31); state.violations.length = 0;
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+  /slots are taken/.test(G.whyNotCivic(state, A, 'monastic_society') || '') ? pass('two slots: a third civic is refused until one opens') : fail('third civic allowed');
+  A.known.civil_service = 1; A.unity = 400; A.authority = 300;
+  const u0 = A.unity;
+  applyCommand(state, { civ: A.id, type: 'civic', civic: 'monastic_society' }).ok && A.civics.includes('monastic_society') && A.unity === u0 - GOV.civicCost.unity ? pass(`Civil service opens a third slot; adopting costs ${GOV.civicCost.unity} Unity on the books`) : fail(`adopt ${A.civics} ${A.unity}`);
+  /settling/.test(G.whyNotCivic(state, A, 'maritime_traders', 'monastic_society') || '') ? pass('institutions need two years to settle before the next change') : fail('no cooldown');
+  A.civicChanged = state.day - GOV.civicCooldownDays;
+  /Cannot stand beside/.test(G.whyNotCivic(state, A, 'court_intrigue', 'monastic_society') || '') ? pass('Court intrigue cannot stand beside Rule of law') : fail('exclusion');
+  const l0 = A.legitimacy;
+  applyCommand(state, { civ: A.id, type: 'civic', civic: 'maritime_traders', replace: 'monastic_society' }).ok && !A.civics.includes('monastic_society') && A.legitimacy === Math.max(0, l0 - GOV.swapLegit) ? pass(`replacing a civic costs ${GOV.swapLegit} legitimacy`) : fail('swap');
+  // effects are real
+  const B = state.civs[1];
+  const with_ = (civics, f) => { const keep = B.civics; B.civics = civics; const v = f(); B.civics = keep; return v; };
+  const rd = [with_([], () => recruitDays(B)), with_(['standing_army'], () => recruitDays(B))];
+  const rc = [with_([], () => recruitCost(B).gold), with_(['citizen_militia'], () => recruitCost(B).gold)];
+  const ch = [with_([], () => charterCost(state, B)), with_(['noble_houses'], () => charterCost(state, B))];
+  const wc = [with_([], () => buildCost(null, 'walls', B).stone), with_(['fortress_society'], () => buildCost(null, 'walls', B).stone)];
+  rd[1] < rd[0] && rc[1] < rc[0] && ch[1] <= ch[0] && wc[1] < wc[0] ? pass(`civics change the rules: recruits in ${rd[1]} days not ${rd[0]} (standing army), for ${rc[1]} gold not ${rc[0]} (militia); walls ${wc[1]} stone not ${wc[0]} (fortress society); charters ${ch[1]} not ${ch[0]} Authority (noble houses)`) : fail(`effects ${rd} ${rc} ${ch} ${wc}`);
+  const op = { kind: 'intel', civ: B.id, cover: 'covert', method: 'informants', target: 0 };
+  const dc = [with_([], () => stageDc(state, op, 'investigate')), with_(['court_intrigue'], () => stageDc(state, op, 'investigate'))];
+  dc[1] === dc[0] - 2 ? pass(`Court intrigue lowers your agents' DCs (${dc[0]} → ${dc[1]})`) : fail(`ops dc ${dc}`);
+  // production: Agrarian commonwealth, measured on the books over the same month
+  const prod = (civics) => { const s = deserialize(serialize(state)).state, c = s.civs[1]; c.civics = civics; advanceDays(s, 31); return c.lastLedger.flows.food.production || 0; };
+  const f0 = prod(['rule_of_law']), f1 = prod(['agrarian_commonwealth']);
+  f1 > f0 * 1.05 ? pass(`Agrarian commonwealth: farms yield more (${Math.round(f0).toLocaleString('en')} → ${Math.round(f1).toLocaleString('en')} food a month)`) : fail(`farm ${f0} ${f1}`);
+  // ports
+  const port = state.civs.find(c => settledProvinces(state, c).some(p => p.seas && p.seas.length));
+  if (port) {
+    const s = deserialize(serialize(state)).state, c = s.civs[port.id]; c.civics = ['maritime_traders']; advanceDays(s, 31);
+    (c.lastLedger.flows.gold['sea trade'] || 0) > 0 ? pass(`Maritime traders: ports earn gold (${c.lastLedger.flows.gold['sea trade']} a month for ${c.short})`) : fail('no sea trade');
+  }
+  // reform
+  const R = state.civs.find(c => c.authorityType === 'hereditary_monarchy' && c !== A);
+  R.authority = 400; R.unity = 600;
+  R.known.guild_charters = 0; delete R.known.guild_charters;
+  /Guild charters/.test(G.whyNotReform(state, R, 'merchant_republic') || '') ? pass('a merchant republic needs Guild charters') : fail('reform needs');
+  R.known.guild_charters = 1; R.civics = ['noble_houses', 'rule_of_law'];
+  const la = R.legitimacy;
+  applyCommand(state, { civ: R.id, type: 'reform', to: 'merchant_republic' }).ok && R.authorityType === 'merchant_republic' && !R.civics.includes('noble_houses') && R.legitimacy === Math.max(0, la - GOV.reformLegit) && R.reign.termEnd > state.day ? pass(`reform: ${R.short} becomes a merchant republic; noble houses lapse, legitimacy −${GOV.reformLegit}, the doge's term begins`) : fail(`reform ${R.authorityType} ${R.civics}`);
+  /ten years/.test(G.whyNotReform(state, R, 'theocracy') || '') ? pass('the next reform must wait ten years') : fail('reform cooldown');
+  // succession by authority
+  const die = (civ, legit, extra = () => {}) => { civ.legitimacy = legit; extra(); const n = (civ.rulers || []).length; civ.reign.born = state.day - 200 * 365; for (let i = 0; i < 30 && (civ.rulers || []).length === n; i++) G.monthlyGovernment(state); return (civ.rulers || []).length > n; };
+  const H = state.civs.find(c => c.authorityType === 'hereditary_monarchy' && c !== R && !c.civics.includes('ancestral_traditions'));
+  const old = H.ruler;
+  die(H, 30) && H.ruler !== old && H.legitimacy <= 15 ? pass(`a ruler grown old dies; under a weak crown the heir's succession is contested (${old} → ${H.ruler}, legitimacy 30 → ${Math.round(H.legitimacy)})`) : fail(`succession ${H.ruler} ${H.legitimacy}`);
+  const E = state.civs.find(c => c.authorityType === 'elective_monarchy');
+  E.authority = 100;
+  die(E, 30) && E.legitimacy >= 70 && E.authority <= 61 ? pass('an elective monarchy spends Authority on the election and the elected begin with a fresh mandate') : fail(`election ${E.legitimacy} ${E.authority}`);
+  const M = state.civs.find(c => c.authorityType === 'military_autocracy');
+  const keepTroops = [M.troops, M.troopsAway];
+  M.troops = 100; M.troopsAway = 0;
+  const coup = die(M, 60); [M.troops, M.troopsAway] = keepTroops;
+  coup && M.legitimacy <= 40 ? pass('a marshal\'s death with a weak army is a coup (−20 legitimacy)') : fail(`coup ${M.legitimacy}`);
+  const T = R; // the new republic
+  const t0 = T.reign.termEnd, n0 = T.rulers.length;
+  T.reign.born = state.day - 30 * 365;
+  while (state.day < t0 + 31) advanceDays(state, 30);
+  T.rulers.length > n0 && T.rulers.at(-1).why === 'term' ? pass(`after six years the doge's term ends and the guilds vote (${T.rulers.at(-1).name} → ${T.ruler})`) : fail(`term ${JSON.stringify(T.rulers.slice(-2))}`);
+  G.deathChance(60 / G.LIFESPAN.elf) < G.deathChance(60) / 5 ? pass('elves live long: an elf of sixty is in no danger a human of sixty is') : fail('lifespan');
+  // the fixture's direct grants close outside the ledger: rebase the books, then run on
+  advanceDays(state, 31); state.violations.length = 0;
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+  advanceDays(state, 365 * 3);
+  const errs = checkInvariants(state, 'government');
+  !errs.length ? pass('every cost on the books; no invariant broken') : errs.slice(0, 3).forEach(fail);
+  // save and load keep it all
+  const back = deserialize(serialize(state)).state;
+  stateHash(back) === stateHash(state) && back.civs[R.id].authorityType === 'merchant_republic' ? pass('government and rulers survive save and load') : fail('save');
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

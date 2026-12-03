@@ -2,6 +2,7 @@
 // the same validators the player sees, scores them and executes through
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
+import { aiGovernment } from './government.js';
 import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER } from './data.js';
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
@@ -117,6 +118,7 @@ export function planCiv(state, civ) {
     pathMethods(state, civ, p, b);
   }
   pathPolicies(state, civ);
+  aiGovernment(state, civ, act);
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);

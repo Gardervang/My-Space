@@ -12,6 +12,8 @@ import {
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { bonus, pct } from './bonus.js';
+import { sanitizeGovernment, startReign, successorName, lifespan, monthlyGovernment, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
+import { CIVICS, AUTHORITIES } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, refreshHall, launch, choose, whyNotExpedition,
   hireCost, discoveryAvailable, discoveryCost, VARIANTS, ATTRS,
@@ -85,6 +87,7 @@ export function newGame(seed, opts = {}) {
       heraldry: HERALDRY[fac.heraldry] ? fac.heraldry : d.heraldry, path: 'conventional', origin: ORIGINS[fac.origin] ? fac.origin : null,
       ruler: String(fac.ruler || '').slice(0, 40) || null,
     });
+    if (fac.authority || fac.civics) { const g = sanitizeGovernment(fac.authority, fac.civics); d.authority = g.authority; d.civics = g.civics; }
     d.arms = sanitizeArms(fac.arms ? { ...fac.arms, charge: fac.arms.charge || d.heraldry } : null, d.heraldry);
     d.heraldry = d.arms.charge;
     if (!/^#[0-9a-f]{6}$/i.test(d.color)) d.color = CIV_DEFS[playerSlot].color;
@@ -155,12 +158,15 @@ export function newGame(seed, opts = {}) {
       trust: {}, exhaustion: 0, monthLosses: 0, armyCount: 0, breaches: 0,
       laws: { reanimation: 'forbidden' }, magic: {}, path: def.path,
       aiLog: [], lastAiMonth: -1, ruler: def.ruler || null, origin: def.origin || null,
+      ...(() => { const g = sanitizeGovernment(def.authority, def.civics); return { authorityType: g.authority, civics: g.civics }; })(), rulers: [],
       evidence: {}, discoveries: [], hall: null,
       intel: {}, security: {}, spied: {}, opProgress: {}, opCount: {}, borders: 'restricted',
       autoTrain: true, pending: [], mods: [], anomFound: {}, evDone: {},
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
     state.civs.push(civ);
+    startReign(state, civ, Math.round((28 + Math.floor(rand(state, `reign:${civ.id}`) * 18)) * lifespan(civ)));
+    if (!civ.ruler) civ.ruler = successorName(state, civ);
 
     // one-province start: the capital Town only
     const [cap] = realm;
@@ -447,14 +453,17 @@ export function charterSlots(civ) {
 }
 export function charterCost(state, civ) {
   const over = 1 + Math.max(0, adminLoad(state, civ) / adminCapacity(civ) - 1);
-  return Math.ceil(FRONTIER.charterAuthority * over);
+  return Math.ceil(FRONTIER.charterAuthority * over * pct(civ, 'charter'));
 }
 
 // ------------------------------------------------------------------ validators
 // Each returns null when allowed or a plain-language reason when blocked.
 // Construction cost in this province (Verdant land is costlier to build on).
-export function buildCost(p, type) {
-  const base = BUILDINGS[type].cost, m = p ? envBuildMult(p) : 1;
+export function buildCost(p, type, civ = null) {
+  let base = BUILDINGS[type].cost;
+  // Fortress society: walls for half the cost
+  if (type === 'walls' && civ && (civ.civics || []).some(c => CIVICS[c]?.wallsCost)) base = Object.fromEntries(Object.entries(base).map(([k, v]) => [k, Math.ceil(v * 0.5)]));
+  const m = p ? envBuildMult(p) : 1;
   if (m === 1) return { ...base };
   const out = {};
   for (const k in base) out[k] = k === 'civgoods' ? base[k] : Math.ceil(base[k] * m);
@@ -475,7 +484,7 @@ export function whyNotBuild(state, civ, p, type) {
     return `Limit of ${cap} here`;
   }
   if (def.unityCost && civ.unity < def.unityCost) return `Needs ${def.unityCost} Unity`;
-  return missingText(civ, buildCost(p, type));
+  return missingText(civ, buildCost(p, type, civ));
 }
 export function whyNotUpgrade(state, civ, p) {
   if (p.owner !== civ.id || !p.settlement) return 'No settlement';
@@ -574,8 +583,11 @@ export function whyNotRecruit(state, civ) {
   if (cap.occupier != null) return 'Your capital is occupied';
   if (!cap.pop || cap.pop.civilians < MILITARY.recruitBatch + 2000) return 'Capital cannot spare the recruits';
   if (state.operations.some(o => o.civ === civ.id && o.type === 'recruit')) return 'Already training recruits';
-  return missingText(civ, MILITARY.recruitCost);
+  return missingText(civ, recruitCost(civ));
 }
+// recruitment cost and time follow the realm's institutions (civics)
+export function recruitCost(civ) { return Object.fromEntries(Object.entries(MILITARY.recruitCost).map(([k, v]) => [k, Math.ceil(v * pct(civ, 'recruitCost'))])); }
+export function recruitDays(civ) { return Math.max(10, Math.round(MILITARY.recruitDays * pct(civ, 'recruitDays'))); }
 // Effective strength your troops face (Sustained Ward halves restless spirits).
 export function threatStrength(state, civ, p) {
   const s = p.threat.strength;
@@ -708,7 +720,7 @@ export function applyCommand(state, cmd) {
     case 'build': {
       why = whyNotBuild(state, civ, p, cmd.building); if (why) break;
       const def = BUILDINGS[cmd.building];
-      const cost = buildCost(p, cmd.building);
+      const cost = buildCost(p, cmd.building, civ);
       payCost(civ, cost, 'construction');
       if (def.unityCost) post(civ, 'unity', -def.unityCost, 'institutions');
       p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: cost });
@@ -814,10 +826,10 @@ export function applyCommand(state, cmd) {
     }
     case 'recruit': {
       why = whyNotRecruit(state, civ); if (why) break;
-      payCost(civ, MILITARY.recruitCost, 'recruitment');
+      payCost(civ, recruitCost(civ), 'recruitment');
       const cap = state.provinces[civ.capital];
       cap.pop.civilians -= MILITARY.recruitBatch;
-      state.operations.push({ id: state.nextId++, civ: civ.id, type: 'recruit', people: MILITARY.recruitBatch, daysLeft: MILITARY.recruitDays, total: MILITARY.recruitDays });
+      state.operations.push({ id: state.nextId++, civ: civ.id, type: 'recruit', people: MILITARY.recruitBatch, daysLeft: recruitDays(civ), total: recruitDays(civ) });
       break;
     }
     case 'disband': {
@@ -1019,6 +1031,15 @@ export function applyCommand(state, cmd) {
       break;
     }
     // ---- Grand Ambition and the regional crisis (Prototype E)
+    case 'civic': {
+      const replace = cmd.replace != null && CIVICS[cmd.replace] ? cmd.replace : null;
+      why = whyNotCivic(state, civ, cmd.civic, replace); if (!why) adoptCivic(state, civ, cmd.civic, replace);
+      break;
+    }
+    case 'reform': {
+      why = whyNotReform(state, civ, cmd.to); if (!why) reform(state, civ, cmd.to);
+      break;
+    }
     case 'ambition': {
       const kind = ['restoration', 'empire', 'mortality'].includes(cmd.kind) ? cmd.kind : 'restoration';
       if (cmd.action === 'proclaim') { why = whyNotProclaim(state, civ, kind); if (!why) proclaim(state, civ, kind); }
@@ -1313,6 +1334,7 @@ function monthly(state) {
   monthlyOps(state);
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
+  monthlyGovernment(state);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -1358,7 +1380,8 @@ function settleCiv(state, civ) {
     for (const k in run.m.in) f = Math.min(f, avail[k]);
     run.f = f;
     for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
-    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env;
+    const inst = pct(civ, 'b_' + run.b.type); // institutions (civics, authority) that favour this work
+    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env * inst;
     lastFulfil.set(run.b.id, f);
   }
   let authExtra = 0;
@@ -1410,12 +1433,14 @@ function settleCiv(state, civ) {
   let tax = 0;
   for (const p of provs) if (p.occupier == null) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
   post(civ, 'gold', tax, 'taxes');
+  const portGold = bonus(civ, 'portGold');
+  if (portGold) { const ports = provs.filter(p => p.occupier == null && p.seas && p.seas.length).length; if (ports) post(civ, 'gold', portGold * ports, 'sea trade'); }
   const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
   civ.barracks = provs.filter(p => p.occupier == null && p.settlement.buildings.some(b => b.type === 'barracks')).length;
   const expenses = [
     ['administration', (ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * (civ.offices - 1)) * (civ.budgetReview ? 0.9 : 1)],
     ['military upkeep', soldiers * ECON.troopUpkeep * pct(civ, 'upkeep') * (1 - 0.05 * Math.min(3, civ.barracks))],
-    ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0)],
+    ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0) * pct(civ, 'buildUpkeep')],
   ];
   let unpaid = 0;
   for (const [cat, amt] of expenses) {
@@ -1430,7 +1455,7 @@ function settleCiv(state, civ) {
   const authGain = 1 + civ.legitimacy / 35 + bonus(civ, 'authority') + authExtra;
   addPool(civ, 'unity', unityGain);
   addPool(civ, 'authority', authGain);
-  civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + (unpaid > 0 ? -2 : (ECON.legitimacyBase - civ.legitimacy) * 0.1)));
+  civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + (unpaid > 0 ? -2 : (Math.max(0, Math.min(100, ECON.legitimacyBase + bonus(civ, 'legit'))) - civ.legitimacy) * 0.1)));
   civ.lastGains = { unity: r2(unityGain), authority: r2(authGain), ...Object.fromEntries(Object.entries(fieldsGain).map(([k, v]) => [k, r2(v)])) };
 
   // 5. Research: one active project per field.

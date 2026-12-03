@@ -35,6 +35,8 @@ import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, mus
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
+import { governmentBlock, govDraft } from './gov_ui.js';
+import { recruitCost, recruitDays } from '../sim/sim.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen } from './front.js';
@@ -660,7 +662,7 @@ function garrisonInspector(civId) {
       <div class="stat"><small>In training</small><b>${fmt(training)}</b></div><div class="stat"><small>Against threats</small><b>${fmt(m.troopsAway)}</b></div>
       <div class="stat"><small>Armies</small><b>${state.armies.filter(a => a.civ === m.id).length}</b></div><div class="stat"><small>Equipment</small><b class="${m.stock.equipment < 30 ? 'bad' : ''}">${fmt(m.stock.equipment)}</b></div></div>
     <p class="small muted">The reserve guards ${esc(cap.name)}. Send part of it against a lair from that province's Land tab, or muster it into an army to march.</p>
-    <div class="cta"><button class="btn" ${act('recruit')} ${whyR ? 'disabled' : ''} title="${esc(whyR || costLine(MILITARY.recruitCost) + ' · 2 months')}">Recruit ${MILITARY.recruitBatch}</button><button class="btn" ${act('disband', { n: 250 })} ${m.troops < 250 ? 'disabled' : ''}>Disband 250</button></div>
+    <div class="cta"><button class="btn" ${act('recruit')} ${whyR ? 'disabled' : ''} title="${esc(whyR || costLine(recruitCost(m)) + ` · ${Math.round(recruitDays(m) / 30 * 10) / 10} months`)}">Recruit ${MILITARY.recruitBatch}</button><button class="btn" ${act('disband', { n: 250 })} ${m.troops < 250 ? 'disabled' : ''}>Disband 250</button></div>
     ${whyR ? `<div class="why">${esc(whyR)}</div>` : ''}
     ${away.map(o => `<p class="small">${o.people} soldiers ${o.phase === 'return' ? 'returning from' : 'marching on'} ${esc(state.provinces[o.prov].name)} (${o.daysLeft} days)</p>`).join('')}
     ${musterBlock(state, m)}`;
@@ -845,7 +847,7 @@ function settlementBlock(p) {
     if (cap === 0 && countType(p, t) === 0 && (t === 'mine' || t === 'forest' || t === 'quarry' || t === 'farm' || t === 'colliery')) continue;
     if (def.needs && !has(m, def.needs)) continue; // dormant until the realm knows how
     h += `<button class="opt" ${act('build', { prov: p.id, building: t })} ${why ? 'disabled' : ''} data-tip="${esc(`<b>${def.label}</b><p class='small'>${def.desc}</p><p class='small'>${def.jobs} jobs · upkeep ${def.upkeep} gold/mo · ${Math.round(def.days / 30)} months to build</p>`)}">
-      <b>${def.icon} ${def.label}</b><span>${costLine(buildCost(p, t))}${def.unityCost ? ` · ${def.unityCost} Unity` : ''}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`;
+      <b>${def.icon} ${def.label}</b><span>${costLine(buildCost(p, t, me()))}${def.unityCost ? ` · ${def.unityCost} Unity` : ''}</span>${why ? `<em>${esc(why)}</em>` : ''}</button>`;
   }
   h += '</div>';
   const next = TIERS[s.tier + 1];
@@ -897,6 +899,7 @@ function realmPanel() {
   if (lm && lm.foodFulfil < 1) h += `<p class="note bad">Famine: only ${Math.round(lm.foodFulfil * 100)}% of food needs were met last month. People are dying. Buy food in the Economy tab or build farms.</p>`;
   if (lm && lm.cgFulfil < 1) h += `<p class="note bad">Households received ${Math.round(lm.cgFulfil * 100)}% of the civilian goods they expect. Happiness is falling.</p>`;
   if (m.arrears > 0) h += `<p class="note bad">The treasury could not pay ${fmt(m.arrears)} gold of bills. Legitimacy is falling each month this continues.</p>`;
+  h += governmentBlock(state, m);
 
   h += `<h3>Administration</h3><dl class="kv"><dt>Frontier load</dt><dd>${adminLoad(state, m)} / ${adminCapacity(m)}</dd><dt>Charter desks</dt><dd>${m.charters.length} busy / ${charterSlots(m)}</dd><dt>Next charter cost</dt><dd>${charterCost(state, m)} Authority</dd></dl>
   <p class="small muted">Above capacity, charters cost more. Each extra desk costs ${2} gold a month.</p>
@@ -908,7 +911,7 @@ function realmPanel() {
   h += `<h3>Army</h3><dl class="kv"><dt>Troops at home</dt><dd>${m.troops.toLocaleString('en')}</dd><dt>On campaign</dt><dd>${m.troopsAway.toLocaleString('en')}</dd><dt>Readiness</dt><dd>${Math.round(m.readiness * 100)}%</dd><dt>In training</dt><dd>${training.reduce((s, o) => s + o.people, 0)}</dd></dl>
   <p class="small muted">Soldiers eat like everyone else, cost ${0.03} gold a month each and wear out 1 equipment per 100 a month. Readiness follows equipment supply.</p>`;
   const whyR = whyNotRecruit(state, m);
-  h += `<div class="row"><button class="btn" ${act('recruit')} ${whyR ? 'disabled' : ''}>Recruit ${MILITARY.recruitBatch}</button><button class="btn" ${act('disband', { n: 250 })} ${m.troops < 250 ? 'disabled' : ''}>Disband 250</button><span class="small muted">${costLine(MILITARY.recruitCost)} · 2 months</span></div>${whyR ? `<div class="why">${esc(whyR)}</div>` : ''}`;
+  h += `<div class="row"><button class="btn" ${act('recruit')} ${whyR ? 'disabled' : ''}>Recruit ${MILITARY.recruitBatch}</button><button class="btn" ${act('disband', { n: 250 })} ${m.troops < 250 ? 'disabled' : ''}>Disband 250</button><span class="small muted">${costLine(recruitCost(m))} · ${Math.round(recruitDays(m) / 30 * 10) / 10} months</span></div>${whyR ? `<div class="why">${esc(whyR)}</div>` : ''}`;
   for (const o of away) h += `<p class="small">${o.people} soldiers ${o.phase === 'return' ? 'returning from' : 'marching on'} ${esc(state.provinces[o.prov].name)} (${o.daysLeft} days)</p>`;
 
   h += `<h3>Council</h3><div class="row"><button class="btn ${m.ai ? 'solid' : ''}" ${act('delegate', { on: !m.ai })}>${m.ai ? 'Autopilot on: council governs' : 'Hand the realm to your council'}</button></div>
@@ -1407,6 +1410,9 @@ function handle(a, arg) {
     case 'formCompany': if (cmd({ type: 'formCompany', members: [...cui.form] })) { cui.form = []; toast('A new company is founded.'); } break;
     case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective })) { toast('War is declared.', true); openScreen('war', true); } break;
     case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option }); break;
+    case 'govSet': Object.assign(govDraft, arg); panelDirty = true; break;
+    case 'civic': if (cmd({ type: 'civic', civic: arg.civic, replace: arg.replace })) { govDraft.replace = null; hudDirty = panelDirty = true; toast('The new institution takes root.'); } break;
+    case 'reform': if (cmd({ type: 'reform', to: arg.to })) { govDraft.reform = false; hudDirty = panelDirty = true; toast('The realm is remade.'); } break;
     default: cmd({ type: a, ...arg });
   }
 }

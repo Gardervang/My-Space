@@ -9,6 +9,7 @@
 // success and survival are separate. Company ratings are derived on demand, never stored.
 // Suspicion is held per host realm and company; the operator only ever sees an estimate.
 
+import { bonus } from './bonus.js';
 import { OPS, TECHS, FIELDS, COMPANY } from './data.js';
 import { notify } from './events.js';
 import { rand } from './rng.js';
@@ -223,6 +224,10 @@ function fieldProf(tech) {
   return f === 'engineering' ? 'engineer' : f === 'mysticism' ? 'priest' : 'scholar';
 }
 export function stageDc(state, op, stage) {
+  // the realm's institutions (Court intrigue, Adventurer culture) make its agents' work easier
+  return Math.max(5, baseStageDc(state, op, stage) + bonus(state.civs[op.civ], 'opsDc'));
+}
+function baseStageDc(state, op, stage) {
   const K = OPS.kinds[op.kind];
   if (stage === 'entry') {
     const host = state.civs[op.target];

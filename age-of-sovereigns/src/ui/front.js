@@ -3,7 +3,9 @@ import { rc, RC } from './input.js';
 // a canvas (no image files): a dusk landscape with the ruins of the old world and, in the opening
 // scene, the player's own banner over their capital.
 
-import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms } from '../sim/data.js';
+import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms, AUTHORITIES, CIVICS, GOV } from '../sim/data.js';
+import { sanitizeGovernment } from '../sim/government.js';
+import { effectText } from './gov_ui.js';
 import { armsSVG, drawArms } from './heraldry.js';
 import { newGame } from '../sim/sim.js';
 import { CIV_DEFS, civCountFor } from '../sim/worldgen.js';
@@ -69,6 +71,7 @@ function presetDraft(slot) {
     slot, name: d.name, short: d.short, ruler: rnd(RULERS[d.ancestry]), ancestry: d.ancestry,
     color: d.color, heraldry: d.heraldry, origin: 'granaries', seed: String(Math.floor(Math.random() * 99999) + 1),
     arms: sanitizeArms(d.arms, d.heraldry),
+    authority: d.authority || 'hereditary_monarchy', civics: [...(d.civics || [])],
   };
 }
 
@@ -101,6 +104,11 @@ function renderCreate() {
       <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Origin</h4>
       <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
+    <div class="fset"><h4>Government</h4>
+      <div class="cards">${Object.entries(AUTHORITIES).map(([k, a]) => `<button class="${d.authority === k ? 'on' : ''}" data-auth="${k}"><b>${esc(a.label)}</b><span>${esc(a.desc)}</span></button>`).join('')}</div>
+      <p class="sub">Civics: choose ${GOV.slots} (${d.civics.length} chosen)</p>
+      <div class="chips">${Object.entries(CIVICS).map(([k, c]) => { const ok = sanitizeGovernment(d.authority, [...d.civics.filter(x => x !== k), k]).civics.includes(k); const on = d.civics.includes(k); return `<button class="chip ${on ? 'on' : ''}" data-civic="${k}" ${!on && (!ok || d.civics.length >= GOV.slots) ? 'disabled' : ''} title="${esc(c.desc + ' ' + effectText(c.bonus))}">${esc(c.label)}</button>`; }).join('')}</div>
+      ${d.civics.map(k => `<p class="small muted"><b>${esc(CIVICS[k].label)}</b>: ${esc(CIVICS[k].desc)}</p>`).join('')}</div>
     <div class="fset"><h4>Colours and arms <button class="ghost tiny" data-roll="arms" type="button">Random arms ⚄</button></h4>
       <p class="sub">Field colour</p>
       <div class="swatches">${COLORS.map(c => `<button class="${d.color === c ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
@@ -135,7 +143,7 @@ function renderPreview() {
   const A = ANCESTRIES[d.ancestry], O = ORIGINS[d.origin];
   $('#create-preview').innerHTML = `
     <div class="banner"><div class="banner__arms">${armsSVG(d.color, d.arms, 118)}</div>
-      <div><b>${esc(d.name || 'Unnamed realm')}</b><span>${esc(d.ruler || 'A ruler without a name')}</span><span>${A.label} realm · ${esc(O.label)}</span>${d.arms.motto ? `<i class="motto">“${esc(d.arms.motto)}”</i>` : ''}</div></div>
+      <div><b>${esc(d.name || 'Unnamed realm')}</b><span>${esc(d.ruler || 'A ruler without a name')}</span><span>${A.label} realm · ${esc(O.label)}</span><span>${esc(AUTHORITIES[d.authority].label)}${d.civics.length ? ' · ' + d.civics.map(k => esc(CIVICS[k].label)).join(', ') : ''}</span>${d.arms.motto ? `<i class="motto">“${esc(d.arms.motto)}”</i>` : ''}</div></div>
     <dl class="kv">
       <dt>Capital</dt><dd>one town, ~${(START.capitalPop + 500).toLocaleString('en')}</dd>
       <dt>Known land</dt><dd>the capital only</dd>
@@ -159,6 +167,8 @@ function onCreateClick(e) {
   if (b.dataset.peoples) { d.peoples = b.dataset.peoples; return renderCreate(); }
   if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
   if (b.dataset.origin) { d.origin = b.dataset.origin; return renderCreate(); }
+  if (b.dataset.auth) { d.authority = b.dataset.auth; d.civics = sanitizeGovernment(d.authority, d.civics).civics; return renderCreate(); }
+  if (b.dataset.civic) { const k = b.dataset.civic; d.civics = d.civics.includes(k) ? d.civics.filter(x => x !== k) : sanitizeGovernment(d.authority, [...d.civics, k]).civics; return renderCreate(); }
   if (b.dataset.color) { d.color = b.dataset.color; return renderCreate(); }
   if (b.dataset.arms) { d.heraldry = d.arms.charge = b.dataset.arms; return renderCreate(); }
   if (b.dataset.div) { d.arms.division = b.dataset.div; return renderCreate(); }
@@ -196,7 +206,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { mapSize: sizeOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
+  const g = newGame(seed, { mapSize: sizeOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
   hideAll();
   opts.onNew(g);
 }

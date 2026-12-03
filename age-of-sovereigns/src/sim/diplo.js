@@ -64,7 +64,8 @@ export function opinionFactors(state, civ, other) {
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
   if ((civ.pacts || {})[b] > state.day) f.push(['Secret understanding', 15]);
   const envoys = bonus(other, 'opinion');
-  if (envoys) f.push(['Envoys and embassies', envoys]);
+  if (envoys) f.push([envoys > 0 ? 'Envoys and good name' : 'Distrusted institutions', envoys]);
+  if ((civ.authorityType || 'hereditary_monarchy') === (other.authorityType || 'hereditary_monarchy')) f.push(['Kindred rule', 8]);
   return f;
 }
 export function opinionOf(state, civ, other) {

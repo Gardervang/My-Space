@@ -1,0 +1,201 @@
+// Government (GDD ch. 5 and 13): the realm's authority (how it is ruled) and its civics (how its
+// institutions work). Authority decides succession and legitimacy; civics give institutions real
+// mechanics through the standing-bonus keys (bonus.js). Rulers age and die; what follows depends on
+// the authority. Every cost goes through the ledger; every choice is validated here for player and
+// AI alike.
+import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS } from './data.js';
+import { rand } from './rng.js';
+import { post, log, has, settledProvinces } from './sim.js';
+
+const YEAR = 365;
+export const authorityOf = (civ) => civ.authorityType && AUTHORITIES[civ.authorityType] ? civ.authorityType : 'hereditary_monarchy';
+export const civicsOf = (civ) => (civ.civics || []).filter(id => CIVICS[id]);
+export const civicSlots = (civ) => GOV.slots + (has(civ, GOV.extraSlotTech) ? 1 : 0);
+export const hasCivic = (civ, id) => civicsOf(civ).includes(id);
+export const rulerAge = (state, civ) => civ.reign ? Math.floor((state.day - civ.reign.born) / YEAR) : null;
+
+// a valid starting government: unknown or conflicting choices are dropped, never trusted
+export function sanitizeGovernment(authority, civics) {
+  const a = AUTHORITIES[authority] ? authority : 'hereditary_monarchy';
+  const out = [];
+  for (const id of civics || []) {
+    if (out.length >= GOV.slots) break;
+    if (!whyCivicConflicts(a, out, id)) out.push(id);
+  }
+  return { authority: a, civics: out };
+}
+function whyCivicConflicts(authority, current, id) {
+  const C = CIVICS[id];
+  if (!C) return 'Unknown civic';
+  if (current.includes(id)) return 'Already adopted';
+  if (C.auth && !C.auth.includes(authority)) return `Only under ${C.auth.map(x => AUTHORITIES[x].label.toLowerCase()).join(', ')}`;
+  const clash = current.find(x => (C.excl || []).includes(x) || (CIVICS[x].excl || []).includes(id));
+  if (clash) return `Cannot stand beside ${CIVICS[clash].label}`;
+  return null;
+}
+
+export function startReign(state, civ, age) {
+  civ.reign = { born: state.day - age * YEAR, since: state.day, n: (civ.reign?.n || 0) + 1 };
+  if (AUTHORITIES[authorityOf(civ)].succession === 'term') civ.reign.termEnd = state.day + AUTHORITIES.merchant_republic.term * YEAR;
+}
+
+const canPay = (civ, cost) => Object.entries(cost).find(([k, v]) => (k === 'unity' ? civ.unity : k === 'authority' ? civ.authority : civ.stock[k] ?? 0) < v);
+const pay = (civ, cost, cat) => { for (const [k, v] of Object.entries(cost)) post(civ, k, -v, cat); };
+const costText = (cost) => Object.entries(cost).map(([k, v]) => `${v} ${k === 'unity' ? 'Unity' : k === 'authority' ? 'Authority' : k}`).join(', ');
+
+// ------------------------------------------------------------------ civics
+export function whyNotCivic(state, civ, id, replace = null) {
+  const C = CIVICS[id];
+  if (!C) return 'Unknown civic';
+  const cur = civicsOf(civ).filter(x => x !== replace);
+  if (replace != null && !civicsOf(civ).includes(replace)) return 'That civic is not adopted';
+  if (replace == null && cur.length >= civicSlots(civ)) return `All ${civicSlots(civ)} civic slots are taken: replace one`;
+  const why = whyCivicConflicts(authorityOf(civ), cur, id);
+  if (why) return why;
+  if (civ.civicChanged != null && state.day - civ.civicChanged < GOV.civicCooldownDays) return `Institutions are still settling after the last change (until day ${civ.civicChanged + GOV.civicCooldownDays})`;
+  const cost = replace != null ? GOV.swapCost : GOV.civicCost;
+  const short = canPay(civ, cost);
+  if (short) return `Needs ${costText(cost)}`;
+  return null;
+}
+export function adoptCivic(state, civ, id, replace = null) {
+  pay(civ, replace != null ? GOV.swapCost : GOV.civicCost, 'government');
+  civ.civics = civicsOf(civ).filter(x => x !== replace);
+  civ.civics.push(id);
+  if (replace != null) civ.legitimacy = Math.max(0, civ.legitimacy - GOV.swapLegit);
+  civ.civicChanged = state.day;
+  log(state, civ.id, replace != null ? `${civ.short} sets aside ${CIVICS[replace].label} for ${CIVICS[id].label}.` : `${civ.short} adopts ${CIVICS[id].label}.`);
+}
+
+// ------------------------------------------------------------------ reform of the authority
+export function whyNotReform(state, civ, to) {
+  const A = AUTHORITIES[to];
+  if (!A) return 'Unknown form of rule';
+  if (to === authorityOf(civ)) return 'Already the form of rule';
+  if (civ.reformed != null && state.day - civ.reformed < GOV.reformCooldownDays) return 'The last reform is too recent (ten years must pass)';
+  if (A.needs && !has(civ, A.needs)) return `Needs ${TECHS[A.needs].label}`;
+  if (A.needsBuilding && !settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === A.needsBuilding))) return `Needs a ${A.needsBuilding} in the realm`;
+  if (state.wars?.some(w => !w.ended && (w.att.includes(civ.id) || w.def.includes(civ.id)))) return 'Not while at war';
+  if (canPay(civ, GOV.reformCost)) return `Needs ${costText(GOV.reformCost)}`;
+  return null;
+}
+export function reform(state, civ, to) {
+  pay(civ, GOV.reformCost, 'government');
+  const from = authorityOf(civ);
+  civ.authorityType = to;
+  civ.legitimacy = Math.max(0, civ.legitimacy - GOV.reformLegit);
+  civ.reformed = state.day;
+  // civics the new authority does not allow lapse
+  const keep = [];
+  for (const id of civicsOf(civ)) if (!whyCivicConflicts(to, keep, id)) keep.push(id); else log(state, civ.id, `${CIVICS[id].label} lapses under the new order.`);
+  civ.civics = keep;
+  if (AUTHORITIES[to].succession === 'term') civ.reign.termEnd = state.day + AUTHORITIES[to].term * YEAR;
+  else delete civ.reign.termEnd;
+  const an = (x) => (/^[aeiou]/.test(x) ? 'an ' : 'a ') + x;
+  log(state, civ.id, `${civ.short} is no longer ${an(AUTHORITIES[from].label.toLowerCase())}: it is now ${an(AUTHORITIES[to].label.toLowerCase())}.`, true);
+}
+
+// ------------------------------------------------------------------ rulers and succession
+// Monthly chance that a ruler of this age dies: small in youth, rising steeply after fifty.
+// Long-lived peoples age more slowly: their ages scale by this factor.
+export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1 };
+export const lifespan = (civ) => LIFESPAN[civ.ancestry] || 1;
+export const deathChance = (age) => age < 40 ? 0.0008 : Math.min(0.08, 0.0008 * Math.exp((age - 40) / 9));
+
+export function successorName(state, civ) {
+  const A = AUTHORITIES[authorityOf(civ)];
+  const names = (ANCESTRIES[civ.ancestry] || ANCESTRIES.human).names.first;
+  const first = names[Math.floor(rand(state, `reign:${civ.id}`) * names.length)];
+  const base = `${A.title} ${first}`;
+  const used = (civ.rulers || []).filter(r => r.name === base || r.name.startsWith(base + ' ')).length;
+  return used ? `${base} ${['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][Math.min(7, used)] || used + 1}` : base;
+}
+function ageFor(state, civ) {
+  const [lo, hi] = AUTHORITIES[authorityOf(civ)].heir;
+  return Math.round((lo + Math.floor(rand(state, `reign:${civ.id}`) * (hi - lo + 1))) * lifespan(civ));
+}
+const strongArmy = (civ) => civ.troops + civ.troopsAway >= 1000;
+
+// Returns a short reason line for the log; changes legitimacy and pools through bounded steps.
+export function succeed(state, civ, why) {
+  const old = civ.ruler;
+  (civ.rulers ||= []).push({ name: old || 'the founder', from: civ.reign?.since ?? 0, to: state.day, why });
+  if (civ.rulers.length > 30) civ.rulers.shift();
+  const A = AUTHORITIES[authorityOf(civ)];
+  const calm = hasCivic(civ, 'ancestral_traditions');
+  let note;
+  switch (A.succession) {
+    case 'heir':
+      if (civ.legitimacy < GOV.crisisLegit && !calm) { civ.legitimacy = Math.max(0, civ.legitimacy - 15); note = 'The succession is contested; the crown passes, weakened.'; }
+      else { civ.legitimacy = Math.max(0, civ.legitimacy - (calm ? 0 : 3)); note = 'The heir is crowned.'; }
+      break;
+    case 'election': {
+      const spend = Math.min(civ.authority, 40);
+      post(civ, 'authority', -spend, 'government');
+      civ.legitimacy = Math.max(civ.legitimacy, 70);
+      note = `The great houses elect a successor (${Math.round(spend)} Authority in favours).`;
+      break;
+    }
+    case 'clans':
+      civ.legitimacy = Math.max(0, civ.legitimacy - (calm ? 2 : 10));
+      post(civ, 'unity', -Math.min(civ.unity, calm ? 0 : 30), 'government');
+      note = calm ? 'The clans honour the ancestors and agree.' : 'The clans quarrel before a chief is raised.';
+      break;
+    case 'term': {
+      const g = Math.min(civ.stock.gold, 60);
+      post(civ, 'gold', -g, 'government');
+      civ.legitimacy = Math.min(100, civ.legitimacy + 8);
+      note = `The guilds vote (${Math.round(g)} gold in election costs).`;
+      break;
+    }
+    case 'council':
+      note = 'The councils choose a successor without strife.';
+      break;
+    case 'generals':
+      if (strongArmy(civ) || calm) { civ.legitimacy = Math.max(0, civ.legitimacy - 5); note = 'The strongest general takes command.'; }
+      else { civ.legitimacy = Math.max(0, civ.legitimacy - 20); note = 'A coup: the army is too weak to keep order, and the officers fight over the baton.'; }
+      break;
+  }
+  civ.ruler = successorName(state, civ);
+  startReign(state, civ, ageFor(state, civ));
+  return note;
+}
+
+export function monthlyGovernment(state) {
+  for (const civ of state.civs) {
+    if (!civ.reign) startReign(state, civ, Math.round((30 + Math.floor(rand(state, `reign:${civ.id}`) * 15)) * lifespan(civ))); // older saves
+    if (civ.fallen) continue;
+    const A = AUTHORITIES[authorityOf(civ)];
+    if (A.succession === 'term' && civ.reign.termEnd != null && state.day >= civ.reign.termEnd) {
+      const old = civ.ruler, note = succeed(state, civ, 'term');
+      log(state, civ.id, `${old || 'The doge'}'s term ends. ${note} ${civ.ruler} takes office.`, true);
+      continue;
+    }
+    const age = rulerAge(state, civ);
+    if (rand(state, `reign:${civ.id}`) < deathChance(age / lifespan(civ))) {
+      const old = civ.ruler, note = succeed(state, civ, 'death');
+      log(state, civ.id, `${old || 'The ruler'} has died, aged ${age}. ${note} ${civ.ruler} now rules.`, true);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ AI
+const LEAN = {
+  conventional: ['rule_of_law', 'efficient_bureaucracy', 'agrarian_commonwealth', 'merchant_guilds', 'scholarly_society'],
+  industrial: ['master_craftsmen', 'mining_consortium', 'efficient_bureaucracy', 'scholarly_society'],
+  verdant: ['agrarian_commonwealth', 'monastic_society', 'regional_autonomy', 'scholarly_society'],
+  deathly: ['ancestral_traditions', 'court_intrigue', 'monastic_society', 'efficient_bureaucracy'],
+  martial: ['warrior_culture', 'standing_army', 'frontier_rangers', 'fortress_society'],
+};
+// fills a free civic slot with the first civic its identity favours (never swaps)
+export function aiGovernment(state, civ, act) {
+  if (civicsOf(civ).length >= civicSlots(civ)) return;
+  for (const id of [...(LEAN[civ.path] || LEAN.conventional), ...Object.keys(CIVICS)]) {
+    if (!whyNotCivic(state, civ, id) && civ.unity >= GOV.civicCost.unity + 150) {
+      act(state, civ, { type: 'civic', civic: id }, `Adopt ${CIVICS[id].label}: a free institution slot.`);
+      return;
+    }
+  }
+}
+
+export { costText as govCostText };

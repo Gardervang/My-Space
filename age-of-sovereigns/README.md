@@ -356,6 +356,32 @@ bound are counted against it on the books (each one a death and a raising), the 
 crumble, and the Long Night casts Deathly pressure over its reach. AI courts pursue whichever
 ambition they can, fear each by how close it is, sabotage its works and go to war to stop it.
 
+**Government** (`src/sim/government.js`, Realm screen; GDD ch. 5). Every realm has one of six
+forms of rule and two civics (a third slot opens with Civil service), chosen when the realm is
+founded:
+
+| Authority | Character | When the ruler goes |
+| --- | --- | --- |
+| Hereditary monarchy | +5 legitimacy | the heir is crowned; below 40 legitimacy the succession is contested (−15) |
+| Elective monarchy (Civil service) | +0.5 Authority a month | the houses elect: up to 40 Authority in favours, legitimacy back to 70 |
+| Tribal confederation | +1 Unity, faster marches, seasoned recruits, −5 legitimacy | the clans quarrel: −10 legitimacy, −30 Unity |
+| Merchant republic (Guild charters) | +10% taxes, +1 envoy, markets +25% | a doge serves six years, then the guilds vote (60 gold, +8 legitimacy) |
+| Theocracy (a temple) | +2 Unity, +2 happiness, −1 research | the councils choose without strife |
+| Military autocracy (Drill regulations) | +1 Authority, +5% combat, cheaper armies, −2 happiness | the strongest general takes over; with under 1,000 soldiers it is a coup (−20) |
+
+Rulers age and die (long-lived peoples age slowly: elves ×2.5, dwarves ×1.6); successors are
+named and recorded. The 20 civics come from the GDD's catalogue (military, economic, political,
+religious and knowledge families) and change rules rather than only adding percentages: a standing
+army trains recruits in half the time, a citizen militia makes them cheap and towns hard to take,
+a fortress society builds walls at half cost, maritime traders earn gold in every port, court
+intrigue lowers your agents' DCs, noble houses cheapen charters, and so on. Some exclude each other
+(standing army / citizen militia, rule of law / court intrigue) or need a form of rule (noble houses,
+divine right). Adopting a civic costs 100 Unity; replacing one 100 Unity, 50 Authority and 5
+legitimacy, and institutions need two years to settle. Reforming the form of rule costs 200
+Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a decade; civics the
+new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
+start with fitting governments and fill a free slot by their identity.
+
 **Special operations.** Three more operation kinds: *sabotage* (a building put out of action for
 months, or an anchor or sanctum set back and silenced), *rescue* (one of your people held abroad
 freed to ride home with the company) and *unofficial diplomacy* (with a Diplomatic corps: secret
@@ -365,7 +391,7 @@ on the public record). The AI uses all three.
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, crisis, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -415,6 +441,10 @@ is won (the Eternal Empire held, mortality ended) and counterplay fixtures that 
 rebellion, wards, a taken sanctum); people are conserved through binding and rest; sabotage, rescue
 and secret talks work and run to their end with every invariant intact; and 20 seeded Grand
 campaigns, all realms AI-run (40 years each in quick mode, 150 in full), finish without a crash
-or an invalid state.
+or an invalid state. Government gates: six authorities and 20 civics; starting choices sanitised;
+slots, costs on the books, cooldowns and exclusions; each tested civic changing the rule it names
+(training time, recruit cost, wall cost, charter cost, operation DCs, farm output, port gold);
+reform requirements, lapsing civics and the ten-year wait; succession by heir (contested under a
+weak crown), election, term, and coup; long-lived peoples; and save/load of it all.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.
