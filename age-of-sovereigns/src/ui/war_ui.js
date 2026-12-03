@@ -13,6 +13,7 @@ import {
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
   attritionHere, isSeaLeg, musterCost,
 } from '../sim/war.js';
+import { lineText } from '../sim/battle.js';
 import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard,
@@ -46,7 +47,7 @@ export function provinceWarBlock(state, p) {
     h += `<p class="small">${p.occupier != null && p.siege.civ !== p.occupier ? 'Liberation' : 'Siege'} by <b>${esc(who.short)}</b>: ${Math.floor(p.siege.progress)} / ${p.siege.need}${p.settlement ? ` · garrison ${n0(garrison(state, p))}` : ''}</p>${bar(p.siege.progress / p.siege.need, 'warn')}`;
   }
   const b = battleAt(state, p.id);
-  if (b) h += `<p class="note bad">Battle raging (day ${b.day}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>`;
+  if (b) h += `<p class="note bad">Battle raging (day ${b.day}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>${b.sec ? `<p class="small">Line cohesion, attackers: ${lineText(b, 'att')}<br>Defenders: ${lineText(b, 'def')}</p>` : ''}`;
   if (here.length) {
     h += '<h3>Armies here</h3>';
     for (const a of here) {

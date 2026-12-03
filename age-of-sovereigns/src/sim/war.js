@@ -20,7 +20,8 @@ import { log, post, has, settledProvinces, moveDays, missingText, formatDate } f
 import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
 import { legOpen, blockadeShare } from './navy.js';
-import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, attackFactor, protection, speedFactor, powerFactor, mixUpkeep } from './units.js';
+import { fightRounds } from './battle.js';
+import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -422,64 +423,39 @@ export function fightDay(state, b) {
   for (const s of ['att', 'def']) for (const a of arm[s]) if (!b.armies.includes(a.id)) { b.armies.push(a.id); a.path = []; note(b, `${a.name} of ${state.civs[a.civ].short} joined the battle.`); }
   const S = { att: sideStats(state, arm.att), def: sideStats(state, arm.def) };
   const M = { att: mixProfile(state, arm.att), def: mixProfile(state, arm.def) };
-  const F = WAR.frontage[p.terrain];
   const power = (s) => s.men * s.q + s.dead * WAR.deadRate / WAR.rate + s.guns * WAR.gunWeight;
-  const dmg = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } }; // damage RECEIVED by side
   const holder = other(b.mover);
+  // the day's standing modifiers: plan, ground, walls, living woods, guns, chance
+  const ctx = { p, arm, S, stats: (a) => sideStats(state, a), mod: {}, rnd: {}, taken: {}, gunMul: {}, consecrate: {} };
   for (const X of ['att', 'def']) {
     const Y = other(X), sx = S[X], sy = S[Y];
     const P = WAR.plans[sx.plan];
-    const total = sx.men + sx.dead;
-    let atk = 0;
-    if (total > 0) {
-      const engaged = Math.min(total, F);
-      if (total > F) note(b, `${p.name}'s ${TERRAIN[p.terrain].label.toLowerCase()} limited the front to ${F.toLocaleString('en')}: reserves waited their turn.`);
-      const mShare = sx.men / total;
-      const af = attackFactor(M[X], M[Y], b.day, p.terrain);
-      atk = engaged * (mShare * WAR.rate * sx.q * af + (1 - mShare) * WAR.deadRate);
-      formationNotes(state, b, X, M[X], M[Y], p);
-      let mod = X === holder && sx.plan === 'hold' ? P.held : P.att;
-      if (X === holder) {
-        mod *= WAR.defTerrain[p.terrain];
-        if (WAR.defTerrain[p.terrain] > 1) note(b, `The defenders held the ${TERRAIN[p.terrain].label.toLowerCase()} (+${Math.round((WAR.defTerrain[p.terrain] - 1) * 100)}%).`);
-        const ctl = controller(p);
-        if (p.settlement && ctl !== null && war[X].includes(ctl)) mod *= WAR.settlementDefence;
-        // The land fights for a grove realm: Verdant 40+ land, its own, with Grove rites.
-        if (envOf(p, 'verdant') >= WAR.verdantLand && war[X].includes(p.owner) && has(state.civs[p.owner], 'grove_rites')) {
-          if (sy.guns > 0) note(b, `${state.civs[p.owner].short}'s living woods would have fought too, but cannon fire set them burning.`);
-          else { mod *= WAR.verdantDefence; note(b, `The living woods fought for ${state.civs[p.owner].short} (+25%).`); }
-        }
+    formationNotes(state, b, X, M[X], M[Y], p);
+    let mod = X === holder && sx.plan === 'hold' ? P.held : P.att;
+    if (X === holder) {
+      mod *= WAR.defTerrain[p.terrain];
+      if (WAR.defTerrain[p.terrain] > 1) note(b, `The defenders held the ${TERRAIN[p.terrain].label.toLowerCase()} (+${Math.round((WAR.defTerrain[p.terrain] - 1) * 100)}%).`);
+      const ctl = controller(p);
+      if (p.settlement && ctl !== null && war[X].includes(ctl)) mod *= WAR.settlementDefence;
+      // The land fights for a grove realm: Verdant 40+ land, its own, with Grove rites.
+      if (envOf(p, 'verdant') >= WAR.verdantLand && war[X].includes(p.owner) && has(state.civs[p.owner], 'grove_rites')) {
+        if (sy.guns > 0) note(b, `${state.civs[p.owner].short}'s living woods would have fought too, but cannon fire set them burning.`);
+        else { mod *= WAR.verdantDefence; note(b, `The living woods fought for ${state.civs[p.owner].short} (+25%).`); }
       }
-      atk *= mod;
     }
-    let guns = 0;
+    ctx.mod[X] = mod;
+    ctx.taken[Y] = WAR.plans[sy.plan].taken || 1;
+    ctx.gunMul[X] = WAR.gunTerrain[p.terrain] * (sy.plan === 'assault' && b.day > 0 ? 0.7 : 1);
     if (sx.guns > 0) {
-      guns = sx.guns * WAR.gunDamage * WAR.gunTerrain[p.terrain] * (sy.plan === 'assault' && b.day > 0 ? 0.7 : 1);
       if (WAR.gunTerrain[p.terrain] < 1) note(b, `${TERRAIN[p.terrain].label} hampered the batteries (×${WAR.gunTerrain[p.terrain]}).`);
       if (sy.plan === 'assault' && b.day > 0) note(b, 'The assault closed on the guns, spoiling their fire.');
     }
     if (sx.gunsSilent > 0) note(b, `${sx.gunsSilent} batter${sx.gunsSilent > 1 ? 'ies' : 'y'} stood silent: no coal for the guns.`);
-    const rnd = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
-    let D = (atk + guns) * rnd * (WAR.plans[sy.plan].taken || 1);
-    const yTotal = sy.men + sy.dead;
-    if (yTotal <= 0) continue;
-    const ys = sy.men / yTotal;
-    let toMen = D * ys / protection(M[Y], M[X]), toDead = D * (1 - ys);
-    if (P.vsDead && sy.dead > 0) { toDead *= P.vsDead; toMen *= P.vsMen; note(b, `Consecration: priests burned the fallen and hunted the binders (+${Math.round((P.vsDead - 1) * 100)}% against the raised).`); }
-    dmg[Y].men += toMen; dmg[Y].dead += toDead;
+    ctx.rnd[X] = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
+    if (P.vsDead) { ctx.consecrate[X] = true; if (sy.dead > 0) note(b, `Consecration: priests burned the fallen and hunted the binders (radiant fire against the raised).`); }
   }
-  // commit simultaneously from the snapshot
-  const lost = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } };
-  for (const Y of ['att', 'def']) {
-    for (const k of ['men', 'dead']) {
-      const exact = dmg[Y][k] + b.frac[Y][k];
-      const n = Math.min(S[Y][k], Math.floor(exact));
-      b.frac[Y][k] = r2(exact - Math.floor(exact));
-      lost[Y][k] = n;
-      if (n > 0) applyLosses(state, arm[Y], k, n);
-      b.lost[Y][k] += n;
-    }
-  }
+  // four rounds of deployment, volleys, charge, melee and cohesion (CMB-01, DMG-01)
+  const lost = fightRounds(state, b, ctx);
   // recovery: a deathly host raises a share of the day's fallen, unless denied
   for (const X of ['att', 'def']) {
     const Y = other(X);

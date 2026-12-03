@@ -2490,6 +2490,79 @@ console.log('Unit archetypes: formations in muster, battle, siege and march (GDD
   }
 }
 
+console.log('CMB-01 / DMG-01 battle engine: rounds, sections, lines and the damage formula (GDD v1.7)');
+{
+  const U = await import('../src/sim/units.js');
+  const BT = await import('../src/sim/battle.js');
+  const W = await import('../src/sim/war.js');
+  const hv = BT.hitValue;
+  const maa = U.UNITS.men_at_arms, sg = U.UNITS.shield_guards;
+  // defence layers
+  hv({ B: 100, acc: 0.9, pen: 0, ch: { fire: 1 } }, maa) > hv({ B: 100, acc: 0.9, pen: 0, ch: { slashing: 1 } }, maa) * 1.5
+    ? pass('armour cuts the physical channels only: fire passes it') : fail('armour applied to fire');
+  hv({ B: 100, acc: 0.9, pen: 0.65, ch: { piercing: 1 } }, maa) > hv({ B: 100, acc: 0.9, pen: 0.1, ch: { piercing: 1 } }, maa) * 1.3
+    ? pass('penetration strips armour (pen 0.65 against 0.1 on men-at-arms)') : fail('penetration');
+  const pr = hv({ B: 100, acc: 0.9, pen: 0, del: 'projectile', ch: { blunt: 1 } }, sg, true), ba = hv({ B: 100, acc: 0.9, pen: 0, del: 'ballistic', ch: { blunt: 1 } }, sg, true);
+  Math.abs(pr / ba - (1 - sg.shield)) < 1e-9 ? pass(`shields stop frontal projectiles (×${(pr / ba).toFixed(2)}), not ballistic shot`) : fail(`shield ${pr / ba}`);
+  const arrow = U.UNITS.archers.ranged;
+  hv(arrow, U.RAISED, true) < hv(arrow, U.UNITS.slingers, true) && hv(arrow, U.RAISED, true, true) > hv(arrow, U.RAISED, true)
+    ? pass('the raised dead shrug off arrows and burn under radiant fire') : fail('undead resistances');
+  hv({ B: 100, acc: 3, pen: 1, ch: { force: 1 } }, sg) === 95 && hv({ B: 100, acc: -1, pen: 1, ch: { force: 1 } }, sg) === 5
+    ? pass('the hit chance is clamped to 5–95%') : fail('hit clamp');
+  U.UNITS.knights.size === 'large' && BT.BATTLE.integrity.large === 300 && BT.BATTLE.width.large === 2.5
+    ? pass('horse and rider: integrity 300, 2.5 places of frontage') : fail('large size');
+  // deployment
+  {
+    const f = (k, n) => ({ k, n, P: U.UNITS[k], q: 1, front: U.UNITS[k].role === 'front' });
+    const d = BT.deploy([f('knights', 400), f('spearmen', 2000), f('archers', 500)], 3000);
+    const where = (i, k) => d.sec[i].filter(g => g.f.k === k).reduce((s, g) => s + g.n, 0);
+    where(0, 'knights') === 200 && where(2, 'knights') === 200 && where(1, 'knights') === 0 && where(1, 'spearmen') === 1000 && d.support.some(x => x.k === 'archers')
+      ? pass('deployment: horse to the wings, foot to the centre first, bows in the support line') : fail(`deploy ${JSON.stringify(d.sec.map(s => s.map(g => [g.f.k, g.n])))}`);
+    const big = BT.deploy([f('spearmen', 5000)], 1200);
+    Math.round(big.reserve) === 3800 && Math.round(big.sec.reduce((s, x) => s + x.reduce((t, g) => t + g.n, 0), 0)) === 1200
+      ? pass('what does not fit the frontage waits in reserve (5,000 into a 1,200 front)') : fail(`reserve ${big.reserve}`);
+  }
+  // battles
+  const fight = (ua, ub, days = 40, terrain = 'plains') => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.stock.mana = 2000; c.troops += 12000; for (const t of ['horse_breeding', 'plate_armour', 'drill_regulations', 'mechanical_principles', 'refined_metallurgy', 'masonry', 'crystal_lore']) c.known[t] = 1; c.readiness = 1; }
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = terrain;
+    declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 50; x.plan = 'hold'; x.arrived = 0; }
+    const start = { a: { ...a.mix }, b: { ...b.mix } };
+    let live = null;
+    tickArmies(state);
+    for (let d = 0; d < days && (d === 0 || state.battles.length); d++) { tickArmies(state); if (state.battles[0]) live = state.battles[0]; }
+    const war = state.wars[state.wars.length - 1];
+    return { state, A, B, a, b, start, live, rec: war.battles[0], notes: [...(state.battles[0]?.notes || []), ...war.battles.flatMap(x => x.notes)] };
+  };
+  const one = fight({ spearmen: 2000, archers: 1000 }, { spearmen: 3000 }, 1);
+  one.live && one.live.round === 4 * one.live.day && one.live.sec?.att?.coh.length === 3
+    ? pass(`a battle day is four rounds, fought in three sections (after day one: round ${one.live.round}; cohesion ${BT.lineText(one.live, 'att')})`) : fail(`rounds ${one.live?.round} day ${one.live?.day}`);
+  (one.a.mix.archers || 0) === one.start.a.archers && one.a.mix.spearmen < one.start.a.spearmen
+    ? pass(`the support line is protected while the front holds: ${one.start.a.spearmen - one.a.mix.spearmen} spearmen fell on day one, no archers`) : fail(`support ${JSON.stringify(one.a.mix)}`);
+  const wide = fight({ spearmen: 5000 }, { spearmen: 2000, archers: 800 });
+  wide.notes.some(t => /broke \(cohesion/.test(t)) && wide.notes.some(t => /broke through the enemy .* into the support line/.test(t)) && (wide.b.mix.archers || 0) < 800
+    ? pass(`a wider army breaks a section and pours into the support line (${800 - (wide.b.mix.archers || 0)} archers lost)`) : fail(`breakthrough ${wide.notes.join(' | ')}`);
+  wide.rec.winner === 'att' ? pass('…and wins the field') : fail(`winner ${wide.rec.winner}`);
+  const bare = fight({ archers: 1500 }, { spearmen: 1500 }, 1), ward = fight({ archers: 1500 }, { spearmen: 1200, battle_mages: 300 }, 1);
+  const hitOf = (r) => (r.start.b.spearmen - (r.b.mix.spearmen || 0)) / r.start.b.spearmen;
+  hitOf(ward) < hitOf(bare) * 0.92 ? pass(`battle mages' barrier turns volleys aside (${(hitOf(bare) * 100).toFixed(1)}% → ${(hitOf(ward) * 100).toFixed(1)}% of the spearmen fell on the day of the volleys)`) : fail(`barrier ${hitOf(bare)} ${hitOf(ward)}`);
+  const kk = fight({ knights: 600 }, { spearmen: 1500 }, 1);
+  const kLost = kk.start.a.knights - (kk.a.mix.knights || 0), sLost = kk.start.b.spearmen - (kk.b.mix.spearmen || 0);
+  sLost > kLost * 3 ? pass(`riders weigh three soldiers each: ${sLost} spearmen fell to ${kLost} knights on the day of the charge`) : fail(`knights ${kLost} spear ${sLost}`);
+  for (const r of [one, wide, bare, ward, kk]) for (const c of [r.A, r.B]) {
+    const away = r.state.armies.filter(a => a.civ === c.id).reduce((t, a) => t + a.men, 0);
+    if (away !== c.troopsAway) fail(`casualties not conserved ${away} ${c.troopsAway}`);
+    for (const a of r.state.armies) if (Object.values(a.mix).reduce((s, x) => s + x, 0) !== a.men) fail('mix out of step');
+  }
+  pass('casualties by formation leave the books once; every army\'s formations add up to its soldiers');
+  !one.state.violations.length ? pass('no ledger violations') : fail(`violations ${one.state.violations.length}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

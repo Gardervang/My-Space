@@ -227,7 +227,7 @@ up goods to sustain its groves. `node tests/sim.test.mjs` prints the current num
 | GDD scope (Prototype D)                  | Here                                                                                       |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Armies and movement (ch. 16, 19)         | Muster soldiers from the reserve (plus raised dead or artillery where the realm can field them); march along province adjacency; access only to your own, unclaimed, enemy or treaty-granted land; a hostile settlement stops the march (zone of control) |
-| Fast automated battles (WAR-01)          | `src/sim/war.js`: daily cycles of deployment (frontage by terrain), ranged (guns), melee, recovery (reanimation) and resolution (morale, destruction, stalemate after two idle cycles or 20 days); simultaneous resolution from a snapshot; ±10% bounded variation; fractional damage carried; battle reports list the decisive factors |
+| Fast automated battles (WAR-01)          | `src/sim/war.js` and `src/sim/battle.js`: daily cycles (four rounds each, three sections and a support line) of deployment (frontage by terrain), ranged (guns), melee, recovery (reanimation) and resolution (morale, destruction, stalemate after two idle cycles or 20 days); simultaneous resolution from a snapshot; ±10% bounded variation; fractional damage carried; battle reports list the decisive factors |
 | Battle plans                             | Hold and defend, aggressive assault, fighting withdrawal, and one counter-capability plan: Consecrate the fallen |
 | Logistics and experience                 | Supply from own or allied land (otherwise attrition), automatic reinforcement in home territory, weighted experience replacement, guns that need coal every month |
 | Sieges and occupation                    | Siege progress from strength against garrison (guns and assault speed it); occupation is separate from ownership and costs the owner taxes and production; liberation by the owner's side |
@@ -525,6 +525,31 @@ and a story that is running does not start again. Five chains, each of up to thr
 - *The blood feud*: a killing at a wedding, a feud that spreads, a reconciliation or an exile.
 
 Random events can be turned off; stories already begun still go on. Rival courts walk the chains too.
+
+**Battle engine** (`src/sim/battle.js`, CMB-01 and DMG-01, GDD v1.7). A battle day is four
+rounds. Each side deploys into three sections (left, centre, right), each a third of the terrain's
+frontage, with a protected support line behind (bows, muskets, battle mages, engines, batteries)
+and a reserve. Horse keeps to the wings and foot fills the centre first; a rider takes 2.5 places
+of frontage. The first day opens with two approach rounds: volleys, then the charge at the end of
+the approach, met by braced spears and pikes. After that the lines fight hand to hand while the
+support line keeps shooting, at full rate for eight rounds of ammunition and at half after.
+
+Every formation has an attack profile and defence layers. Damage is N × A × B × H: soldiers
+engaged, attacks per round, base damage and hit chance (accuracy − evasion, +10% against large
+targets, clamped to 5–95%). It is split into channels (piercing, slashing, blunt, fire, arcane,
+force, radiant…). Armour cuts the physical channels after penetration; shields stop frontal
+projectiles but not shot; a battle mage's barrier turns ranged attacks aside (up to 40%);
+resistances multiply (the dead take little from arrows and burn under radiant fire, which a
+consecrating army adds to its blows). Casualties are damage over integrity: 100 for a soldier,
+300 for horse and rider.
+
+Each section has cohesion, from experience; losses wear it down, fresh reserves restore it. A
+section at 15 or below breaks: the side's morale takes a shock, the enemy section facing the gap
+breaks through into the support line, and the sections beside it fight with an exposed flank.
+Fresh reserves close the gap. A wider army envelops a narrow one: sections with no one in front
+of them strike the next section's flank (+30%, horse +60%). Plans, ground, walls, living woods,
+guns, reanimation, morale and pursuit work as before. The battle panel shows each section's
+cohesion while the fight lasts.
 
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
