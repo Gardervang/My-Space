@@ -28,14 +28,16 @@ export const PROFESSIONS = {
   physician: { label: 'Physician', attrs: ['wis', 'int'], desc: 'Treats injuries in the field; reduces their severity.' },
   priest:    { label: 'Priest',    attrs: ['wis', 'cha'], desc: 'Spiritual judgement, rites and speaking with the old powers.' },
 };
-// Classes: every realm begins with warriors of its own people. The other classes open with the
-// knowledge that trains them (or the realm's origin); foreign peoples come to the hall from realms
-// you hold a treaty with.
-export const CLASS_NEEDS = { warrior: null, ranger: 'surveying_tools', scholar: 'public_archives', engineer: 'masonry', physician: 'folk_remedies', rogue: 'frontier_law', priest: 'star_calendars' };
+// Classes: every people begins with two of the three basic callings (warrior, ranger, rogue). The
+// third and the learned classes open with the knowledge that trains them (or the realm's origin);
+// foreign peoples come to the hall from realms you hold a treaty with.
+export const BASIC_CLASSES = ['warrior', 'ranger', 'rogue'];
+export const startClasses = (anc) => (ANCESTRIES[anc] || ANCESTRIES.human).classes || ['warrior', 'ranger'];
+export const CLASS_NEEDS = { warrior: 'refined_metallurgy', ranger: 'surveying_tools', scholar: 'public_archives', engineer: 'masonry', physician: 'folk_remedies', rogue: 'frontier_law', priest: 'star_calendars' };
 export function whyNotClass(civ, id) {
   if (!PROFESSIONS[id]) return 'Unknown class';
   const t = CLASS_NEEDS[id];
-  if (!t || civ.known[t] || (civ.classesOpen || []).includes(id)) return null;
+  if (!t || civ.known[t] || (civ.classesOpen || []).includes(id) || startClasses(civ.ancestry).includes(id)) return null;
   return `Needs ${TECHS[t].label}`;
 }
 export const openClasses = (civ) => Object.keys(PROFESSIONS).filter(id => !whyNotClass(civ, id));
@@ -703,7 +705,7 @@ export function refreshHall(state, civ) {
 
 export function startingParty(state, civ, list = null) {
   const out = [];
-  if (!list) list = [['warrior', 3], ['warrior', 2], ['warrior', 2]]; // every realm begins with fighters
+  if (!list) { const [a, b] = startClasses(civ.ancestry); list = [[a, 3], [b, 2], [a, 2]]; } // the people's two first callings
   for (const [prof, lvl] of list) {
     const c = makeCharacter(state, civ.id, civ.ancestry, prof, `party:${civ.id}`, lvl);
     c.id = state.nextId++;

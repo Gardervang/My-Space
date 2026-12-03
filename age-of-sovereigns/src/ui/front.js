@@ -101,7 +101,7 @@ function renderCreate() {
         <label>&nbsp;<button class="ghost" data-roll="names" type="button">Suggest names ⚄</button></label>
       </div></div>
     <div class="fset"><h4>People</h4>
-      <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
+      <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}. First callings: ${(a.classes || ['warrior', 'ranger']).join(' and ')}.</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Origin</h4>
       <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Government</h4>

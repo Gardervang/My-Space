@@ -36,6 +36,7 @@ export const ANCESTRIES = {
   // home: the start geography (capital, the good land next door, the hard land beyond)
   // attrs: inherited tendencies of named characters; rulers, forms and places name realms and their courts
   human: {
+    classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Human', plural: 'Humans', growth: 0.014, food: 1.0,
     note: 'Adaptable, relatively short-lived, quick to grow.',
     hab: { plains: 85, forest: 70, hills: 60, mountains: 40, marsh: 45 },
@@ -46,6 +47,7 @@ export const ANCESTRIES = {
     names: { first: ['Aldric', 'Maren', 'Tobin', 'Elsbeth', 'Corwin', 'Ysolde', 'Hale', 'Brienne', 'Osric', 'Wenna', 'Garrick', 'Linnet', 'Rowan', 'Edda', 'Piers', 'Sabeth', 'Ansel', 'Iselde'], last: ['of Fenmoor', 'Ashdown', 'Greywater', 'Holloway', 'Marsh', 'Thorne', 'Vale', 'Wickham', 'Coldbrook', 'Harrow'] },
   },
   dwarf: {
+    classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Dwarf', plural: 'Dwarves', growth: 0.009, food: 1.0,
     note: 'Enduring and at home underground; slower to grow.',
     hab: { plains: 65, forest: 50, hills: 85, mountains: 90, marsh: 30 },
@@ -56,6 +58,7 @@ export const ANCESTRIES = {
     names: { first: ['Durin', 'Brokka', 'Thrain', 'Hilde', 'Gimra', 'Balor', 'Dagny', 'Orrin', 'Skeld', 'Vigdis', 'Korrin', 'Helga', 'Brann', 'Sigrun', 'Torvald', 'Ingrid'], last: ['Stonehand', 'Ironfoot', 'Deepdelver', 'Coppervein', 'Anvilborn', 'Greybeard', 'Emberforge', 'Flintson'] },
   },
   elf: {
+    classes: ['ranger', 'rogue'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Elf', plural: 'Elves', growth: 0.007, food: 0.9,
     note: 'Long-lived and keen-sensed, at home in old woods; few children, so every life counts.',
     hab: { plains: 70, forest: 90, hills: 60, mountains: 40, marsh: 50 },
@@ -66,6 +69,7 @@ export const ANCESTRIES = {
     names: { first: ['Aerith', 'Caelan', 'Elowen', 'Faelar', 'Ilyra', 'Lethril', 'Mirethel', 'Naeris', 'Saelith', 'Thalion', 'Vaelis', 'Yllar', 'Sirion', 'Aranel'], last: ['Moonwhisper', 'of the Silverbough', 'Leafsong', 'Dawnstrider', 'Starbreeze', 'Willowmere', 'Nightbloom', 'Brightwood'] },
   },
   orc: {
+    classes: ['warrior', 'rogue'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Orc', plural: 'Orcs', growth: 0.016, food: 1.2,
     note: 'Strong and resilient, quick to grow; hungry, with a greater need for food.',
     hab: { plains: 75, forest: 65, hills: 85, mountains: 60, marsh: 55 },
@@ -76,6 +80,7 @@ export const ANCESTRIES = {
     names: { first: ['Grukk', 'Morra', 'Ulgar', 'Shagra', 'Dorgash', 'Vrakka', 'Brugga', 'Thokk', 'Ruzga', 'Krell', 'Yagga', 'Murz', 'Ogrim', 'Hagra'], last: ['Bonebreaker', 'Ironjaw', 'Skullsplitter', 'Redtusk', 'Ashhide', 'Stonefist', 'Blackmaw', 'Wolfrider'] },
   },
   halfling: {
+    classes: ['rogue', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Halfling', plural: 'Halflings', growth: 0.017, food: 0.8,
     note: 'Small and nimble, at home in green hills and fields; eat little and grow fast.',
     hab: { plains: 90, forest: 70, hills: 85, mountains: 30, marsh: 45 },
@@ -86,6 +91,7 @@ export const ANCESTRIES = {
     names: { first: ['Bramble', 'Rosie', 'Tobold', 'Lily', 'Fosco', 'Mirabel', 'Pip', 'Daisy', 'Milo', 'Poppy', 'Odo', 'Tansy', 'Wilcome', 'Marigold'], last: ['Goodbarrow', 'Underhill', 'Greenhand', 'Puddifoot', 'Brandybank', 'Tunnelly', 'Hayward', 'Thornburrow'] },
   },
   lizardfolk: {
+    classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Lizardfolk', plural: 'Lizardfolk', growth: 0.012, food: 0.9,
     note: 'Cold-blooded and patient, at home in fens and warm marshes; hardy, keen-nosed hunters.',
     hab: { plains: 60, forest: 70, hills: 45, mountains: 25, marsh: 90 },
@@ -96,6 +102,7 @@ export const ANCESTRIES = {
     names: { first: ['Ssyrith', 'Kesh', 'Thoss', 'Ixali', 'Zhessa', 'Rakash', 'Ossik', 'Ylith', 'Sseth', 'Tzal', 'Hassa', 'Xilo', 'Ressk', 'Vashti'], last: ['of the Reeds', 'Sunscale', 'Deepwater', 'Mudclaw', 'Greentooth', 'Stillwater', 'Longtail', 'Fenborn'] },
   },
   gnome: {
+    classes: ['rogue', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Gnome', plural: 'Gnomes', growth: 0.011, food: 0.8,
     note: 'Small, clever and long-lived tinkerers of wooded hills; eat little, ask much of their tools.',
     hab: { plains: 70, forest: 80, hills: 85, mountains: 60, marsh: 35 },
@@ -106,6 +113,7 @@ export const ANCESTRIES = {
     names: { first: ['Fizzwick', 'Brenna', 'Nim', 'Pell', 'Tilly', 'Dabbin', 'Orla', 'Fennick', 'Wizzle', 'Bimble', 'Sanna', 'Tobbin', 'Quilla', 'Merrit'], last: ['Cogsworth', 'Wobbletop', 'Gearhart', 'Sprocket', 'Quillfeather', 'Brasswhistle', 'Turnkey', 'Fuddlewick', 'Tinkerton', 'Copperpot'] },
   },
   goblin: {
+    classes: ['rogue', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Goblin', plural: 'Goblins', growth: 0.020, food: 0.9,
     note: 'Quick, sly and many: they breed fast in damp woods and fens and live short, busy lives.',
     hab: { plains: 60, forest: 80, hills: 75, mountains: 50, marsh: 80 },
@@ -116,6 +124,7 @@ export const ANCESTRIES = {
     names: { first: ['Snaggit', 'Grisla', 'Nubbin', 'Rikka', 'Skulk', 'Wartha', 'Zibbit', 'Nagga', 'Pokk', 'Grib', 'Skiv', 'Muzzle', 'Tikka', 'Ruttle'], last: ['Ratfang', 'Quickfingers', 'Mudfoot', 'Sharpear', 'Nettletooth', 'Gutterborn', 'Ditchrunner', 'Bentnose', 'Sneakwell', 'Greenteeth'] },
   },
   centaur: {
+    classes: ['ranger', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Centaur', plural: 'Centaurs', growth: 0.010, food: 1.3,
     note: 'Swift and proud riders of the open steppe; hungry, few, and ill at ease in close country.',
     hab: { plains: 95, forest: 60, hills: 70, mountains: 20, marsh: 30 },
@@ -126,6 +135,7 @@ export const ANCESTRIES = {
     names: { first: ['Kaelos', 'Ilyana', 'Orrin', 'Varrak', 'Selene', 'Thessa', 'Doran', 'Aeris', 'Kirra', 'Laros', 'Mira', 'Taveth', 'Ysra', 'Corran'], last: ['Swiftmane', 'Windrunner', 'Ironhoof', 'Stargazer', 'Longstride', 'of the Tall Grass', 'Thunderhoof', 'Greymane', 'Farseer', 'Brightflank'] },
   },
   minotaur: {
+    classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Minotaur', plural: 'Minotaurs', growth: 0.010, food: 1.2,
     note: 'Massive horned folk of the high crags and labyrinth-halls; very strong, slow to multiply.',
     hab: { plains: 60, forest: 50, hills: 85, mountains: 80, marsh: 30 },

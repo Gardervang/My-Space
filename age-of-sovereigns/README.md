@@ -387,15 +387,32 @@ new order forbids lapse. Courts that share a form of rule think better of each o
 start with fitting governments and fill a free slot by their identity.
 
 **Classes and peoples.** Every named character has a class (warrior, ranger, rogue, scholar,
-engineer, physician or priest) and a people. Every realm begins with three warriors of its own
-people, and its first hall offers only fighters. The other classes open with the knowledge that
-trains them: rangers with Surveying instruments, scholars with Public archives, engineers with
-Masonry, physicians with Folk remedies, rogues with Frontier law and priests with Star calendars. An
-origin's calling opens its class from the start, for example rangers for Ruin-Delvers. Once you
+engineer, physician or priest) and a people. Each people begins with two of the three basic
+callings, and its first adventurers and its first hall follow only those two:
+
+| People | First callings |
+|---|---|
+| Humans, Dwarves, Lizardfolk, Minotaurs | warrior, ranger |
+| Centaurs | ranger, warrior |
+| Elves | ranger, rogue |
+| Halflings, Gnomes | rogue, ranger |
+| Orcs | warrior, rogue |
+| Goblins | rogue, warrior |
+
+The missing basic calling and the learned classes open with research:
+- warriors: Refined metallurgy
+- rangers: Surveying instruments
+- rogues: Frontier law
+- scholars: Public archives
+- engineers: Masonry
+- physicians: Folk remedies
+- priests: Star calendars
+
+An origin's calling opens its class from the start, for example rangers for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
 
-Rulers have a class as well. Every realm is founded by a warrior, and each heir takes a class the
-realm has opened. The class lends the realm a small bonus:
+Rulers have a class as well. The founder follows the people's first calling, and each heir takes a
+class the realm has opened. The class lends the realm a small bonus:
 
 | Class | Bonus |
 |---|---|

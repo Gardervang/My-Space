@@ -114,7 +114,7 @@ export function successorName(state, civ) {
 // The heir's calling: any class the realm has opened (its own stream, so reign timing is unchanged).
 export function successorClass(state, civ) {
   const open = openClasses(civ).filter(k => RULER_CLASS[k]);
-  return open[Math.floor(rand(state, `rulerClass:${civ.id}`) * open.length)] || 'warrior';
+  return open[Math.floor(rand(state, `rulerClass:${civ.id}`) * open.length)] || open[0] || 'warrior';
 }
 const clsWord = (civ) => { const l = RULER_CLASS[rulerClassOf(civ)].label.toLowerCase(); return `${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l}`; };
 export const rulerClassOf = (civ) => (RULER_CLASS[civ.rulerClass] ? civ.rulerClass : 'warrior');
