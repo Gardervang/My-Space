@@ -1324,7 +1324,8 @@ console.log('Vertical slice content: effects are real');
   A.known.census_rolls = 1;
   bonus(A, 'tax') === 6 && modSum(A, 'tax', A.capital) === 6 ? pass('Census rolls: +6% taxes through the same modifier as events') : fail(`tax ${bonus(A, 'tax')}`);
   const q0 = menQuality(A, 50); A.known.plate_armour = 1; const q1 = menQuality(A, 50);
-  Math.abs(q1 / q0 - 1.12) < 1e-9 ? pass('Plate armour: +12% combat strength') : fail(`quality ${q0} → ${q1}`);
+  const c1 = 1 + bonus(A, 'combat') / 100; // percentage points add (a warrior ruler already gives +5)
+  Math.abs(q1 / q0 - c1 / (c1 - 0.12)) < 1e-9 ? pass('Plate armour: +12% combat strength') : fail(`quality ${q0} → ${q1}`);
   const cap = state.provinces[A.capital];
   const g0 = garrison(state, cap);
   cap.settlement.buildings.push({ id: state.nextId++, type: 'walls', method: 'traditional' });
@@ -1619,6 +1620,20 @@ console.log('Classes and peoples: every realm begins with fighters of its own pe
   advanceDays(state, 365 * 8);
   const varied = state.civs.filter(c => new Set(own(c).filter(x => x.health !== 'dead').map(x => x.profession)).size > 1);
   varied.length >= 3 && !state.violations.length ? pass(`after eight years ${varied.length} courts have hired beyond fighters`) : fail(`varied ${varied.length}`);
+  // rulers have a class too: founders are fighters, heirs take any class the realm has opened
+  const G = await import('../src/sim/government.js');
+  const { RULER_CLASS } = await import('../src/sim/data.js');
+  const fresh = newGame(9, { mapSize: 'vertical', allAI: true }).state;
+  fresh.civs.every(c => c.rulerClass === 'warrior') ? pass('every realm is founded by a warrior ruler') : fail('founder class');
+  const R = fresh.civs[0];
+  const cb = (cls) => { R.rulerClass = cls; return bonus(R, 'research'); };
+  cb('scholar') === cb('warrior') + 1 ? pass(`a ruler's class lends the realm its bonus (scholar: +1 research; ${Object.keys(RULER_CLASS).length} classes)`) : fail('ruler class bonus');
+  R.rulerClass = 'warrior';
+  const heirs = new Set(); for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
+  heirs.size === 1 && heirs.has('warrior') ? pass('with no other class opened, every heir is a warrior') : fail(`heirs ${[...heirs]}`);
+  R.known.public_archives = 1; R.known.folk_remedies = 1;
+  for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
+  heirs.has('scholar') && heirs.has('physician') && !heirs.has('priest') && R.rulers.some(r => r.cls === 'scholar') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
 }
 

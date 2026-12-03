@@ -3,7 +3,8 @@
 // mechanics through the standing-bonus keys (bonus.js). Rulers age and die; what follows depends on
 // the authority. Every cost goes through the ledger; every choice is validated here for player and
 // AI alike.
-import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS } from './data.js';
+import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS } from './data.js';
+import { openClasses } from './sites.js';
 import { rand } from './rng.js';
 import { post, log, has, settledProvinces } from './sim.js';
 
@@ -110,6 +111,13 @@ export function successorName(state, civ) {
   const used = (civ.rulers || []).filter(r => r.name === base || r.name.startsWith(base + ' ')).length;
   return used ? `${base} ${['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][Math.min(7, used)] || used + 1}` : base;
 }
+// The heir's calling: any class the realm has opened (its own stream, so reign timing is unchanged).
+export function successorClass(state, civ) {
+  const open = openClasses(civ).filter(k => RULER_CLASS[k]);
+  return open[Math.floor(rand(state, `rulerClass:${civ.id}`) * open.length)] || 'warrior';
+}
+const clsWord = (civ) => { const l = RULER_CLASS[rulerClassOf(civ)].label.toLowerCase(); return `${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l}`; };
+export const rulerClassOf = (civ) => (RULER_CLASS[civ.rulerClass] ? civ.rulerClass : 'warrior');
 function ageFor(state, civ) {
   const [lo, hi] = AUTHORITIES[authorityOf(civ)].heir;
   return Math.round((lo + Math.floor(rand(state, `reign:${civ.id}`) * (hi - lo + 1))) * lifespan(civ));
@@ -119,7 +127,7 @@ const strongArmy = (civ) => civ.troops + civ.troopsAway >= 1000;
 // Returns a short reason line for the log; changes legitimacy and pools through bounded steps.
 export function succeed(state, civ, why) {
   const old = civ.ruler;
-  (civ.rulers ||= []).push({ name: old || 'the founder', from: civ.reign?.since ?? 0, to: state.day, why });
+  (civ.rulers ||= []).push({ name: old || 'the founder', cls: civ.rulerClass || 'warrior', from: civ.reign?.since ?? 0, to: state.day, why });
   if (civ.rulers.length > 30) civ.rulers.shift();
   const A = AUTHORITIES[authorityOf(civ)];
   const calm = hasCivic(civ, 'ancestral_traditions');
@@ -157,6 +165,7 @@ export function succeed(state, civ, why) {
       break;
   }
   civ.ruler = successorName(state, civ);
+  civ.rulerClass = successorClass(state, civ);
   startReign(state, civ, ageFor(state, civ));
   return note;
 }
@@ -168,13 +177,13 @@ export function monthlyGovernment(state) {
     const A = AUTHORITIES[authorityOf(civ)];
     if (A.succession === 'term' && civ.reign.termEnd != null && state.day >= civ.reign.termEnd) {
       const old = civ.ruler, note = succeed(state, civ, 'term');
-      log(state, civ.id, `${old || 'The doge'}'s term ends. ${note} ${civ.ruler} takes office.`, true);
+      log(state, civ.id, `${old || 'The doge'}'s term ends. ${note} ${civ.ruler}, ${clsWord(civ)}, takes office.`, true);
       continue;
     }
     const age = rulerAge(state, civ);
     if (rand(state, `reign:${civ.id}`) < deathChance(age / lifespan(civ))) {
       const old = civ.ruler, note = succeed(state, civ, 'death');
-      log(state, civ.id, `${old || 'The ruler'} has died, aged ${age}. ${note} ${civ.ruler} now rules.`, true);
+      log(state, civ.id, `${old || 'The ruler'} has died, aged ${age}. ${note} ${civ.ruler}, ${clsWord(civ)}, now rules.`, true);
     }
   }
 }

@@ -1,7 +1,7 @@
 // Government block of the Realm screen: the authority (form of rule), its ruler and succession,
 // and the civics (institutions). Pure rendering; buttons route to validated commands.
-import { AUTHORITIES, CIVICS, GOV, TECHS } from '../sim/data.js';
-import { authorityOf, civicsOf, civicSlots, whyNotCivic, whyNotReform, rulerAge, lifespan, govCostText } from '../sim/government.js';
+import { AUTHORITIES, CIVICS, GOV, TECHS, RULER_CLASS } from '../sim/data.js';
+import { authorityOf, civicsOf, civicSlots, whyNotCivic, whyNotReform, rulerAge, lifespan, govCostText, rulerClassOf } from '../sim/government.js';
 import { formatDate } from '../sim/sim.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -15,7 +15,7 @@ const KEY = {
   upkeep: (v) => `${v}% army upkeep`, recruitExp: (v) => `${v > 0 ? '+' : ''}${v} recruit experience`, combat: (v) => `${v > 0 ? '+' : ''}${v}% combat`,
   defence: (v) => `${v > 0 ? '+' : ''}${v}% garrison defence`, march: (v) => `${v > 0 ? '+' : ''}${v}% march speed`, survey: (v) => `${v}% survey time`,
   control: (v) => `+${v} frontier control`, opinion: (v) => `${v > 0 ? '+' : ''}${v} opinion abroad`, diploCap: (v) => `+${v} diplomatic capacity`,
-  legit: (v) => `${v > 0 ? '+' : ''}${v} legitimacy`, recruitCost: (v) => `${v}% recruit cost`, recruitDays: (v) => `${v}% training time`,
+  siege: (v) => `+${v}% siege progress`, legit: (v) => `${v > 0 ? '+' : ''}${v} legitimacy`, recruitCost: (v) => `${v}% recruit cost`, recruitDays: (v) => `${v}% training time`,
   charter: (v) => `${v}% charter cost`, buildUpkeep: (v) => `${v}% building upkeep`, portGold: (v) => `+${v} gold a month per port`, opsDc: (v) => `${v} DC for your operations`,
 };
 export function effectText(b) {
@@ -36,11 +36,13 @@ export function governmentBlock(state, m) {
   let h = `<h3>Government</h3><div class="card"><div class="row"><b>${esc(A.label)}</b><span class="small muted">${esc(effectText(A.bonus))}</span></div>
     <p class="small">${esc(A.desc)}</p>
     <dl class="kv"><dt>Ruler</dt><dd>${esc(m.ruler || 'unnamed')}${age != null ? `, aged ${age}` : ''}${m.reign ? ` · since ${formatDate(m.reign.since)}` : ''}</dd>
+    <dt>Class</dt><dd>${(() => { const R = RULER_CLASS[rulerClassOf(m)]; return `${esc(R.label)} <span class="muted">· ${esc(effectText(R.bonus))}</span>`; })()}</dd>
     ${m.reign?.termEnd != null ? `<dt>Term ends</dt><dd>${formatDate(m.reign.termEnd)}</dd>` : ''}
 </dl>
+    <p class="small muted">${esc(RULER_CLASS[rulerClassOf(m)].desc)} An heir may be of any class your realm has opened.</p>
     <p class="small"><b>Succession:</b> ${esc(SUCC[A.succession])}</p>
     ${lifespan(m) !== 1 ? `<p class="small muted">Your people ${lifespan(m) > 1 ? 'live long' : 'live hard and short'}: rulers age ${lifespan(m) > 1 ? 'more slowly' : 'faster'}.</p>` : ''}
-    ${(m.rulers || []).length ? `<details class="small"><summary>Past rulers (${m.rulers.length})</summary><ul class="chron">${m.rulers.slice().reverse().map(r => `<li><span class="d">${formatDate(r.to)}</span>${esc(r.name)}: ${r.why === 'term' ? 'term ended' : 'died'}</li>`).join('')}</ul></details>` : ''}
+    ${(m.rulers || []).length ? `<details class="small"><summary>Past rulers (${m.rulers.length})</summary><ul class="chron">${m.rulers.slice().reverse().map(r => `<li><span class="d">${formatDate(r.to)}</span>${esc(r.name)}${r.cls && RULER_CLASS[r.cls] ? ` (${esc(RULER_CLASS[r.cls].label.toLowerCase())})` : ''}: ${r.why === 'term' ? 'term ended' : 'died'}</li>`).join('')}</ul></details>` : ''}
   </div>`;
   // reform
   h += `<div class="row"><button class="linkbtn" ${act('govSet', { reform: !govDraft.reform })}>${govDraft.reform ? 'Hide reforms' : 'Reform the government…'}</button></div>`;

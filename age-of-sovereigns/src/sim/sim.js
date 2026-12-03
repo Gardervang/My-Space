@@ -167,6 +167,7 @@ export function newGame(seed, opts = {}) {
     state.civs.push(civ);
     startReign(state, civ, Math.round((28 + Math.floor(rand(state, `reign:${civ.id}`) * 18)) * lifespan(civ)));
     if (!civ.ruler) civ.ruler = successorName(state, civ);
+    civ.rulerClass = 'warrior'; // every realm is founded by a fighter
 
     // one-province start: the capital Town only
     const [cap] = realm;

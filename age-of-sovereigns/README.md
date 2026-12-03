@@ -394,6 +394,19 @@ Masonry, physicians with Folk remedies, rogues with Frontier law and priests wit
 origin's calling opens its class from the start, for example rangers for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
 
+Rulers have a class as well. Every realm is founded by a warrior, and each heir takes a class the
+realm has opened. The class lends the realm a small bonus:
+
+| Class | Bonus |
+|---|---|
+| Warrior | +5% combat |
+| Ranger | faster surveys and marches |
+| Rogue | −1 DC for your operations |
+| Scholar | +1 research per field |
+| Engineer | −10% building upkeep, +10% siege |
+| Physician | +5% growth, +1 happiness |
+| Priest | +1 Unity, +5 legitimacy |
+
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
 batteries and the raised dead, that makes 19 archetypes:

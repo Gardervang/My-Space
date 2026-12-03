@@ -6,13 +6,13 @@
 //   diploCap (treaty capacity)
 // Government adds: legit (legitimacy target), b_<building> (that building's output, percent),
 //   recruitCost, recruitDays, charter, buildUpkeep (percent), portGold (per port), opsDc (own ops)
-// Sources: known techniques, adopted tradition nodes, the realm's authority and its civics.
+// Sources: known techniques, adopted tradition nodes, the realm's authority, its civics and the ruler's class.
 // Bonuses are derived from state, never stored, so saves and the ledger are unaffected.
-import { TECHS, TRADITIONS, AUTHORITIES, CIVICS } from './data.js';
+import { TECHS, TRADITIONS, AUTHORITIES, CIVICS, RULER_CLASS } from './data.js';
 
 const cache = new WeakMap();
 function table(civ) {
-  const sig = (civ.authorityType || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
+  const sig = (civ.authorityType || '') + '|' + (civ.rulerClass || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
   const hit = cache.get(civ);
   if (hit && hit.sig === sig) return hit.t;
   const t = {};
@@ -20,6 +20,7 @@ function table(civ) {
   for (const id in civ.known) add(TECHS[id]?.bonus);
   add(AUTHORITIES[civ.authorityType || 'hereditary_monarchy']?.bonus);
   for (const id of civ.civics || []) add(CIVICS[id]?.bonus);
+  add(RULER_CLASS[civ.rulerClass || 'warrior']?.bonus);
   for (const [fam, tr] of Object.entries(civ.traditions || {})) {
     const def = TRADITIONS[fam]; if (!def) continue;
     if (tr.adopted) add(def.adopt.bonus);

@@ -799,6 +799,17 @@ export const AUTHORITIES = {
     bonus: { authority: 1, combat: 5, upkeep: -10, happiness: -2 }, succession: 'generals',
   },
 };
+// The ruler's class (the same classes as the realm's adventurers): every realm is founded by a
+// fighter; an heir may be of any class the realm has opened. Each lends the realm a small bonus.
+export const RULER_CLASS = {
+  warrior:   { label: 'Warrior', desc: 'A fighting ruler: the soldiers fight harder for one of their own.', bonus: { combat: 5 } },
+  ranger:    { label: 'Ranger', desc: 'A ruler who knows the wild: surveyors and armies move faster.', bonus: { survey: -15, march: -5 } },
+  rogue:     { label: 'Rogue', desc: 'A ruler at home in the shadows: your agents\' work is easier.', bonus: { opsDc: -1 } },
+  scholar:   { label: 'Scholar', desc: 'A learned ruler: research quickens in every field.', bonus: { research: 1 } },
+  engineer:  { label: 'Engineer', desc: 'A builder ruler: buildings cost less to keep and walls fall faster.', bonus: { buildUpkeep: -10, siege: 10 } },
+  physician: { label: 'Physician', desc: 'A healer ruler: the people are healthier and grow faster.', bonus: { growth: 5, happiness: 1 } },
+  priest:    { label: 'Priest', desc: 'A holy ruler: the realm stands together.', bonus: { unity: 1, legit: 5 } },
+};
 export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);
 
 // Civics: how its institutions work. Two slots, a third with Civil service. `excl`: cannot stand
