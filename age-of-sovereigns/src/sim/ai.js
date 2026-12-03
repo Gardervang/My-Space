@@ -25,6 +25,7 @@ import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
+import { aiSecrecy } from './diffusion.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 
 export function advance(state) {
@@ -214,6 +215,7 @@ export function planCiv(state, civ) {
       act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
   }
   planLinks(state, civ, spareBuild);
+  aiSecrecy(state, civ, act);
 
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);

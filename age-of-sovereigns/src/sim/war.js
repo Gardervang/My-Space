@@ -13,6 +13,7 @@
 import { anchorAt } from './ambition.js';
 import { WAR, TERRAIN, TIERS, DIPLO, INFRA } from './data.js';
 import { linkLevel, bestLink } from './links.js';
+import { captureArchives } from './diffusion.js';
 import { rand } from './rng.js';
 import { bonus, pct } from './bonus.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
@@ -937,6 +938,7 @@ export function transferProvince(state, p, toId) {
   delete p.restore;
   to.knowledge[p.id] = 2;
   for (const n of p.neighbors) to.knowledge[n] = Math.max(to.knowledge[n], 1);
+  captureArchives(state, to, from, p); // DIF-01: a town's archives
 }
 
 export function makePeace(state, war, terms, how) {

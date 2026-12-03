@@ -42,6 +42,7 @@ import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
 import { monthlyAges, guaranteeNearCapitals, investigate, ageAt } from './ages.js';
+import { monthlyDiffusion, whyNotSecrecy } from './diffusion.js';
 import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
@@ -743,6 +744,12 @@ export function applyCommand(state, cmd) {
       p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: cost });
       break;
     }
+    case 'secrecy': {
+      why = whyNotSecrecy(state, civ, cmd.on); if (why) break;
+      civ.secrecy = !!cmd.on;
+      log(state, civ.id, cmd.on ? `${civ.short}'s guilds keep their secrets: half as much knowledge leaks abroad.` : `${civ.short} lifts guild secrecy.`);
+      break;
+    }
     case 'buildLink': {
       why = whyNotBuildLink(state, civ, cmd.from, cmd.to); if (why) break;
       buildLink(state, civ, cmd.from, cmd.to);
@@ -1368,6 +1375,7 @@ function monthly(state) {
   monthlyWar(state);
   monthlyFleets(state);
   monthlyDiplomacy(state);
+  monthlyDiffusion(state);
   monthlyOps(state);
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);

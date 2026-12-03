@@ -633,10 +633,34 @@ border has a level 0–5: wilderness, basic, established, developed, advanced an
   around them. It runs one project at a time (two when rich), and the map shows the network.
 - **Old saves** gain the capitals' links, plus the links each town's present tier needs.
 
+## GDD v1.6 · Knowledge diffusion (DIF-01)
+
+Discoverers keep a head start, but the world catches up (`src/sim/diffusion.js`). For every
+technique a realm knows, the realms connected to it gather diffusion points through real channels:
+
+| Channel | Points |
+|---|---|
+| shared border | 5 a year |
+| trade contract | 10 a year |
+| alliance (scholars exchanged) | 15 a year |
+| a town taken from a holder (its archives) | 20 at once, for each technique it knew |
+
+- **What receives points:** points flow only towards knowledge the receiver could take up, meaning
+  it is not yet known and its prerequisites are.
+- **Opportunity:** at 100 points a **foreign-route opportunity** joins the realm's discoveries. It
+  needs no offer slot and costs 10% less for each holder the realm is in contact with (at most
+  40% less). It never goes below the 40% work floor. A field still runs one project at a time.
+- **Guild secrecy** (Knowledge screen) halves what leaks from your realm for 8 gold a month. It
+  lapses when the treasury cannot pay. AI courts keep their secrets when they lead their
+  neighbours by six or more techniques and are rich.
+- **Espionage** keeps its own faster route: knowledge operations turn stolen papers straight into
+  opportunities.
+- The Knowledge screen shows what is reaching you from abroad, and from whom.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ages, links, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```

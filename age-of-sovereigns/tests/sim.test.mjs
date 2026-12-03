@@ -1950,6 +1950,62 @@ console.log('New forms of rule (warchief, cartel, hivemind) and origins (fallen 
   }
 }
 
+console.log('DIF-01: knowledge diffusion (borders, trade, alliances, archives, secrecy)');
+{
+  const D = await import('../src/sim/diffusion.js');
+  const Wr = await import('../src/sim/war.js');
+  const { TECHS, WORK_FLOOR, techCost: tc } = await import('../src/sim/data.js');
+  const Si = await import('../src/sim/sites.js');
+  const { state } = newGame(6, { noEvents: true });
+  const [A, B] = state.civs;
+  // A borders B: one of B's capital's neighbours becomes A's
+  const capB = state.provinces[B.capital];
+  const q = state.provinces[capB.neighbors[0]]; q.owner = A.id; q.occupier = null;
+  state.treaties = state.treaties.filter(t => !((t.a === A.id && t.b === B.id) || (t.a === B.id && t.b === A.id)));
+  // a technique A holds that B could take up
+  const tech = Object.keys(TECHS).find(id => !TECHS[id].discovered && (TECHS[id].req || []).every(r => B.known[r]) && !B.known[id] && !(B.discoveries || []).some(d => d.tech === id) && !Object.values(B.research).some(r => r.active === id));
+  const locked = Object.keys(TECHS).find(id => (TECHS[id].req || []).some(r => !B.known[r]));
+  A.known[tech] = 1; A.known[locked] = 1;
+  const ch = D.channels(state, B, A);
+  for (let i = 0; i < 12; i++) D.monthlyDiffusion(state);
+  const pts = B.diffusion?.[tech]?.pts || 0;
+  ch.some(([k]) => k === 'border') && Math.abs(pts - 5) < 0.2 && !(B.diffusion || {})[locked]
+    ? pass(`a shared border carries ${pts.toFixed(1)} points a year towards ${TECHS[tech].label}; nothing flows towards knowledge whose prerequisites are missing`) : fail(`border diffusion ${pts} ${JSON.stringify(ch)}`);
+  // secrecy halves the leak and costs gold each month
+  A.stock.gold = 100; A.secrecy = false;
+  const r1 = applyCommand(state, { civ: A.id, type: 'secrecy', on: true });
+  const p0 = B.diffusion[tech].pts, g0 = A.stock.gold;
+  for (let i = 0; i < 12; i++) D.monthlyDiffusion(state);
+  const half = B.diffusion[tech].pts - p0;
+  r1.ok && Math.abs(half - 2.5) < 0.2 && g0 - A.stock.gold === 12 * D.DIFFUSION.secrecy.gold
+    ? pass(`guild secrecy halves what leaks (${half.toFixed(1)} a year) for ${D.DIFFUSION.secrecy.gold} gold a month`) : fail(`secrecy ${half} ${g0 - A.stock.gold}`);
+  A.stock.gold = 3; D.monthlyDiffusion(state);
+  !A.secrecy ? pass('secrecy lapses when the treasury cannot pay') : fail('secrecy did not lapse');
+  // at 100 points: a foreign-route opportunity, cheaper per holder in contact, never below the floor
+  B.diffusion[tech].pts = 99.9;
+  D.monthlyDiffusion(state);
+  const d = (B.discoveries || []).find(x => x.tech === tech);
+  const holders = state.civs.filter(h => h.known[tech] && D.inContact(state, B, h)).length;
+  d && d.route === 'diffusion' && d.foreign === A.id && d.costMult === Math.round((1 - Math.min(0.4, 0.1 * holders)) * 100) / 100 && !B.diffusion[tech]
+    ? pass(`at 100 points ${TECHS[tech].label} becomes a foreign-route opportunity from ${A.short} at ×${d.costMult} (${holders} holder${holders > 1 ? 's' : ''} in contact)`) : fail(`opportunity ${JSON.stringify(d)}`);
+  Si.discoveryCost({ tech, costMult: 0.6 }) >= Math.round(tc(tech) * WORK_FLOOR) ? pass('the foreign route still respects the 40% work floor') : fail('floor');
+  const field = TECHS[tech].field; B.research[field].active = null;
+  const rr = applyCommand(state, { civ: B.id, type: 'researchDiscovery', tech });
+  rr.ok && B.research[field].active === tech ? pass('the opportunity is studied like any discovery, one project per field') : fail(`study ${rr.reason}`);
+  // archives: a town taken from a holder brings its knowledge 20 points closer
+  const other = Object.keys(TECHS).find(id => id !== tech && !TECHS[id].discovered && (TECHS[id].req || []).every(r => A.known[r]) && !A.known[id] && D.absorbable(A, id));
+  B.known[other] = 1;
+  const town = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital) || capB;
+  Wr.transferProvince(state, town, A.id);
+  Math.abs((A.diffusion?.[other]?.pts || 0) - D.DIFFUSION.archive) < 0.01 ? pass(`taking ${town.name} brings its archives: ${TECHS[other].label} +${D.DIFFUSION.archive}`) : fail(`archives ${JSON.stringify(A.diffusion?.[other])}`);
+  // the AI realms absorb foreign knowledge, deterministically
+  const run = () => { const g = newGame(2, { mapSize: 'vertical', allAI: true, campaignYears: 150 }).state; advanceDays(g, 365 * 25); return g; };
+  const a = run(), b = run();
+  const n = a.civs.reduce((s2, c) => s2 + (c.stats.diffused || 0), 0);
+  n > 5 && JSON.stringify(a.civs.map(c => c.diffusion)) === JSON.stringify(b.civs.map(c => c.diffusion))
+    ? pass(`in 25 years the courts took up ${n} foreign-route opportunities; same seed, same diffusion`) : fail(`AI diffusion ${n}`);
+}
+
 console.log('INF-01: links between provinces (travel, supply, upkeep, decay, promotion, war)');
 {
   const S = await import('../src/sim/sim.js');

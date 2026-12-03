@@ -28,6 +28,7 @@ import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA } from '../sim/data.js';
+import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
@@ -999,19 +1000,26 @@ function knowledgePanel() {
       const t = TECHS[r.active];
       const cost = r.cost || techCost(r.active);
       h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
-      for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (discovered) can start when this field is free.</p>`;
+      for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (${d.route === 'diffusion' ? 'foreign route' : 'discovered'}) can start when this field is free.</p>`;
     } else if (discs.length) {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
         const pre = discoveryPrereq(m, d);
-        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
+        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
     } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>`;
+    const coming = diffusionView(state, m, f).slice(0, 3);
+    if (coming.length) h += `<p class="small muted">Reaching you from abroad: ${coming.map(c => `${esc(TECHS[c.id].label)} ${Math.floor(c.pts)}/${DIFFUSION.threshold} (${c.from.map(x => esc(state.civs[x].short)).join(', ')})`).join(' · ')}</p>`;
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
     if (known.length) h += `<p class="small muted">Known: ${known.map(id => rarityName(TECHS[id].label, techRarity(id))).join(', ')}</p>`;
     h += '</div>';
+  }
+  {
+    const why = whyNotSecrecy(state, m, !m.secrecy);
+    h += `<h3>Knowledge abroad</h3><p class="small muted">Realms you border, trade with or are allied to learn what you know, and you learn from them (5, 10 and 15 points a year; a town taken in war gives its archives, 20 at once). At ${DIFFUSION.threshold} points a foreign-route opportunity appears, 10% cheaper for each holder you are in contact with (at most 40%).</p>
+      <div class="row"><button class="btn" ${act('secrecy', { on: !m.secrecy })} ${why ? 'disabled' : ''}>${m.secrecy ? 'Lift guild secrecy' : 'Keep guild secrets'}</button><span class="small muted">${m.secrecy ? 'Active: ' : ''}${DIFFUSION.secrecy.gold} gold a month; half as much leaks abroad${(m.stats.diffused || 0) ? ` · ${m.stats.diffused} techniques reached you from abroad` : ''}</span></div>`;
   }
   h += `<h3>Traditions</h3><p class="small muted">Spend Unity (${Math.floor(m.unity)}) on lasting institutional habits.</p>`;
   for (const [fam, def] of Object.entries(TRADITIONS)) {
