@@ -3,6 +3,7 @@
 
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
+import { atWar, hasTreaty, armyPower, battleAt, truceUntil } from '../sim/war.js';
 
 const TERRAIN_TONE = {
   plains: [96, 92, 66], forest: [62, 76, 54], hills: [104, 88, 66], mountains: [112, 106, 96], marsh: [70, 78, 68],
@@ -117,9 +118,23 @@ export class MapView {
         else c = mix(c, [40, 38, 34], 0.25);
         return { c, frontier: p.owner !== null && !p.settlement, owner };
       }
+      if (this.mode === 'diplomacy') {
+        // relations to you: allies green, pacts blue, trade gold, war red, truce grey
+        const ground = mix(c, [46, 44, 40], 0.55);
+        if (!owner) return { c: k === 1 ? mix(ground, FOG, 0.4) : ground };
+        if (owner === me) c = mix(ground, hexRgb(me.color), 0.6);
+        else if (atWar(st, me.id, owner.id)) c = mix(ground, [176, 52, 40], 0.65);
+        else if (hasTreaty(st, 'alliance', me.id, owner.id)) c = mix(ground, [86, 150, 80], 0.6);
+        else if (hasTreaty(st, 'nap', me.id, owner.id)) c = mix(ground, [80, 120, 170], 0.55);
+        else if (st.treaties.some(t => t.kind === 'trade' && (t.a === me.id || t.b === me.id) && (t.a === owner.id || t.b === owner.id))) c = mix(ground, [200, 168, 80], 0.5);
+        else if (truceUntil(st, me.id, owner.id)) c = mix(ground, [120, 116, 108], 0.5);
+        else c = mix(ground, [70, 66, 60], 0.3);
+        if (k === 1) c = mix(c, FOG, 0.3);
+        return { c, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
+      }
       if (owner) c = mix(c, hexRgb(owner.color), p.settlement ? 0.62 : 0.32);
       if (k === 1) c = mix(c, FOG, 0.3);
-      return { c, frontier: p.owner !== null && !p.settlement, owner };
+      return { c, frontier: p.owner !== null && !p.settlement, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
     });
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, o = i * 4;
@@ -140,6 +155,7 @@ export class MapView {
         c = pc.c;
         if (pc.frontier && ((x + y) % 7 < 2)) c = mix(c, hexRgb(pc.owner.color), 0.55);
         if (pc.c2 && ((x + y) % 10 < 4)) c = pc.c2;
+        if (pc.occ && ((x - y + 1000) % 8 < 3)) c = mix(c, pc.occ, 0.85);
         c = [c[0] + (n - 0.5) * 10, c[1] + (n - 0.5) * 10, c[2] + (n - 0.5) * 8];
         if (border[i]) {
           // realm border vs province border
@@ -271,6 +287,7 @@ export class MapView {
       const p = st.provinces[op.prov];
       this.drawShield(ctx, X(p.lx) - labelSize * 1.8, Y(p.ly) - labelSize * 0.9, labelSize, me.color, '⚑');
     }
+    this.drawArmies(ctx, X, Y, labelSize);
     if (st.operations.some(o => o.type === 'settle')) {
       for (const op of st.operations) {
         if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
@@ -278,6 +295,63 @@ export class MapView {
         this.badge(ctx, X(p.lx), Y(p.ly) - labelSize * 0.9, '⌂', st.civs[op.civ].color, labelSize);
       }
     }
+  }
+
+  // Armies (own always; others where your realm knows the land), battles and sieges.
+  drawArmies(ctx, X, Y, labelSize) {
+    const st = this.state, me = st.civs[st.playerCiv];
+    const per = {};
+    for (const p of st.provinces) {
+      if (p.siege && me.knowledge[p.id] > 0) {
+        const x = X(p.lx), y = Y(p.ly) - labelSize * 0.9;
+        const frac = Math.min(1, p.siege.progress / p.siege.need);
+        ctx.beginPath(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)';
+        ctx.arc(x, y, labelSize * 1.15, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.strokeStyle = st.civs[p.siege.civ].color; ctx.setLineDash([3, 2]);
+        ctx.arc(x, y, labelSize * 1.15, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    for (const a of st.armies) {
+      if (a.civ !== me.id && me.knowledge[a.prov] === 0) continue;
+      const p = st.provinces[a.prov];
+      const n = (per[a.prov] = (per[a.prov] || 0) + 1);
+      let x = X(p.lx) - labelSize * (1.9 + (n - 1) * 1.7), y = Y(p.ly) - labelSize * 0.2;
+      if (a.path.length) {
+        const next = st.provinces[a.path[0]];
+        const t = Math.max(0, Math.min(0.5, 1 - a.daysLeft / 25));
+        x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
+        if (a.civ === me.id) {
+          ctx.setLineDash([6, 4]); ctx.lineWidth = a.id === this.selArmy ? 2.5 : 1.5;
+          ctx.strokeStyle = a.id === this.selArmy ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.45)';
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (const id of a.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly));
+          ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+      this.drawBanner(ctx, x, y, labelSize, st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy, a.dead > a.men, a.guns > 0);
+    }
+    for (const b of st.battles) {
+      if (me.knowledge[b.prov] === 0) continue;
+      const p = st.provinces[b.prov];
+      this.badge(ctx, X(p.lx), Y(p.ly) - labelSize * 2.3, '⚔', '#a0302a', labelSize * 1.2);
+    }
+  }
+
+  drawBanner(ctx, x, y, size, color, n, sel, dead, guns) {
+    const text = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
+    ctx.save();
+    ctx.font = `700 ${size * 0.8}px "Space Mono", monospace`;
+    const w = Math.max(size * 2.2, ctx.measureText(text).width + size * 1.2), h = size * 1.35;
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(10,9,7,.7)'; ctx.fillRect(-w / 2 + 1.5, -h / 2 + 1.5, w, h);
+    ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.lineWidth = sel ? 2.5 : 1.2; ctx.strokeStyle = sel ? '#f0d78c' : '#e8dcb5'; ctx.strokeRect(-w / 2, -h / 2, w, h);
+    // pole
+    ctx.fillStyle = '#e8dcb5'; ctx.fillRect(-w / 2 - 2, -h / 2 - size * 0.4, 2, h + size * 0.8);
+    ctx.fillStyle = '#f3ead2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText((dead ? '☠' : '') + text, guns ? -size * 0.15 : 0, 0.5);
+    if (guns) { ctx.fillStyle = '#1b1914'; ctx.beginPath(); ctx.arc(w / 2 - size * 0.35, 0, size * 0.22, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
   }
 
   drawHighlight(ctx, X, Y, s) {
@@ -356,6 +430,11 @@ export class MapView {
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
     let t = `${p.name} · ${owner}`;
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)})`;
+    if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
+    if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
+    if (battleAt(st, pid)) t += ' · battle raging';
+    const here = st.armies.filter(a => a.prov === pid && (a.civ === me.id || k > 0));
+    if (here.length) t += ' · ' + here.map(a => `${st.civs[a.civ].short} ${a.men + a.dead}${a.guns ? ` +${a.guns} guns` : ''}`).join(', ');
     if (k === 2 && p.env) t += ' · ' + INFLUENCE_ORDER.filter(x => p.env[x]).map(x => `${INFLUENCES[x].label} ${Math.round(p.env[x])} (${STAGES[(p.envStage || {})[x] || 0].name.toLowerCase()})`).join(', ');
     return t;
   }

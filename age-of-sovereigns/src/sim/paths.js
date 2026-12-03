@@ -91,7 +91,7 @@ export function monthlyReanimation(state, civ) {
         const remains = share + (pop.rfrac || 0);
         let raise = Math.min(Math.floor(remains), Math.floor(REANIMATION.ossuaryCap * st));
         pop.rfrac = Math.min(5, Math.round((remains - Math.floor(remains)) * 100) / 100);
-        const affordable = Math.floor(civ.stock.gold / REANIMATION.raiseCost.gold * REANIMATION.perRaised);
+        const affordable = Math.floor(civ.stock.gold / REANIMATION.raiseCost.gold) * REANIMATION.perRaised;
         raise = Math.min(raise, affordable);
         if (raise > 0) {
           post(civ, 'gold', -Math.ceil(raise / REANIMATION.perRaised) * REANIMATION.raiseCost.gold, 'reanimation');

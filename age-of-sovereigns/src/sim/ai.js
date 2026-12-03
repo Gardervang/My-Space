@@ -16,6 +16,8 @@ import {
 import { aiPickTalent } from './talents.js';
 import { whyNotLaw, permits } from './paths.js';
 import { stageOf, envOf, methodEnvOk } from './env.js';
+import { planWar } from './ai_war.js';
+import { warsOf } from './war.js';
 
 export function advance(state) {
   tick(state);
@@ -168,9 +170,13 @@ export function planCiv(state, civ) {
   }
 
   // --- army size
-  const wantTroops = 800 + 150 * settledProvinces(state, civ).length;
+  // a wealthy treasury pays for a larger standing army
+  const wantTroops = 800 + (warsOf(state, civ.id).length ? 300 : 150) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 500) / 6);
   if (civ.troops + civ.troopsAway < wantTroops && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
-    act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${wantTroops}.`);
+    act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(wantTroops)}.`);
+
+  // --- war, peace and diplomacy (Prototype D)
+  planWar(state, civ);
 
   // --- solvency: sell surplus when gold is low
   if (civ.stock.gold < 120 && netFlow(civ, 'gold') < 0) {

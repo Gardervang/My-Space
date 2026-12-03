@@ -1,0 +1,271 @@
+// Diplomacy and trade (Prototype D; GDD ch. 13). Attitudes are kept as separate
+// observer-specific axes — opinion, trust, fear — each with visible reasons. Every
+// proposal is first validated (eligibility, capacity, conflicting obligations), then
+// scored as a visible-factor utility; it is accepted at 0 or more. Trade contracts move
+// real goods for real gold each month and are cut by war or a blocked route.
+
+import { DIPLO, MARKET, WAR, GOODS } from './data.js';
+import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
+import {
+  atWar, warsOf, hasTreaty, truceUntil, bordering, realmPower, controller, sideOf, warBetween,
+} from './war.js';
+import { permits, pathProfile } from './paths.js';
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const r2 = (x) => Math.round(x * 100) / 100;
+
+export const treatiesOf = (state, civId) => state.treaties.filter(t => t.a === civId || t.b === civId);
+export const partner = (t, civId) => (t.a === civId ? t.b : t.a);
+
+// ------------------------------------------------------------------ attitudes
+export function trustOf(civ, otherId) { return Math.round((civ.trust && civ.trust[otherId]) || 0); }
+
+// Fear: how strong the other realm's forces are next to one's own (0–100).
+export function fearOf(state, civ, other) {
+  const mine = Math.max(1, realmPower(state, civ));
+  return Math.round(clamp(50 * realmPower(state, other) / mine, 0, 100));
+}
+
+// Path compatibility: what the observer can see of how the other realm lives.
+function compatibility(state, civ, other) {
+  const out = [];
+  if (permits(other) && !permits(civ)) out.push(['They raise the dead', -25]);
+  const me = pathProfile(state, civ).identity, them = pathProfile(state, other).identity;
+  if (me === 'Verdant realm' && them === 'Industrial realm') out.push(['Their smoke chokes the groves', -10]);
+  if (me === 'Industrial realm' && them === 'Verdant realm') out.push(['Their groves smother good land', -10]);
+  if (me === them && me !== 'Conventional realm') out.push([`Fellow ${me.toLowerCase()}`, 10]);
+  return out;
+}
+
+export function opinionFactors(state, civ, other) {
+  const f = [];
+  const a = civ.id, b = other.id;
+  if (atWar(state, a, b)) f.push(['At war', -50]);
+  else if (truceUntil(state, a, b)) f.push(['Recent war', -20]);
+  if (hasTreaty(state, 'alliance', a, b)) f.push(['Allies', 25]);
+  if (hasTreaty(state, 'nap', a, b)) f.push(['Non-aggression pact', 10]);
+  if (hasTreaty(state, 'access', a, b)) f.push(['Military access', 5]);
+  const trade = state.treaties.filter(t => t.kind === 'trade' && ((t.a === a && t.b === b) || (t.a === b && t.b === a))).length;
+  if (trade) f.push(['Trade partners', Math.min(20, 10 * trade)]);
+  if (bordering(state, a, b) && !hasTreaty(state, 'alliance', a, b)) f.push(['Shared border', -10]);
+  const shared = warsOf(state, a).some(w => { const s = sideOf(w, a); const enemy = s === 'att' ? w.def : w.att; return enemy.some(e => atWar(state, b, e)); });
+  if (shared) f.push(['Common enemy', 20]);
+  f.push(...compatibility(state, civ, other));
+  const t = trustOf(civ, b);
+  if (t) f.push(['Trust', Math.round(t / 2)]);
+  if (other.breaches) f.push(['Broke its word', -10 * Math.min(3, other.breaches)]);
+  return f;
+}
+export function opinionOf(state, civ, other) {
+  return clamp(opinionFactors(state, civ, other).reduce((s, [, v]) => s + v, 0), -100, 100);
+}
+
+// ------------------------------------------------------------------ capacity
+export function diploCapacity(state, civ) {
+  const towns = settledProvinces(state, civ).filter(p => p.settlement.tier >= 2).length;
+  return Math.min(DIPLO.capacityCap, DIPLO.baseCapacity + towns);
+}
+export const diploUsed = (state, civ) => treatiesOf(state, civ.id).length;
+
+// ------------------------------------------------------------------ the market board
+// Published wants and surpluses: what merchants of every court can see.
+export function usesCoal(state, civ) {
+  return state.armies.some(a => a.civ === civ.id && a.guns > 0) ||
+    state.provinces.some(p => p.owner === civ.id && p.settlement?.buildings.some(b => b.type === 'factory' || (b.type === 'mine' && b.method === 'coke')));
+}
+export function marketBoard(state, civ) {
+  const lm = civ.lastMonth || { foodNeed: 25000 };
+  const wants = [], low = [], surplus = [];
+  for (const g of GOODS) {
+    if (g === 'coal' && !usesCoal(state, civ)) continue;
+    const s = civ.stock[g], n = netFlow(civ, g);
+    if (g === 'food') {
+      const cover = s / Math.max(1, lm.foodNeed);
+      if (cover < 3 && n <= 0) wants.push(g);
+      else if (cover < 5) low.push(g);
+      else if (cover > 8 && n >= 0) surplus.push(g);
+    } else {
+      if (s < 60 && n <= 0) wants.push(g);
+      else if (s < 150) low.push(g);
+      else if (s > 300 && n >= 0) surplus.push(g);
+    }
+  }
+  return { wants, low, surplus };
+}
+
+// ------------------------------------------------------------------ proposals
+export function tradeQty(good, qty) { return clamp(qty | 0, 1, DIPLO.tradeMaxQty[good]); }
+
+export function whyNotTreaty(state, civ, o) {
+  const other = state.civs[o.to];
+  const T = DIPLO.treaties[o.kind];
+  if (!other || other === civ) return 'No such realm';
+  if (!T) return 'Unknown agreement';
+  if (atWar(state, civ.id, other.id)) return 'You are at war';
+  if (o.kind !== 'trade' && hasTreaty(state, o.kind, civ.id, other.id)) return `Already have a ${T.label.toLowerCase()}`;
+  if (diploUsed(state, civ) >= diploCapacity(state, civ)) return `Diplomatic capacity full (${diploCapacity(state, civ)}: grow towns to add envoys)`;
+  if (o.kind === 'alliance' && truceUntil(state, civ.id, other.id)) return 'Too soon after your war';
+  if (o.kind === 'trade') {
+    if (!GOODS.includes(o.good)) return 'Choose a good';
+    if (!o.qty || o.qty < 1) return 'Choose a monthly quantity';
+    if (o.qty > DIPLO.tradeMaxQty[o.good]) return `Routes carry at most ${DIPLO.tradeMaxQty[o.good].toLocaleString('en')} ${o.good} a month`;
+    const seller = o.sell ? civ : other, buyer = o.sell ? other : civ;
+    if (!tradeRoute(state, seller.id, buyer.id)) return 'No open land route between your realms';
+    if (o.sell && civ.stock[o.good] < o.qty) return `You hold only ${Math.floor(civ.stock[o.good])} ${o.good}`;
+    if (state.treaties.some(t => t.kind === 'trade' && t.a === seller.id && t.b === buyer.id && t.good === o.good)) return 'A contract for this good already runs';
+  }
+  return null;
+}
+
+// Utility for the recipient (−20…20 per factor), accepted at 0 or more.
+export function treatyUtility(state, civ, other, o) {
+  // civ proposes, other decides
+  const f = [];
+  const add = (label, v) => { v = Math.round(clamp(v, -20, 20)); if (v) f.push([label, v]); };
+  const fearMe = fearOf(state, other, civ);
+  const opin = opinionOf(state, other, civ) - Math.round(trustOf(other, civ.id) / 2);
+  add('Trust', trustOf(other, civ.id) / 5);
+  add('Opinion', opin / 5);
+  if (o.kind !== 'trade' && diploUsed(state, other) >= diploCapacity(state, other)) add('No envoys to spare', -20);
+  const T = DIPLO.treaties[o.kind];
+  if (o.kind === 'nap') {
+    add('Security from a feared neighbour', fearMe / 4);
+    if (bordering(state, civ.id, other.id)) add('Shared border', 5);
+    // a much stronger court will not tie its own hands
+    const edge = realmPower(state, other) / Math.max(1, realmPower(state, civ));
+    if (edge > 1.1) add('Would bind a stronger hand', -(edge - 1) * 40);
+  } else if (o.kind === 'alliance') {
+    // a common threat: a third realm both fear, or both fight
+    let threat = 0;
+    for (const x of state.civs) {
+      if (x === civ || x === other) continue;
+      if (atWar(state, x.id, civ.id) && atWar(state, x.id, other.id)) threat = Math.max(threat, 20);
+      threat = Math.max(threat, Math.min(fearOf(state, other, x), fearOf(state, civ, x)) / 4);
+    }
+    add('Common threat', threat);
+    add('Risk of their wars', -10 * warsOf(state, civ.id).length);
+  } else if (o.kind === 'access') {
+    if (hasTreaty(state, 'alliance', civ.id, other.id)) add('Allies', 10);
+    add('Armies on our roads', -fearMe / 10);
+  } else if (o.kind === 'trade') {
+    const board = marketBoard(state, other);
+    const theySell = !o.sell;
+    if (theySell) {
+      if (board.surplus.includes(o.good)) add('Sells a surplus', 10);
+      else if (board.wants.includes(o.good)) add('Needs it themselves', -20);
+      else {
+        const months = o.good === 'food' ? other.stock.food / Math.max(1, o.qty) : other.stock[o.good] / Math.max(1, o.qty);
+        add('Stock to spare', months > 6 ? 5 : -10);
+      }
+      add('Fair price (better than merchants)', 4);
+    } else {
+      if (board.wants.includes(o.good)) add('Needs the good', 12);
+      else if (board.low.includes(o.good)) add('Stock is low', 6);
+      else add('No need for it', -8);
+      add('Cheaper than merchants', 5);
+      const bill = o.qty * MARKET.ref[o.good];
+      if (other.stock.gold < bill * 6) add('Cannot afford it for long', -20);
+    }
+  }
+  if (T.obligation) add('Obligations', -T.obligation);
+  const u = f.reduce((s, [, v]) => s + v, 0);
+  return { u, accept: u >= 0, factors: f };
+}
+
+export function makeTreaty(state, civ, other, o) {
+  const T = DIPLO.treaties[o.kind];
+  const t = { id: state.nextId++, kind: o.kind, a: civ.id, b: other.id, start: state.day, end: T.years ? state.day + T.years * 365 : null };
+  if (o.kind === 'trade') {
+    const seller = o.sell ? civ : other, buyer = o.sell ? other : civ;
+    Object.assign(t, { a: seller.id, b: buyer.id, good: o.good, qty: tradeQty(o.good, o.qty), price: MARKET.ref[o.good], missed: 0, end: state.day + DIPLO.tradeMonths * 30 });
+    log(state, civ.id, `Trade contract: ${seller.short} sends ${t.qty.toLocaleString('en')} ${o.good} a month to ${buyer.short} for ${r2(t.qty * t.price)} gold, until ${formatDate(t.end)}.`, true);
+    log(state, other.id, `Trade contract: ${seller.short} sends ${t.qty.toLocaleString('en')} ${o.good} a month to ${buyer.short} for ${r2(t.qty * t.price)} gold.`);
+  } else {
+    log(state, civ.id, `${civ.short} and ${other.short} sign a ${T.label.toLowerCase()}.`, true);
+    log(state, other.id, `${civ.short} and ${other.short} sign a ${T.label.toLowerCase()}.`);
+  }
+  state.treaties.push(t);
+  return t;
+}
+
+export function cancelTreaty(state, civ, t) {
+  state.treaties.splice(state.treaties.indexOf(t), 1);
+  const other = state.civs[partner(t, civ.id)];
+  // Ending a pact early is a minor slight; ending a running contract is not a breach.
+  if (t.kind !== 'trade') { other.trust ||= {}; other.trust[civ.id] = clamp((other.trust[civ.id] || 0) - 10, -100, 100); }
+  log(state, civ.id, `${civ.short} ends its ${DIPLO.treaties[t.kind].label.toLowerCase()} with ${other.short}.`, true);
+  log(state, other.id, `${civ.short} ended its ${DIPLO.treaties[t.kind].label.toLowerCase()} with us.`);
+}
+
+// ------------------------------------------------------------------ trade routes
+// Goods travel overland through land not held by an enemy of either partner.
+export function tradeRoute(state, a, b) {
+  const ok = (p) => {
+    const c = controller(p);
+    return c === null || c === a || c === b || (!atWar(state, c, a) && !atWar(state, c, b));
+  };
+  const start = state.provinces[state.civs[a].capital], goal = state.civs[b].capital;
+  if (!ok(start)) return false;
+  const seen = new Set([start.id]); const q = [start.id];
+  for (let i = 0; i < q.length; i++) {
+    if (q[i] === goal) return true;
+    for (const n of state.provinces[q[i]].neighbors) {
+      if (seen.has(n) || !ok(state.provinces[n])) continue;
+      seen.add(n); q.push(n);
+    }
+  }
+  return false;
+}
+
+// ------------------------------------------------------------------ monthly
+export function monthlyDiplomacy(state) {
+  for (const t of [...state.treaties]) {
+    if (t.end && t.end <= state.day) {
+      state.treaties.splice(state.treaties.indexOf(t), 1);
+      for (const id of [t.a, t.b]) log(state, id, `The ${DIPLO.treaties[t.kind].label.toLowerCase()} between ${state.civs[t.a].short} and ${state.civs[t.b].short} has run its term.`);
+      continue;
+    }
+    if (t.kind !== 'trade') {
+      // kept agreements build trust slowly
+      for (const [x, y] of [[t.a, t.b], [t.b, t.a]]) { const c = state.civs[x]; c.trust ||= {}; c.trust[y] = clamp((c.trust[y] || 0) + 0.5, -100, 50); }
+      continue;
+    }
+    const seller = state.civs[t.a], buyer = state.civs[t.b];
+    if (!tradeRoute(state, t.a, t.b)) { t.blocked = true; t.missed++; }
+    else {
+      t.blocked = false;
+      let n = Math.min(t.qty, Math.floor(seller.stock[t.good]));
+      n = Math.min(n, Math.floor(buyer.stock.gold / t.price));
+      if (n > 0) {
+        const pay = r2(n * t.price);
+        post(seller, t.good, -n, 'trade contracts'); post(buyer, t.good, n, 'trade contracts');
+        post(buyer, 'gold', -pay, 'trade contracts'); post(seller, 'gold', pay, 'trade contracts');
+        t.delivered = (t.delivered || 0) + n;
+      }
+      if (n < t.qty) {
+        t.missed++;
+        t.fault = seller.stock[t.good] < t.qty ? t.a : t.b;
+      } else { t.missed = 0; t.fault = null; }
+    }
+    if (t.missed >= DIPLO.missedToLapse) {
+      state.treaties.splice(state.treaties.indexOf(t), 1);
+      const why = t.blocked ? 'the route is cut' : `${state.civs[t.fault].short} defaulted`;
+      if (!t.blocked && t.fault != null) {
+        const wronged = state.civs[t.fault === t.a ? t.b : t.a];
+        wronged.trust ||= {}; wronged.trust[t.fault] = clamp((wronged.trust[t.fault] || 0) + DIPLO.defaultTrust, -100, 100);
+      }
+      for (const id of [t.a, t.b]) log(state, id, `The ${t.good} contract between ${seller.short} and ${buyer.short} lapsed: ${why}.`);
+    } else {
+      for (const [x, y] of [[t.a, t.b], [t.b, t.a]]) { const c = state.civs[x]; c.trust ||= {}; c.trust[y] = clamp((c.trust[y] || 0) + 0.25, -100, 50); }
+    }
+  }
+  // trust drifts back toward zero when nothing is kept
+  for (const c of state.civs) for (const k in c.trust || {}) {
+    if (treatiesOf(state, c.id).some(t => partner(t, c.id) === +k)) continue;
+    const v = c.trust[k];
+    c.trust[k] = v > 0 ? Math.max(0, v - 0.5) : Math.min(0, v + 0.5);
+  }
+  // pending offers expire
+  state.offers = state.offers.filter(o => o.expires > state.day && (o.kind !== 'peace' || !state.wars.find(w => w.id === o.war)?.ended));
+  void WAR; void warBetween;
+}

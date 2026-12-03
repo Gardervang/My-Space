@@ -1,4 +1,4 @@
-// Age of Sovereigns — browser front end for Prototype A.
+// Age of Sovereigns — browser front end (Prototypes A–D).
 // The UI only reads state and issues validated commands; the simulation lives in ../sim.
 
 import {
@@ -26,6 +26,8 @@ import { BRANCHES, TALENTS, TALENT, whyNotTalent, branchAccess } from '../sim/ta
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } from '../sim/data.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
+import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock } from './war_ui.js';
+import { warsOf } from '../sim/war.js';
 
 const SAVE_KEY = 'aos-proto-a-save';
 const $ = (s) => document.querySelector(s);
@@ -140,7 +142,12 @@ function afterDay() {
   const last = state.chronicle[state.chronicle.length - 1];
   if (last !== seenChron) {
     const idx = state.chronicle.lastIndexOf(seenChron);
-    for (const e of state.chronicle.slice(idx + 1)) if (e.civ === state.playerCiv) toast(e.text, /failed|lapsed|died|turned back/.test(e.text));
+    for (const e of state.chronicle.slice(idx + 1)) {
+      if (e.civ !== state.playerCiv) continue;
+      const grave = /declares war on |proposes|fell to .* occupied|Battle at /.test(e.text) && !e.text.startsWith(me().short + ' declares');
+      toast(e.text, /failed|lapsed|died|turned back|declares war|fell to|surrender|Defeat/.test(e.text));
+      if (grave) setSpeed(0);
+    }
     seenChron = last;
     panelDirty = true;
   }
@@ -162,7 +169,8 @@ function signature() {
   const m = me();
   let s = state.day >> 5;
   const parts = [m.knowledge.join(''), state.provinces.map(p => `${p.owner ?? '-'}${p.settlement ? p.settlement.tier : 0}${p.threat ? 't' : ''}${p.control >= 61 ? 'c' : ''}${p.site ? p.site.sanctum[0] + (p.site.flooded ? 'f' : '') : ''}`).join(''),
-    state.civs.map(c => c.charters.map(x => x.prov).join(',')).join('|'), map.mode];
+    state.civs.map(c => c.charters.map(x => x.prov).join(',')).join('|'), map.mode,
+    state.provinces.map(p => p.occupier ?? '').join(','), state.wars.filter(w => !w.ended).length, state.treaties.length, state.offers.length];
   return parts.join('/') + (tab === 'economy' ? s : '');
 }
 
@@ -213,6 +221,10 @@ function renderHud() {
   items.push(`<div class="res" data-tipres="stability"><span class="res__k">Stability</span><span class="res__v">${Math.round(stab)}</span><span class="res__d muted">national</span></div>`);
   $('#hud-res').innerHTML = items.join('');
   $('#hud-date').textContent = formatDate(state.day);
+  const wt = document.querySelector('#tabs [data-tab=war]');
+  if (wt) wt.classList.toggle('alert', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
+  const dt = document.querySelector('#tabs [data-tab=diplomacy]');
+  if (dt) dt.classList.toggle('alert', state.offers.some(o => o.to === m.id && o.kind === 'treaty'));
   $('#age').textContent = ageOf(state.day).name;
   void caps;
 }
@@ -250,7 +262,7 @@ function renderPanel() {
   const scroll = el.scrollTop;
   const active = document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null;
   if (active) return; // don't clobber a field being typed in
-  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, expeditions: expeditionsPanel, chronicle: chroniclePanel })[tab]();
+  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, expeditions: expeditionsPanel, chronicle: chroniclePanel, war: () => warPanel(state), diplomacy: () => diploPanel(state) })[tab]();
   el.scrollTop = scroll;
 }
 
@@ -267,6 +279,7 @@ function provincePanel() {
     ${owner ? `<span class="chip owner" style="background:${owner.color}">${esc(owner.short)}</span>` : '<span class="chip">Unclaimed</span>'}
     <span class="chip">${TERRAIN[p.terrain].label}</span>${p.river ? '<span class="chip">River</span>' : ''}${p.coastal ? '<span class="chip">Coast</span>' : ''}
     ${k === 1 ? '<span class="chip warn">Not surveyed</span>' : ''}${p.settlement ? `<span class="chip">${TIERS[p.settlement.tier].name}</span>` : (owner ? '<span class="chip">Frontier</span>' : '')}</div>`;
+  h += provinceWarBlock(state, p);
 
   // Survey knowledge
   if (k === 2) {
@@ -288,7 +301,7 @@ function provincePanel() {
   if (p.owner === m.id && p.settlement) h += settlementBlock(p);
   else if (p.owner === m.id) h += frontierBlock(p);
   else if (p.owner === null && k === 2) h += claimBlock(p);
-  else if (owner) h += `<h3>Foreign realm</h3><p class="small">${esc(owner.name)} holds ${esc(p.name)}${p.settlement ? ` as a ${TIERS[p.settlement.tier].name.toLowerCase()}` : ' as frontier land'}. It can only change hands by treaty or war, which arrive in Prototype D.</p>`;
+  else if (owner) h += foreignBlock(state, p);
 
   const rivals = state.civs.filter(c => c.id !== m.id && c.charters.some(x => x.prov === p.id));
   if (rivals.length) h += `<p class="note">${rivals.map(c => esc(c.short)).join(', ')} ${rivals.length > 1 ? 'have' : 'has'} an open charter here. The first to finish secures it.</p>`;
@@ -752,8 +765,10 @@ function bindGlobal() {
     const b = e.target.closest('button'); if (!b || !map) return;
     map.mode = b.dataset.mode; map.dirtyBase = true;
     const lg = $('#legend');
-    lg.hidden = map.mode !== 'environment';
-    lg.innerHTML = INFLUENCE_ORDER.map(k => `<span><span class="swatch" style="background:${INFLUENCES[k].color}"></span>${INFLUENCES[k].label}</span>`).join('') + '<span class="muted">· surveyed land only</span>';
+    lg.hidden = map.mode !== 'environment' && map.mode !== 'diplomacy';
+    lg.innerHTML = map.mode === 'diplomacy'
+      ? [['#4f8a48', 'Allied'], ['#4f6f98', 'Non-aggression pact'], ['#b89a52', 'Trade partner'], ['#a83a2e', 'At war'], ['#77736b', 'Truce']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('') + '<span class="muted">· stripes: occupied</span>'
+      : INFLUENCE_ORDER.map(k => `<span><span class="swatch" style="background:${INFLUENCES[k].color}"></span>${INFLUENCES[k].label}</span>`).join('') + '<span class="muted">· surveyed land only</span>';
     document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('on', x === b));
   });
   document.querySelector('.zoom').addEventListener('click', (e) => {
@@ -775,9 +790,24 @@ function bindGlobal() {
     handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
   });
   panel.addEventListener('change', (e) => {
+    const d = e.target.closest('input[data-draft]');
+    if (d) {
+      const v = Math.max(0, parseInt(d.value, 10) || 0);
+      if (d.dataset.draft === 'trade') ui.trade.qty = v;
+      else if (d.dataset.draft === 'peace') ui.peace.gold = v;
+      else if (d.dataset.draft === 'muster') ui.muster = { men: Math.max(0, parseInt($('#mus-men')?.value, 10) || 0), dead: Math.max(0, parseInt($('#mus-dead')?.value, 10) || 0), guns: Math.max(0, parseInt($('#mus-guns')?.value, 10) || 0) };
+      d.blur(); panelDirty = true; return;
+    }
     const s = e.target.closest('select[data-act]');
     if (!s) return;
     if (s.dataset.act === 'planSite') { plan.site = s.value === '' ? null : +s.value; panelDirty = true; return; }
+    if (s.dataset.act === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
+    if (s.dataset.act === 'tradeDraft') {
+      const f = s.dataset.field;
+      ui.trade[f] = f === 'good' ? s.value : f === 'sell' ? s.value === '1' : +s.value;
+      if (f === 'good') ui.trade.qty = s.value === 'food' ? 6000 : 30;
+      panelDirty = true; return;
+    }
     handle('method', { ...JSON.parse(s.dataset.arg), method: s.value });
   });
   const dec = $('#decision');
@@ -839,6 +869,36 @@ function handle(a, arg) {
       break;
     case 'openDecision': decisionHidden = false; decisionDirty = true; break;
     case 'hideDecision': decisionHidden = true; decisionDirty = true; break;
+    case 'selArmy': ui.selArmy = ui.selArmy === arg.id ? null : arg.id; map.selArmy = ui.selArmy; panelDirty = true;
+      if (ui.selArmy !== null) toast('Click a province on the map, then “March here”.');
+      break;
+    case 'march': if (cmd({ type: 'march', army: arg.army, to: arg.to })) toast('The army marches.'); break;
+    case 'muster': {
+      const v = (id) => Math.max(0, parseInt($(id)?.value, 10) || 0);
+      const o = { men: v('#mus-men'), dead: v('#mus-dead'), guns: v('#mus-guns') };
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'muster', ...o, army: arg.army });
+      if (!r.ok) toast(r.reason, true);
+      else { ui.selArmy = r.detail.army; map.selArmy = ui.selArmy; ui.muster = null; toast('Mustered. Select a province to march.'); }
+      panelDirty = hudDirty = true;
+      break;
+    }
+    case 'goto': selected = arg.prov; map.selected = arg.prov; setTab('province'); break;
+    case 'peaceMode': ui.peace.mode = arg.mode; ui.peace.cede = []; panelDirty = true; break;
+    case 'peaceToggle': { const c = ui.peace.cede; const i = c.indexOf(arg.prov); i >= 0 ? c.splice(i, 1) : c.push(arg.prov); panelDirty = true; break; }
+    case 'peace': {
+      const gold = arg.from == null ? 0 : Math.max(0, parseInt($('#peace-gold')?.value, 10) || 0);
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'peace', war: arg.war, from: arg.from, cede: arg.cede, gold });
+      if (!r.ok) toast(r.reason, true); else toast(r.detail?.pending ? 'Your envoy carries the offer.' : 'Peace is signed.');
+      panelDirty = hudDirty = true; map.dirtyBase = true;
+      break;
+    }
+    case 'treaty': {
+      const r = applyCommand(state, { civ: state.playerCiv, ...arg, type: 'treaty' });
+      if (!r.ok) toast(r.reason, true); else toast(r.detail?.pending ? 'Proposal sent.' : 'Agreement signed.');
+      panelDirty = true; map.dirtyBase = true;
+      break;
+    }
+    case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective })) { toast('War is declared.', true); setTab('war'); } break;
     case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option, actor: actorPick[`${arg.exp}:${arg.option}`] || null }); break;
     default: cmd({ type: a, ...arg });
   }

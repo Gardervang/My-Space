@@ -2,7 +2,7 @@
 // taken from the GDD (ch. 0, 7, 9, 10, 11, 29) or derived from them where the
 // document leaves a value open. Every civilization reads the same definitions.
 
-export const DATA_VERSION = 'C.1';
+export const DATA_VERSION = 'D.1';
 
 export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods', 'coal'];
 // Goods shown only once a realm has a use for them (progressive resource discovery, ch. 9).
@@ -209,6 +209,7 @@ export const TECHS = {
   road_building:       { field: 'society', cost: 300, label: 'Road building', req: ['public_archives'], effect: 'Frontier provinces next to connected land aim for 80 control instead of 70.' },
   irrigation:          { field: 'society', cost: 300, label: 'Irrigation management', req: ['crop_rotation'], effect: '+1 farm district in river provinces.' },
   frontier_law:        { field: 'society', cost: 300, label: 'Frontier law', req: ['public_archives'], effect: 'Charter offices hold 2 more load before overextension.' },
+  drill_regulations:   { field: 'society', cost: 300, label: 'Drill regulations', req: ['public_archives'], effect: 'Written drill: recruits join regiments with 45 experience instead of 25.' },
   // Engineering
   refined_metallurgy:  { field: 'engineering', cost: 300, label: 'Refined metallurgy', effect: 'Smithies may use Refined forging: 16 equipment from the same inputs.' },
   surveying_tools:     { field: 'engineering', cost: 120, label: 'Surveying instruments', effect: 'Surveys take 25 days instead of 45.' },
@@ -302,4 +303,56 @@ export const REANIMATION = {
   raiseShare: 1, ossuaryCap: 80, raiseCost: { gold: 1 }, perRaised: 10,
   crumbleUnsustained: 0.05, crumbleSustained: 0.005,
   happinessAll: -4, happinessHost: -8, hostShare: 0.1,
+};
+
+// ---- Conventional war (Prototype D; ch. 16, 19, WAR-01). Calibration values, not balance. ----
+export const WAR = {
+  maxArmies: 3, minArmy: 100,
+  // Frontage: how many can fight at once (terrain constrains deployment).
+  frontage: { plains: 3000, hills: 2200, forest: 1800, marsh: 1600, mountains: 1200 },
+  // Defender's ground (prepared positions on difficult terrain).
+  defTerrain: { plains: 1, hills: 1.15, forest: 1.1, marsh: 1.1, mountains: 1.3 },
+  settlementDefence: 1.15,
+  rate: 0.03,          // casualties inflicted per engaged soldier per day, before modifiers
+  deadRate: 0.022,     // reanimated soldiers: clumsy but tireless
+  gunDamage: 25,       // per working battery per day
+  gunTerrain: { plains: 1, hills: 0.8, forest: 0.5, marsh: 0.6, mountains: 0.5 },
+  variation: 0.1, maxDays: 20, idleDaysToStalemate: 2,
+  moraleLoss: 3, moraleFatigue: 1, outmatched: 4, pursuit: 0.05,
+  reanimateShare: 0.12,  // share of the day's fallen a deathly host raises, unless denied
+  plans: {
+    hold:       { label: 'Hold and defend', att: 0.9, held: 1.15, breakAt: 25, siege: 1,
+                  desc: 'Defensive posture: +15% where you hold the ground, −10% when attacking. Breaks at morale 25.' },
+    assault:    { label: 'Aggressive assault', att: 1.2, taken: 1.1, breakAt: 15, siege: 1.6, siegeLoss: 0.004,
+                  desc: '+20% damage, +10% damage taken, fights on to morale 15. Storms sieges 60% faster at a daily cost in men; silences enemy guns faster.' },
+    withdraw:   { label: 'Fighting withdrawal', att: 0.5, breakAt: 70, siege: 0, noPursuit: true,
+                  desc: 'Avoids decisive battle: half damage, disengages at morale 70 without pursuit. Does not besiege.' },
+    consecrate: { label: 'Consecrate the fallen', att: 1, vsDead: 1.5, vsMen: 0.8, deny: true, breakAt: 25, siege: 1, needs: 'temple',
+                  desc: 'Priests burn the dead and seek the binders: enemies cannot raise the fallen; +50% against the reanimated, −20% against the living. Needs a temple.' },
+  },
+  siegeDays: [0, 30, 75, 150], garrisonPerTier: 300, gunSiege: 0.15, frontierDays: 5, liberateDays: 10,
+  supplyAttrition: 0.02, verdantAttrition: 0.03, verdantDefence: 1.25, verdantLand: 40,
+  gunCost: { equipment: 30, iron: 20 }, gunUpkeep: { coal: 3, equipment: 1 }, gunWeight: 100,
+  recruitExp: 25, drilledExp: 45, reinforceShare: 0.15,
+  declareAuthority: 40, truceDays: 1825, breachTrust: -40, breachLegitimacy: -10,
+  score: { objective: 40, occupation: 30, battles: 20, blockade: 10 },
+  exhaustionPeace: -2, exhaustionWar: 0.5,
+  cost: { frontier: 5, perTier: 3, base: 8, goldPer: 50, goldCap: 20 },
+};
+
+// ---- Diplomacy and trade (ch. 13). Acceptance threshold 0; factors normalised to ±20. ----
+export const DIPLO = {
+  baseCapacity: 2, capacityCap: 6,
+  treaties: {
+    nap:      { label: 'Non-aggression pact', years: 10, obligation: 3,
+                desc: 'Neither realm may declare war on the other. Breaking it is a breach seen by every court.' },
+    alliance: { label: 'Defensive alliance', years: 10, obligation: 8,
+                desc: 'If either realm is attacked, the other joins the war. Refusing is impossible; it is a binding call.' },
+    access:   { label: 'Military access', years: 5, obligation: 5,
+                desc: 'Armies of both realms may march through each other\'s land.' },
+    trade:    { label: 'Trade contract', years: 0, obligation: 2,
+                desc: 'A monthly delivery of one good at the reference price, paid on delivery. Cut by war or a blocked route.' },
+  },
+  tradeMonths: 24, tradeMaxQty: { food: 20000, timber: 60, stone: 60, iron: 60, equipment: 40, civgoods: 60, coal: 60 },
+  missedToLapse: 3, defaultTrust: -10,
 };

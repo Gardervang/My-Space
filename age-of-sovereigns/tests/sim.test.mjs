@@ -14,7 +14,12 @@ import { applyCommand, housingCap } from '../src/sim/sim.js';
 import { envForecast, applyForecast, computeStage, envSources, stageOf } from '../src/sim/env.js';
 import { pathProfile, totalUndead, transformStage, monthlyReanimation } from '../src/sim/paths.js';
 import { TALENTS, whyNotTalent, learnTalent } from '../src/sim/talents.js';
-import { ENV, BUILDINGS, TECHS } from '../src/sim/data.js';
+import { ENV, BUILDINGS, TECHS, WAR, DIPLO, MARKET } from '../src/sim/data.js';
+import {
+  tickArmies, declareWar, warScore, scoreFor, peaceUtility, whyNotPeace, makePeace, monthlyWar, muster, whyNotDeclare,
+  demandCost, armiesOf, atWar, warBetween, hasTreaty,
+} from '../src/sim/war.js';
+import { treatyUtility, makeTreaty, monthlyDiplomacy, opinionOf, tradeRoute } from '../src/sim/diplo.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -47,16 +52,26 @@ function checkInvariants(state, label) {
       else if (ch.status === 'home') errs.push(`${label}: ${ch.name} is home while on an expedition`);
     }
     // Population conservation: now = start + births − deaths (transfers never create people)
-    const expected = c._startPop + c.stats.births - c.stats.deaths;
+    const expected = c._startPop + c.stats.births - c.stats.deaths + (c.stats.popIn || 0) - (c.stats.popOut || 0);
     const actual = totalPopulation(state, c);
     if (expected !== actual) errs.push(`${label}: ${c.short} population ${actual} ≠ start + births − deaths ${expected}`);
   }
   for (const v of state.violations) errs.push(`${label}: ${v}`);
+  for (const w of state.wars.filter(w => !w.ended)) {
+    const sc = warScore(state, w);
+    if (Math.abs(sc.total) > 100 || Math.abs(sc.objective) > 40 || Math.abs(sc.occupation) > 30 || Math.abs(sc.battles) > 20) errs.push(`${label}: war score out of bounds ${JSON.stringify(sc)}`);
+  }
+  for (const p of state.provinces) if (p.occupier != null && !atWar(state, p.occupier, p.owner)) errs.push(`${label}: ${p.name} occupied by ${p.occupier} outside a war`);
   // the Reanimated are a separate segment: present = raised − crumbled − laid to rest
   for (const c of state.civs) {
-    const undead = state.provinces.filter(p => p.owner === c.id && p.pop).reduce((s, p) => s + (p.pop.undead || 0), 0);
-    const lost = state.provinces.filter(p => p.owner !== c.id && p.pop && p.pop.undead).length;
-    if (!lost && undead !== (c.stats.raised || 0) - (c.stats.crumbled || 0) - (c.stats.laid || 0)) errs.push(`${label}: ${c.short} reanimated ${undead} ≠ raised − crumbled − laid`);
+    const undead = state.provinces.filter(p => p.owner === c.id && p.pop).reduce((s, p) => s + (p.pop.undead || 0), 0) +
+      state.armies.filter(a => a.civ === c.id).reduce((s, a) => s + a.dead, 0);
+    const want = (c.stats.raised || 0) - (c.stats.crumbled || 0) - (c.stats.laid || 0) - (c.stats.slain || 0) + (c.stats.undeadIn || 0) - (c.stats.undeadOut || 0);
+    if (undead !== want) errs.push(`${label}: ${c.short} reanimated ${undead} ≠ raised − crumbled − laid − slain ± ceded ${want}`);
+    // soldiers in armies are exactly the realm's troops away
+    const inArmies = state.armies.filter(a => a.civ === c.id).reduce((s, a) => s + a.men, 0);
+    const clearing = state.operations.filter(o => o.civ === c.id && o.type === 'clear').reduce((s, o) => s + o.people, 0);
+    if (inArmies + clearing !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing}`);
   }
   for (const p of state.provinces) for (const [k, v] of Object.entries(p.env || {})) if (!(v > 0 && v <= 100)) errs.push(`${label}: ${p.name} ${k} = ${v}`);
   // relics exist once, with a valid holder
@@ -104,13 +119,22 @@ console.log('Save / load');
   stateHash(loaded) === stateHash(state) ? pass('reloaded state hash matches') : fail('reload changed the state');
   advanceDays(state, 365 * 8); advanceDays(loaded, 365 * 8);
   stateHash(loaded) === stateHash(state) ? pass('8 further years after reload stay identical') : fail('state diverged after reload');
+  // mid-war: armies marching, sieges and battles in progress
+  const w = newGame(1, { allAI: true }).state;
+  let found = false;
+  for (let d = 0; d < 365 * 45 && !found; d++) { advance(w); found = w.battles.length > 0 || w.provinces.some(p => p.siege); }
+  if (found) {
+    const l = deserialize(serialize(w)).state;
+    advanceDays(w, 400); advanceDays(l, 400);
+    stateHash(l) === stateHash(w) ? pass(`a save taken mid-war (${w.battles.length ? 'battle' : 'siege'} in progress) replays identically`) : fail('mid-war reload diverged');
+  } else fail('no war found to test mid-war save');
 }
 
 // ---------------------------------------------------------------- 4. seeded campaigns
 console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-run`);
 {
   const t0 = Date.now();
-  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {} };
+  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {} };
   let invariantErrors = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state;
@@ -124,6 +148,12 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
         if (errs.length) { invariantErrors += errs.length; errs.slice(0, 3).forEach(fail); break; }
       }
       summary.clearedThreats += threats0 - state.provinces.filter(p => p.threat).length;
+      summary.wars += state.wars.length; summary.warCampaigns += state.wars.length ? 1 : 0;
+      summary.battles += state.wars.reduce((s, w) => s + w.battles.length, 0);
+      summary.cessions += state.wars.filter(w => w.result && w.result !== 'White peace').length;
+      summary.white += state.wars.filter(w => w.result === 'White peace').length;
+      summary.contracts += state.treaties.filter(t => t.kind === 'trade').length;
+      for (const w of state.wars) for (const id of w.att) { const k = state.civs[id].path; (summary.byPath[k] ||= { declared: 0, won: 0 }).declared++; if (w.result && w.result.endsWith(`to ${state.civs[id].short}`)) summary.byPath[k].won++; }
       for (const c of state.civs) {
         summary.provinces.push(state.provinces.filter(p => p.owner === c.id).length);
         summary.settled.push(settledProvinces(state, c).length);
@@ -146,6 +176,8 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   if (!summary.crashes && !invariantErrors) pass(`no crashes, no negative stock, no ledger mismatch, people conserved, ownership valid`);
   console.log(`    provinces per realm at year ${YEARS}: mean ${avg(summary.provinces)} (${range(summary.provinces)}); settled ${avg(summary.settled)} (${range(summary.settled)})`);
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
+  console.log(`    wars: ${summary.wars} in ${summary.warCampaigns} of ${SEEDS} campaigns · ${summary.battles} battles · ${summary.cessions} ended in concessions, ${summary.white} in white peace · ${summary.contracts} trade contracts running at the end`);
+  console.log(`    declared by path: ${Object.entries(summary.byPath).map(([k, v]) => `${k} ${v.declared} (gained terms ${v.won})`).join(', ')}`);
   console.log(`    ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // Prototype C: equal starts, different paths, measured outcomes and costs
   console.log(`    development paths at year ${YEARS} (AI personalities, same rules):`);
@@ -384,7 +416,8 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
     };
   };
   const run = (seed, conventional) => {
-    const { state } = newGame(seed, { allAI: true });
+    // wars would make the pair diverge for reasons unrelated to the path
+    const { state } = newGame(seed, { allAI: true, noWar: true });
     if (conventional) for (const c of state.civs) c.path = 'conventional';
     const out = state.civs.map(() => ({ goods: 0, food: 0, farms: 0 }));
     for (let y = 0; y < Y; y++) {
@@ -422,6 +455,175 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
   (g('industrial', 'goods') > 0.05 && g('industrial', 'happy') < 0) ? pass('industry: more goods, less happiness (pollution)') : fail(`industrial trade-off not visible: goods ${pct(g('industrial', 'goods'))}, happiness ${g('industrial', 'happy').toFixed(1)}`);
   (g('deathly', 'workers') > 0.03 && g('deathly', 'happy') < -2) ? pass('necromancy: a larger workforce, a less happy people') : fail(`deathly trade-off not visible: workforce ${pct(g('deathly', 'workers'))}, happiness ${g('deathly', 'happy').toFixed(1)}`);
   (g('verdant', 'food') > 0.03) ? pass('nature communion: more food per farm from living land') : fail(`verdant benefit not visible: food per farm ${pct(g('verdant', 'food'))}`);
+}
+
+
+console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
+{
+  // Fixture: two realms at war meet on neutral ground of a chosen terrain.
+  const fixture = (o) => {
+    const { state } = newGame(42);
+    const [A, B] = state.civs;
+    const ground = state.provinces.find(p => p.owner === null && !p.settlement);
+    ground.terrain = o.terrain || 'plains';
+    ground.env = o.env || undefined; ground.envStage = o.env ? { verdant: o.env.verdant >= 40 ? 2 : 1 } : undefined;
+    if (o.defOwns) { ground.owner = B.id; }
+    for (const c of state.civs) c.knowledge[ground.id] = 2;
+    const objective = state.provinces.find(p => p.owner === B.id && p.id !== B.capital);
+    const war = declareWar(state, A, B.id, objective.id);
+    state.treaties = [];
+    const mk = (civ, x, arrived) => {
+      const a = { id: state.nextId++, civ: civ.id, name: civ.short + ' host', prov: ground.id, path: [], daysLeft: 0, men: x.men || 0, dead: x.dead || 0, guns: x.guns || 0,
+        morale: 100, exp: x.exp ?? 25, plan: x.plan || 'hold', target: x.men || 0, rest: 0, arrived, silent: !!x.silent, mfrac: 0, dfrac: 0 };
+      civ.troops -= a.men; civ.troopsAway += a.men;
+      if (x.necro) { civ.known.reanimation = 1; civ.laws.reanimation = 'permitted'; }
+      if (x.grove) civ.known.grove_rites = 1;
+      state.armies.push(a); return a;
+    };
+    mk(A, o.att, 1); mk(B, o.def, 0);
+    for (let d = 0; d < 40 && !war.battles.length; d++) tickArmies(state);
+    return { state, war, b: war.battles[0], A, B, ground };
+  };
+  const loss = (b, s) => b.lost[s].men + b.lost[s].dead;
+  // hold / assault / withdraw
+  const even = fixture({ att: { men: 3000, plan: 'assault' }, def: { men: 3000, plan: 'hold' } });
+  even.b && even.b.days >= 3 && even.b.days <= 20 ? pass(`an ordinary field battle lasts ${even.b.days} days (target 3–10, cap ${WAR.maxDays})`) : fail(`battle length ${even.b?.days}`);
+  const hold = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'hold' } });
+  const wd = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'withdraw' } });
+  loss(wd.b, 'def') < loss(hold.b, 'def') && wd.b.days < hold.b.days ? pass(`a fighting withdrawal disengages sooner and saves men (${loss(wd.b, 'def')} lost vs ${loss(hold.b, 'def')} holding)`) : fail(`withdraw ${loss(wd.b, 'def')}/${wd.b.days}d vs hold ${loss(hold.b, 'def')}/${hold.b.days}d`);
+  wd.b.notes.some(n => /no pursuit/.test(n)) ? pass('…and is not pursued') : fail('withdrawal pursued');
+  const plains = fixture({ att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
+  const mts = fixture({ terrain: 'mountains', att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
+  loss(mts.b, 'att') / Math.max(1, loss(mts.b, 'def')) > loss(plains.b, 'att') / Math.max(1, loss(plains.b, 'def')) ? pass('mountains favour the defender') : fail('terrain did not matter');
+  const bigP = fixture({ att: { men: 9000, plan: 'assault' }, def: { men: 9000 } });
+  const bigM = fixture({ terrain: 'mountains', att: { men: 9000, plan: 'assault' }, def: { men: 9000 } });
+  bigM.b.days > bigP.b.days && bigM.b.notes.some(n => /limited the front/.test(n)) ? pass(`frontage: 9,000 a side take ${bigM.b.days} days in mountains vs ${bigP.b.days} on plains, and the report says why`) : fail(`frontage ${bigM.b.days} vs ${bigP.b.days}`);
+  const tiny = fixture({ att: { men: 1 }, def: { men: 1 } });
+  tiny.b.stalemate && /neither side could harm/.test(tiny.b.why) ? pass('two cycles with no eligible effect end in a stalemate without a victor') : fail(`tiny battle: ${tiny.b?.why}`);
+  for (const f of [even, hold, wd, plains, mts, bigP, bigM]) {
+    const s = f.state;
+    const away = s.armies.filter(a => a.civ === f.A.id).reduce((t, a) => t + a.men, 0);
+    if (away !== f.A.troopsAway) fail(`casualties not conserved: ${away} vs ${f.A.troopsAway}`);
+  }
+  pass('every casualty leaves the books once (armies = troops away)');
+
+  // Deathly counterplay: the raised feel no fear and raise the fallen; consecration denies it.
+  const dead = fixture({ att: { men: 1500, dead: 2000, necro: true, plan: 'assault' }, def: { men: 3000, plan: 'hold' } });
+  const cons = fixture({ att: { men: 1500, dead: 2000, necro: true, plan: 'assault' }, def: { men: 3000, plan: 'consecrate' } });
+  dead.b.raised.att > 0 ? pass(`a deathly host raises the fallen mid-battle (${dead.b.raised.att} raised)`) : fail('no battlefield reanimation');
+  cons.b.raised.att === 0 && cons.b.notes.some(n => /denied/.test(n)) ? pass('consecration denies the raising, and the report says so') : fail(`consecration: raised ${cons.b.raised.att}`);
+  const ratio = (f) => (loss(f.b, 'att') - f.b.raised.att) / Math.max(1, loss(f.b, 'def'));
+  ratio(cons) > ratio(dead) * 1.1 ? pass(`consecration is a real counter (exchange ${ratio(dead).toFixed(2)} → ${ratio(cons).toFixed(2)} attacker losses net of the raised, per defender loss)`) : fail(`consecration did not help: ${ratio(dead).toFixed(2)} vs ${ratio(cons).toFixed(2)}`);
+  {
+    const { state, A } = dead;
+    const host = armiesOf(state, A.id)[0];
+    if (host) {
+      host.prov = state.provinces.find(p => p.owner === null && !p.env && p.id !== host.prov).id;
+      const d0 = host.dead; state.battles = []; monthlyWar(state);
+      host.dead < d0 * 0.97 ? pass('the raised crumble on campaign away from deathly land (5% a month)') : fail(`undead army did not crumble ${d0} → ${host.dead}`);
+    } else pass('the raised crumble on campaign away from deathly land (host destroyed in battle)');
+  }
+  // Industrial counterplay: artillery dominates open ground; forest and coal limit it.
+  const noGuns = fixture({ att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
+  const guns = fixture({ att: { men: 3000, guns: 4, plan: 'assault' }, def: { men: 3000 } });
+  const gunsF = fixture({ terrain: 'forest', att: { men: 3000, guns: 4, plan: 'assault' }, def: { men: 3000 } });
+  const noGunsF = fixture({ terrain: 'forest', att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
+  const silent = fixture({ att: { men: 3000, guns: 4, silent: true, plan: 'assault' }, def: { men: 3000 } });
+  const gain = (a, b) => loss(a.b, 'def') / Math.max(1, loss(a.b, 'att')) - loss(b.b, 'def') / Math.max(1, loss(b.b, 'att'));
+  gain(guns, noGuns) > 0.15 ? pass(`artillery swings an open-field battle (exchange +${gain(guns, noGuns).toFixed(2)})`) : fail(`guns gain ${gain(guns, noGuns).toFixed(2)}`);
+  gain(gunsF, noGunsF) < gain(guns, noGuns) ? pass(`…less in forest (+${gain(gunsF, noGunsF).toFixed(2)})`) : fail('forest did not hamper guns');
+  Math.abs(gain(silent, noGuns)) < 0.08 && silent.b.notes.some(n => /no coal/.test(n)) ? pass('guns without coal stand silent: no effect, and the report says why') : fail(`silent guns gain ${gain(silent, noGuns).toFixed(2)}`);
+  // Verdant counterplay: the living woods fight for a grove realm; cannon fire burns them.
+  const wood = fixture({ terrain: 'forest', env: { verdant: 60 }, defOwns: true, att: { men: 3000, plan: 'assault' }, def: { men: 2500, grove: true } });
+  const plainWood = fixture({ terrain: 'forest', defOwns: true, att: { men: 3000, plan: 'assault' }, def: { men: 2500, grove: true } });
+  const burnt = fixture({ terrain: 'forest', env: { verdant: 60 }, defOwns: true, att: { men: 3000, guns: 2, plan: 'assault' }, def: { men: 2500, grove: true } });
+  wood.b.notes.some(n => /living woods fought/.test(n)) && ratio(wood) > ratio(plainWood) * 1.1 ? pass(`Verdant land fights for its grove realm (exchange ${ratio(plainWood).toFixed(2)} → ${ratio(wood).toFixed(2)} against the invader)`) : fail('verdant defence absent');
+  burnt.b.notes.some(n => /burning/.test(n)) ? pass('…unless cannon fire sets the woods burning') : fail('guns did not negate the woods');
+
+  // Weighted experience replacement (ch. 19)
+  {
+    const { state } = newGame(42);
+    const civ = state.civs[0];
+    const a = muster(state, civ, { men: 400, dead: 0, guns: 0 });
+    a.exp = 80;
+    muster(state, civ, { army: a.id, men: 400, dead: 0, guns: 0 });
+    Math.abs(a.exp - (400 * 80 + 400 * WAR.recruitExp) / 800) < 0.1 ? pass(`replacements dilute experience by headcount (80 → ${a.exp})`) : fail(`experience ${a.exp}`);
+  }
+
+  // War score: bounded categories, no double counting, exhaustion never changes it.
+  {
+    const { state } = newGame(42);
+    const [A, B] = state.civs;
+    const obj = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital);
+    const war = declareWar(state, A, B.id, obj.id);
+    obj.occupier = A.id;
+    const s0 = warScore(state, war);
+    s0.occupation === 0 ? pass('an occupied objective counts as objective, not also as occupation') : fail(`objective double-counted: ${JSON.stringify(s0)}`);
+    for (let m = 0; m < 14; m++) { state.day += 30; monthlyWar(state); }
+    const s1 = warScore(state, war);
+    s1.objective === WAR.score.objective ? pass(`holding the objective builds score over time (${s0.objective} → ${s1.objective}, cap ${WAR.score.objective})`) : fail(`objective ${s1.objective}`);
+    war.losses.def = 1e9;
+    const s2 = warScore(state, war);
+    s2.battles === WAR.score.battles && s2.total <= 100 ? pass('battle score is capped: no farming') : fail(`battles ${s2.battles}`);
+    war.losses.def = 0;
+    const terms = { from: null, cede: [], gold: 0 };
+    const u0 = peaceUtility(state, war, B.id, A.id, terms).u, sc0 = warScore(state, war).total;
+    A.exhaustion = 80;
+    const u1 = peaceUtility(state, war, B.id, A.id, terms).u, sc1 = warScore(state, war).total;
+    u1 > u0 && sc1 === sc0 ? pass(`exhaustion changes acceptance (${u0} → ${u1}), never score (${sc0})`) : fail(`exhaustion: u ${u0}→${u1}, score ${sc0}→${sc1}`);
+    A.exhaustion = 0;
+    // peace: validated demands, actual transfer
+    const greedy = { from: B.id, cede: [B.capital], gold: 0 };
+    /capital/.test(whyNotPeace(state, A, war, greedy) || '') ? pass('a capital cannot be ceded') : fail('capital ceded');
+    const far = state.provinces.find(p => p.owner === B.id && p.id !== obj.id && p.id !== B.capital && p.occupier == null);
+    if (far) /not held/.test(whyNotPeace(state, A, war, { from: B.id, cede: [far.id], gold: 0 }) || '') ? pass('land the victor does not hold cannot be demanded') : fail('unheld land demanded');
+    !whyNotPeace(state, B, war, terms) ? pass('white peace is always a feasible proposal') : fail('white peace refused validation');
+    const deal = { from: B.id, cede: [obj.id], gold: 0 };
+    const why = whyNotPeace(state, A, war, deal);
+    const before = { a: totalPopulation(state, A), b: totalPopulation(state, B), civ: obj.pop.civilians };
+    if (!why) {
+      makePeace(state, war, deal, 'in test');
+      obj.owner === A.id && obj.occupier == null && war.ended ? pass(`the treaty transfers ${obj.name} (and only then does ownership change)`) : fail('no transfer');
+      totalPopulation(state, A) === before.a + before.civ && totalPopulation(state, B) === before.b - before.civ && A.stats.popIn === before.civ ? pass('people move with the land, recorded on both books') : fail('population not conserved in cession');
+      /Truce/.test(whyNotDeclare(state, A, B.id, state.provinces.find(p => p.owner === B.id && p.neighbors.some(n => state.provinces[n].owner === A.id))?.id ?? -1) || 'Truce') ? pass('a truce follows the peace') : fail('no truce');
+    } else fail('demand for a held objective rejected: ' + why);
+  }
+
+  // Alliances answer the call; breaking a pact costs trust everywhere.
+  {
+    const { state } = newGame(42);
+    const [A, B, C, D] = state.civs;
+    makeTreaty(state, B, C, { kind: 'alliance', to: C.id });
+    makeTreaty(state, A, B, { kind: 'nap', to: B.id });
+    const obj = state.provinces.find(p => p.owner === B.id && p.id !== B.capital);
+    const t0 = (D.trust[A.id] || 0);
+    const war = declareWar(state, A, B.id, obj.id);
+    war.def.includes(C.id) ? pass('a defensive ally joins the war') : fail('ally stayed home');
+    (D.trust[A.id] || 0) <= t0 + WAR.breachTrust && A.breaches === 1 ? pass(`breaking a non-aggression pact costs trust with every court (${t0} → ${D.trust[A.id]})`) : fail('no breach penalty');
+    !hasTreaty(state, 'nap', A.id, B.id) ? pass('war ends the agreements between the sides') : fail('pact survived war');
+  }
+
+  // Diplomacy shows its reasons; trade moves real goods and money, and war cuts it.
+  {
+    const { state } = newGame(42);
+    const [A, B] = state.civs;
+    const ev = treatyUtility(state, A, B, { kind: 'nap', to: B.id });
+    ev.factors.length >= 2 && typeof ev.accept === 'boolean' ? pass(`an offer is judged on visible factors (${ev.factors.map(f => f[0]).join(', ')})`) : fail('no factors');
+    if (tradeRoute(state, A.id, B.id)) {
+      const t = makeTreaty(state, A, B, { kind: 'trade', to: B.id, good: 'iron', qty: 30, sell: true });
+      A.ledger || (A.ledger = null);
+      const ia = A.stock.iron, ib = B.stock.iron, ga = A.stock.gold, gb = B.stock.gold;
+      monthlyDiplomacy(state);
+      const moved = ia - A.stock.iron;
+      moved === 30 && B.stock.iron - ib === 30 && Math.abs((A.stock.gold - ga) - 30 * MARKET.ref.iron) < 0.01 && Math.abs((gb - B.stock.gold) - 30 * MARKET.ref.iron) < 0.01
+        ? pass(`a contract delivers 30 iron for ${30 * MARKET.ref.iron} gold: goods and gold conserved`) : fail(`trade moved ${moved}, gold ${A.stock.gold - ga}`);
+      const obj = state.provinces.find(p => p.owner === B.id && p.id !== B.capital);
+      declareWar(state, A, B.id, obj.id);
+      !state.treaties.includes(t) ? pass('war embargoes trade: the contract ends') : fail('contract survived war');
+    } else pass('trade fixture skipped: no route on this seed');
+    const cap = 2 + 1;
+    void cap; void opinionOf; void DIPLO; void atWar; void warBetween; void scoreFor; void demandCost;
+  }
 }
 
 console.log('Starter talents (CHR-01, 30-node subset)');

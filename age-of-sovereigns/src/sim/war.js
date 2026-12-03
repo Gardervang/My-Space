@@ -1,0 +1,852 @@
+// Conventional war (Prototype D; GDD ch. 16, 19, WAR-01).
+//
+// Armies are drawn from real soldiers (and, for deathly realms, raised dead and for
+// industrial realms artillery). They march along province adjacency, fight automatic
+// battles in daily cycles (deployment → ranged → melee → recovery → resolution), lay
+// siege to settlements and occupy them. Occupation is separate from ownership: land
+// changes hands only through a validated peace treaty.
+//
+// War score is a bounded signed ledger (objective ±40, occupation ±30, battles ±20,
+// blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
+// separate and affects willingness to negotiate and happiness, never score.
+
+import { WAR, TERRAIN, TIERS, DIPLO } from './data.js';
+import { rand } from './rng.js';
+import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
+import { envOf, stageOf } from './env.js';
+import { permits } from './paths.js';
+
+const r1 = (x) => Math.round(x * 10) / 10;
+const r2 = (x) => Math.round(x * 100) / 100;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+
+// ------------------------------------------------------------------ relations
+export function activeWars(state) { return state.wars.filter(w => !w.ended); }
+export function warBetween(state, a, b) {
+  return state.wars.find(w => !w.ended && ((w.att.includes(a) && w.def.includes(b)) || (w.def.includes(a) && w.att.includes(b)))) || null;
+}
+export const atWar = (state, a, b) => a !== b && a !== null && b !== null && !!warBetween(state, a, b);
+export function warsOf(state, civId) { return state.wars.filter(w => !w.ended && (w.att.includes(civId) || w.def.includes(civId))); }
+export function sideOf(war, civId) { return war.att.includes(civId) ? 'att' : war.def.includes(civId) ? 'def' : null; }
+export const other = (side) => (side === 'att' ? 'def' : 'att');
+export function hasTreaty(state, kind, a, b) {
+  return state.treaties.some(t => t.kind === kind && ((t.a === a && t.b === b) || (t.a === b && t.b === a)));
+}
+export function truceUntil(state, a, b) {
+  const t = state.truces.find(t => ((t.a === a && t.b === b) || (t.a === b && t.b === a)) && t.until > state.day);
+  return t ? t.until : null;
+}
+export const controller = (p) => (p.occupier ?? p.owner);
+export function bordering(state, a, b) {
+  return state.provinces.some(p => p.owner === a && p.neighbors.some(n => state.provinces[n].owner === b));
+}
+
+// ------------------------------------------------------------------ strength
+export function baseExp(civ) { return has(civ, 'drill_regulations') ? WAR.drilledExp : WAR.recruitExp; }
+export function menQuality(civ, exp) { return (0.4 + 0.6 * civ.readiness) * (0.8 + 0.4 * exp / 100); }
+export const armiesOf = (state, civId) => state.armies.filter(a => a.civ === civId);
+export const armiesIn = (state, pid) => state.armies.filter(a => a.prov === pid);
+export function gunsWork(a) { return a.guns > 0 && !a.silent; }
+export function armyPower(state, a) {
+  const civ = state.civs[a.civ];
+  return Math.round(a.men * menQuality(civ, a.exp) + a.dead * WAR.deadRate / WAR.rate + (gunsWork(a) ? a.guns * WAR.gunWeight : 0));
+}
+// What a realm can field: its armies plus the reserve at home.
+export function realmPower(state, civ) {
+  return armiesOf(state, civ.id).reduce((s, a) => s + armyPower(state, a), 0) + Math.round(civ.troops * menQuality(civ, baseExp(civ)));
+}
+export function sidePower(state, war, side) { return war[side].reduce((s, id) => s + realmPower(state, state.civs[id]), 0); }
+function soldiersOf(state, civ) { return civ.troops + civ.troopsAway + armiesOf(state, civ.id).reduce((s, a) => s + a.dead * 0.5, 0); }
+
+// ------------------------------------------------------------------ movement
+// Armies may enter their own and unclaimed land, enemy land, and land of realms that
+// grant access (alliance or access treaty). Unknown land cannot be planned through.
+export function canEnter(state, civ, p) {
+  if (civ.knowledge[p.id] < 1) return false;
+  if (p.owner === null || p.owner === civ.id) return true;
+  if (atWar(state, civ.id, p.owner)) return true;
+  return hasTreaty(state, 'access', civ.id, p.owner) || hasTreaty(state, 'alliance', civ.id, p.owner);
+}
+export function armyPath(state, civ, from, to, homeward = false) {
+  if (from === to) return [from];
+  const ok = (p) => homeward ? civ.knowledge[p.id] >= 1 : canEnter(state, civ, p);
+  if (!ok(state.provinces[to])) return null;
+  // Dijkstra on marching days (few provinces; a simple scan is enough).
+  const n = state.provinces.length;
+  const dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
+  dist[from] = 0;
+  for (;;) {
+    let u = -1, best = Infinity;
+    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+    if (u < 0 || u === to) break;
+    done[u] = true;
+    for (const v of state.provinces[u].neighbors) {
+      if (done[v] || !ok(state.provinces[v])) continue;
+      const d = best + moveDays(state, v);
+      if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+    }
+  }
+  if (dist[to] === Infinity) return null;
+  const path = [to];
+  for (let c = prev[to]; c !== -1; c = prev[c]) path.unshift(c);
+  return path;
+}
+export function stepDays(state, a, pid) { return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1)); }
+export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid) => s + stepDays(state, a, pid), 0); }
+
+export function battleAt(state, pid) { return state.battles.find(b => b.prov === pid) || null; }
+export function inBattle(state, a) { return state.battles.some(b => b.prov === a.prov && (b.armies || []).includes(a.id)); }
+
+// ------------------------------------------------------------------ mustering
+export function availableDead(state, civ) {
+  return settledProvinces(state, civ).filter(p => p.occupier == null).reduce((s, p) => s + (p.pop.undead || 0), 0);
+}
+export function canField(state, civ) {
+  return {
+    dead: has(civ, 'reanimation') && permits(civ),
+    guns: has(civ, 'manufactories') && settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory')),
+  };
+}
+export function gunCost(n) { return { equipment: WAR.gunCost.equipment * n, iron: WAR.gunCost.iron * n }; }
+
+export function whyNotMuster(state, civ, o) {
+  const men = o.men | 0, dead = o.dead | 0, guns = o.guns | 0;
+  if (men < 0 || dead < 0 || guns < 0) return 'Invalid numbers';
+  const cap = state.provinces[civ.capital];
+  if (cap.occupier != null) return 'Your capital is occupied';
+  const army = o.army != null ? state.armies.find(a => a.id === o.army && a.civ === civ.id) : null;
+  if (o.army != null) {
+    if (!army) return 'No such army';
+    if (army.prov !== civ.capital) return 'The army must be at the capital to take on more';
+    if (inBattle(state, army)) return 'Engaged in battle';
+  } else {
+    if (armiesOf(state, civ.id).length >= WAR.maxArmies) return `At most ${WAR.maxArmies} armies`;
+    if (men + dead < WAR.minArmy) return `An army needs at least ${WAR.minArmy} soldiers`;
+  }
+  if (men + dead + guns === 0) return 'Nothing to muster';
+  if (men > civ.troops) return `Only ${civ.troops.toLocaleString('en')} soldiers at home`;
+  const f = canField(state, civ);
+  if (dead > 0 && !f.dead) return 'Raising the dead for war needs Reanimation and a law that permits it';
+  if (dead > availableDead(state, civ)) return `Only ${availableDead(state, civ).toLocaleString('en')} reanimated labourers to call up`;
+  if (guns > 0 && !f.guns) return 'Artillery needs Manufactories and a working Manufactory';
+  if (guns > 0) return missingText(civ, gunCost(guns));
+  return null;
+}
+
+const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
+export function muster(state, civ, o) {
+  const men = o.men | 0, guns = o.guns | 0;
+  let dead = o.dead | 0;
+  let army = o.army != null ? state.armies.find(a => a.id === o.army) : null;
+  if (!army) {
+    civ.armyCount = (civ.armyCount || 0) + 1;
+    army = {
+      id: state.nextId++, civ: civ.id, name: `${ORD[(civ.armyCount - 1) % ORD.length]} Army`,
+      prov: civ.capital, path: [], daysLeft: 0, men: 0, dead: 0, guns: 0, morale: 100, exp: baseExp(civ),
+      plan: 'hold', target: 0, rest: 0, arrived: state.day, silent: false, mfrac: 0, dfrac: 0,
+    };
+    state.armies.push(army);
+  }
+  // Weighted experience replacement (ch. 19): retained × previous + new × baseline.
+  if (men > 0) army.exp = r1(clamp((army.men * army.exp + men * baseExp(civ)) / (army.men + men), 0, 100));
+  army.men += men; army.target += men;
+  civ.troops -= men; civ.troopsAway += men;
+  // The raised are called up from their workplaces, largest hosts first.
+  const hosts = settledProvinces(state, civ).filter(p => p.occupier == null && p.pop.undead > 0).sort((a, b) => b.pop.undead - a.pop.undead || a.id - b.id);
+  for (const p of hosts) {
+    if (dead <= 0) break;
+    const n = Math.min(dead, p.pop.undead);
+    p.pop.undead -= n; army.dead += n; dead -= n;
+  }
+  if (guns > 0) { for (const [k, v] of Object.entries(gunCost(guns))) post(civ, k, -v, 'artillery'); army.guns += guns; }
+  return army;
+}
+
+export function whyNotMove(state, civ, a, to) {
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  if (inBattle(state, a)) return 'Engaged in battle';
+  if (a.rest > 0) return `Regrouping after a retreat (${a.rest} days)`;
+  if (a.prov === to) return 'Already there';
+  const p = state.provinces[to];
+  if (!p) return 'Unknown province';
+  if (civ.knowledge[to] < 1) return 'Unknown land';
+  if (!canEnter(state, civ, p)) return `${state.civs[p.owner].short} grants you no access`;
+  if (!armyPath(state, civ, a.prov, to)) return 'No route your army may take';
+  return null;
+}
+export function moveArmy(state, a, to) {
+  const civ = state.civs[a.civ];
+  const path = armyPath(state, civ, a.prov, to);
+  a.path = path.slice(1);
+  a.daysLeft = stepDays(state, a, a.path[0]);
+}
+
+export function whyNotDisband(state, civ, a) {
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  if (inBattle(state, a)) return 'Engaged in battle';
+  const p = state.provinces[a.prov];
+  if (p.owner !== civ.id || p.occupier != null) return 'Armies disband only in your own unoccupied land';
+  return null;
+}
+export function disband(state, a) {
+  const civ = state.civs[a.civ];
+  civ.troops += a.men; civ.troopsAway -= a.men;
+  if (a.dead) {
+    const p = state.provinces[a.prov];
+    const host = p.pop && p.owner === civ.id ? p : state.provinces[civ.capital];
+    host.pop.undead = (host.pop.undead || 0) + a.dead;
+  }
+  if (a.guns) for (const [k, v] of Object.entries(gunCost(a.guns))) post(civ, k, Math.floor(v / 2), 'artillery');
+  state.armies.splice(state.armies.indexOf(a), 1);
+}
+
+export function whyNotPlan(state, civ, a, plan) {
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  const P = WAR.plans[plan];
+  if (!P) return 'Unknown plan';
+  if (P.needs === 'temple' && !settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'temple')))
+    return 'Consecration needs priests: build a temple';
+  return null;
+}
+
+// ------------------------------------------------------------------ declaring war
+export function warObjectives(state, civ, target) {
+  return state.provinces.filter(p => p.owner === target && p.neighbors.some(n => state.provinces[n].owner === civ.id) && civ.knowledge[p.id] >= 1);
+}
+export function whyNotDeclare(state, civ, targetId, objective) {
+  const t = state.civs[targetId];
+  if (!t || t === civ) return 'No such realm';
+  if (atWar(state, civ.id, targetId)) return 'Already at war';
+  const tr = truceUntil(state, civ.id, targetId);
+  if (tr) return `Truce until ${formatDate(tr)}`;
+  if (hasTreaty(state, 'alliance', civ.id, targetId)) return 'You are allies: end the alliance first';
+  if (civ.authority < WAR.declareAuthority) return `Needs ${WAR.declareAuthority} Authority`;
+  const p = state.provinces[objective];
+  if (!p || p.owner !== targetId) return 'The objective must be their province';
+  if (!p.neighbors.some(n => state.provinces[n].owner === civ.id)) return 'The objective must border your land';
+  return null;
+}
+// Breaking a pact is observable by every court (reputation, ch. 13).
+function breach(state, civ, what) {
+  for (const o of state.civs) if (o !== civ) { o.trust ||= {}; o.trust[civ.id] = clamp((o.trust[civ.id] || 0) + WAR.breachTrust, -100, 100); }
+  civ.legitimacy = Math.max(0, civ.legitimacy + WAR.breachLegitimacy);
+  civ.breaches = (civ.breaches || 0) + 1;
+  log(state, civ.id, `${civ.short} broke ${what}. Every court takes note (trust ${WAR.breachTrust}, legitimacy ${WAR.breachLegitimacy}).`, true);
+}
+export function declareWar(state, civ, targetId, objective) {
+  const target = state.civs[targetId];
+  post(civ, 'authority', -WAR.declareAuthority, 'war');
+  if (hasTreaty(state, 'nap', civ.id, targetId)) breach(state, civ, `its non-aggression pact with ${target.short}`);
+  const war = {
+    id: state.nextId++, att: [civ.id], def: [targetId], goal: { prov: objective }, start: state.day,
+    objDays: 0, losses: { att: 0, def: 0 }, base: 0, battles: [], ended: null, result: null,
+  };
+  // Defensive allies are bound to answer; one allied to both sides stays out.
+  for (const t of state.treaties.filter(t => t.kind === 'alliance' && (t.a === targetId || t.b === targetId))) {
+    const ally = t.a === targetId ? t.b : t.a;
+    if (ally === civ.id || war.def.includes(ally)) continue;
+    if (hasTreaty(state, 'alliance', ally, civ.id)) { log(state, ally, `${state.civs[ally].short} is allied to both sides and stays out of the war.`, true); continue; }
+    war.def.push(ally);
+    log(state, ally, `${state.civs[ally].short} honours its alliance and joins ${target.short} against ${civ.short}.`, true);
+  }
+  // War ends every agreement between the sides (trade is embargoed).
+  state.treaties = state.treaties.filter(t => !((war.att.includes(t.a) && war.def.includes(t.b)) || (war.att.includes(t.b) && war.def.includes(t.a))));
+  const sideSoldiers = (side) => war[side].reduce((s, id) => s + soldiersOf(state, state.civs[id]), 0);
+  war.base = Math.max(500, Math.round(0.5 * Math.min(sideSoldiers('att'), sideSoldiers('def'))));
+  state.wars.push(war);
+  log(state, civ.id, `${civ.short} declares war on ${target.short}, claiming ${state.provinces[objective].name}.`, true);
+  return war;
+}
+
+// ------------------------------------------------------------------ daily
+export function tickArmies(state) {
+  for (const a of state.armies) {
+    if (a.rest > 0) a.rest--;
+    if (!a.path.length || inBattle(state, a)) continue;
+    if (--a.daysLeft > 0) continue;
+    arrive(state, a, a.path.shift());
+  }
+  // battles: continue running ones, start new ones where enemies meet
+  for (const b of [...state.battles]) fightDay(state, b);
+  const seen = new Set();
+  for (const a of state.armies) {
+    if (seen.has(a.prov) || battleAt(state, a.prov)) continue;
+    seen.add(a.prov);
+    const here = armiesIn(state, a.prov);
+    let pair = null;
+    for (const x of here) for (const y of here) if (!pair && atWar(state, x.civ, y.civ)) pair = [x, y];
+    if (pair) startBattle(state, a.prov, pair);
+  }
+  sieges(state);
+}
+
+function arrive(state, a, pid) {
+  const civ = state.civs[a.civ];
+  a.prov = pid; a.arrived = state.day;
+  civ.knowledge[pid] = Math.max(civ.knowledge[pid], 1);
+  for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
+  const p = state.provinces[pid];
+  const hostileArmy = armiesIn(state, pid).some(x => atWar(state, x.civ, a.civ));
+  // Zone of control: a hostile settlement stops the march until it is taken.
+  const hostileHold = p.settlement && controller(p) !== null && atWar(state, controller(p), a.civ);
+  if (hostileArmy || hostileHold) a.path = [];
+  if (a.path.length) {
+    if (!canEnter(state, civ, state.provinces[a.path[0]]) && !a.homeward) a.path = [];
+    else a.daysLeft = stepDays(state, a, a.path[0]);
+  } else a.homeward = false;
+}
+
+// ------------------------------------------------------------------ battles
+function sideArmies(state, b, side) {
+  const war = state.wars.find(w => w.id === b.war);
+  return armiesIn(state, b.prov).filter(a => war[side].includes(a.civ));
+}
+function sideStats(state, armies) {
+  const s = { men: 0, dead: 0, guns: 0, gunsSilent: 0, q: 0, plan: 'hold', civs: [] };
+  let big = null;
+  for (const a of armies) {
+    const civ = state.civs[a.civ];
+    s.men += a.men; s.dead += a.dead;
+    if (gunsWork(a)) s.guns += a.guns; else s.gunsSilent += a.guns;
+    s.q += a.men * menQuality(civ, a.exp);
+    if (!s.civs.includes(a.civ)) s.civs.push(a.civ);
+    if (!big || a.men + a.dead > big.men + big.dead) big = a;
+  }
+  s.q = s.men ? s.q / s.men : 0;
+  if (big) s.plan = big.plan;
+  return s;
+}
+
+function startBattle(state, pid, [x, y]) {
+  const war = warBetween(state, x.civ, y.civ);
+  const mover = x.arrived >= y.arrived ? sideOf(war, x.civ) : sideOf(war, y.civ);
+  const b = {
+    id: state.nextId++, prov: pid, war: war.id, mover, day: 0, idle: 0, armies: [],
+    start: {}, lost: { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } }, raised: { att: 0, def: 0 },
+    morale: {}, frac: { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 }, raise: { att: 0, def: 0 } }, notes: [],
+  };
+  for (const side of ['att', 'def']) {
+    const arm = sideArmies(state, b, side);
+    const s = sideStats(state, arm);
+    b.start[side] = { men: s.men, dead: s.dead, guns: s.guns + s.gunsSilent, civs: s.civs };
+    b.morale[side] = s.men ? r1(arm.reduce((t, a) => t + a.morale * a.men, 0) / s.men) : 100;
+    for (const a of arm) { a.path = []; b.armies.push(a.id); }
+  }
+  state.battles.push(b);
+  const p = state.provinces[pid];
+  for (const id of [...war.att, ...war.def]) log(state, id, `Battle at ${p.name}: ${b.start.att.civs.map(c => state.civs[c].short).join(', ')} against ${b.start.def.civs.map(c => state.civs[c].short).join(', ')}.`);
+}
+
+const note = (b, t) => { if (!b.notes.includes(t)) b.notes.push(t); };
+
+export function fightDay(state, b) {
+  const war = state.wars.find(w => w.id === b.war);
+  const p = state.provinces[b.prov];
+  const arm = { att: sideArmies(state, b, 'att'), def: sideArmies(state, b, 'def') };
+  if (war.ended || !arm.att.length || !arm.def.length) return endBattle(state, b, war, arm.att.length ? 'def' : arm.def.length ? 'att' : null, 'the enemy left the field');
+  for (const s of ['att', 'def']) for (const a of arm[s]) if (!b.armies.includes(a.id)) { b.armies.push(a.id); a.path = []; note(b, `${a.name} of ${state.civs[a.civ].short} joined the battle.`); }
+  const S = { att: sideStats(state, arm.att), def: sideStats(state, arm.def) };
+  const F = WAR.frontage[p.terrain];
+  const power = (s) => s.men * s.q + s.dead * WAR.deadRate / WAR.rate + s.guns * WAR.gunWeight;
+  const dmg = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } }; // damage RECEIVED by side
+  const holder = other(b.mover);
+  for (const X of ['att', 'def']) {
+    const Y = other(X), sx = S[X], sy = S[Y];
+    const P = WAR.plans[sx.plan];
+    const total = sx.men + sx.dead;
+    let atk = 0;
+    if (total > 0) {
+      const engaged = Math.min(total, F);
+      if (total > F) note(b, `${p.name}'s ${TERRAIN[p.terrain].label.toLowerCase()} limited the front to ${F.toLocaleString('en')}: reserves waited their turn.`);
+      const mShare = sx.men / total;
+      atk = engaged * (mShare * WAR.rate * sx.q + (1 - mShare) * WAR.deadRate);
+      let mod = X === holder && sx.plan === 'hold' ? P.held : P.att;
+      if (X === holder) {
+        mod *= WAR.defTerrain[p.terrain];
+        if (WAR.defTerrain[p.terrain] > 1) note(b, `The defenders held the ${TERRAIN[p.terrain].label.toLowerCase()} (+${Math.round((WAR.defTerrain[p.terrain] - 1) * 100)}%).`);
+        const ctl = controller(p);
+        if (p.settlement && ctl !== null && war[X].includes(ctl)) mod *= WAR.settlementDefence;
+        // The land fights for a grove realm: Verdant 40+ land, its own, with Grove rites.
+        if (envOf(p, 'verdant') >= WAR.verdantLand && war[X].includes(p.owner) && has(state.civs[p.owner], 'grove_rites')) {
+          if (sy.guns > 0) note(b, `${state.civs[p.owner].short}'s living woods would have fought too, but cannon fire set them burning.`);
+          else { mod *= WAR.verdantDefence; note(b, `The living woods fought for ${state.civs[p.owner].short} (+25%).`); }
+        }
+      }
+      atk *= mod;
+    }
+    let guns = 0;
+    if (sx.guns > 0) {
+      guns = sx.guns * WAR.gunDamage * WAR.gunTerrain[p.terrain] * (sy.plan === 'assault' && b.day > 0 ? 0.7 : 1);
+      if (WAR.gunTerrain[p.terrain] < 1) note(b, `${TERRAIN[p.terrain].label} hampered the batteries (×${WAR.gunTerrain[p.terrain]}).`);
+      if (sy.plan === 'assault' && b.day > 0) note(b, 'The assault closed on the guns, spoiling their fire.');
+    }
+    if (sx.gunsSilent > 0) note(b, `${sx.gunsSilent} batter${sx.gunsSilent > 1 ? 'ies' : 'y'} stood silent: no coal for the guns.`);
+    const rnd = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
+    let D = (atk + guns) * rnd * (WAR.plans[sy.plan].taken || 1);
+    const yTotal = sy.men + sy.dead;
+    if (yTotal <= 0) continue;
+    const ys = sy.men / yTotal;
+    let toMen = D * ys, toDead = D * (1 - ys);
+    if (P.vsDead && sy.dead > 0) { toDead *= P.vsDead; toMen *= P.vsMen; note(b, `Consecration: priests burned the fallen and hunted the binders (+${Math.round((P.vsDead - 1) * 100)}% against the raised).`); }
+    dmg[Y].men += toMen; dmg[Y].dead += toDead;
+  }
+  // commit simultaneously from the snapshot
+  const lost = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } };
+  for (const Y of ['att', 'def']) {
+    for (const k of ['men', 'dead']) {
+      const exact = dmg[Y][k] + b.frac[Y][k];
+      const n = Math.min(S[Y][k], Math.floor(exact));
+      b.frac[Y][k] = r2(exact - Math.floor(exact));
+      lost[Y][k] = n;
+      if (n > 0) applyLosses(state, arm[Y], k, n);
+      b.lost[Y][k] += n;
+    }
+  }
+  // recovery: a deathly host raises a share of the day's fallen, unless denied
+  for (const X of ['att', 'def']) {
+    const Y = other(X);
+    const binders = arm[X].filter(a => a.dead > 0 && permits(state.civs[a.civ]) && has(state.civs[a.civ], 'reanimation'));
+    if (!binders.length) continue;
+    const fallen = lost.att.men + lost.def.men;
+    if (!fallen) continue;
+    if (WAR.plans[S[Y].plan].deny) { note(b, 'Consecration denied the raising of the fallen.'); continue; }
+    const exact = fallen * WAR.reanimateShare + b.frac.raise[X];
+    const n = Math.floor(exact);
+    b.frac.raise[X] = r2(exact - n);
+    if (n > 0) {
+      const host = binders.sort((p, q) => q.dead - p.dead)[0];
+      host.dead += n; b.raised[X] += n;
+      const hc = state.civs[host.civ]; hc.stats.raised = (hc.stats.raised || 0) + n;
+      note(b, `${hc.short} raised the fallen to fight again.`);
+    }
+  }
+  // morale
+  for (const X of ['att', 'def']) {
+    const sx = S[X];
+    if (!sx.men) continue;
+    let d = WAR.moraleLoss * 100 * lost[X].men / Math.max(1, b.start[X].men) + WAR.moraleFatigue;
+    if (power(sx) < 0.5 * power(S[other(X)])) { d += WAR.outmatched; note(b, `${X === 'att' ? 'The attackers' : 'The defenders'} were badly outmatched.`); }
+    b.morale[X] = r1(Math.max(0, b.morale[X] - d));
+  }
+  const any = lost.att.men + lost.att.dead + lost.def.men + lost.def.dead;
+  b.idle = any ? 0 : b.idle + 1;
+  b.day++;
+  // resolution
+  const after = { att: sideStats(state, arm.att), def: sideStats(state, arm.def) };
+  const broken = (X) => {
+    const s = after[X];
+    if (s.men + s.dead <= 0) return true;
+    return s.men > 0 && b.morale[X] <= WAR.plans[s.plan].breakAt;
+  };
+  const ba = broken('att'), bd = broken('def');
+  if (ba && bd) return endBattle(state, b, war, null, 'both sides broke');
+  if (ba) return endBattle(state, b, war, 'def', after.att.men + after.att.dead ? 'the attackers\' morale broke' : 'the attackers were destroyed');
+  if (bd) return endBattle(state, b, war, 'att', after.def.men + after.def.dead ? 'the defenders\' morale broke' : 'the defenders were destroyed');
+  if (b.idle >= WAR.idleDaysToStalemate) return endBattle(state, b, war, null, 'neither side could harm the other', true);
+  if (b.day >= WAR.maxDays) return endBattle(state, b, war, null, `no decision after ${WAR.maxDays} days`, true);
+}
+
+function applyLosses(state, armies, kind, n) {
+  const total = armies.reduce((s, a) => s + a[kind], 0);
+  if (!total) return;
+  let left = n;
+  const shares = armies.map(a => { const x = Math.floor(n * a[kind] / total); return x; });
+  left -= shares.reduce((s, x) => s + x, 0);
+  for (let i = 0; left > 0 && i < armies.length * 2; i++) { const j = i % armies.length; if (armies[j][kind] - shares[j] > 0) { shares[j]++; left--; } }
+  armies.forEach((a, i) => killFrom(state, a, kind, shares[i]));
+}
+// Casualties leave the books exactly once: the living die, the raised are destroyed.
+export function killFrom(state, a, kind, n) {
+  n = Math.min(n, a[kind]);
+  if (n <= 0) return 0;
+  const civ = state.civs[a.civ];
+  a[kind] -= n;
+  if (kind === 'men') { civ.troopsAway -= n; civ.stats.deaths += n; civ.monthLosses = (civ.monthLosses || 0) + n; }
+  else civ.stats.slain = (civ.stats.slain || 0) + n;
+  return n;
+}
+
+function endBattle(state, b, war, winner, why, stalemate = false) {
+  state.battles.splice(state.battles.indexOf(b), 1);
+  const p = state.provinces[b.prov];
+  const arm = { att: sideArmies(state, b, 'att'), def: sideArmies(state, b, 'def') };
+  // pursuit of a broken side that did not choose to withdraw
+  if (winner && !war.ended) {
+    const L = other(winner);
+    const s = sideStats(state, arm[L]);
+    if (!WAR.plans[s.plan].noPursuit) {
+      const n = Math.floor(s.men * WAR.pursuit);
+      if (n > 0) { applyLosses(state, arm[L], 'men', n); b.lost[L].men += n; note(b, `Pursuit cost the beaten side ${n.toLocaleString('en')} more.`); }
+    } else note(b, 'A planned withdrawal: no pursuit.');
+  }
+  for (const s of ['att', 'def']) {
+    war.losses[s] += b.lost[s].men + Math.round(b.lost[s].dead * 0.5);
+    for (const a of arm[s]) {
+      a.morale = b.morale[s];
+      a.exp = r1(clamp(a.exp + (winner === s ? 8 : 4), 0, 100));
+    }
+  }
+  const result = stalemate ? 'stalemate' : winner ? `${winner === 'att' ? war.att : war.def}` : 'mutual';
+  const rec = {
+    day: state.day, prov: b.prov, days: b.day, mover: b.mover, winner, stalemate, why,
+    start: b.start, lost: b.lost, raised: b.raised, notes: b.notes.slice(0, 8),
+  };
+  war.battles.push(rec);
+  if (war.battles.length > 40) war.battles.shift();
+  // retreats
+  const losers = stalemate ? [b.mover] : winner ? [other(winner)] : ['att', 'def'];
+  for (const L of losers) for (const a of arm[L]) if (state.armies.includes(a)) retreat(state, a);
+  dropEmpty(state);
+  const name = (side) => b.start[side].civs.map(c => state.civs[c].short).join(', ');
+  const text = winner
+    ? `Battle of ${p.name}: ${name(winner)} won after ${b.day} day${b.day === 1 ? '' : 's'} (${why}). Losses ${b.lost.att.men + b.lost.att.dead} attackers, ${b.lost.def.men + b.lost.def.dead} defenders.`
+    : `Battle of ${p.name} ended without a victor: ${why}. Losses ${b.lost.att.men + b.lost.att.dead} and ${b.lost.def.men + b.lost.def.dead}.`;
+  for (const id of [...war.att, ...war.def]) log(state, id, text, id === war.att[0]);
+  void result;
+}
+
+export function dropEmpty(state) {
+  for (let i = state.armies.length - 1; i >= 0; i--) {
+    const a = state.armies[i];
+    if (a.men + a.dead > 0) continue;
+    if (a.guns) log(state, a.civ, `The guns of the ${a.name} were lost with it.`);
+    state.armies.splice(i, 1);
+  }
+}
+
+function hostileHere(state, civId, pid) { return armiesIn(state, pid).some(x => atWar(state, x.civ, civId)); }
+export function retreat(state, a) {
+  const civ = state.civs[a.civ];
+  const home = state.provinces[civ.capital];
+  const opts = state.provinces[a.prov].neighbors.map(n => state.provinces[n])
+    .filter(q => canEnter(state, civ, q) && !hostileHere(state, a.civ, q.id))
+    .map(q => {
+      const ctl = controller(q);
+      const friendly = ctl === civ.id || (ctl !== null && !atWar(state, ctl, civ.id) && (hasTreaty(state, 'alliance', ctl, civ.id) || hasTreaty(state, 'access', ctl, civ.id)));
+      const d = armyPath(state, civ, q.id, home.id, true);
+      return { q, friendly, d: d ? d.length : 99 };
+    })
+    .sort((x, y) => (y.friendly - x.friendly) || (x.d - y.d) || (x.q.id - y.q.id));
+  if (opts.length) {
+    a.prov = opts[0].q.id; a.path = []; a.rest = 10; a.arrived = state.day;
+    return true;
+  }
+  // Trapped: the living surrender (half are lost, half find their way home); the raised are destroyed.
+  const lostMen = Math.ceil(a.men / 2);
+  killFrom(state, a, 'men', lostMen);
+  civ.troops += a.men; civ.troopsAway -= a.men; a.men = 0;
+  killFrom(state, a, 'dead', a.dead);
+  log(state, civ.id, `The ${a.name} was trapped at ${state.provinces[a.prov].name} and surrendered.`, true);
+  state.armies.splice(state.armies.indexOf(a), 1);
+  return false;
+}
+
+// ------------------------------------------------------------------ sieges and occupation
+export function garrison(state, p) {
+  const owner = state.civs[p.owner];
+  let g = WAR.garrisonPerTier * p.settlement.tier;
+  if (p.id === owner.capital && p.occupier == null) g += owner.troops * menQuality(owner, baseExp(owner));
+  return Math.round(g);
+}
+
+function sieges(state) {
+  const byProv = new Map();
+  for (const a of state.armies) {
+    if (a.rest > 0 || a.path.length || inBattle(state, a)) continue;
+    if (!byProv.has(a.prov)) byProv.set(a.prov, []);
+    byProv.get(a.prov).push(a);
+  }
+  for (const p of state.provinces) {
+    const here = byProv.get(p.id);
+    if (!here) { if (p.siege) p.siege = null; continue; }
+    if (battleAt(state, p.id) || p.owner === null) { p.siege = null; continue; }
+    const ctl = controller(p);
+    // Liberation: the owner's side returns to land an enemy occupies.
+    if (p.occupier != null) {
+      const w = warBetween(state, p.owner, p.occupier);
+      const libs = w ? here.filter(a => sideOf(w, a.civ) === sideOf(w, p.owner)) : here.filter(a => a.civ === p.owner);
+      const enemies = w ? here.some(a => sideOf(w, a.civ) === sideOf(w, p.occupier)) : false;
+      if (libs.length && !enemies) {
+        p.siege = p.siege && p.siege.civ === libs[0].civ ? p.siege : { civ: libs[0].civ, progress: 0, need: p.settlement ? WAR.liberateDays : WAR.frontierDays };
+        if (++p.siege.progress >= p.siege.need) {
+          const occ = state.civs[p.occupier];
+          p.occupier = null; p.siege = null;
+          log(state, p.owner, `${p.name} is free of ${occ.short}'s occupation.`, true);
+          if (libs[0].civ !== p.owner) log(state, libs[0].civ, `${state.civs[libs[0].civ].short} freed ${p.name} for ${state.civs[p.owner].short}.`);
+        }
+        continue;
+      }
+    }
+    const att = here.filter(a => atWar(state, a.civ, ctl) && a.plan !== 'withdraw');
+    const wc = att.length ? warBetween(state, att[0].civ, ctl) : null;
+    if (!att.length || here.some(a => a.civ === ctl || (wc && sideOf(wc, a.civ) === sideOf(wc, ctl)))) { p.siege = null; continue; }
+    const lead = att.slice().sort((x, y) => (y.men + y.dead) - (x.men + x.dead) || x.id - y.id)[0];
+    if (!p.siege || p.siege.civ !== lead.civ) p.siege = { civ: lead.civ, progress: 0, need: p.settlement ? WAR.siegeDays[p.settlement.tier] : WAR.frontierDays };
+    if (!p.settlement) p.siege.progress += 1;
+    else {
+      const pw = att.reduce((s, a) => s + armyPower(state, a), 0);
+      const ratio = pw / Math.max(1, garrison(state, p));
+      const guns = att.reduce((s, a) => s + (gunsWork(a) ? a.guns : 0), 0);
+      const plan = WAR.plans[lead.plan];
+      p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * plan.siege);
+      if (plan.siegeLoss) for (const a of att) {
+        a.sfrac = (a.sfrac || 0) + a.men * plan.siegeLoss;
+        const n = Math.floor(a.sfrac); a.sfrac = r2(a.sfrac - n);
+        if (n) { killFrom(state, a, 'men', n); const w = warBetween(state, a.civ, ctl); if (w) w.losses[sideOf(w, a.civ)] += n; }
+      }
+    }
+    if (p.siege.progress >= p.siege.need) {
+      const by = state.civs[lead.civ];
+      const w = warBetween(state, lead.civ, ctl);
+      // Taking back your own (or an ally's) land frees it; otherwise it is occupied.
+      const sameSide = w && sideOf(w, lead.civ) === sideOf(w, p.owner);
+      p.occupier = lead.civ === p.owner || sameSide ? null : lead.civ;
+      p.siege = null;
+      log(state, p.owner, p.occupier == null ? `${by.short} retook ${p.name}.` : `${p.name} fell to ${by.short} and is occupied.`, true);
+      if (p.owner !== by.id) log(state, by.id, `${p.name} is ours to hold — occupied, not owned, until a treaty says otherwise.`);
+    }
+  }
+  dropEmpty(state);
+}
+
+// ------------------------------------------------------------------ monthly
+function supplied(state, a) {
+  const p = state.provinces[a.prov];
+  const civ = state.civs[a.civ];
+  const own = (q) => (q.owner === civ.id && q.occupier == null) || q.occupier === civ.id ||
+    (q.owner !== null && q.owner !== civ.id && hasTreaty(state, 'alliance', q.owner, civ.id) && q.occupier == null);
+  if (own(p)) return true;
+  return p.neighbors.some(n => own(state.provinces[n]));
+}
+export function armySupply(state, a) { return supplied(state, a); }
+export function sustainedHere(state, a) {
+  const p = state.provinces[a.prov];
+  return stageOf(p, 'deathly') >= 1 || (p.owner === a.civ && !!p.settlement?.buildings.some(b => b.type === 'ossuary'));
+}
+
+export function monthlyWar(state) {
+  for (const a of [...state.armies]) {
+    const civ = state.civs[a.civ];
+    const p = state.provinces[a.prov];
+    const fighting = inBattle(state, a);
+    // artillery: coal and shot each month, or the guns fall silent
+    if (a.guns) {
+      const need = { coal: WAR.gunUpkeep.coal * a.guns, equipment: WAR.gunUpkeep.equipment * a.guns };
+      if (civ.stock.coal >= need.coal && civ.stock.equipment >= need.equipment) {
+        post(civ, 'coal', -need.coal, 'artillery'); post(civ, 'equipment', -need.equipment, 'artillery');
+        if (a.silent) log(state, civ.id, `The guns of the ${a.name} have coal again.`);
+        a.silent = false;
+      } else {
+        if (!a.silent) log(state, civ.id, `The guns of the ${a.name} fall silent: not enough coal and shot (${need.coal} coal, ${need.equipment} equipment a month).`);
+        a.silent = true;
+      }
+    }
+    const sup = supplied(state, a);
+    if (!sup && a.men) {
+      const n = Math.max(1, Math.floor(a.men * WAR.supplyAttrition));
+      killFrom(state, a, 'men', n);
+      a.morale = Math.max(0, a.morale - 10);
+    } else if (!fighting) a.morale = Math.min(100, a.morale + 15);
+    // the land itself turns on invaders of a grove realm
+    if (envOf(p, 'verdant') >= WAR.verdantLand && p.owner !== null && atWar(state, p.owner, a.civ) && has(state.civs[p.owner], 'grove_rites') && !has(civ, 'grove_rites')) {
+      const f = WAR.verdantAttrition * (gunsWork(a) ? 0.5 : 1);
+      killFrom(state, a, 'men', Math.floor(a.men * f));
+      killFrom(state, a, 'dead', Math.floor(a.dead * f));
+    }
+    // the raised crumble away from death-lore and deathly land
+    if (a.dead) {
+      const rate = sustainedHere(state, a) ? 0.005 : 0.05;
+      const exact = a.dead * rate + (a.dfrac || 0);
+      const n = Math.min(a.dead, Math.floor(exact));
+      a.dfrac = r2(exact - n);
+      if (n) { a.dead -= n; civ.stats.crumbled = (civ.stats.crumbled || 0) + n; }
+    }
+    // reinforcement from the reserve, in own land and in supply
+    if (sup && !fighting && p.owner === civ.id && p.occupier == null && a.men < a.target && civ.troops > 0) {
+      const add = Math.min(civ.troops, Math.ceil(a.target * WAR.reinforceShare), a.target - a.men);
+      a.exp = r1(clamp((a.men * a.exp + add * baseExp(civ)) / (a.men + add), 0, 100));
+      a.men += add; civ.troops -= add; civ.troopsAway += add;
+    }
+  }
+  dropEmpty(state);
+  // objectives over elapsed time; exhaustion
+  for (const w of activeWars(state)) {
+    const obj = state.provinces[w.goal.prov];
+    const held = obj.owner !== null && w.att.includes(controller(obj));
+    if (held) w.objDays = Math.min(365, w.objDays + 30);
+    else if (w.objDays > 0) w.objDays = Math.max(0, w.objDays - 30);
+    else if (state.day - w.start > 365) w.objDays = Math.max(-365, w.objDays - 15);
+  }
+  for (const civ of state.civs) {
+    const wars = warsOf(state, civ.id);
+    const pop = settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
+    if (wars.length) {
+      const occupied = settledProvinces(state, civ).filter(p => p.occupier != null).length;
+      civ.exhaustion = r1(clamp((civ.exhaustion || 0) + WAR.exhaustionWar + (civ.monthLosses || 0) / Math.max(1, pop / 1000) * 0.3 + occupied, 0, 100));
+    } else civ.exhaustion = r1(Math.max(0, (civ.exhaustion || 0) + WAR.exhaustionPeace));
+    civ.monthLosses = 0;
+  }
+  state.truces = state.truces.filter(t => t.until > state.day);
+}
+
+// ------------------------------------------------------------------ war score
+function weight(state, p) {
+  if (!p.settlement) return 0.25;
+  return p.settlement.tier + (state.civs[p.owner].capital === p.id ? 2 : 0);
+}
+function occShare(state, war, side) {
+  const victims = war[other(side)];
+  let tot = 0, occ = 0;
+  for (const p of state.provinces) {
+    if (!victims.includes(p.owner) || p.id === war.goal.prov) continue;
+    const w = weight(state, p);
+    tot += w;
+    if (p.occupier != null && war[side].includes(p.occupier)) occ += w;
+  }
+  return tot ? occ / tot : 0;
+}
+// Signed, attacker's perspective, capped ±100.
+export function warScore(state, war) {
+  const C = WAR.score;
+  const objective = Math.round(C.objective * clamp(war.objDays / 365, -1, 1));
+  const occupation = Math.round(C.occupation * (occShare(state, war, 'att') - occShare(state, war, 'def')));
+  const battles = Math.round(C.battles * clamp((war.losses.def - war.losses.att) / Math.max(1, war.base), -1, 1));
+  const blockade = 0; // no fleets yet
+  return { total: clamp(objective + occupation + battles + blockade, -100, 100), objective, occupation, battles, blockade };
+}
+export function scoreFor(state, war, civId) {
+  const s = warScore(state, war).total;
+  return sideOf(war, civId) === 'att' ? s : -s;
+}
+
+// ------------------------------------------------------------------ peace
+export function provinceCost(state, p) {
+  if (!p.settlement) return WAR.cost.frontier;
+  return WAR.cost.base + WAR.cost.perTier * p.settlement.tier;
+}
+export function demandCost(state, terms) {
+  let c = 0;
+  for (const pid of terms.cede || []) c += provinceCost(state, state.provinces[pid]);
+  if (terms.gold) c += Math.min(WAR.cost.goldCap, Math.ceil(terms.gold / WAR.cost.goldPer));
+  return c;
+}
+export const leaders = (war) => [war.att[0], war.def[0]];
+export function opponentLeader(war, civId) { return sideOf(war, civId) === 'att' ? war.def[0] : war.att[0]; }
+
+// What the receiving side may legally take: land it holds, or the objective when the score allows.
+export function cedable(state, war, giver) {
+  const taker = other(sideOf(war, giver));
+  const givers = state.civs[giver];
+  const allowance = Math.max(0, scoreFor(state, war, war[taker][0]));
+  return state.provinces.filter(p => p.owner === giver && p.id !== givers.capital &&
+    ((p.occupier != null && war[taker].includes(p.occupier)) || (p.id === war.goal.prov && taker === 'att' && allowance >= provinceCost(state, p))));
+}
+
+export function whyNotPeace(state, civ, war, terms) {
+  if (!war || war.ended) return 'No such war';
+  if (!leaders(war).includes(civ.id)) return 'Only the leaders of each side negotiate';
+  const rec = opponentLeader(war, civ.id);
+  const from = terms.from ?? null;
+  const cede = terms.cede || [], gold = terms.gold | 0;
+  if (from === null) { if (cede.length || gold) return 'White peace has no terms'; return null; }
+  if (from !== civ.id && from !== rec) return 'Terms must come from one of the two leaders';
+  if (!cede.length && !gold) return 'Name a province or reparations, or propose white peace';
+  const giver = state.civs[from];
+  if (gold < 0 || gold > giver.stock.gold) return `${giver.short} cannot pay ${gold} gold`;
+  const ok = cedable(state, war, from).map(p => p.id);
+  for (const pid of cede) {
+    const p = state.provinces[pid];
+    if (!p || p.owner !== from) return 'Only the giver\'s own provinces can be ceded';
+    if (p.id === giver.capital) return 'A capital cannot be ceded';
+    if (!ok.includes(pid) && from !== civ.id) return `${p.name} is not held by your side`;
+  }
+  if (new Set(cede).size !== cede.length) return 'A province is listed twice';
+  if (settledProvinces(state, giver).filter(p => !cede.includes(p.id)).length < 1) return `${giver.short} must keep a settlement`;
+  if (from === rec) {
+    const allowance = Math.max(0, scoreFor(state, war, civ.id));
+    const cost = demandCost(state, terms);
+    if (cost > allowance) return `War score ${allowance} allows demands worth ${allowance}; these cost ${cost}`;
+  }
+  return null;
+}
+
+// Acceptance utility for the recipient (ch. 19 prototype formula). Factors are shown.
+export function peaceUtility(state, war, proposer, recipient, terms) {
+  const R = state.civs[recipient];
+  const factors = [];
+  let u = 0;
+  const add = (label, v) => { v = Math.round(v); if (v) { factors.push([label, v]); u += v; } };
+  const sR = scoreFor(state, war, recipient);
+  add('War score (from their side, reversed)', -sR);
+  add('War exhaustion', clamp((R.exhaustion || 0) / 4, 0, 20));
+  const mySide = sideOf(war, recipient), theirSide = other(mySide);
+  const pR = sidePower(state, war, mySide), pP = sidePower(state, war, theirSide);
+  if (pR < pP) add('Weaker in the field', 20 * (1 - pR / Math.max(1, pP)));
+  const obj = state.provinces[war.goal.prov];
+  if (mySide === 'def' && obj.occupier != null && war.att.includes(obj.occupier)) add('The objective is lost', 10);
+  if (mySide === 'att' && state.day - war.start > 365 && !war.att.includes(controller(obj))) add('The objective is out of reach', 5);
+  const cost = demandCost(state, terms);
+  if (terms.from === recipient) add('Cost of the demands', -cost);
+  else if (terms.from === proposer && cost) add('Concessions offered', cost);
+  else if (terms.from == null) add('Cost of continuing the war', Math.min(15, (state.day - war.start) / 60));
+  let relief = 0;
+  if (state.provinces.some(p => p.siege && war[mySide].includes(p.siege.civ) && war[theirSide].includes(p.owner))) relief += 10;
+  if (pR > pP) relief += 10 * Math.min(1, pR / Math.max(1, pP) - 1);
+  if (relief) add('Expects better (own sieges, stronger armies)', -Math.min(20, relief));
+  if (terms.from === recipient) {
+    let loss = 0;
+    for (const pid of terms.cede || []) {
+      const p = state.provinces[pid];
+      if (p.envActor || p.deposits.coal || p.settlement?.buildings.some(b => b.type === 'ossuary' || b.type === 'grove' || b.type === 'factory')) loss += 10;
+    }
+    if (settledProvinces(state, R).length - (terms.cede || []).filter(pid => state.provinces[pid].settlement).length < 3) loss += 20;
+    if (loss) add('Strategic loss (survival interest)', -Math.min(20, loss));
+  }
+  return { u, accept: u >= 0, factors };
+}
+
+export function transferProvince(state, p, toId) {
+  const from = state.civs[p.owner], to = state.civs[toId];
+  if (p.pop) {
+    from.stats.popOut = (from.stats.popOut || 0) + p.pop.civilians;
+    to.stats.popIn = (to.stats.popIn || 0) + p.pop.civilians;
+    from.stats.undeadOut = (from.stats.undeadOut || 0) + (p.pop.undead || 0);
+    to.stats.undeadIn = (to.stats.undeadIn || 0) + (p.pop.undead || 0);
+  }
+  if (!(from.lost ||= []).includes(p.id)) from.lost.push(p.id);
+  if (to.lost) to.lost = to.lost.filter(x => x !== p.id);
+  p.owner = toId; p.occupier = null; p.siege = null;
+  delete p.restore;
+  to.knowledge[p.id] = 2;
+  for (const n of p.neighbors) to.knowledge[n] = Math.max(to.knowledge[n], 1);
+}
+
+export function makePeace(state, war, terms, how) {
+  const giver = terms.from != null ? state.civs[terms.from] : null;
+  const taker = giver ? state.civs[opponentLeader(war, giver.id)] : null;
+  const names = [];
+  for (const pid of terms.cede || []) { transferProvince(state, state.provinces[pid], taker.id); names.push(state.provinces[pid].name); }
+  if (giver && terms.gold) { post(giver, 'gold', -terms.gold, 'reparations'); post(taker, 'gold', terms.gold, 'reparations'); }
+  war.ended = state.day;
+  war.result = giver ? `${giver.short} ${names.length ? `ceded ${names.join(', ')}` : ''}${names.length && terms.gold ? ' and ' : ''}${terms.gold ? `paid ${terms.gold} gold` : ''} to ${taker.short}` : 'White peace';
+  war.final = warScore(state, war);
+  for (const a of war.att) for (const d of war.def) state.truces.push({ a, b: d, until: state.day + WAR.truceDays });
+  // occupation is released; sieges and battles between the sides end
+  for (const p of state.provinces) {
+    if (p.occupier != null && ((war.att.includes(p.occupier) && war.def.includes(p.owner)) || (war.def.includes(p.occupier) && war.att.includes(p.owner)))) p.occupier = null;
+    if (p.siege && !atWar(state, p.siege.civ, controller(p) ?? -1)) p.siege = null;
+  }
+  state.battles = state.battles.filter(b => b.war !== war.id);
+  // armies standing where they may no longer be march home
+  for (const a of state.armies) {
+    const civ = state.civs[a.civ];
+    if (canEnter(state, civ, state.provinces[a.prov]) && state.provinces[a.prov].owner !== null && !atWar(state, a.civ, state.provinces[a.prov].owner)) {
+      if (state.provinces[a.prov].owner === a.civ || hasTreaty(state, 'access', a.civ, state.provinces[a.prov].owner) || hasTreaty(state, 'alliance', a.civ, state.provinces[a.prov].owner)) continue;
+    } else if (state.provinces[a.prov].owner === null) continue;
+    const path = armyPath(state, civ, a.prov, civ.capital, true);
+    if (path && path.length > 1) { a.path = path.slice(1); a.daysLeft = stepDays(state, a, a.path[0]); a.homeward = true; }
+  }
+  const text = `Peace ${how}: ${war.result}. A truce holds for ${Math.round(WAR.truceDays / 365)} years.`;
+  for (const id of [...war.att, ...war.def]) log(state, id, text, id === war.att[0]);
+  void DIPLO; void TIERS;
+}

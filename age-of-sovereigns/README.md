@@ -1,13 +1,15 @@
-# Age of Sovereigns — Prototype C (Paths of development)
+# Age of Sovereigns — Prototype D (War, diplomacy and trade)
 
-A playable browser build of milestones **A · Foundation**, **B · First discovery** and **C · Paths
-of development** from the *Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives
+A playable browser build of milestones **A · Foundation**, **B · First discovery**, **C · Paths
+of development** and **D · War, diplomacy and trade** from the *Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives
 a seeded map, time with pause, a monthly ledger, ordinary surveys, frontier claims, settlement
 development and a basic AI. Prototype B adds a named adventuring party, persistent ancient sites,
 encounter checks with exact odds, character progression and a discovery that changes what your
 realm can build. Prototype C adds conventional, industrial and magical development paths with real
 costs, environmental influence (Verdant, Deathly, Industrial) with its own map mode, one population
-transformation (the Reanimated) and the 30-node starter talent set. It has no
+transformation (the Reanimated) and the 30-node starter talent set. Prototype D adds armies,
+automatic battles, sieges and occupation, war score and validated peace treaties, diplomacy with
+visible reasons, trade contracts that move real goods, and counterplay between the paths. It has no
 build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
@@ -75,10 +77,37 @@ goods and equipment for some happiness and farm output; necromancy enlarges the 
 a third at a heavy cost in happiness and food; nature communion grows more food per farm and gives
 up goods to sustain its groves. `node tests/sim.test.mjs` prints the current numbers.
 
+## Prototype D · War, diplomacy and trade
+
+| GDD scope (Prototype D)                  | Here                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Armies and movement (ch. 16, 19)         | Muster soldiers from the reserve (plus raised dead or artillery where the realm can field them); march along province adjacency; access only to your own, unclaimed, enemy or treaty-granted land; a hostile settlement stops the march (zone of control) |
+| Fast automated battles (WAR-01)          | `src/sim/war.js`: daily cycles of deployment (frontage by terrain), ranged (guns), melee, recovery (reanimation) and resolution (morale, destruction, stalemate after two idle cycles or 20 days); simultaneous resolution from a snapshot; ±10% bounded variation; fractional damage carried; battle reports list the decisive factors |
+| Battle plans                             | Hold and defend, aggressive assault, fighting withdrawal, and one counter-capability plan: Consecrate the fallen |
+| Logistics and experience                 | Supply from own or allied land (otherwise attrition), automatic reinforcement in home territory, weighted experience replacement, guns that need coal every month |
+| Sieges and occupation                    | Siege progress from strength against garrison (guns and assault speed it); occupation is separate from ownership and costs the owner taxes and production; liberation by the owner's side |
+| War score and peace (fixtures)           | Signed, capped ±100: objective held over time ±40, other occupation ±30, battles as relative losses ±20, blockade ±10 (no fleets yet). Exhaustion is separate. Demands priced 5–17 per province, 50 gold = 1, validated against the score and actual control; acceptance utility exactly as the GDD's prototype formula; white peace always proposable; capitals cannot be ceded; truce afterwards |
+| Diplomacy (ch. 13)                       | `src/sim/diplo.js`: opinion, trust and fear kept separately with listed reasons; non-aggression pacts, defensive alliances (bound to answer), military access, trade contracts; envoy capacity from towns; breaking a pact costs trust with every court |
+| Trade                                    | Contracts deliver a fixed monthly quantity at the reference price (better than merchants for both sides), overland through land not held by an enemy of either; war embargoes, a cut route or three short months end them |
+| Counterplay between paths                | Deathly: the raised feel no fear and a deathly host raises the fallen, but they crumble away from deathly land and Consecration denies them. Industrial: artillery dominates open ground and sieges, but needs coal monthly and is hampered in forest, marsh and mountains. Verdant: the living woods fight for a grove realm (+25%) and wear invaders down, unless cannon fire burns them. Conventional: cheap, scalable, gains experience, and drill improves recruits |
+| AI (ch. 28)                              | `src/sim/ai_war.js`: keeps a field army, declares war only with a clear edge and poor relations (personality changes the threshold, never eligibility), intercepts invaders it can beat and otherwise holds its capital, besieges the objective, sues for peace on the same utility the player sees, signs pacts and alliances against common threats, and trades surpluses for wants published on each court's market board |
+
+Every acceptance preview in the War and Diplomacy tabs uses the same function the AI uses to
+decide, so the numbers shown are the reasons. Wars are reported in the chronicle and pause the
+game when they reach you.
+
+Measured across the 100 seeded 50-year campaigns (all realms AI-run): 357 wars in 77 campaigns,
+713 battles, 323 wars ended in concessions and 28 in white peace, about 1.3 trade contracts
+running per campaign at the end. Every path declares wars and every path both wins and loses
+them. All invariants hold throughout: no negative stock, every ledger reconciles, people and the
+raised are conserved through battles, surrenders and cessions, and no province is occupied
+outside a war. Known gaps: no fleets (blockade always 0), defensive alliances only, no subjects
+or federations, no espionage, and the paths' military counters are first calibration values.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, ai, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, diplo, ai, ai_war, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -86,7 +115,7 @@ tests/     headless acceptance tests
 ## Tests
 
 ```
-node tests/sim.test.mjs           # 100 seeds × 50 years (≈70 s)
+node tests/sim.test.mjs           # 100 seeds × 50 years (≈90 s)
 node tests/sim.test.mjs --quick   # 10 seeds × 20 years
 ```
 
@@ -100,6 +129,12 @@ leaves your custody. Prototype C gates: the ENV-01 fixtures (decay rates, spillo
 non-propagating Industrial, sourced Deathly spread, the −6…+4 clamp, hysteresis, opposed pressure),
 magic dormant without evidence, the reanimation state machine stage by stage, conservation of the
 Reanimated (present = raised − crumbled − laid to rest), the 30-node talent graph and its gates, and
-paired equal-start campaigns showing each path's benefit and cost.
+paired equal-start campaigns showing each path's benefit and cost. Prototype D gates: battle length,
+hold/assault/withdraw behaviour, terrain and frontage, stalemate termination, casualty conservation,
+each path's counter (consecration against the raised, coal and terrain against guns, guns against
+living woods), weighted experience replacement, bounded war-score categories with no double counting,
+exhaustion that changes acceptance but never score, validated demands, actual transfer with people
+recorded on both books, truces, allies answering the call, breach penalties, conserved trade, a
+mid-war save that replays identically, and no occupation outside a war in any campaign.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.

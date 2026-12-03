@@ -1,4 +1,4 @@
-// Age of Sovereigns — simulation core (Prototypes A–C).
+// Age of Sovereigns — simulation core (Prototypes A–D).
 // No DOM here: the browser UI and the headless test harness both drive this module.
 //
 // Day order (ch. 28): validate queued commands → advance movement/arrivals →
@@ -23,7 +23,12 @@ import {
   evidenceFromSurvey, whyNotLaw, setLaw, whyNotLayToRest, layToRest, monthlyReanimation, reanimationHappiness,
 } from './paths.js';
 import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
-import { INFLUENCES, ENV } from './data.js';
+import { INFLUENCES, ENV, WAR, DIPLO } from './data.js';
+import {
+  tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotPlan,
+  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader,
+} from './war.js';
+import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -55,7 +60,9 @@ export function ageOf(day) {
 export function newGame(seed, opts = {}) {
   const world = generateWorld(seed);
   const state = {
-    version: 3, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    version: 4, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [],
+    rules: { noWar: !!opts.noWar },
     characters: [], expeditions: [], items: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
@@ -86,7 +93,8 @@ export function newGame(seed, opts = {}) {
       charters: [], offices: 1,
       marketUsed: {}, arrears: 0,
       ledger: null, lastLedger: null,
-      stats: { births: 0, deaths: 0, raised: 0, crumbled: 0, laid: 0 },
+      stats: { births: 0, deaths: 0, raised: 0, crumbled: 0, laid: 0, slain: 0, popIn: 0, popOut: 0, undeadIn: 0, undeadOut: 0 },
+      trust: {}, exhaustion: 0, monthLosses: 0, armyCount: 0, breaches: 0,
       laws: { reanimation: 'forbidden' }, magic: {}, path: def.path,
       aiLog: [], lastAiMonth: -1,
       evidence: {}, discoveries: [], hall: null,
@@ -167,6 +175,14 @@ export function migrate(state) {
     for (const c of state.characters) c.talents ||= [];
     for (const civ of state.civs) for (const c of civ.hall || []) c.talents ||= [];
     state.version = 3;
+  }
+  if (state.version === 3) {
+    Object.assign(state, { armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], rules: { noWar: false } });
+    for (const civ of state.civs) {
+      Object.assign(civ.stats, { slain: 0, popIn: 0, popOut: 0, undeadIn: 0, undeadOut: 0, ...civ.stats });
+      Object.assign(civ, { trust: {}, exhaustion: 0, monthLosses: 0, armyCount: 0, breaches: 0, ...civ });
+    }
+    state.version = 4;
   }
   return state;
 }
@@ -446,6 +462,7 @@ export function whyNotTrade(state, civ, good, qty) {
 }
 export function whyNotRecruit(state, civ) {
   const cap = state.provinces[civ.capital];
+  if (cap.occupier != null) return 'Your capital is occupied';
   if (!cap.pop || cap.pop.civilians < MILITARY.recruitBatch + 2000) return 'Capital cannot spare the recruits';
   if (state.operations.some(o => o.civ === civ.id && o.type === 'recruit')) return 'Already training recruits';
   return missingText(civ, MILITARY.recruitCost);
@@ -475,8 +492,93 @@ export function applyCommand(state, cmd) {
   const civ = state.civs[cmd.civ];
   if (!civ) return { ok: false, reason: 'No such realm' };
   const p = cmd.prov !== undefined ? state.provinces[cmd.prov] : null;
-  let why = null;
+  let why = null, detail = null;
+  const army = cmd.army != null ? state.armies.find(a => a.id === cmd.army) : null;
   switch (cmd.type) {
+    // ---- war (Prototype D)
+    case 'muster': {
+      why = whyNotMuster(state, civ, cmd); if (why) break;
+      detail = { army: muster(state, civ, cmd).id };
+      break;
+    }
+    case 'march': {
+      why = whyNotMove(state, civ, army, cmd.to); if (why) break;
+      moveArmy(state, army, cmd.to);
+      break;
+    }
+    case 'disbandArmy': {
+      why = whyNotDisband(state, civ, army); if (why) break;
+      disband(state, army);
+      break;
+    }
+    case 'plan': {
+      why = whyNotPlan(state, civ, army, cmd.plan); if (why) break;
+      army.plan = cmd.plan;
+      break;
+    }
+    case 'declare': {
+      why = whyNotDeclare(state, civ, cmd.target, cmd.objective); if (why) break;
+      detail = { war: declareWar(state, civ, cmd.target, cmd.objective).id };
+      break;
+    }
+    case 'peace': {
+      const war = state.wars.find(w => w.id === cmd.war);
+      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0 };
+      why = whyNotPeace(state, civ, war, terms); if (why) break;
+      const rec = state.civs[opponentLeader(war, civ.id)];
+      if (!rec.ai) {
+        if (state.offers.some(o => o.kind === 'peace' && o.war === war.id && o.from === civ.id)) { why = 'An offer is already waiting for an answer'; break; }
+        state.offers.push({ id: state.nextId++, kind: 'peace', from: civ.id, to: rec.id, war: war.id, terms, expires: state.day + 30 });
+        log(state, rec.id, `${civ.short} proposes peace: ${termsText(state, terms)}.`);
+        detail = { pending: true };
+        break;
+      }
+      const ev = peaceUtility(state, war, civ.id, rec.id, terms);
+      detail = ev;
+      if (!ev.accept) { why = `${rec.short} declines (${ev.u}): ` + ev.factors.slice().sort((a, b) => a[1] - b[1]).slice(0, 2).map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`).join(', '); break; }
+      makePeace(state, war, terms, `agreed between ${civ.short} and ${rec.short}`);
+      break;
+    }
+    case 'treaty': {
+      why = whyNotTreaty(state, civ, cmd); if (why) break;
+      const other = state.civs[cmd.to];
+      const o = { kind: cmd.kind, to: cmd.to, good: cmd.good, qty: cmd.qty | 0, sell: !!cmd.sell };
+      if (!other.ai) {
+        if (state.offers.some(x => x.kind === 'treaty' && x.from === civ.id && x.to === other.id && x.o.kind === o.kind)) { why = 'An offer is already waiting for an answer'; break; }
+        state.offers.push({ id: state.nextId++, kind: 'treaty', from: civ.id, to: other.id, o, expires: state.day + 30 });
+        log(state, other.id, `${civ.short} proposes a ${DIPLO.treaties[o.kind].label.toLowerCase()}${o.kind === 'trade' ? ` (${o.sell ? 'they sell' : 'they buy'} ${o.qty} ${o.good} a month)` : ''}.`);
+        detail = { pending: true };
+        break;
+      }
+      const ev = treatyUtility(state, civ, other, o);
+      detail = ev;
+      if (!ev.accept) { why = `${other.short} declines (${ev.u}): ` + ev.factors.slice().sort((a, b) => a[1] - b[1]).slice(0, 2).map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`).join(', '); break; }
+      makeTreaty(state, civ, other, o);
+      break;
+    }
+    case 'cancelTreaty': {
+      const t = state.treaties.find(x => x.id === cmd.id && (x.a === civ.id || x.b === civ.id));
+      if (!t) { why = 'No such agreement'; break; }
+      cancelTreaty(state, civ, t);
+      break;
+    }
+    case 'answer': {
+      const i = state.offers.findIndex(o => o.id === cmd.id && o.to === civ.id);
+      if (i < 0) { why = 'No such offer'; break; }
+      const o = state.offers[i];
+      state.offers.splice(i, 1);
+      const from = state.civs[o.from];
+      if (!cmd.accept) { log(state, civ.id, `You declined ${from.short}'s offer.`); log(state, from.id, `${civ.short} declined our offer.`); break; }
+      if (o.kind === 'peace') {
+        const war = state.wars.find(w => w.id === o.war);
+        why = whyNotPeace(state, from, war, o.terms); if (why) { why = 'No longer valid: ' + why; break; }
+        makePeace(state, war, o.terms, `agreed between ${from.short} and ${civ.short}`);
+      } else {
+        why = whyNotTreaty(state, from, o.o); if (why) { why = 'No longer valid: ' + why; break; }
+        makeTreaty(state, from, civ, o.o);
+      }
+      break;
+    }
     case 'build': {
       why = whyNotBuild(state, civ, p, cmd.building); if (why) break;
       const def = BUILDINGS[cmd.building];
@@ -708,7 +810,15 @@ export function applyCommand(state, cmd) {
     }
     default: why = 'Unknown command';
   }
-  return why ? { ok: false, reason: why } : { ok: true };
+  return why ? { ok: false, reason: why, detail } : { ok: true, detail };
+}
+
+export function termsText(state, terms) {
+  if (terms.from == null) return 'white peace';
+  const g = state.civs[terms.from];
+  const parts = (terms.cede || []).map(pid => state.provinces[pid].name);
+  if (terms.gold) parts.push(`${terms.gold} gold`);
+  return `${g.short} gives ${parts.join(', ')}`;
 }
 
 // ------------------------------------------------------------------ movement
@@ -852,6 +962,7 @@ export function tick(state) {
   }
 
   tickExpeditions(state);
+  tickArmies(state);
 
   if (isMonthEnd(state.day)) monthly(state);
   state.day++;
@@ -905,6 +1016,8 @@ function monthly(state) {
     p.control = Math.max(0, Math.min(100, p.control + d));
   }
   monthlyEnvironment(state, dateOf(state.day).month);
+  monthlyWar(state);
+  monthlyDiplomacy(state);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -927,6 +1040,7 @@ function settleCiv(state, civ) {
   // 1. Production pass: inputs are limited by stock at the start of the pass.
   const runs = [];
   for (const p of provs) {
+    if (p.occupier != null) continue; // occupied: the enemy holds the fields and workshops
     const st = staffing(p);
     const prod = productivity(p);
     for (const b of p.settlement.buildings) {
@@ -994,7 +1108,7 @@ function settleCiv(state, civ) {
 
   // 3. Treasury: taxes, then expenses paid in priority order; unpaid becomes arrears.
   let tax = 0;
-  for (const p of provs) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p);
+  for (const p of provs) if (p.occupier == null) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p);
   post(civ, 'gold', tax, 'taxes');
   const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
   const expenses = [
@@ -1067,7 +1181,7 @@ function settleCiv(state, civ) {
     const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
     const threatNear = !warded && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p);
+      envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));

@@ -1,0 +1,276 @@
+// Sovereign AI for war, peace and diplomacy (Prototype D; ch. 28). Like the economic
+// planner it proposes typed commands, checks them with the player's validators and
+// executes through applyCommand. It reads only what a court could observe: armies in
+// known land, published market wants, treaties, war score and exhaustion.
+
+import { WAR, DIPLO, MARKET } from './data.js';
+import { applyCommand, settledProvinces, has } from './sim.js';
+import { rand } from './rng.js';
+import {
+  warsOf, atWar, sideOf, other, bordering, hasTreaty, truceUntil, armiesOf, armyPower, realmPower, inBattle,
+  canField, availableDead, gunCost, warObjectives, whyNotDeclare, scoreFor, cedable, demandCost, opponentLeader,
+  armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween,
+} from './war.js';
+import { opinionOf, fearOf, marketBoard, tradeRoute, treatiesOf, diploCapacity, diploUsed, treatyUtility } from './diplo.js';
+
+function act(state, civ, cmd, reason) {
+  const r = applyCommand(state, { civ: civ.id, ...cmd });
+  if (r.ok) {
+    civ.aiLog.push({ day: state.day, text: reason });
+    if (civ.aiLog.length > 30) civ.aiLog.shift();
+  }
+  return r;
+}
+
+const allies = (state, civ) => state.treaties.filter(t => t.kind === 'alliance' && (t.a === civ.id || t.b === civ.id)).map(t => (t.a === civ.id ? t.b : t.a));
+function coalitionPower(state, civ) {
+  return realmPower(state, civ) + allies(state, civ).reduce((s, id) => s + realmPower(state, state.civs[id]) * 0.8, 0);
+}
+function hasTemple(state, civ) { return settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'temple')); }
+
+// ------------------------------------------------------------------ armies
+function keepArmy(state, civ) {
+  const wars = warsOf(state, civ.id);
+  const rivals = state.civs.some(o => o !== civ && bordering(state, civ.id, o.id));
+  if (!rivals && !wars.length) return;
+  const f = canField(state, civ);
+  // the raised work in peacetime and are levied only for war
+  const dead = f.dead && wars.length ? Math.floor(availableDead(state, civ) * 0.5) : 0;
+  const main = armiesOf(state, civ.id)[0];
+  // after a war the raised go back to work
+  if (main && !wars.length && main.dead > 0 && main.prov === civ.capital && !inBattle(state, main)) {
+    act(state, civ, { type: 'disbandArmy', army: main.id }, `Stand down the ${main.name}: the raised return to their work.`);
+    return;
+  }
+  const haveGuns = main ? main.guns : 0;
+  let guns = 0;
+  if (f.guns && civ.stock.coal >= 40 && haveGuns < 3) {
+    const c = gunCost(1);
+    guns = Math.max(0, Math.min(3 - haveGuns, Math.floor((civ.stock.equipment - 80) / c.equipment), Math.floor(civ.stock.iron / c.iron)));
+  }
+  const keep = wars.length ? 150 : 250;
+  const men = Math.max(0, civ.troops - keep);
+  if (!main) {
+    if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);
+    return;
+  }
+  if (main.prov === civ.capital && !inBattle(state, main) && (men >= 200 || dead >= 200 || guns > 0))
+    act(state, civ, { type: 'muster', army: main.id, men, dead, guns }, `Strengthen the ${main.name}.`);
+}
+
+function visibleEnemyArmies(state, civ) {
+  return state.armies.filter(a => atWar(state, a.civ, civ.id) && civ.knowledge[a.prov] >= 1);
+}
+
+function orderArmies(state, civ) {
+  const wars = warsOf(state, civ.id);
+  for (const a of armiesOf(state, civ.id)) {
+    if (inBattle(state, a) || a.rest > 0 || a.homeward) continue;
+    const go = (to, why) => {
+      const dest = a.path.length ? a.path[a.path.length - 1] : a.prov;
+      if (dest === to) return;
+      act(state, civ, { type: 'march', army: a.id, to }, why);
+    };
+    const plan = (p, why) => { if (a.plan !== p) act(state, civ, { type: 'plan', army: a.id, plan: p }, why); };
+    if (!wars.length) {
+      plan('hold', 'Peace: hold and defend.');
+      if (a.prov !== civ.capital) go(civ.capital, `The ${a.name} returns to the capital.`);
+      continue;
+    }
+    const mine = armyPower(state, a);
+    const enemies = visibleEnemyArmies(state, civ);
+    // counter-capabilities against what the enemy actually fields
+    const undeadHost = enemies.some(e => e.dead > (e.men + e.dead) * 0.3);
+    // 1. defend the realm against invaders we can beat
+    const invaders = enemies.filter(e => { const p = state.provinces[e.prov]; return p.owner === civ.id || allies(state, civ).includes(p.owner); })
+      .map(e => ({ e, path: armyPath(state, civ, a.prov, e.prov) })).filter(x => x.path)
+      .sort((x, y) => x.path.length - y.path.length || x.e.id - y.e.id);
+    const strongest = enemies.reduce((m, e) => Math.max(m, armyPower(state, e)), 0);
+    if (invaders.length) {
+      const t = invaders[0];
+      const theirs = armiesOf(state, t.e.civ).filter(e => e.prov === t.e.prov).reduce((s, e) => s + armyPower(state, e), 0);
+      // defending our own ground (terrain, walls) we accept worse odds
+      if (mine >= theirs * 0.6) {
+        plan(undeadHost && hasTemple(state, civ) ? 'consecrate' : 'hold', undeadHost ? 'Consecrate: the enemy raises its fallen.' : 'Hold the ground.');
+        go(t.e.prov, `Intercept ${state.civs[t.e.civ].short}'s army at ${state.provinces[t.e.prov].name}.`);
+        continue;
+      }
+      // too strong to meet in the field: defend the capital's walls
+      plan('hold', 'Outmatched: hold the capital.');
+      if (a.prov !== civ.capital) go(civ.capital, `Fall back on the capital: the enemy army is stronger (${theirs} vs ${mine}).`);
+      continue;
+    }
+    // 2. free occupied land
+    const lost = settledProvinces(state, civ).filter(p => p.occupier != null && armyPath(state, civ, a.prov, p.id))
+      .sort((x, y) => x.id - y.id);
+    if (lost.length && mine >= strongest * 0.7) { plan('hold', 'Hold.'); go(lost[0].id, `Liberate ${lost[0].name}.`); continue; }
+    if (mine < strongest * 0.6) { plan('hold', 'Outmatched: hold the capital.'); if (a.prov !== civ.capital) go(civ.capital, 'Fall back on the capital.'); continue; }
+    // 3. offensive: the objective first, then the nearest enemy settlement we do not hold
+    const war = wars[0];
+    const side = sideOf(war, civ.id);
+    const obj = state.provinces[war.goal.prov];
+    let target = null;
+    if (side === 'att' && !war.att.includes(controller(obj)) && armyPath(state, civ, a.prov, obj.id)) target = obj;
+    if (!target) {
+      const foes = war[other(side)];
+      const cands = state.provinces.filter(p => p.settlement && foes.includes(p.owner) && !(p.occupier != null && war[side].includes(p.occupier)))
+        .map(p => ({ p, path: armyPath(state, civ, a.prov, p.id) })).filter(x => x.path)
+        .map(x => ({ ...x, d: pathDays(state, a, x.path) + (x.p.id === state.civs[x.p.owner].capital ? 20 : 0) }))
+        .sort((x, y) => x.d - y.d || x.p.id - y.p.id);
+      if (cands.length && cands[0].d < 120) target = cands[0].p;
+    }
+    if (!target) { plan('hold', 'Hold.'); if (a.prov !== civ.capital) go(civ.capital, 'No reachable objective: return home.'); continue; }
+    const p = state.provinces[a.prov];
+    if (a.prov === target.id && p.siege && p.siege.civ === civ.id) {
+      const garrisonGuess = WAR.garrisonPerTier * (p.settlement ? p.settlement.tier : 1);
+      plan(mine > garrisonGuess * 2.5 && a.men > 800 ? 'assault' : 'hold', 'Press the siege.');
+    } else plan(undeadHost && hasTemple(state, civ) ? 'consecrate' : 'hold', 'March.');
+    go(target.id, `March on ${target.name}.`);
+  }
+}
+
+// ------------------------------------------------------------------ declaring
+// How much stronger a court wants to be before it starts a war (personality changes
+// weights, never eligibility).
+const AGGRESSION = { conventional: 1.25, industrial: 1.2, verdant: 1.35, deathly: 1.2 };
+function considerWar(state, civ) {
+  if (state.rules?.noWar) return;
+  if (warsOf(state, civ.id).length || state.day < 8 * 365) return;
+  if (civ.authority < WAR.declareAuthority + 10 || (civ.exhaustion || 0) > 10 || civ.stock.gold < 200) return;
+  if (!armiesOf(state, civ.id).length) return;
+  const myPower = realmPower(state, civ);
+  const cands = [];
+  for (const o of state.civs) {
+    if (o === civ || !bordering(state, civ.id, o.id)) continue;
+    if (truceUntil(state, civ.id, o.id) || hasTreaty(state, 'alliance', civ.id, o.id) || hasTreaty(state, 'nap', civ.id, o.id)) continue;
+    // a court already at war elsewhere has its forces committed
+    const ratio = myPower / Math.max(1, coalitionPower(state, o) * (warsOf(state, o.id).length ? 0.6 : 1));
+    const op = opinionOf(state, civ, o);
+    // land lost in an earlier war is a standing grievance: reconquest needs less of an edge
+    const lostHere = warObjectives(state, civ, o.id).some(p => (civ.lost || []).includes(p.id));
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) || op > 10) continue;
+    const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
+      .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
+      .sort((x, y) => y.v - x.v || x.p.id - y.p.id);
+    if (!objs.length) continue;
+    cands.push({ o, obj: objs[0].p, score: ratio - op / 50 });
+  }
+  if (!cands.length) return;
+  cands.sort((x, y) => y.score - x.score || x.o.id - y.o.id);
+  if (rand(state, 'ai:war:' + civ.id) > 0.08) return;
+  const c = cands[0];
+  if (!whyNotDeclare(state, civ, c.o.id, c.obj.id))
+    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id }, `Declare war on ${c.o.short} for ${c.obj.name}: our forces are ${(myPower / Math.max(1, coalitionPower(state, c.o))).toFixed(1)}× theirs and relations are poor.`);
+}
+
+// ------------------------------------------------------------------ peace
+function tryPeace(state, civ, war, terms, why) {
+  if (whyNotPeace(state, civ, war, terms)) return false;
+  const rec = state.civs[opponentLeader(war, civ.id)];
+  if (!rec.ai) {
+    war.lastOffer ||= {};
+    if (state.day - (war.lastOffer[civ.id] ?? -999) < 120) return false;
+    const r = act(state, civ, { type: 'peace', war: war.id, ...terms }, why);
+    if (r.ok) war.lastOffer[civ.id] = state.day;
+    return false;
+  }
+  const ev = peaceUtility(state, war, civ.id, rec.id, terms);
+  if (!ev.accept) return false;
+  return act(state, civ, { type: 'peace', war: war.id, ...terms }, why).ok;
+}
+
+function considerPeace(state, civ) {
+  for (const war of warsOf(state, civ.id)) {
+    if (war.att[0] !== civ.id && war.def[0] !== civ.id) continue;
+    const months = (state.day - war.start) / 30;
+    if (months < 3) continue;
+    const s = scoreFor(state, war, civ.id);
+    const opp = opponentLeader(war, civ.id);
+    if (s >= 15) {
+      const pool = cedable(state, war, opp)
+        .map(p => ({ p, v: (p.id === war.goal.prov ? 100 : 0) + (p.settlement ? 10 * p.settlement.tier : 1) }))
+        .sort((x, y) => y.v - x.v || x.p.id - y.p.id).map(x => x.p.id);
+      const cede = [];
+      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }) <= s) cede.push(pid); }
+      for (let n = cede.length; n >= 1; n--) {
+        if (tryPeace(state, civ, war, { from: opp, cede: cede.slice(0, n), gold: 0 }, `Demand ${cede.slice(0, n).map(id => state.provinces[id].name).join(', ')} (war score ${s}).`)) return;
+      }
+      const gold = Math.min(state.civs[opp].stock.gold | 0, s * WAR.cost.goldPer / 2 | 0);
+      if (gold >= 50 && tryPeace(state, civ, war, { from: opp, cede: [], gold }, `Demand ${gold} gold in reparations (war score ${s}).`)) return;
+    }
+    if (s <= -25 && (civ.exhaustion || 0) > 20) {
+      const pool = cedable(state, war, civ.id).sort((x, y) => (y.id === war.goal.prov) - (x.id === war.goal.prov) || x.id - y.id).map(p => p.id);
+      const cede = [];
+      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }) <= -s) cede.push(pid); }
+      if (cede.length && tryPeace(state, civ, war, { from: civ.id, cede, gold: 0 }, `Sue for peace, ceding ${cede.map(id => state.provinces[id].name).join(', ')}: the war is lost.`)) return;
+    }
+    if (months >= 12 || (civ.exhaustion || 0) > 30) tryPeace(state, civ, war, { from: null, cede: [], gold: 0 }, `Propose white peace after ${Math.round(months)} months (score ${s}).`);
+  }
+}
+
+// ------------------------------------------------------------------ diplomacy
+function considerDiplomacy(state, civ) {
+  const month = Math.floor(state.day / 30);
+  if (month % 6 !== civ.id % 6) return;
+  const room = () => diploUsed(state, civ) < diploCapacity(state, civ);
+  // contracts that now hurt us end
+  const board = marketBoard(state, civ);
+  for (const t of treatiesOf(state, civ.id)) {
+    if (t.kind === 'trade' && t.a === civ.id && board.wants.includes(t.good)) act(state, civ, { type: 'cancelTreaty', id: t.id }, `End the ${t.good} contract: we need it ourselves.`);
+  }
+  const others = state.civs.filter(o => o !== civ && !atWar(state, civ.id, o.id));
+  // trade: buy what we lack from those with a surplus; sell our surplus to those who want it
+  for (const g of board.wants) {
+    if (!room()) break;
+    for (const o of others) {
+      if (!marketBoard(state, o).surplus.includes(g) || !tradeRoute(state, o.id, civ.id) || (o.trust?.[civ.id] || 0) < -5) continue;
+      const qty = g === 'food' ? 6000 : 30;
+      if (civ.stock.gold < qty * MARKET.ref[g] * 6) continue;
+      if (act(state, civ, { type: 'treaty', to: o.id, kind: 'trade', good: g, qty, sell: false }, `Contract to buy ${qty} ${g} a month from ${o.short}.`).ok) break;
+    }
+  }
+  for (const g of board.surplus) {
+    if (!room()) break;
+    for (const o of others) {
+      const ob = marketBoard(state, o);
+      if (!(ob.wants.includes(g) || ob.low.includes(g)) || !tradeRoute(state, civ.id, o.id) || (civ.trust?.[o.id] || 0) < -5) continue;
+      const qty = g === 'food' ? 6000 : 30;
+      if (act(state, civ, { type: 'treaty', to: o.id, kind: 'trade', good: g, qty, sell: true }, `Contract to sell ${qty} ${g} a month to ${o.short}.`).ok) break;
+    }
+  }
+  // pacts with feared neighbours; alliances against common threats
+  for (const o of others) {
+    if (!room()) break;
+    if (bordering(state, civ.id, o.id) && !hasTreaty(state, 'nap', civ.id, o.id) && fearOf(state, civ, o) >= 55 && opinionOf(state, civ, o) >= -15)
+      act(state, civ, { type: 'treaty', to: o.id, kind: 'nap' }, `Seek a non-aggression pact with ${o.short}: they are strong.`);
+  }
+  // one alliance at a time, and only against a threat both courts genuinely fear
+  for (const o of others) {
+    if (!room() || allies(state, civ).length >= 1 || opinionOf(state, civ, o) < 20) continue;
+    const threat = state.civs.find(x => x !== civ && x !== o && fearOf(state, civ, x) >= 70 && fearOf(state, o, x) >= 60);
+    if (threat) act(state, civ, { type: 'treaty', to: o.id, kind: 'alliance' }, `Ally with ${o.short} against ${threat.short}.`);
+  }
+}
+
+// ------------------------------------------------------------------ answers to offers
+function answerOffers(state, civ) {
+  for (const o of state.offers.filter(x => x.to === civ.id)) {
+    // a delegated player realm answers like any AI would
+    let accept = false;
+    if (o.kind === 'peace') {
+      const war = state.wars.find(w => w.id === o.war);
+      accept = !!war && !war.ended && peaceUtility(state, war, o.from, civ.id, o.terms).accept;
+    } else accept = treatyUtility(state, state.civs[o.from], civ, o.o).accept;
+    applyCommand(state, { civ: civ.id, type: 'answer', id: o.id, accept });
+  }
+}
+
+export function planWar(state, civ) {
+  answerOffers(state, civ);
+  keepArmy(state, civ);
+  considerPeace(state, civ);
+  considerWar(state, civ);
+  orderArmies(state, civ);
+  considerDiplomacy(state, civ);
+  void DIPLO; void has; void warBetween; void other;
+}
