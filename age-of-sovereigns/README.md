@@ -386,9 +386,25 @@ Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a 
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
 
-**Classes and peoples.** Every named character has a class (warrior, ranger, rogue, scholar,
-engineer, physician or priest) and a people. Each people begins with two of the three basic
-callings, and its first adventurers and its first hall follow only those two:
+**Classes and peoples.** Every named character has one of ten fantasy classes and a people. The
+class sets the character's main attributes and skill, and which talent branches, ruin approaches and
+operations suit them:
+
+| Class | Attributes | Strong at |
+|---|---|---|
+| Warrior | STR, STA | forcing doors, fighting guardians, combat |
+| Ranger | WIS, DEX | old paths, tracking, watching |
+| Rogue | DEX, INT | locks, traps, mechanisms, infiltration, sabotage |
+| Mage | INT, WIS | inscriptions, records, copying knowledge, wards |
+| Priest | WIS, CHA | healing in the field, rites; will not carry necromancy home |
+| Paladin | STR, CHA | holy warrior: fighting, command, protection |
+| Druid | WIS, STA | the wild: paths, herbs, groves, healing |
+| Bard | CHA, DEX | envoys, informants, secret talks, legal cover |
+| Warlock | CHA, INT | speaking with the old powers (the guardian's command), sabotage |
+| Necromancer | INT, STA | death-lore: tomb records, special operations |
+
+Each people begins with two of the three basic callings (warrior, ranger, rogue), and its first
+adventurers and first hall follow only those two:
 
 | People | First callings |
 |---|---|
@@ -399,17 +415,20 @@ callings, and its first adventurers and its first hall follow only those two:
 | Orcs | warrior, rogue |
 | Goblins | rogue, warrior |
 
-The missing basic calling and the learned classes open with research:
-- warriors: Refined metallurgy
-- rangers: Surveying instruments
-- rogues: Frontier law
-- scholars: Public archives
-- engineers: Masonry
-- physicians: Folk remedies
-- priests: Star calendars
+The other classes open with research:
+- the missing basic calling: warriors with Refined metallurgy, rangers with Surveying instruments,
+  rogues with Frontier law;
+- mages: Systematic inquiry;
+- priests: Folk remedies;
+- bards: Public archives;
+- paladins: Star calendars;
+- druids: Grove rites;
+- warlocks: Ruin lore;
+- necromancers: Death lore.
 
-An origin's calling opens its class from the start, for example rangers for Ruin-Delvers. Once you
+An origin's calling opens its class from the start, for example mages for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
+Older saves carry over: scholars become mages, engineers rogues and physicians priests.
 
 Rulers have a class as well. The founder follows the people's first calling, and each heir takes a
 class the realm has opened. The class lends the realm a small bonus:
@@ -419,10 +438,13 @@ class the realm has opened. The class lends the realm a small bonus:
 | Warrior | +5% combat |
 | Ranger | faster surveys and marches |
 | Rogue | −1 DC for your operations |
-| Scholar | +1 research per field |
-| Engineer | −10% building upkeep, +10% siege |
-| Physician | +5% growth, +1 happiness |
+| Mage | +1 research per field |
 | Priest | +1 Unity, +5 legitimacy |
+| Paladin | +15% garrison defence, +3 legitimacy |
+| Druid | +5% growth, +1 happiness |
+| Bard | +5 opinion abroad, +2 happiness |
+| Warlock | +1 Authority a month, −1 happiness |
+| Necromancer | −15% building and −10% army upkeep, −5 opinion abroad |
 
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With

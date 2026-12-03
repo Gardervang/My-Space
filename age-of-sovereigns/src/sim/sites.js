@@ -20,20 +20,29 @@ export const ATTRS = ['str', 'dex', 'sta', 'int', 'wis', 'cha'];
 export const ATTR_LABEL = { str: 'STR', dex: 'DEX', sta: 'STA', int: 'INT', wis: 'WIS', cha: 'CHA' };
 export const ATTR_NAME = { str: 'Strength', dex: 'Dexterity', sta: 'Stamina', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 export const PROFESSIONS = {
-  warrior:   { label: 'Warrior',   attrs: ['str', 'sta'], desc: 'Personal defence, forcing obstacles, fighting guardians.' },
-  ranger:    { label: 'Ranger',    attrs: ['wis', 'dex'], desc: 'Survival, routes, tracking and reading the land.' },
-  rogue:     { label: 'Rogue',     attrs: ['dex', 'cha'], desc: 'Locks, traps, stealth and concealed passages.' },
-  scholar:   { label: 'Scholar',   attrs: ['int', 'wis'], desc: 'Inscriptions, records and ancient history.' },
-  engineer:  { label: 'Engineer',  attrs: ['int', 'dex'], desc: 'Mechanisms, structures and ancient machinery.' },
-  physician: { label: 'Physician', attrs: ['wis', 'int'], desc: 'Treats injuries in the field; reduces their severity.' },
-  priest:    { label: 'Priest',    attrs: ['wis', 'cha'], desc: 'Spiritual judgement, rites and speaking with the old powers.' },
+  warrior:     { label: 'Warrior',     attrs: ['str', 'sta'], desc: 'Arms and armour: personal defence, forcing obstacles, fighting guardians.' },
+  ranger:      { label: 'Ranger',      attrs: ['wis', 'dex'], desc: 'Survival, routes, tracking and reading the land.' },
+  rogue:       { label: 'Rogue',       attrs: ['dex', 'int'], desc: 'Locks, traps, mechanisms, stealth and concealed passages.' },
+  mage:        { label: 'Mage',        attrs: ['int', 'wis'], desc: 'Arcane study: inscriptions, records, wards and ancient machinery.' },
+  priest:      { label: 'Priest',      attrs: ['wis', 'cha'], desc: 'Faith and healing: rites, blessings, and wounds treated in the field.' },
+  paladin:     { label: 'Paladin',     attrs: ['str', 'cha'], desc: 'Holy warrior: leads from the front, shields the party, will not touch necromancy.' },
+  druid:       { label: 'Druid',       attrs: ['wis', 'sta'], desc: 'Keeper of the wild: the land\'s paths, its herbs and its old groves.' },
+  bard:        { label: 'Bard',        attrs: ['cha', 'dex'], desc: 'Songs, stories and silver tongues: envoys, informants and old lore.' },
+  warlock:     { label: 'Warlock',     attrs: ['cha', 'int'], desc: 'Power by pact: speaks with the old powers and bends what guards the ruins.' },
+  necromancer: { label: 'Necromancer', attrs: ['int', 'sta'], desc: 'Death-lore: commands the dead, reads the tombs, unwelcome in polite courts.' },
 };
+// Saves from before the fantasy classes: the old callings map onto the new ones.
+export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
 // Classes: every people begins with two of the three basic callings (warrior, ranger, rogue). The
 // third and the learned classes open with the knowledge that trains them (or the realm's origin);
 // foreign peoples come to the hall from realms you hold a treaty with.
 export const BASIC_CLASSES = ['warrior', 'ranger', 'rogue'];
 export const startClasses = (anc) => (ANCESTRIES[anc] || ANCESTRIES.human).classes || ['warrior', 'ranger'];
-export const CLASS_NEEDS = { warrior: 'refined_metallurgy', ranger: 'surveying_tools', scholar: 'public_archives', engineer: 'masonry', physician: 'folk_remedies', rogue: 'frontier_law', priest: 'star_calendars' };
+export const CLASS_NEEDS = {
+  warrior: 'refined_metallurgy', ranger: 'surveying_tools', rogue: 'frontier_law', // the basic callings a people lacks
+  mage: 'systematic_inquiry', priest: 'folk_remedies', bard: 'public_archives', paladin: 'star_calendars',
+  druid: 'grove_rites', warlock: 'ruin_lore', necromancer: 'death_lore',
+};
 export function whyNotClass(civ, id) {
   if (!PROFESSIONS[id]) return 'Unknown class';
   const t = CLASS_NEEDS[id];
@@ -150,27 +159,27 @@ export const NODES = {
     title: 'The broken causeway',
     text: () => 'The old road to the ruin has collapsed into a ravine choked with rubble and thorn. There is no way in until a path is made.',
     approaches: [
-      { id: 'clear', label: 'Clear the rubble', tag: 'Physical', attr: 'str', prof: 'warrior', dc: 12, days: 8, coop: true, fail: 'injury', next: 'door', ok: 'The rubble is cleared and the causeway is passable again.' },
-      { id: 'path', label: 'Find the old path', tag: 'Survival', attr: 'wis', prof: 'ranger', dc: 12, days: 5, fail: 'setback', next: 'door', ok: 'A goat track along the cliff leads round the collapse.' },
+      { id: 'clear', label: 'Clear the rubble', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 12, days: 8, coop: true, fail: 'injury', next: 'door', ok: 'The rubble is cleared and the causeway is passable again.' },
+      { id: 'path', label: 'Find the old path', tag: 'Survival', attr: 'wis', prof: 'ranger', altProf: 'druid', dc: 12, days: 5, fail: 'setback', next: 'door', ok: 'A goat track along the cliff leads round the collapse.' },
     ],
   },
   door: {
     title: 'The sealed door',
     text: (v) => `A great door of bronze and stone closes the hillside. ${VARIANTS[v].hint}`,
     approaches: [
-      { id: 'translate', label: 'Translate the inscriptions', tag: 'Intellectual', attr: 'int', prof: 'scholar', dc: 18, days: 10, fail: 'setback', next: 'hall', ok: 'The inscriptions name the door\'s opening phrase. It swings open without force.', evidence: 'script' },
-      { id: 'mechanism', label: 'Study the mechanism', tag: 'Mechanical', attr: 'int', prof: 'engineer', dc: 18, days: 8, fail: 'injury', next: 'hall', ok: 'Counterweights are found and freed; the door grinds open.' },
+      { id: 'translate', label: 'Translate the inscriptions', tag: 'Intellectual', attr: 'int', prof: 'mage', altProf: 'bard', dc: 18, days: 10, fail: 'setback', next: 'hall', ok: 'The inscriptions name the door\'s opening phrase. It swings open without force.', evidence: 'script' },
+      { id: 'mechanism', label: 'Study the mechanism', tag: 'Mechanical', attr: 'int', prof: 'rogue', altProf: 'mage', dc: 18, days: 8, fail: 'injury', next: 'hall', ok: 'Counterweights are found and freed; the door grinds open.' },
       { id: 'pick', label: 'Pick the inner lock', tag: 'Stealth', attr: 'dex', prof: 'rogue', dc: 18, days: 6, fail: 'injury', next: 'hall', ok: 'A service hatch beside the door gives way to careful hands.' },
-      { id: 'force', label: 'Force the door', tag: 'Physical', attr: 'str', prof: 'warrior', dc: 24, days: 6, coop: true, fail: 'injury', next: 'hall', alerts: true, ok: 'The door gives with a crash that echoes through the halls below. Something stirs.' },
+      { id: 'force', label: 'Force the door', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 24, days: 6, coop: true, fail: 'injury', next: 'hall', alerts: true, ok: 'The door gives with a crash that echoes through the halls below. Something stirs.' },
     ],
   },
   hall: {
     title: 'The inner hall',
     text: (v, ev) => `Beyond the door lies a long hall of ${VARIANTS[v].people}. ${ev.guardian_seen ? `Ahead waits ${VARIANTS[v].guardian}.` : 'Something moves in the dark at its far end.'}`,
     approaches: [
-      { id: 'records', label: 'Read the wall records', tag: 'Intellectual', attr: 'int', prof: 'scholar', dc: 18, days: 12, fail: 'setback', next: 'hall', evidence: 'password', ok: 'The records describe the guardian, and the words that once commanded it.', once: 'password' },
-      { id: 'passage', label: 'Find a service passage', tag: 'Mechanical', attr: 'int', prof: 'engineer', dc: 18, days: 8, fail: 'setback', next: 'sanctum', ok: 'A maintenance crawlway runs behind the walls, straight to the sanctum.' },
-      { id: 'drafts', label: 'Follow the air currents', tag: 'Survival', attr: 'wis', prof: 'ranger', dc: 18, days: 8, fail: 'setback', next: 'sanctum', ok: 'A draught leads through a collapsed side chamber and round the guardian.' },
+      { id: 'records', label: 'Read the wall records', tag: 'Intellectual', attr: 'int', prof: 'mage', altProf: 'necromancer', dc: 18, days: 12, fail: 'setback', next: 'hall', evidence: 'password', ok: 'The records describe the guardian, and the words that once commanded it.', once: 'password' },
+      { id: 'passage', label: 'Find a service passage', tag: 'Mechanical', attr: 'int', prof: 'rogue', altProf: 'mage', dc: 18, days: 8, fail: 'setback', next: 'sanctum', ok: 'A maintenance crawlway runs behind the walls, straight to the sanctum.' },
+      { id: 'drafts', label: 'Follow the air currents', tag: 'Survival', attr: 'wis', prof: 'ranger', altProf: 'druid', dc: 18, days: 8, fail: 'setback', next: 'sanctum', ok: 'A draught leads through a collapsed side chamber and round the guardian.' },
       { id: 'advance', label: 'Advance on the guardian', tag: 'Move', days: 1, next: 'guardian', ok: 'The party advances down the hall.' },
     ],
   },
@@ -178,9 +187,9 @@ export const NODES = {
     title: 'The guardian',
     text: (v, ev, site) => `Before the sanctum stands ${VARIANTS[v].guardian}.${site.guardian === 'alerted' ? ' It is fully roused by the forced door.' : ''}`,
     approaches: [
-      { id: 'password', label: 'Speak the old command', tag: 'Social', attr: 'cha', prof: 'scholar', altProf: 'priest', dc: 12, days: 2, requires: 'password', fail: 'injury', next: 'sanctum', ok: 'The guardian hears the old words and goes still.', guardian: 'dormant' },
+      { id: 'password', label: 'Speak the old command', tag: 'Social', attr: 'cha', prof: 'warlock', altProf: 'bard', dc: 12, days: 2, requires: 'password', fail: 'injury', next: 'sanctum', ok: 'The guardian hears the old words and goes still.', guardian: 'dormant' },
       { id: 'sneak', label: 'Slip past it', tag: 'Stealth', attr: 'dex', prof: 'rogue', dc: 18, alertedDc: 24, days: 3, fail: 'injury', next: 'sanctum', ok: 'One by one, the party slips past while it watches the hall.' },
-      { id: 'fight', label: 'Destroy the guardian', tag: 'Physical', attr: 'str', prof: 'warrior', dc: 18, alertedDc: 24, days: 4, coop: true, fail: 'injury', lethal: true, next: 'sanctum', ok: 'After a desperate fight, the guardian falls.', guardian: 'destroyed' },
+      { id: 'fight', label: 'Destroy the guardian', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 18, alertedDc: 24, days: 4, coop: true, fail: 'injury', lethal: true, next: 'sanctum', ok: 'After a desperate fight, the guardian falls.', guardian: 'destroyed' },
     ],
   },
   sanctum: {
@@ -452,8 +461,8 @@ function injure(state, exp, c, severity) {
   c.health = (before === 'injured' && !partyHas(party, 'protection_d')) || severity === 'grave' ? 'grave' : 'injured';
   c.healDays = c.health === 'grave' ? 240 : 90;
   elog(state, exp, `${c.name} is ${c.health === 'grave' ? 'gravely injured' : 'injured'}.`);
-  // field treatment: a healthy physician may reduce severity one step (recovery from a nonfatal failure)
-  const healer = (m) => Math.max(m.prof.physician || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.priest || 0, m.prof.scholar || 0, m.prof.physician || 0) : 0);
+  // field treatment: a healthy priest or druid may reduce severity one step (recovery from a nonfatal failure)
+  const healer = (m) => Math.max(m.prof.priest || 0, m.prof.druid || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.paladin || 0, m.prof.bard || 0) : 0);
   const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
     .sort((a, b) => healer(b) - healer(a))[0];
   if (doc) {

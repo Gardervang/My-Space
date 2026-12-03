@@ -266,7 +266,7 @@ console.log('Encounters and characters (EXP-01, CHR-01)');
   const xpOk = xpForLevel(1) === 0 && xpForLevel(2) === 100 && xpForLevel(3) === Math.round(100 * 2 ** 1.8);
   xpOk ? pass('XP(L) = round(100 × (L − 1)^1.8)') : fail('XP curve wrong');
   const { state } = newGame(3, { established: true });
-  const c = makeCharacter(state, 0, 'human', 'scholar', 't', 1);
+  const c = makeCharacter(state, 0, 'human', 'mage', 't', 1);
   grantXp(c, 400, 'deed-1'); grantXp(c, 400, 'deed-1');
   (c.xp === 400) ? pass('the same accomplishment ID grants XP once') : fail(`XP duplicated: ${c.xp}`);
   (c.level === 3 && c.talentPoints === 3 && c.attrPoints === 1) ? pass('level 3: three talent points, one attribute point') : fail(`points wrong L${c.level} T${c.talentPoints} A${c.attrPoints}`);
@@ -302,8 +302,8 @@ console.log('The ancient site (Prototype B gates)');
     return { state, civ, exp, seen, site };
   }
   const routes = {
-    scholarly: ['scholar', { causeway: 'path', door: 'translate', hall: 'records', guardian: 'password', sanctum: 'document' }],
-    mechanical: ['engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' }],
+    scholarly: ['mage', { causeway: 'path', door: 'translate', hall: 'records', guardian: 'password', sanctum: 'document' }],
+    mechanical: ['rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' }],
     stealth: ['rogue', { causeway: 'path', door: 'pick', hall: 'advance', guardian: 'sneak', sanctum: 'recover' }],
     martial: ['warrior', { causeway: 'clear', door: 'force', hall: 'advance', guardian: 'fight', sanctum: 'seal' }],
   };
@@ -331,7 +331,7 @@ console.log('The ancient site (Prototype B gates)');
 
   // a discovery changes a real development option
   {
-    const res = runRoute('archivists', 'engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
+    const res = runRoute('archivists', 'rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
     const { state, civ } = res;
     const farm = state.provinces[civ.capital].settlement.buildings.find(b => b.type === 'farm');
     const before = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: civ.capital, id: farm.id, method: 'precursor' });
@@ -343,7 +343,7 @@ console.log('The ancient site (Prototype B gates)');
     const after = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: civ.capital, id: farm.id, method: 'precursor' });
     (!before.ok && d && relic && after.ok) ? pass('recovering the Codex → research opportunity → farms can use Precursor rotation') : fail(`discovery chain broken: before ${before.ok}, opp ${!!d}, relic ${!!relic}, research ${r1.ok}, after ${after.ok}`);
     // custody: the opportunity is suspended while the relic is elsewhere
-    const { state: s2, civ: c2 } = runRoute('archivists', 'engineer', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
+    const { state: s2, civ: c2 } = runRoute('archivists', 'rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
     s2.items.find(i => i.holder === c2.id).holder = (c2.id + 1) % 4;
     c2.research.society.active = null;
     const blocked = applyCommand(s2, { civ: c2.id, type: 'researchDiscovery', tech: 'precursor_agronomy' });
@@ -701,9 +701,9 @@ console.log('Starter talents (CHR-01, 30-node subset)');
   const { state } = newGame(42, { established: true });
   const civ = state.civs[0];
   const warrior = state.characters.find(c => c.civ === civ.id && c.profession === 'warrior');
-  // realms begin in their people's two callings: train another adventurer into a scholar for this fixture
+  // realms begin in their people's two callings: train another adventurer into a mage for this fixture
   const scholar = state.characters.find(c => c.civ === civ.id && c !== warrior);
-  scholar.profession = 'scholar'; scholar.prof = { scholar: 8, warrior: 2 };
+  scholar.profession = 'mage'; scholar.prof = { mage: 8, warrior: 2 };
   warrior.talentPoints = 10; scholar.talentPoints = 10;
   /Requires/.test(whyNotTalent(state, warrior, 'offence_b')) ? pass('B requires A') : fail('prerequisite skipped');
   learnTalent(warrior, 'offence_a'); learnTalent(warrior, 'offence_b'); learnTalent(warrior, 'offence_c');
@@ -830,7 +830,7 @@ console.log('Special operations (OPS-01, ch. 14)');
   techsOnReport(s3, A3, B3.id).includes('mechanical_principles') ? pass('a report lists what they know that you lack') : fail('report techs');
   let got = null;
   for (let i = 0; i < 12 && !got; i++) {
-    for (const ch of s3.characters.filter(c => c.civ === A3.id)) { ch.attrs.int = 18; ch.prof.engineer = 16; ch.prof.scholar = 16; ch.attrs.cha = 16; }
+    for (const ch of s3.characters.filter(c => c.civ === A3.id)) { ch.attrs.int = 18; ch.prof.rogue = 16; ch.prof.mage = 16; ch.attrs.cha = 16; }
     const op = launchOp(s3, A3, { company: k3.id, kind: 'knowledge', target: B3.id, tech: 'mechanical_principles', cover: 'legal', method: 'scholars' });
     run(s3, op);
     got = A3.discoveries.find(d => d.tech === 'mechanical_principles');
@@ -1090,7 +1090,7 @@ console.log('Peoples of the world');
       ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed`) : fail(`${anc}: ${pop0} → ${pop1}`);
   }
   // characters inherit their people's tendencies and names
-  const elf = makeCharacter(newGame(2, { mapSize: 'small' }).state, 0, 'elf', 'scholar', 'fixture');
+  const elf = makeCharacter(newGame(2, { mapSize: 'small' }).state, 0, 'elf', 'mage', 'fixture');
   ANCESTRIES.elf.names.first.includes(elf.name.split(' ')[0]) ? pass(`characters take their people's names (${elf.name})`) : fail(`elf name ${elf.name}`);
   // mixed peoples: varied rivals, the classic world unchanged
   const classic = newGame(9, { mapSize: 'small' }).state, again = newGame(9, { mapSize: 'small', peoples: 'classic' }).state;
@@ -1609,14 +1609,14 @@ console.log('Classes and peoples: every people begins with two of the three basi
   const elf = state.civs.find(c => c.ancestry === 'elf') || state.civs[0];
   elf.ancestry === 'elf' ? (/Refined metallurgy/.test(Sx.whyNotClass(elf, 'warrior') || '') ? pass('elves begin as rangers and rogues: warriors need Refined metallurgy') : fail('elf warriors')) : pass('(no elven court in this world)');
   const A = state.civs.find(c => !c.classesOpen && c.ancestry !== 'elf');
-  /Public archives/.test(Sx.whyNotClass(A, 'scholar') || '') ? pass('scholars need Public archives') : fail('scholar open');
-  A.known.public_archives = 1; A.known.surveying_tools = 1;
+  /Systematic inquiry/.test(Sx.whyNotClass(A, 'mage') || '') && /Death-lore|Death lore/i.test(Sx.whyNotClass(A, 'necromancer') || '') ? pass('mages need Systematic inquiry; necromancers death-lore') : fail(`mage open ${Sx.whyNotClass(A, 'mage')} ${Sx.whyNotClass(A, 'necromancer')}`);
+  A.known.systematic_inquiry = 1; A.known.surveying_tools = 1;
   const B = state.civs.find(c => c.ancestry !== A.ancestry);
   state.treaties.push({ kind: 'trade', a: A.id, b: B.id, since: state.day });
   for (let i = 0; i < 6; i++) Sx.refreshHall(state, A);
   const seen = new Set(), peoples = new Set();
   for (let i = 0; i < 12; i++) { Sx.refreshHall(state, A); for (const x of A.hall) { seen.add(x.profession); peoples.add(x.ancestry); } }
-  seen.has('scholar') && seen.has('ranger') && !seen.has('priest') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
+  seen.has('mage') && seen.has('ranger') && !seen.has('priest') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
     ? pass(`opened classes and treaty peoples come to the hall: ${[...seen].join(', ')}; ${[...peoples].map(p => ANCESTRIES[p].plural).join(', ')}`) : fail(`hall ${[...seen]} ${[...peoples]}`);
   const delv = newGame(3, { faction: { name: 'T', short: 'T', ancestry: 'human', color: '#335577', origin: 'delvers' }, playerCiv: 0 }).state;
   const dm = delv.civs[0];
@@ -1632,14 +1632,23 @@ console.log('Classes and peoples: every people begins with two of the three basi
   fresh.civs.every(c => c.rulerClass === Sx.startClasses(c.ancestry)[0]) ? pass(`each realm is founded by a ruler of its people's first calling (${fresh.civs.slice(0, 4).map(c => `${c.short}: ${c.rulerClass}`).join(', ')})`) : fail('founder class');
   const R = fresh.civs[0];
   const cb = (cls) => { R.rulerClass = cls; return bonus(R, 'research'); };
-  cb('scholar') === cb('warrior') + 1 ? pass(`a ruler's class lends the realm its bonus (scholar: +1 research; ${Object.keys(RULER_CLASS).length} classes)`) : fail('ruler class bonus');
+  cb('mage') === cb('warrior') + 1 ? pass(`a ruler's class lends the realm its bonus (mage: +1 research; ${Object.keys(RULER_CLASS).length} classes)`) : fail('ruler class bonus');
   R.rulerClass = 'warrior';
   const heirs = new Set(); for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
   [...heirs].every(h => Sx.startClasses(R.ancestry).includes(h)) ? pass(`with nothing more opened, heirs follow the people's two callings (${[...heirs].join(', ')})`) : fail(`heirs ${[...heirs]}`);
-  R.known.public_archives = 1; R.known.folk_remedies = 1;
+  R.known.systematic_inquiry = 1; R.known.folk_remedies = 1;
   for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
-  heirs.has('scholar') && heirs.has('physician') && !heirs.has('priest') && R.rulers.some(r => r.cls === 'scholar') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
+  heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
+  {
+    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer' ? pass(`ten fantasy classes: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
+    const old = JSON.parse(serialize(state));
+    const ch = old.characters.find(c => c.civ === 0);
+    ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };
+    old.civs[0].rulerClass = 'physician';
+    const back = deserialize(JSON.stringify(old)).state, c2 = back.characters.find(c => c.id === ch.id);
+    c2.profession === 'mage' && c2.prof.mage === 9 && c2.prof.rogue >= 3 && back.civs[0].rulerClass === 'priest' ? pass('an older save maps scholars to mages, engineers to rogues and physicians to priests') : fail(`migrate ${c2.profession} ${JSON.stringify(c2.prof)} ${back.civs[0].rulerClass}`);
+  }
 }
 
 // ---------------------------------------------------------------- unit archetypes

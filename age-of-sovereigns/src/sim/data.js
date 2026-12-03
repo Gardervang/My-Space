@@ -607,9 +607,9 @@ export const OPS = {
       label: 'Intelligence', short: 'Intelligence',
       desc: 'Investigate a realm: its soldiers, treasury, research and the knowledge it holds. Produces a dated report.',
       prepDays: 20, investigateDays: 30, operateDays: 20, gold: 30, equipment: 2, dc: 18, xp: 200, suspicion: 6,
-      operate: { label: 'Compile the report', attr: 'int', prof: 'scholar', alt: 'rogue' },
+      operate: { label: 'Compile the report', attr: 'int', prof: 'mage', alt: 'rogue' },
       methods: {
-        informants: { label: 'Cultivate informants', attr: 'cha', prof: 'priest', alt: 'scholar', dc: 12, days: 15, suspicion: 3, note: 'Slower and quieter' },
+        informants: { label: 'Cultivate informants', attr: 'cha', prof: 'bard', alt: 'priest', dc: 12, days: 15, suspicion: 3, note: 'Slower and quieter' },
         watch: { label: 'Watch and count', attr: 'wis', prof: 'ranger', alt: 'rogue', dc: 12, days: 0, suspicion: 8, note: 'Faster, more conspicuous' },
       },
     },
@@ -617,9 +617,9 @@ export const OPS = {
       label: 'Knowledge acquisition', short: 'Knowledge',
       desc: 'Obtain research documents for a technique another realm has mastered. It becomes a research opportunity, never a building, resource or access.',
       prepDays: 30, investigateDays: 40, operateDays: 30, gold: 50, equipment: 3, dc: 18, deepDc: 24, xp: 300, suspicion: 10,
-      operate: { label: 'Copy the work', attr: 'int', prof: 'scholar', alt: 'engineer' },
+      operate: { label: 'Copy the work', attr: 'int', prof: 'mage', alt: 'rogue' },
       methods: {
-        scholars: { label: 'Pose as visiting scholars', attr: 'int', prof: 'scholar', alt: 'priest', dc: 12, days: 10, suspicion: 4, legalOnly: true, note: 'Needs legal cover' },
+        scholars: { label: 'Pose as visiting scholars', attr: 'int', prof: 'mage', alt: 'bard', dc: 12, days: 10, suspicion: 4, legalOnly: true, note: 'Needs legal cover' },
         archives: { label: 'Break into the archives', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 18, days: 0, suspicion: 14, note: 'Faster, risky' },
       },
     },
@@ -628,9 +628,9 @@ export const OPS = {
       label: 'Sabotage', short: 'Sabotage',
       desc: 'Wreck works in a chosen province: an anchor, sanctum or other great work is set back; otherwise its most valuable workshop is put out of action. This is how a ritual or an engine is disrupted without an army.',
       prepDays: 25, investigateDays: 30, operateDays: 15, gold: 60, equipment: 4, dc: 18, xp: 300, suspicion: 14,
-      operate: { label: 'Strike the works', attr: 'dex', prof: 'engineer', alt: 'rogue' },
+      operate: { label: 'Strike the works', attr: 'dex', prof: 'rogue', alt: 'warlock' },
       methods: {
-        labourers: { label: 'Hire on as labourers', attr: 'cha', prof: 'rogue', alt: 'engineer', dc: 12, days: 15, suspicion: 5, note: 'Slower, better placed' },
+        labourers: { label: 'Hire on as labourers', attr: 'cha', prof: 'rogue', alt: 'bard', dc: 12, days: 15, suspicion: 5, note: 'Slower, better placed' },
         night: { label: 'Strike by night', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 15, days: 0, suspicion: 10, note: 'Faster, risky' },
       },
     },
@@ -640,7 +640,7 @@ export const OPS = {
       prepDays: 15, investigateDays: 25, operateDays: 10, gold: 40, equipment: 2, dc: 16, xp: 250, suspicion: 12,
       operate: { label: 'Break them out', attr: 'dex', prof: 'rogue', alt: 'ranger' },
       methods: {
-        bribe: { label: 'Bribe the gaolers', attr: 'cha', prof: 'priest', alt: 'rogue', dc: 12, days: 10, suspicion: 4, note: 'Quieter' },
+        bribe: { label: 'Bribe the gaolers', attr: 'cha', prof: 'bard', alt: 'rogue', dc: 12, days: 10, suspicion: 4, note: 'Quieter' },
         watch: { label: 'Watch the gaol', attr: 'wis', prof: 'ranger', alt: 'rogue', dc: 12, days: 0, suspicion: 8, note: 'Faster' },
       },
     },
@@ -648,15 +648,15 @@ export const OPS = {
       label: 'Unofficial diplomacy', short: 'Secret talks',
       desc: 'Deniable contact with another court: a secret understanding that warms relations and keeps both realms from attacking each other while it holds. Works even in war, and leaves no treaty on the record.',
       prepDays: 15, investigateDays: 20, operateDays: 20, gold: 50, equipment: 0, dc: 15, xp: 250, suspicion: 4, needs: 'diplomatic_corps',
-      operate: { label: 'Secret talks', attr: 'cha', prof: 'priest', alt: 'scholar' },
+      operate: { label: 'Secret talks', attr: 'cha', prof: 'bard', alt: 'priest' },
       methods: {
-        envoys: { label: 'Quiet envoys', attr: 'cha', prof: 'priest', alt: 'scholar', dc: 12, days: 15, suspicion: 2, note: 'Patient' },
-        favours: { label: 'Gifts and favours', attr: 'wis', prof: 'rogue', alt: 'priest', dc: 12, days: 5, suspicion: 5, note: 'Faster, more noticed' },
+        envoys: { label: 'Quiet envoys', attr: 'cha', prof: 'bard', alt: 'paladin', dc: 12, days: 15, suspicion: 2, note: 'Patient' },
+        favours: { label: 'Gifts and favours', attr: 'wis', prof: 'rogue', alt: 'bard', dc: 12, days: 5, suspicion: 5, note: 'Faster, more noticed' },
       },
     },
   },
   covers: {
-    legal: { label: 'Legal visitors', attr: 'cha', prof: 'scholar', alt: 'priest', dc: 12, suspicion: 0 },
+    legal: { label: 'Legal visitors', attr: 'cha', prof: 'bard', alt: 'priest', dc: 12, suspicion: 0 },
     covert: { label: 'Covert entry', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 12, closedDc: 18, suspicion: 6 },
   },
   extract: { attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 12 },
@@ -684,7 +684,7 @@ export const OPS = {
 export const ORIGINS = {
   granaries: { label: 'Keepers of the Granaries', desc: 'Your people saved the seed-stores through the dark years. +60,000 food at the start.', stock: { food: 60000 } },
   charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +400 gold at the start.', stock: { gold: 400 } },
-  delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and rangers may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'ranger' },
+  delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and mages may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'mage' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
 };
 // Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
@@ -812,13 +812,16 @@ export const AUTHORITIES = {
 // The ruler's class (the same classes as the realm's adventurers): every realm is founded by a
 // fighter; an heir may be of any class the realm has opened. Each lends the realm a small bonus.
 export const RULER_CLASS = {
-  warrior:   { label: 'Warrior', desc: 'A fighting ruler: the soldiers fight harder for one of their own.', bonus: { combat: 5 } },
-  ranger:    { label: 'Ranger', desc: 'A ruler who knows the wild: surveyors and armies move faster.', bonus: { survey: -15, march: -5 } },
-  rogue:     { label: 'Rogue', desc: 'A ruler at home in the shadows: your agents\' work is easier.', bonus: { opsDc: -1 } },
-  scholar:   { label: 'Scholar', desc: 'A learned ruler: research quickens in every field.', bonus: { research: 1 } },
-  engineer:  { label: 'Engineer', desc: 'A builder ruler: buildings cost less to keep and walls fall faster.', bonus: { buildUpkeep: -10, siege: 10 } },
-  physician: { label: 'Physician', desc: 'A healer ruler: the people are healthier and grow faster.', bonus: { growth: 5, happiness: 1 } },
-  priest:    { label: 'Priest', desc: 'A holy ruler: the realm stands together.', bonus: { unity: 1, legit: 5 } },
+  warrior:     { label: 'Warrior', desc: 'A fighting ruler: the soldiers fight harder for one of their own.', bonus: { combat: 5 } },
+  ranger:      { label: 'Ranger', desc: 'A ruler who knows the wild: surveyors and armies move faster.', bonus: { survey: -15, march: -5 } },
+  rogue:       { label: 'Rogue', desc: 'A ruler at home in the shadows: your agents\' work is easier.', bonus: { opsDc: -1 } },
+  mage:        { label: 'Mage', desc: 'A learned ruler: research quickens in every field.', bonus: { research: 1 } },
+  priest:      { label: 'Priest', desc: 'A holy ruler: the realm stands together.', bonus: { unity: 1, legit: 5 } },
+  paladin:     { label: 'Paladin', desc: 'A crusading ruler: the realm\'s towns are held with zeal and the crown is trusted.', bonus: { defence: 15, legit: 3 } },
+  druid:       { label: 'Druid', desc: 'A ruler of the old ways: the land is kind and the people grow.', bonus: { growth: 5, happiness: 1 } },
+  bard:        { label: 'Bard', desc: 'A beloved ruler: courts abroad think well of you and the people are content.', bonus: { opinion: 5, happiness: 2 } },
+  warlock:     { label: 'Warlock', desc: 'A ruler bound by pact: power comes easily, but the people mutter.', bonus: { authority: 1, happiness: -1 } },
+  necromancer: { label: 'Necromancer', desc: 'A ruler served by the dead: the realm costs less to keep, and few love it.', bonus: { buildUpkeep: -15, upkeep: -10, opinion: -5 } },
 };
 export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);
 

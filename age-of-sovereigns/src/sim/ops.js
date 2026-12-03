@@ -94,11 +94,11 @@ export function leaveCompany(state, k, c, why = 'left') {
 
 // Derived capability display (never stored): best member modifier per axis, plus cohesion.
 export const RATINGS = {
-  combat: { label: 'Combat', parts: [['str', 'warrior']] },
+  combat: { label: 'Combat', parts: [['str', 'warrior'], ['str', 'paladin']] },
   infiltration: { label: 'Infiltration', parts: [['dex', 'rogue'], ['dex', 'ranger']] },
-  intelligence: { label: 'Intelligence', parts: [['int', 'scholar'], ['wis', 'ranger'], ['cha', 'rogue']] },
-  diplomacy: { label: 'Diplomacy', parts: [['cha', 'priest'], ['cha', 'scholar']] },
-  special: { label: 'Special ops', full: 'Special operations', parts: [['wis', 'priest'], ['int', 'engineer'], ['wis', 'physician']] },
+  intelligence: { label: 'Intelligence', parts: [['int', 'mage'], ['wis', 'ranger'], ['cha', 'bard']] },
+  diplomacy: { label: 'Diplomacy', parts: [['cha', 'bard'], ['cha', 'priest'], ['cha', 'paladin']] },
+  special: { label: 'Special ops', full: 'Special operations', parts: [['int', 'mage'], ['cha', 'warlock'], ['int', 'necromancer'], ['wis', 'druid']] },
 };
 export function ratingValue(state, members, axis) {
   const fit = members.filter(c => c.health === 'healthy' || c.health === 'injured');
@@ -221,7 +221,7 @@ export function stageSpec(op, stage) {
 }
 function fieldProf(tech) {
   const f = TECHS[tech]?.field;
-  return f === 'engineering' ? 'engineer' : f === 'mysticism' ? 'priest' : 'scholar';
+  return f === 'engineering' ? 'rogue' : f === 'mysticism' ? 'mage' : 'bard';
 }
 export function stageDc(state, op, stage) {
   // the realm's institutions (Court intrigue, Adventurer culture) make its agents' work easier
@@ -286,7 +286,7 @@ export function refusals(state, civ, plan, members) {
   const out = [];
   for (const c of members) {
     if (plan.cover === 'covert' && c.trait === 'proud') out.push([c, 'too proud to sneak across a border like a thief']);
-    else if (plan.kind === 'knowledge' && plan.tech && c.profession === 'priest' && TECHS[plan.tech]?.evidence === 'deathly') out.push([c, 'will not carry necromancy home']);
+    else if (plan.kind === 'knowledge' && plan.tech && (c.profession === 'priest' || c.profession === 'paladin') && TECHS[plan.tech]?.evidence === 'deathly') out.push([c, 'will not carry necromancy home']);
     else if (c.trait === 'cautious' && suspicionEstimate(state, civ, plan.target, plan.company).lo >= OPS.thresholds.hunted) out.push([c, 'says the company is hunted there and will not go']);
   }
   return out;

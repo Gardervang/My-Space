@@ -3,6 +3,7 @@
 
 import { hashString } from './rng.js';
 import { attachGeo, migrate } from './sim.js';
+import { OLD_CLASS } from './sites.js';
 
 export function serialize(state) {
   return JSON.stringify(state, (k, v) => (k.startsWith('_') ? undefined : v));
@@ -12,10 +13,26 @@ export function stateHash(state) {
   return hashString(serialize(state)).toString(16).padStart(8, '0');
 }
 
+// Saves from before the fantasy classes: scholars became mages, engineers rogues, physicians priests.
+function migrateClasses(state) {
+  const fix = (id) => OLD_CLASS[id] || id;
+  const fixC = (c) => {
+    c.profession = fix(c.profession);
+    const p = {}; for (const [k, v] of Object.entries(c.prof || {})) { const n = fix(k); p[n] = Math.max(p[n] || 0, v); } c.prof = p;
+  };
+  for (const c of state.characters || []) fixC(c);
+  for (const civ of state.civs || []) {
+    for (const c of civ.hall || []) fixC(c);
+    if (civ.classesOpen) civ.classesOpen = civ.classesOpen.map(fix);
+    if (civ.rulerClass) civ.rulerClass = fix(civ.rulerClass);
+    for (const r of civ.rulers || []) if (r.cls) r.cls = fix(r.cls);
+  }
+}
 export function deserialize(json) {
   const state = JSON.parse(json);
   if (!state || ![1, 2, 3, 4, 5].includes(state.version) || !Array.isArray(state.provinces)) throw new Error('Not an Age of Sovereigns save');
   migrate(state);
+  migrateClasses(state);
   const geo = attachGeo(state);
   return { state, geo };
 }
