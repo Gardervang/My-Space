@@ -169,18 +169,22 @@ export function planCiv(state, civ) {
       act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
   }
 
-  // --- local threats: only attack with good odds
-  for (const p of state.provinces) {
-    if (!p.threat || civ.knowledge[p.id] < 2) continue;
-    const send = Math.min(civ.troops - 200, Math.round(p.threat.strength * 3.2 / 50) * 50);
+  // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
+  const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);
+  const known = state.provinces.filter(p => p.threat && civ.knowledge[p.id] >= 2).sort((a, b) => menace(b) - menace(a) || b.threat.strength - a.threat.strength);
+  for (const p of known) {
+    const near = menace(p);
+    const send = Math.min(civ.troops - (near ? 150 : 200), Math.round(p.threat.strength * (near ? 2.8 : 3.2) / 50) * 50);
     if (send < 100) continue;
-    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= 0.7 && !whyNotClear(state, civ, p, send))
+    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= (near ? 0.6 : 0.7) && !whyNotClear(state, civ, p, send))
       act(state, civ, { type: 'clear', prov: p.id, troops: send }, `Send ${send} troops against the threat in ${p.name}.`);
   }
 
   // --- army size
   // a wealthy treasury pays for a larger standing army
-  const wantTroops = 300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6);
+  // a camp or pack raiding our towns calls for enough soldiers to clear it
+  const worst = known.filter(menace).reduce((m, p) => Math.max(m, p.threat.strength), 0);
+  const wantTroops = Math.max(300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6), worst ? Math.min(4000, worst * 2.8 + 200) : 0);
   if (civ.troops + civ.troopsAway < wantTroops && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
     act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(wantTroops)}.`);
 

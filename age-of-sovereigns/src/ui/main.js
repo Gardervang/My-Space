@@ -41,6 +41,7 @@ import { decisionView, mysteryLine, dangers } from './decide_ui.js';
 import { settings, loadSettings, writeSlot, latestSlot } from './prefs.js';
 import { initMenus, openSlots, openSettings } from './menu.js';
 import { anomaliesLeft } from '../sim/decisions.js';
+import { threatForecast } from '../sim/threats.js';
 import { biomeLabel } from './biome.js';
 
 const $ = (s) => document.querySelector(s);
@@ -752,6 +753,8 @@ function threatBlock(p) {
   const t = THREATS[p.threat.kind];
   const ops = state.operations.filter(o => o.type === 'clear' && o.prov === p.id && o.civ === m.id);
   let h = `<h3>Local threat</h3><p class="small"><b>${t.label}</b>, about ${roundStrength(p.threat.strength)} strong. It blocks any lawful claim and unsettles neighbouring provinces.</p>`;
+  const fc = threatForecast(p);
+  if (fc) h += `<p class="note bad">Left alone it grows${fc.grow ? ` (about +${fc.grow} a month, up to ${fc.cap})` : ': it is as strong as it gets'}${p.threat.kind === 'bandits' ? ' and becomes a brigand stronghold' : ''}. ${fc.raids ? `It raids the settlements around it (about ${Math.round(fc.chance * 100)}% a month)` : 'Once stronger it will raid the settlements around it'}${fc.spreads ? ', and bands split off into the empty land next door' : ''}.</p>`;
   if (ops.length) return h + `<p class="note">${ops[0].people} soldiers are ${ops[0].phase === 'return' ? 'returning home' : `marching, about ${ops[0].daysLeft} days out`}.</p>`;
   const suggest = Math.min(m.troops, Math.max(100, Math.round(p.threat.strength * 3 / 50) * 50));
   const why = whyNotClear(state, m, p, suggest);

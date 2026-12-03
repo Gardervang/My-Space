@@ -125,8 +125,15 @@ Each survey uncovers one and asks what to do with it; a ✧ on the map and in th
 land that still hides more, until it is fully explored. Mysteries are placed from their own seed,
 so the land itself is unchanged.
 
+**Threats grow.** Bandit camps and wolf packs left alone do not stay small. Every month they grow
+(bandits slowly become a brigand stronghold), raid the settlements around them (bandits take gold
+and goods, wolves take food, and both kill people; the raided province is unhappy for a while; towns
+behind walls are raided half as often), and once strong enough a band splits off into the empty,
+unclaimed land next door. The threat's card says how fast it grows and how often it raids. Rival
+realms keep soldiers at home to clear what raids their towns (`src/sim/threats.js`).
+
 **Danger.** When the realm is in trouble (enemy armies on your land, a siege, a battle, an
-occupied province, a blockaded port, enemy ships in your waters, famine, a disaster awaiting your
+occupied province, a blockaded port, enemy ships in your waters, famine, a raid, a disaster awaiting your
 decision) the edges of the screen glow red and a line says why.
 
 **The map.** The standard world is 64 provinces and 16 seas. The land has a climate: the same

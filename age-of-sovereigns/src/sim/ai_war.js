@@ -49,7 +49,14 @@ function keepArmy(state, civ) {
     const c = gunCost(1);
     guns = Math.max(0, Math.min(3 - haveGuns, Math.floor((civ.stock.equipment - 80) / c.equipment), Math.floor(civ.stock.iron / c.iron)));
   }
-  const keep = wars.length ? 150 : 250;
+  // in peace, soldiers are kept at home to clear a camp or pack raiding our towns
+  const menace = wars.length ? 0 : state.provinces.filter(p => p.threat && p.threat.kind !== 'haunting' && civ.knowledge[p.id] >= 2 &&
+    [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement)).reduce((m, p) => Math.max(m, p.threat.strength), 0);
+  const keep = wars.length ? 150 : Math.max(250, menace ? Math.round(menace * 2.8) + 150 : 0);
+  if (main && menace && civ.troops < keep && main.prov === civ.capital && !inBattle(state, main) && !main.dead) {
+    act(state, civ, { type: 'disbandArmy', army: main.id }, `Stand down the ${main.name}: the soldiers are needed against the raiders at home.`);
+    return;
+  }
   const men = Math.max(0, civ.troops - keep);
   if (!main) {
     if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);

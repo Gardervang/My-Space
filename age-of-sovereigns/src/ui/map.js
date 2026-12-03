@@ -900,7 +900,7 @@ export class MapView {
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
     let t = `${p.name} · ${owner} · ${this.biome ? BIOMES[this.biome[pid]].label : p.terrain}${k === 1 ? ' · not surveyed' : ''}`;
     if (k === 2 && anomaliesLeft(me, p)) t += ' · ✧ hides more: survey again';
-    if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)})`;
+    if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)}${p.threat.kind !== 'haunting' ? ', growing' : ''})`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
     if (battleAt(st, pid)) t += ' · battle raging';

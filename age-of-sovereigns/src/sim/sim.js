@@ -36,6 +36,7 @@ import {
 } from './ops.js';
 import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
+import { monthlyThreats } from './threats.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -1245,6 +1246,7 @@ function monthly(state) {
     p.control = Math.max(0, Math.min(100, p.control + d));
   }
   monthlyEnvironment(state, dateOf(state.day).month);
+  monthlyThreats(state);
   monthlyWar(state);
   monthlyFleets(state);
   monthlyDiplomacy(state);

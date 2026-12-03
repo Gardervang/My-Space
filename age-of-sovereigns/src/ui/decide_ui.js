@@ -54,6 +54,7 @@ export function dangers(state) {
   const home = homeSeas(state, m);
   if ((state.fleets || []).some(f => foes.has(f.civ) && home.includes(f.sea))) out.push('Enemy ships in your waters');
   if (m.lastMonth && m.lastMonth.foodFulfil < 0.999) out.push('Famine');
+  if (m.lastRaid && state.day - m.lastRaid.day <= 20) out.push(`Raiders struck ${state.provinces[m.lastRaid.prov].name}`);
   if ((m.pending || []).some(pe => DECISIONS[pe.ev] && DECISIONS[pe.ev].danger)) out.push('A disaster needs your decision');
   void atWar;
   return out;

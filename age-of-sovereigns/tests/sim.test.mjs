@@ -28,6 +28,7 @@ import {
 } from '../src/sim/ops.js';
 import { fleetPower, seaClosed, blockaded, legOpen } from '../src/sim/navy.js';
 import { anomaliesLeft, fullyExplored, modSum, DECISIONS } from '../src/sim/decisions.js';
+import { monthlyThreats, GROWTH } from '../src/sim/threats.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
 
 const quick = process.argv.includes('--quick');
@@ -1009,7 +1010,7 @@ console.log('Society events and mysteries');
   const happyWith = state.provinces[A.capital].happiness;
   A.mods = A.mods.map(m => ({ ...m, until: state.day + 1 }));
   for (let d = 0; d < 31; d++) tick(state);
-  !A.mods.length ? pass(`modifiers expire (happiness with the festival ${happyWith.toFixed(1)}, after ${state.provinces[A.capital].happiness.toFixed(1)})`) : fail('mods did not expire');
+  !A.mods.some(m => m.src === 'The harvest is in') ? pass(`modifiers expire (happiness with the festival ${happyWith.toFixed(1)}, after ${state.provinces[A.capital].happiness.toFixed(1)})`) : fail('mods did not expire');
   // an unanswered event resolves itself with the quiet option
   A.pending.push({ id: 9002, ev: 'plague', prov: A.capital, day: state.day, due: state.day + 1 });
   const pop0 = state.provinces[A.capital].pop.civilians;
@@ -1021,6 +1022,43 @@ console.log('Society events and mysteries');
   r1.split(',').some(n => +n > 0) && h1 === h2 ? pass(`realms meet and decide events on their own (${r1} decisions in four years), deterministically`) : fail(`AI decisions ${r1}, hashes ${h1 === h2}`);
   const h3 = stateHash(state);
   stateHash(deserialize(serialize(state)).state) === h3 ? pass('pending events, modifiers and mysteries survive save and load') : fail('save/load with events');
+}
+
+console.log('Threats left alone grow');
+{
+  const { state } = newGame(11, { established: true });
+  const A = state.civs[state.playerCiv];
+  for (const p of state.provinces) p.threat = null;
+  // a bandit camp beside the capital, nothing else on the map
+  const cap = state.provinces[A.capital];
+  const camp = state.provinces.find(p => cap.neighbors.includes(p.id) && !p.settlement && !p.ruin);
+  camp.threat = { kind: 'bandits', strength: 300 };
+  const s0 = camp.threat.strength;
+  monthlyThreats(state);
+  camp.threat.strength > s0 ? pass(`an uncleared bandit camp grows (${s0} → ${camp.threat.strength} in a month)`) : fail('no growth');
+  let months = 1;
+  while (camp.threat.kind === 'bandits' && months < 400) { monthlyThreats(state); months++; }
+  camp.threat.kind === 'brigands' ? pass(`left alone for ${Math.round(months / 12)} years it becomes a brigand stronghold`) : fail('never became brigands');
+  // raids: gold and people taken from the settlements around, on the books
+  const before = { gold: A.stock.gold, people: totalPopulation(state, A), deaths: A.stats.deaths };
+  let raids = 0;
+  for (let i = 0; i < 60; i++) { const r = A.lastRaid; monthlyThreats(state); if (A.lastRaid !== r) raids++; }
+  const lost = before.people - totalPopulation(state, A);
+  raids > 0 && A.stock.gold < before.gold && lost > 0 && A.stats.deaths - before.deaths === lost
+    ? pass(`it raids the towns around it: ${raids} raids in five years, ${Math.round(before.gold - A.stock.gold)} gold and ${lost} people lost, all on the books`) : fail(`raids ${raids}, gold ${before.gold}→${A.stock.gold}, lost ${lost}`);
+  A.mods.some(m => m.src === 'Raided') ? pass('a raided province is unhappy for a while') : fail('no raid unhappiness');
+  // spreading: bands split off into empty, unclaimed land beside it
+  const before2 = state.provinces.filter(p => p.threat).length;
+  camp.threat.strength = GROWTH.brigands.cap;
+  for (let i = 0; i < 240; i++) { monthlyThreats(state); camp.threat && (camp.threat.strength = Math.max(camp.threat.strength, GROWTH.brigands.spreadAt)); }
+  const spread = state.provinces.filter(p => p.threat && p !== camp);
+  spread.length > before2 - 1 && spread.every(p => p.owner === null && !p.settlement) ? pass(`a strong stronghold sends bands into the wild land next door (${spread.length} new camps, none in settled or claimed land)`) : fail(`spread ${spread.length}`);
+  // the AI keeps soldiers home and clears what raids its towns
+  const run = newGame(1, { allAI: true }).state;
+  const n0 = run.provinces.filter(p => p.threat).length;
+  advanceDays(run, 365 * 12);
+  const n1 = run.provinces.filter(p => p.threat).length;
+  n1 <= n0 + 3 ? pass(`rival realms keep their camps and packs in check (${n0} threats at the start, ${n1} after twelve years)`) : fail(`threats ${n0} → ${n1}`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');
