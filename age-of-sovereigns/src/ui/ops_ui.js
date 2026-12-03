@@ -3,15 +3,16 @@
 // routes to validated commands. Odds shown are the exact d20 odds the simulation uses;
 // suspicion is shown only as the estimate your realm actually has.
 
-import { OPS, TECHS, LABEL } from '../sim/data.js';
+import { OPS, TECHS, LABEL, BUILDINGS } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { PROFESSIONS } from '../sim/sites.js';
 import { realmPower, atWar } from '../sim/war.js';
 import { profileCard } from './company_ui.js';
+import { labelOf } from '../sim/ambition.js';
 import {
   companiesOf, activeMembers, readyMembers, whyNotOp, previewOp, opCost, refusals,
   legalEntry, techsOnReport, suspicionEstimate, suspicionLabel, knownAgents, guardsOf, prisonersOf, heldBy,
-  ransomCost, whyNotRansom, suspicion, willingMembers, companyProfile,
+  ransomCost, whyNotRansom, suspicion, willingMembers, companyProfile, sabotageTarget,
 } from '../sim/ops.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -24,7 +25,11 @@ const ATTR = { str: 'STR', dex: 'DEX', sta: 'STA', int: 'INT', wis: 'WIS', cha: 
 const STAGES = [['prep', 'Preparation'], ['entry', 'Entry'], ['investigate', 'Investigation'], ['operate', 'Operation'], ['extract', 'Extraction']];
 
 // UI draft (not saved)
-export const opsDraft = { company: null, kind: 'intel', target: null, tech: null, cover: 'legal', method: 'informants' };
+export const opsDraft = { company: null, kind: 'intel', target: null, tech: null, site: null, char: null, cover: 'legal', method: 'informants' };
+
+const targetLabel = (state, t) => t?.anchor ? (t.anchor.amb.kind === 'mortality' ? 'a Black Sanctum' : `an anchor of ${labelOf(t.anchor.amb)}`) : t?.building ? `the ${BUILDINGS[t.building.type].label.toLowerCase()}` : 'nothing worth wrecking';
+const sites = (state, m, host) => state.provinces.filter(p => p.owner === host && p.settlement && m.knowledge[p.id] >= 1 && sabotageTarget(state, p)).sort((a, b) => (sabotageTarget(state, b).anchor ? 1 : 0) - (sabotageTarget(state, a).anchor ? 1 : 0) || a.name.localeCompare(b.name));
+const captives = (state, m, host) => prisonersOf(state, m.id).filter(c => c.heldBy === host);
 
 export function opsAlert(state) {
   const m = state.civs[state.playerCiv];
@@ -77,7 +82,10 @@ function activeBlock(state, m) {
     const k = state.companies.find(x => x.id === op.company);
     const host = state.civs[op.target];
     const est = suspicionEstimate(state, m, host.id, op.company);
-    const what = op.kind === 'knowledge' ? `${OPS.kinds.knowledge.label}: ${TECHS[op.tech].label}` : OPS.kinds.intel.label;
+    const what = op.kind === 'knowledge' ? `${OPS.kinds.knowledge.label}: ${TECHS[op.tech].label}`
+      : op.kind === 'sabotage' ? `${OPS.kinds.sabotage.label}: ${state.provinces[op.site]?.name || ''}`
+      : op.kind === 'rescue' ? `${OPS.kinds.rescue.label}: ${state.characters.find(x => x.id === op.char)?.name || ''}`
+      : OPS.kinds[op.kind].label;
     h += `<div class="card"><div class="row">${chip(host)}<span class="small"><b>${esc(k ? k.name : 'Company')}</b> · ${esc(what)} · ${esc(OPS.covers[op.cover].label.toLowerCase())}</span></div>
       ${stepper(op)}
       <p class="small">${op.stage === 'prep' ? 'Preparing' : op.stage === 'entry' ? 'On the road' : op.stage === 'extract' ? 'Heading home' : 'At work'}: ${op.daysLeft} day${op.daysLeft === 1 ? '' : 's'} to the next step · suspicion in ${esc(host.short)}: about ${est.lo}–${est.hi} <span class="muted">(±${est.w})</span></p>
@@ -102,6 +110,8 @@ function normalise(state, m) {
     if (K.methods[D.method].legalOnly && D.cover !== 'legal') D.method = Object.keys(K.methods).find(x => !K.methods[x].legalOnly);
     const techs = techsOnReport(state, m, D.target);
     if (D.kind === 'knowledge' && !techs.includes(D.tech)) D.tech = techs[0] ?? null;
+    if (D.kind === 'sabotage') { const ss = sites(state, m, D.target); if (!ss.some(p => p.id === D.site)) D.site = ss[0]?.id ?? null; }
+    if (D.kind === 'rescue') { const cs = captives(state, m, D.target); if (!cs.some(c => c.id === D.char)) D.char = cs[0]?.id ?? null; }
   }
   return { idle, targets };
 }
@@ -122,11 +132,25 @@ function planBlock(state, m) {
       ? `<div class="row"><label class="small muted" for="ops-tech">Knowledge</label><select id="ops-tech" data-act="opsDraft" data-field="tech">${techs.map(id => `<option value="${id}" ${id === D.tech ? 'selected' : ''}>${esc(TECHS[id].label)} (${LABEL[TECHS[id].field] || TECHS[id].field})</option>`).join('')}</select></div>`
       : `<p class="small muted">${m.intel[D.target] ? 'Your latest report shows nothing they know that you lack.' : 'You do not know what this realm knows. Run an intelligence operation there first.'}</p>`;
   }
+  if (D.kind === 'sabotage') {
+    const ss = sites(state, m, D.target);
+    h += ss.length
+      ? `<div class="row"><label class="small muted" for="ops-site">Target</label><select id="ops-site" data-act="opsDraft" data-field="site">${ss.map(p => `<option value="${p.id}" ${p.id === D.site ? 'selected' : ''}>${esc(p.name)}: ${esc(targetLabel(state, sabotageTarget(state, p)))}</option>`).join('')}</select></div>
+        <p class="small muted">Success puts a building out of action for ${Math.round(OPS.sabotage.down.success / 30)} months, or sets a Grand Ambition's anchor or sanctum back ${OPS.sabotage.setback.success} months and silences it.</p>`
+      : '<p class="small muted">You know of nothing in that realm worth wrecking. Explore or spy on its towns first.</p>';
+  }
+  if (D.kind === 'rescue') {
+    const cs = captives(state, m, D.target);
+    h += cs.length
+      ? `<div class="row"><label class="small muted" for="ops-char">Prisoner</label><select id="ops-char" data-act="opsDraft" data-field="char">${cs.map(c => `<option value="${c.id}" ${c.id === D.char ? 'selected' : ''}>${esc(c.name)}, L${c.level} ${PROFESSIONS[c.profession].label}</option>`).join('')}</select></div>`
+      : '<p class="small muted">None of your people is held in that realm.</p>';
+  }
+  if (D.kind === 'parley') h += `<p class="small muted">${(m.pacts || {})[D.target] > state.day ? `A secret understanding holds until ${formatDate(m.pacts[D.target])}.` : `Success leaves a deniable understanding for ${OPS.pactYears} years: they think better of you and will not plan war on you. Nothing appears among the public treaties.`}</p>`;
   const legal = legalEntry(state, m, D.target);
   h += `<div class="seg">${Object.entries(OPS.covers).map(([k, v]) => `<button class="${D.cover === k ? 'on' : ''}" ${act('opsSet', { cover: k, coverPicked: true })} ${k === 'legal' && !legal.ok ? 'disabled' : ''}>${v.label}<small>${k === 'legal' ? esc(legal.why) : `+${OPS.covers.covert.suspicion} suspicion per stage`}</small></button>`).join('')}</div>`;
   const K = OPS.kinds[D.kind];
   h += `<div class="seg">${Object.entries(K.methods).map(([k, v]) => `<button class="${D.method === k ? 'on' : ''}" ${act('opsSet', { method: k })} ${v.legalOnly && D.cover !== 'legal' ? 'disabled' : ''}>${v.label}<small>${esc(v.note)}</small></button>`).join('')}</div>`;
-  const plan = { company: D.company, kind: D.kind, target: D.target, tech: D.tech, cover: D.cover, method: D.method };
+  const plan = { company: D.company, kind: D.kind, target: D.target, tech: D.tech, site: D.site, char: D.char, cover: D.cover, method: D.method };
   const k = state.companies.find(x => x.id === D.company);
   const ready = willingMembers(state, m, plan, k);
   const pv = previewOp(state, m, plan);

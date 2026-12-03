@@ -80,7 +80,7 @@ export function monthlyReanimation(state, civ) {
   // Remains of the realm's own dead (ordinary mortality) are carried to its ossuaries.
   const living = provs.reduce((s, p) => s + p.pop.civilians, 0);
   const ossuaries = permits(civ) ? provs.filter(p => p.settlement.buildings.some(b => b.type === 'ossuary')) : [];
-  const share = ossuaries.length ? living * REANIMATION.remainsRate * REANIMATION.raiseShare / ossuaries.length : 0;
+  const share = ossuaries.length ? living * REANIMATION.remainsRate * REANIMATION.raiseShare / ossuaries.length * (has(civ, 'soul_binding') ? 2 : 1) : 0;
   for (const p of provs) {
     const pop = p.pop;
     pop.undead ||= 0; pop.ufrac ||= 0;
@@ -89,7 +89,7 @@ export function monthlyReanimation(state, civ) {
       {
         const st = Math.min(1, staffing(p).get(oss.id) ?? 0);
         const remains = share + (pop.rfrac || 0);
-        let raise = Math.min(Math.floor(remains), Math.floor(REANIMATION.ossuaryCap * st));
+        let raise = Math.min(Math.floor(remains), Math.floor(REANIMATION.ossuaryCap * st * (has(civ, 'soul_binding') ? 2 : 1)));
         pop.rfrac = Math.min(5, Math.round((remains - Math.floor(remains)) * 100) / 100);
         const affordable = Math.floor(civ.stock.gold / REANIMATION.raiseCost.gold) * REANIMATION.perRaised;
         raise = Math.min(raise, affordable);
@@ -102,7 +102,7 @@ export function monthlyReanimation(state, civ) {
     }
     if (pop.undead > 0) {
       const rate = sustainsDead(p) ? REANIMATION.crumbleSustained : REANIMATION.crumbleUnsustained;
-      const exact = pop.undead * rate + pop.ufrac;
+      const exact = Math.max(0, pop.undead - (pop.bound || 0)) * rate + pop.ufrac; // bound souls (the Long Night) do not fade
       const n = Math.min(pop.undead, Math.floor(exact));
       pop.ufrac = Math.round((exact - n) * 100) / 100;
       if (n > 0) { pop.undead -= n; civ.stats.crumbled = (civ.stats.crumbled || 0) + n; }

@@ -6,9 +6,12 @@ import { OPS } from './data.js';
 import { applyCommand, discoveryPrereq } from './sim.js';
 import { rand } from './rng.js';
 import { atWar, warsOf, bordering } from './war.js';
+import { knownAmbitions } from './ambition.js';
+import { threatOf } from './victories.js';
+import { opinionOf } from './diplo.js';
 import {
   companiesOf, activeMembers, readyMembers, whyNotOp, opCost, legalEntry, techsOnReport, suspicionEstimate,
-  knownAgents, guardsOf, prisonersOf, ransomCost, ratingValue, previewOp,
+  knownAgents, guardsOf, prisonersOf, ransomCost, ratingValue, previewOp, sabotageTarget,
 } from './ops.js';
 
 function act(state, civ, cmd, reason) {
@@ -67,21 +70,39 @@ export function planOps(state, civ) {
   const idle = companiesOf(state, civ.id).filter(k => !k.assignment && readyMembers(state, k).length);
   if (!idle.length) return;
   const others = state.civs.filter(c => c !== civ && state.provinces.some(p => p.owner === c.id && civ.knowledge[p.id] > 0));
-  const tryOp = (k, target, kind, tech) => {
+  const METHOD = { intel: ['informants', 'watch'], knowledge: ['scholars', 'archives'], sabotage: ['labourers', 'night'], rescue: ['bribe', 'watch'], parley: ['envoys', 'favours'] };
+  const tryOp = (k, target, kind, tech, extra = {}) => {
     const legal = legalEntry(state, civ, target.id).ok;
     const plan = {
       company: k.id, kind, target: target.id, tech: tech || null,
       cover: legal ? 'legal' : 'covert',
-      method: kind === 'intel' ? (legal ? 'informants' : 'watch') : (legal ? 'scholars' : 'archives'),
+      method: METHOD[kind][legal ? 0 : 1], ...extra,
     };
     if (suspicionEstimate(state, civ, target.id, k.id).lo >= OPS.thresholds.investigated) return false;
     if (whyNotOp(state, civ, plan)) return false;
     if (previewOp(state, civ, plan).some(st => st.chance < 0.35)) return false; // the same odds the player is shown
     const cost = opCost(state, k, kind, readyMembers(state, k).length); // upper bound: refusers stay home
     if (civ.stock.gold < cost.gold + 300) return false;
-    return act(state, civ, { type: 'operation', ...plan }, `${kind === 'intel' ? 'Investigate' : `Acquire ${tech} from`} ${target.short}.`).ok;
+    const what = { intel: 'Investigate', knowledge: `Acquire ${tech} from`, sabotage: 'Sabotage the works of', rescue: 'Rescue our people from', parley: 'Open secret talks with' }[kind];
+    return act(state, civ, { type: 'operation', ...plan }, `${what} ${target.short}.`).ok;
   };
   for (const k of idle) {
+    // a rival's Grand Ambition that threatens the age: wreck its works
+    let struck = false;
+    for (const a of knownAmbitions(state, civ)) {
+      if (threatOf(a) < 0.25 || !a.anchors.length) continue;
+      const site = a.anchors.map(n => state.provinces[n.prov]).find(p => p.owner === a.civ && sabotageTarget(state, p)?.anchor);
+      if (site && tryOp(k, state.civs[a.civ], 'sabotage', null, { site: site.id })) { struck = true; break; }
+    }
+    if (struck) continue;
+    // our people in a foreign gaol with no ransom possible (war) or no gold for it
+    const held = prisonersOf(state, civ.id).find(c => atWar(state, civ.id, c.heldBy) || civ.stock.gold < ransomCost(c) + 300);
+    if (held && tryOp(k, state.civs[held.heldBy], 'rescue', null, { char: held.id })) continue;
+    // quiet talks with a strong, unfriendly neighbour
+    if (civ.known.diplomatic_corps) {
+      const wary = others.filter(o => bordering(state, civ.id, o.id) && opinionOf(state, o, civ) < -10 && !((civ.pacts || {})[o.id] > state.day));
+      if (wary.length && tryOp(k, wary[0], 'parley')) continue;
+    }
     // knowledge first: a known secret whose prerequisites this realm meets
     let done = false;
     for (const t of others) {

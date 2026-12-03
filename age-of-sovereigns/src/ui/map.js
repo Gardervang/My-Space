@@ -583,7 +583,7 @@ export class MapView {
       if (k === 1 && z >= 1.1) marks.push(['?', '#5a5442']);
       if (k === 2 && anomaliesLeft(me, p)) marks.push(['✧', '#6a4f8e']);
       const anc = anchorAt(st, p.id);
-      if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) marks.push(['⌬', st.civs[anc.amb.civ].color]);
+      if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) marks.push([anc.amb.kind === 'mortality' ? '☠' : '⌬', st.civs[anc.amb.civ].color]);
       if (st.crisis && st.crisis.src === p.id && st.crisis.provs.includes(p.id) && k >= 1) marks.push(['❦', '#2f5a2a']);
       let mx = x - (marks.length - 1) * ls * 0.7;
       for (const [t, col] of marks) {
@@ -935,7 +935,9 @@ export class MapView {
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)}${p.threat.kind !== 'haunting' ? ', growing' : ''})`;
     if (st.crisis && st.crisis.provs.includes(pid)) t += st.crisis.src === pid ? ' · heart of the Weeping Forest' : ' · overgrown by the Weeping Forest';
     const anc = anchorAt(st, pid);
-    if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) t += ` · ${st.civs[anc.amb.civ].short} Restoration anchor${anc.anchor.done ? '' : ' (building)'}`;
+    if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) t += ` · ${st.civs[anc.amb.civ].short} ${anc.amb.kind === 'mortality' ? 'Black Sanctum' : 'Restoration anchor'}${anc.anchor.done ? '' : ' (building)'}`;
+    const ln = (st.ambitions || []).find(a => a.kind === 'mortality' && a.reach && a.reach.includes(pid) && a.known.includes(me.id));
+    if (ln) t += ` · under the Long Night`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
     if (battleAt(st, pid)) t += ' · battle raging';

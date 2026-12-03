@@ -6,7 +6,7 @@ import { rc, RC } from './input.js';
 import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms } from '../sim/data.js';
 import { armsSVG, drawArms } from './heraldry.js';
 import { newGame } from '../sim/sim.js';
-import { CIV_DEFS } from '../sim/worldgen.js';
+import { CIV_DEFS, civCountFor } from '../sim/worldgen.js';
 import { companiesOf } from '../sim/ops.js';
 
 const $ = (s) => document.querySelector(s);
@@ -79,13 +79,17 @@ function openCreate() {
   renderCreate();
 }
 
+const SIZE_CHOICES = [['small', 'Small', '30 provinces, 4 realms: a quick game.'], ['standard', 'Standard', '64 provinces, 16 seas, 4 realms.'], ['vertical', 'Grand', '150 provinces, 25 seas, 8 realms: the full campaign, around 150 years.']];
+const sizeOf = (d) => d.size || opts.mapSize() || 'standard';
+const courtsFor = (d) => CIV_DEFS.slice(0, civCountFor(sizeOf(d)));
 function renderCreate() {
   const d = draft;
+  if (d.slot >= courtsFor(d).length) { const keep = d; draft = presetDraft(0); Object.assign(draft, { seed: keep.seed, origin: keep.origin, size: keep.size, years: keep.years, crisis: keep.crisis, peoples: keep.peoples }); return renderCreate(); }
   const A = ANCESTRIES[d.ancestry];
   $('#create-form').innerHTML = `
     <div class="fset"><h4>Start position</h4>
-      <div class="presets">${CIV_DEFS.map((c, i) => `<button class="${d.slot === i ? 'on' : ''}" data-preset="${i}" title="Take the place of ${esc(c.name)} on the map"><i style="background:${c.color}"></i>${esc(c.short)}</button>`).join('')}</div>
-      <p class="small muted">Your realm takes this court's place on the map. The other three remain your rivals.</p></div>
+      <div class="presets">${courtsFor(d).map((c, i) => `<button class="${d.slot === i ? 'on' : ''}" data-preset="${i}" title="Take the place of ${esc(c.name)} on the map"><i style="background:${c.color}"></i>${esc(c.short)}</button>`).join('')}</div>
+      <p class="small muted">Your realm takes this court's place on the map. The other ${courtsFor(d).length - 1} remain your rivals.</p></div>
     <div class="fset"><h4>Name and ruler</h4>
       <div class="fields">
         <label>Realm<input id="f-name" maxlength="40" value="${esc(d.name)}" autocomplete="off"></label>
@@ -113,6 +117,9 @@ function renderCreate() {
       <div class="fields" style="margin-top:10px"><label>Motto<input id="f-motto" maxlength="48" value="${esc(d.arms.motto)}" placeholder="e.g. Through fire, the dawn" autocomplete="off"></label></div></div>
     <div class="fset"><h4>World</h4>
       <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div>
+      <p class="sub">Size</p>
+      <div class="presets">${SIZE_CHOICES.map(([k, l, t]) => `<button class="${sizeOf(d) === k ? 'on' : ''}" data-size="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
+      <p class="small muted">${SIZE_CHOICES.find(x => x[0] === sizeOf(d))[2]}</p>
       <p class="sub">Rival peoples</p>
       <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="sub">Closing year</p>
@@ -134,7 +141,7 @@ function renderPreview() {
       <dt>Known land</dt><dd>the capital only</dd>
       <dt>Soldiers</dt><dd>${(START.troops + (O.troops || 0)).toLocaleString('en')}</dd>
       <dt>Adventurers</dt><dd>${O.adventurer ? 4 : 3}, in one company</dd>
-      <dt>Rivals</dt><dd>${CIV_DEFS.filter((c, i) => i !== d.slot).map(c => esc(c.short)).join(', ')}</dd></dl>
+      <dt>Rivals</dt><dd>${courtsFor(d).filter((c, i) => i !== d.slot).map(c => esc(c.short)).join(', ')}</dd></dl>
     <p class="small muted">${esc(O.desc)}</p>
     <p class="small muted">Everything beyond your walls is unknown. Send your surveyors out, claim and settle the land, and find what the old world left behind.</p>
     <div class="go"><button class="solid" id="create-begin">Found the realm</button></div>`;
@@ -145,7 +152,8 @@ function onCreateClick(e) {
   if (!b) return;
   const d = draft;
   if (b.id === 'create-begin') return begin();
-  if (b.dataset.preset !== undefined) { const keep = d.seed; draft = presetDraft(+b.dataset.preset); draft.seed = keep; draft.origin = d.origin; return renderCreate(); }
+  if (b.dataset.preset !== undefined) { draft = presetDraft(+b.dataset.preset); Object.assign(draft, { seed: d.seed, origin: d.origin, size: d.size, years: d.years, crisis: d.crisis, peoples: d.peoples }); return renderCreate(); }
+  if (b.dataset.size) { d.size = b.dataset.size; if (d.size === 'vertical' && (d.years ?? 100) === 100) d.years = 150; return renderCreate(); }
   if (b.dataset.years) { d.years = +b.dataset.years; return renderCreate(); }
   if (b.dataset.crisis) { d.crisis = b.dataset.crisis === 'true'; return renderCreate(); }
   if (b.dataset.peoples) { d.peoples = b.dataset.peoples; return renderCreate(); }
@@ -188,7 +196,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { mapSize: opts.mapSize(), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
+  const g = newGame(seed, { mapSize: sizeOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
   hideAll();
   opts.onNew(g);
 }

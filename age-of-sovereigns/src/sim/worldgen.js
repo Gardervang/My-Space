@@ -9,13 +9,15 @@ import { ANCESTRIES } from './data.js';
 export const SIZES = {
   small: { w: 600, h: 400, provinces: 30, seas: 9 },
   standard: { w: 900, h: 600, provinces: 64, seas: 16 },
+  // the vertical slice (GDD ch. 29): 150 provinces, 25 sea zones, eight civilizations
+  vertical: { w: 1380, h: 920, provinces: 150, seas: 25, civs: 8 },
 };
-let MAP_W = 600, MAP_H = 400, PROVINCE_COUNT = 30, SEA_MAX = 9;
+export const civCountFor = (size) => (SIZES[size] || SIZES.small).civs || 4;
+let MAP_W = 600, MAP_H = 400, PROVINCE_COUNT = 30, SEA_MAX = 9, CIV_COUNT = 4;
 function useSize(key) {
   const z = SIZES[key] || SIZES.small;
-  MAP_W = z.w; MAP_H = z.h; PROVINCE_COUNT = z.provinces; SEA_MAX = z.seas;
+  MAP_W = z.w; MAP_H = z.h; PROVINCE_COUNT = z.provinces; SEA_MAX = z.seas; CIV_COUNT = z.civs || 4;
 }
-export const CIV_COUNT = 4;
 
 function valueNoise(rng, gw, gh) {
   const g = new Float32Array((gw + 1) * (gh + 1));
@@ -90,6 +92,11 @@ export const CIV_DEFS = [
   { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer', path: 'industrial', arms: { charge: 'hammer', division: 'chequy', tincture: 'sable', chargeColor: 'or', shape: 'kite', motto: 'Stone remembers' } },
   { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree', path: 'verdant', arms: { charge: 'tree', division: 'perBend', tincture: 'argent', chargeColor: 'argent', shape: 'round', motto: 'We grow' } },
   { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain', path: 'deathly', arms: { charge: 'skull', division: 'chevron', tincture: 'sable', chargeColor: 'argent', shape: 'swallow', motto: 'Nothing is lost' } },
+  // the vertical slice adds four more courts (only on maps with eight civilizations)
+  { name: 'March of Ostrava', short: 'Ostrava', color: '#c08a2e', ancestry: 'human', heraldry: 'swords', path: 'martial', arms: { charge: 'swords', division: 'pale', tincture: 'gules', chargeColor: 'argent', shape: 'heater', motto: 'Steel keeps faith' } },
+  { name: 'Silverwood Court', short: 'Silverwood', color: '#2f8080', ancestry: 'elf', heraldry: 'moon', path: 'verdant', arms: { charge: 'moon', division: 'plain', tincture: 'vert', chargeColor: 'argent', shape: 'round', motto: 'Before and after' } },
+  { name: 'Hordes of Gragmar', short: 'Gragmar', color: '#b0546f', ancestry: 'orc', heraldry: 'wolf', path: 'martial', arms: { charge: 'wolf', division: 'perFess', tincture: 'sable', chargeColor: 'gules', shape: 'banner', motto: 'Blood and iron' } },
+  { name: 'Marshes of Ssethka', short: 'Ssethka', color: '#6d7a2f', ancestry: 'lizardfolk', heraldry: 'eye', path: 'deathly', arms: { charge: 'eye', division: 'chevron', tincture: 'vert', chargeColor: 'or', shape: 'kite', motto: 'The cold remembers' } },
 ];
 
 // `ancestries` (optional) overrides each starting realm's people, e.g. for a player-made faction;
@@ -157,12 +164,13 @@ function generateAttempt(seed, attempt, ancestries) {
   const rough = fbm(rng, 4);
   const roughAt = new Float64Array(N).fill(NaN);
   const heap = new Heap();
-  seeds.forEach((s, i) => heap.push(0, s.c * 128 + i));
+  const K = PROVINCE_COUNT > 128 ? 256 : 128; // payload packing: cell * K + province
+  seeds.forEach((s, i) => heap.push(0, s.c * K + i));
   const dist = new Float32Array(N).fill(Infinity);
   seeds.forEach(s => { dist[s.c] = 0; });
   while (heap.size) {
     const packed = heap.pop(); const d = heap.lastKey;
-    const c = Math.floor(packed / 128), p = packed % 128;
+    const c = Math.floor(packed / K), p = packed % K;
     if (cells[c] >= 0) continue;
     cells[c] = p;
     const x = c % W, y = (c / W) | 0;
@@ -172,7 +180,7 @@ function generateAttempt(seed, attempt, ancestries) {
       let rv = roughAt[n];
       if (rv !== rv) { rv = roughAt[n] = rough((n % W) * 2.2, ((n / W) | 0) * 2.2); }
       const nd = d + 0.6 + rv * 1.6;
-      if (nd < dist[n]) { dist[n] = nd; heap.push(nd, n * 128 + p); }
+      if (nd < dist[n]) { dist[n] = nd; heap.push(nd, n * K + p); }
     }
   }
 

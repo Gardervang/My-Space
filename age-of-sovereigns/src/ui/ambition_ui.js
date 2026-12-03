@@ -5,8 +5,10 @@
 import { formatDate, dateOf } from '../sim/sim.js';
 import {
   AMB, STAGES, anchorsNeeded, ambitionOf, knownAmbitions, precursorKnown, eligibleRuins, whyNotProclaim, whyNotAnchor,
-  whyNotHeart, anchorAt, stageLine, historicalScores, costText, disruption,
+  whyNotHeart, anchorAt, stageLine, historicalScores, costText, disruption, labelOf, anchorMonthsOf,
 } from '../sim/ambition.js';
+import { EMPIRE, MORTALITY, KIND_LABEL, MORTALITY_STAGES, EMPIRE_STAGES, empireMeasure, sanctumSites, sanctumsNeeded, mortalityMeasure } from '../sim/victories.js';
+import { permits } from '../sim/paths.js';
 import { CRISIS, ACTIONS, crisisActive, crisisVisible, whyNotCrisis, natureKnown, crisisStatus, isOvergrown } from '../sim/crisis.js';
 import { TECHS } from '../sim/data.js';
 import { whyNotDeclare, atWar } from '../sim/war.js';
@@ -18,7 +20,16 @@ const bar = (frac, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.
 const chip = (civ) => `<span class="chip owner" style="background:${civ.color}">${esc(civ.short)}</span>`;
 const tick = (ok, text) => `<li class="${ok ? 'ok' : ''}"><i>${ok ? '✓' : '○'}</i><span>${text}</span></li>`;
 
+const kindOf = (a) => a.kind || 'restoration';
+const lc = (k) => KIND_LABEL[k || 'restoration'].replace(/^The /, 'the ');
+const stageName = (a) => ({ empire: EMPIRE_STAGES, mortality: MORTALITY_STAGES }[kindOf(a)] || STAGES)[a.stage];
 function progressOf(state, a) {
+  if (kindOf(a) === 'empire') return Math.min(1, (a.measure?.prov || 0) / (EMPIRE.provShare * 100)) / 2 + (a.stage === 'running' ? a.hold / EMPIRE.holdMonths / 2 : 0);
+  if (kindOf(a) === 'mortality') {
+    const n = anchorsNeeded(state, a);
+    const anchors = a.anchors.reduce((s, x) => s + (x.done ? 1 : x.months / MORTALITY.anchorMonths), 0) / n;
+    return (Math.min(1, anchors) + Math.min(1, (a.riteMonths || 0) / MORTALITY.ritualMonths) + (a.stage === 'running' ? a.hold / MORTALITY.holdMonths : 0)) / 3;
+  }
   const n = anchorsNeeded(state);
   const anchors = a.anchors.reduce((s, x) => s + (x.done ? 1 : x.months / AMB.anchorMonths), 0) / n;
   return (Math.min(1, anchors) + Math.min(1, a.heart / AMB.heartMonths) + (a.stage === 'running' ? a.hold / AMB.holdMonths : 0)) / 3;
@@ -30,9 +41,13 @@ export function ambitionPanel(state) {
   let h = `<h2>Grand Ambition</h2>`;
   if (state.result) {
     const w = state.result.winners.map(id => state.civs[id]);
-    h += `<p class="note ${state.result.winners.includes(m.id) ? 'good' : 'bad'}">${w.map(c => esc(c.short)).join(' and ')} completed ${AMB.label} in ${formatDate(state.result.day)}. The age is decided; the world goes on.</p>`;
+    h += `<p class="note ${state.result.winners.includes(m.id) ? 'good' : 'bad'}">${w.map(c => esc(c.short)).join(' and ')} completed ${lc(state.result.kind)} in ${formatDate(state.result.day)}. The age is decided; the world goes on.</p>`;
   }
-  h += restorationBlock(state, m);
+  const mine = ambitionOf(state, m.id);
+  if (!mine) h += `<p class="small">A Grand Ambition decides the age. A realm pursues one at a time; each is seen by its rivals, and each can be stopped. Three are known in this world.</p>`;
+  if (!mine || kindOf(mine) === 'restoration') h += restorationBlock(state, m);
+  if (!mine || kindOf(mine) === 'empire') h += empireBlock(state, m, mine);
+  if (!mine || kindOf(mine) === 'mortality') h += mortalityBlock(state, m, mine);
   h += rivalsBlock(state, m);
   h += crisisBlock(state, m);
   h += verdictBlock(state, m);
@@ -83,17 +98,81 @@ function restorationBlock(state, m) {
   return h;
 }
 
+function empireBlock(state, m, a) {
+  let h = `<h3>${EMPIRE.label}</h3><p class="small">One crown over the known world. When proclaimed, the inhabited provinces of the world are fixed as the measure (land settled later is added, never removed). Hold ${EMPIRE.provShare * 100}% of them and ${EMPIRE.popShare * 100}% of all people through stable rule, not occupied and not in unrest (stability ${EMPIRE.stability}+), for ${EMPIRE.holdMonths} months. Liberation and rebellion break it, and the count starts again.</p>`;
+  if (!a) {
+    const ms = empireMeasure(state, m);
+    h += `<ul class="checks">
+      ${tick(!!m.known[EMPIRE.needsTech], 'Imperial administration')}
+      ${tick(ms.prov >= EMPIRE.minShare, `Rule ${Math.round(EMPIRE.minShare * 100)}% of the inhabited provinces to make the claim (you rule ${Math.round(ms.prov * 100)}%, ${Math.round(ms.pop * 100)}% of the people)`)}
+      ${tick(m.authority >= EMPIRE.proclaim.authority && m.unity >= EMPIRE.proclaim.unity, `${EMPIRE.proclaim.authority} Authority and ${EMPIRE.proclaim.unity} Unity (you have ${Math.floor(m.authority)} and ${Math.floor(m.unity)})`)}
+    </ul>`;
+    const why = whyNotProclaim(state, m, 'empire');
+    h += `<div class="cta"><button class="btn solid" ${why ? 'disabled' : ''} ${act('amb', { action: 'proclaim', kind: 'empire' })}>Proclaim the Eternal Empire</button>${why ? `<span class="small muted">${esc(why)}</span>` : ''}</div>`;
+    h += `<p class="small muted">While the hold counts: ${costText(EMPIRE.upkeep)} a month for governors and garrisons. The claim is public: every court learns of it at once.</p>`;
+    return h;
+  }
+  h += `<div class="card"><div class="row"><b>${stageName(a)}</b><span class="small muted">proclaimed ${formatDate(a.since)}</span></div>${bar(progressOf(state, a), 'good')}<p class="small">${esc(stageLine(state, a))}</p></div>`;
+  const ms = empireMeasure(state, m, a.baseline);
+  h += `<p class="small">You hold ${ms.held} of the ${ms.of} provinces in the measure.</p>`;
+  h += `<div class="cta"><button class="btn" ${act('amb', { action: 'abandon' })}>Abandon it</button><span class="small muted">What is spent stays spent.</span></div>`;
+  return h;
+}
+
+function mortalityBlock(state, m, a) {
+  const n = sanctumsNeeded(state);
+  let h = `<h3>${MORTALITY.label}</h3><p class="small">A deathless realm can end death itself. Raise ${n} Black Sanctums in your towns (by an ossuary, or on land the Deathly influence has touched), then perform the Long Night: for ${MORTALITY.ritualMonths} months its reach grows from the sanctums, binding the living as deathless, your own people first. When the rite is done, the bound must be at least ${MORTALITY.threshold * 100}% of those living when it began and ${MORTALITY.threshold * 100}% of all people, for ${MORTALITY.holdMonths} months. Wards resist it and lay the bound to rest; a sanctum taken or wrecked silences it.</p>`;
+  if (!a) {
+    const sites = sanctumSites(state, m);
+    h += `<ul class="checks">
+      ${tick(!!m.known[MORTALITY.needsTech], 'Soul binding (after Reanimation)')}
+      ${tick(permits(m), 'The law permits the raising of the dead')}
+      ${tick(sites.length >= n, `Towns for the sanctums: ${sites.length}/${n}${sites.length ? ` (${sites.slice(0, 5).map(p => esc(p.name)).join(', ')})` : ''}`)}
+      ${tick(m.authority >= MORTALITY.proclaim.authority && m.unity >= MORTALITY.proclaim.unity, `${MORTALITY.proclaim.authority} Authority and ${MORTALITY.proclaim.unity} Unity (you have ${Math.floor(m.authority)} and ${Math.floor(m.unity)})`)}
+    </ul>`;
+    const why = whyNotProclaim(state, m, 'mortality');
+    h += `<div class="cta"><button class="btn solid" ${why ? 'disabled' : ''} ${act('amb', { action: 'proclaim', kind: 'mortality' })}>Resolve to end mortality</button>${why ? `<span class="small muted">${esc(why)}</span>` : ''}</div>`;
+    h += `<p class="small muted">Each sanctum: ${costText(MORTALITY.anchorStart)}, then ${costText(MORTALITY.anchorCost)} a month for ${MORTALITY.anchorMonths} months. The rite: ${costText(MORTALITY.ritualCost)} a month.</p>`;
+    return h;
+  }
+  h += `<div class="card"><div class="row"><b>${stageName(a)}</b><span class="small muted">proclaimed ${formatDate(a.since)}</span></div>${bar(progressOf(state, a), 'good')}<p class="small">${esc(stageLine(state, a))}</p>${a.stalled ? `<p class="small bad">Stalled: ${esc(a.stalled)}.</p>` : ''}</div>`;
+  h += '<ul class="facts">';
+  for (const x of a.anchors) {
+    const p = state.provinces[x.prov];
+    h += `<li><i>☠</i><span><button class="linkbtn" ${act('goto', { prov: p.id })}>${esc(p.name)}</button>: ${x.done ? 'the sanctum stands' : `${x.months}/${MORTALITY.anchorMonths} months`}${p.occupier != null ? ' · <b class="bad">occupied</b>' : p.siege ? ' · <b class="bad">besieged</b>' : ''}</span></li>`;
+  }
+  if (a.anchors.length < n) for (const p of sanctumSites(state, m).filter(p => !a.anchors.some(x => x.prov === p.id)).slice(0, 8)) {
+    const why = whyNotAnchor(state, m, p);
+    h += `<li><i>◈</i><span>${esc(p.name)} <button class="btn tiny ${why ? '' : 'solid'}" ${why ? 'disabled' : ''} ${act('amb', { action: 'anchor', prov: p.id })} title="${esc(why || costText(MORTALITY.anchorStart))}">Raise a sanctum</button>${why ? ` <span class="muted small">${esc(why)}</span>` : ''}</span></li>`;
+  }
+  h += '</ul>';
+  if (a.stage === 'anchors') {
+    const why = whyNotHeart(state, m);
+    h += `<div class="cta"><button class="btn ${why ? '' : 'solid'}" ${why ? 'disabled' : ''} ${act('amb', { action: 'heart' })}>${a.riteMonths ? 'Resume the Long Night' : 'Begin the Long Night'}</button>${why ? `<span class="small muted">${esc(why)}</span>` : ''}</div>`;
+  }
+  if (a.B) {
+    const mm = mortalityMeasure(state, a);
+    h += `<p class="small">Bound: ${n0(mm.bound)} (${Math.round(mm.base * 100)}% of the ${n0(a.B)} living when the rite began; ${Math.round(mm.share * 100)}% of all people). Living: ${n0(mm.living)}.</p>`;
+  }
+  const known = a.known.filter(id => id !== m.id).map(id => state.civs[id]);
+  h += `<p class="small">${known.length ? `Known to ${known.map(c => esc(c.short)).join(', ')}.` : 'No other court has noticed yet.'}</p>`;
+  h += `<div class="cta"><button class="btn" ${act('amb', { action: 'abandon' })}>Abandon it</button><span class="small muted">What is spent stays spent; the bound stay bound.</span></div>`;
+  return h;
+}
+
 function rivalsBlock(state, m) {
   const rivals = knownAmbitions(state, m);
-  if (!rivals.length) return '<h3>Rivals</h3><p class="small muted">No court you know of is trying to restart the old world. Word spreads when their works are seen.</p>';
+  if (!rivals.length) return '<h3>Rivals</h3><p class="small muted">No court you know of pursues a Grand Ambition. Word spreads when their works are seen.</p>';
   let h = '<h3>Rivals</h3>';
   for (const a of rivals) {
     const c = state.civs[a.civ];
     const d = a.stage === 'running' ? disruption(state, a) : null;
-    h += `<div class="card"><div class="row">${chip(c)}<b>${STAGES[a.stage]}</b></div>${bar(progressOf(state, a), a.stage === 'running' ? 'bad' : 'warn')}<p class="small">${esc(stageLine(state, a))}${d ? ` · stopped: ${esc(d)}` : ''}</p>`;
-    const targets = a.anchors.map(x => state.provinces[x.prov]);
-    h += `<p class="small">Anchors: ${targets.map(p => `<button class="linkbtn" ${act('goto', { prov: p.id })}>${esc(p.name)}</button>${p.occupier != null ? ' (occupied)' : ''}`).join(', ') || 'none yet'}</p>`;
-    if (atWar(state, m.id, c.id)) h += '<p class="small good">You are at war with them: take or besiege an anchor to stop the Engine.</p>';
+    const k = kindOf(a);
+    h += `<div class="card"><div class="row">${chip(c)}<b>${esc(labelOf(a))}</b><span class="small muted">${stageName(a)}</span></div>${bar(progressOf(state, a), a.stage === 'running' ? 'bad' : 'warn')}<p class="small">${esc(stageLine(state, a))}${d ? ` · stopped: ${esc(d)}` : ''}</p>`;
+    const targets = k === 'empire' ? state.provinces.filter(p => p.owner === c.id && p.settlement && p.id !== c.capital && m.knowledge[p.id] > 0) : a.anchors.map(x => state.provinces[x.prov]);
+    if (k !== 'empire') h += `<p class="small">${k === 'mortality' ? 'Sanctums' : 'Anchors'}: ${targets.map(p => `<button class="linkbtn" ${act('goto', { prov: p.id })}>${esc(p.name)}</button>${p.occupier != null ? ' (occupied)' : ''}`).join(', ') || 'none yet'}. A company can also be sent to sabotage them (Companies).</p>`;
+    else h += '<p class="small">Every province you free from it, and every town that rises against it, weakens its hold.</p>';
+    if (atWar(state, m.id, c.id)) h += `<p class="small good">You are at war with them: ${k === 'empire' ? 'take its land' : `take or besiege a${k === 'mortality' ? ' sanctum' : 'n anchor'}`} to stop it.</p>`;
     else {
       const obj = targets.find(p => !whyNotDeclare(state, m, c.id, p.id));
       const why = obj ? null : targets.length ? whyNotDeclare(state, m, c.id, targets[0].id) : 'No anchor to strike yet';
@@ -156,10 +235,11 @@ export function provinceAmbitionLines(state, p) {
   const anc = anchorAt(state, p.id);
   if (anc && (anc.amb.civ === m.id || anc.amb.known.includes(m.id))) {
     const c = state.civs[anc.amb.civ];
-    lines.push(['⌬', `${c.id === m.id ? 'Your' : esc(c.short) + "'s"} Restoration anchor: ${anc.anchor.done ? 'it stands' : `${anc.anchor.months}/${AMB.anchorMonths} months built`}`]);
+    const mort = kindOf(anc.amb) === 'mortality';
+    lines.push([mort ? '☠' : '⌬', `${c.id === m.id ? 'Your' : esc(c.short) + "'s"} ${mort ? 'Black Sanctum' : 'Restoration anchor'}: ${anc.anchor.done ? 'it stands' : `${anc.anchor.months}/${anchorMonthsOf(anc.amb)} months built`}`]);
   } else if (p.ruin && p.owner === m.id && m.knowledge[p.id] === 2) {
     const a = ambitionOf(state, m.id);
-    if (a && a.anchors.length < anchorsNeeded(state)) {
+    if (a && kindOf(a) === 'restoration' && a.anchors.length < anchorsNeeded(state)) {
       const why = whyNotAnchor(state, m, p);
       ctas.push(`<button class="btn ${why ? '' : 'solid'}" ${why ? 'disabled' : ''} title="${esc(why || '')}" ${act('amb', { action: 'anchor', prov: p.id })}>Raise a Restoration anchor</button>`);
     } else if (!a) lines.push(['⌬', `A ruin that could anchor the Great Restoration <button class="linkbtn" ${act('screen', { id: 'ambition' })}>ambition</button>`]);
@@ -182,13 +262,15 @@ export function provinceAmbitionLines(state, p) {
 export function ambitionAlerts(state) {
   const m = state.civs[state.playerCiv], A = [];
   for (const a of knownAmbitions(state, m)) {
-    if (a.stage === 'anchors' && a.anchors.filter(x => x.done).length < anchorsNeeded(state)) continue;
-    A.push({ i: '⌬', t: `${state.civs[a.civ].short}: ${a.stage === 'running' ? `World Engine running ${a.hold}/${AMB.holdMonths}` : 'building the World Engine'}`, a: 'screen', arg: { id: 'ambition' }, tone: 'bad' });
+    const k = kindOf(a);
+    if (k === 'empire' ? a.stage !== 'running' : a.stage === 'anchors' && a.anchors.filter(x => x.done).length < anchorsNeeded(state, a) - (k === 'mortality' ? 0 : 0)) continue;
+    const t = k === 'empire' ? `Eternal Empire holding ${a.hold}/${EMPIRE.holdMonths}` : k === 'mortality' ? (a.stage === 'running' ? `binding the world ${a.hold}/${MORTALITY.holdMonths}` : 'the Long Night') : a.stage === 'running' ? `World Engine running ${a.hold}/${AMB.holdMonths}` : 'building the World Engine';
+    A.push({ i: k === 'mortality' ? '☠' : '⌬', t: `${state.civs[a.civ].short}: ${t}`, a: 'screen', arg: { id: 'ambition' }, tone: 'bad' });
   }
   const mine = ambitionOf(state, m.id);
-  if (mine && mine.stalled) A.push({ i: '⌬', t: `Restoration stalled: ${mine.stalled}`, a: 'screen', arg: { id: 'ambition' }, tone: 'bad' });
-  if (mine && mine.stage === 'anchors' && !whyNotHeart(state, m) && !mine.heart) A.push({ i: '⌬', t: 'The anchors stand: begin the heart', a: 'screen', arg: { id: 'ambition' }, tone: 'good' });
-  if (!mine && !whyNotProclaim(state, m)) A.push({ i: '⌬', t: 'You can proclaim the Great Restoration', a: 'screen', arg: { id: 'ambition' }, tone: 'good' });
+  if (mine && mine.stalled) A.push({ i: '⌬', t: `${labelOf(mine).replace(/^The /, '')} stalled: ${mine.stalled}`, a: 'screen', arg: { id: 'ambition' }, tone: 'bad' });
+  if (mine && kindOf(mine) !== 'empire' && mine.stage === 'anchors' && !whyNotHeart(state, m) && !mine.heart) A.push({ i: '⌬', t: kindOf(mine) === 'mortality' ? 'The sanctums stand: begin the Long Night' : 'The anchors stand: begin the heart', a: 'screen', arg: { id: 'ambition' }, tone: 'good' });
+  if (!mine) for (const k of ['restoration', 'empire', 'mortality']) if (!whyNotProclaim(state, m, k)) { A.push({ i: '⌬', t: `You can proclaim ${lc(k)}`, a: 'screen', arg: { id: 'ambition' }, tone: 'good' }); break; }
   const c = state.crisis;
   if (crisisActive(state) && c.stage !== 'receding') {
     const own = c.provs.filter(id => state.provinces[id].owner === m.id);
@@ -200,7 +282,7 @@ export function ambitionAlerts(state) {
 
 export function ambitionDangers(state) {
   const m = state.civs[state.playerCiv], out = [];
-  for (const a of knownAmbitions(state, m)) if (a.stage === 'running' && !disruption(state, a)) out.push(`${state.civs[a.civ].short}'s World Engine is running`);
+  for (const a of knownAmbitions(state, m)) if (a.stage === 'running' && !disruption(state, a)) out.push(`${state.civs[a.civ].short}: ${kindOf(a) === 'empire' ? 'the Eternal Empire holds' : kindOf(a) === 'mortality' ? 'the world is being bound' : 'the World Engine is running'}`);
   const c = state.crisis;
   if (crisisActive(state) && c.stage === 'spreading' && c.provs.some(id => state.provinces[id].owner === m.id && state.provinces[id].settlement)) out.push('The Weeping Forest is in your towns');
   return out;
@@ -210,13 +292,16 @@ export function ambitionDangers(state) {
 export function endingView(state, e) {
   const m = state.civs[state.playerCiv];
   let title, text, cls;
-  if (e.why === 'restoration' && e.kind === 'victory') {
+  const won = { restoration: 'the engines of the old world turn again for the first time since the Sundering', empire: 'one crown rules the known world, and it is yours', mortality: 'no one in the world will ever die again' }[e.ambition || 'restoration'];
+  const lost = { restoration: 'Their Engine turns, and the age belongs to them', empire: 'Their crown rules the world', mortality: 'The Long Night has fallen over the world: no one dies, and no one lives as before' }[e.ambition || 'restoration'];
+  const label = lc(e.ambition);
+  if ((e.why === 'ambition' || e.why === 'restoration') && e.kind === 'victory') {
     title = 'Victory'; cls = 'good';
-    text = `<p class="lore">${esc(m.name)} completed ${AMB.label}. Under ${m.ruler ? esc(m.ruler) : 'your rule'}, the engines of the old world turn again for the first time since the Sundering. The age is yours.</p>`;
+    text = `<p class="lore">${esc(m.name)} completed ${label}. Under ${m.ruler ? esc(m.ruler) : 'your rule'}, ${won}. The age is yours.</p>`;
     if (e.winners.length > 1) text += `<p>The victory is shared with ${e.winners.filter(id => id !== m.id).map(id => esc(state.civs[id].short)).join(' and ')}, who completed it in the same month.</p>`;
-  } else if (e.why === 'restoration') {
+  } else if (e.why === 'ambition' || e.why === 'restoration') {
     title = 'Defeat'; cls = 'bad';
-    text = `<p class="lore">${e.winners.map(id => esc(state.civs[id].name)).join(' and ')} completed ${AMB.label}. Their Engine turns, and the age belongs to them. ${esc(m.name)} endures, but it will not be remembered as the realm that remade the world.</p>`;
+    text = `<p class="lore">${e.winners.map(id => esc(state.civs[id].name)).join(' and ')} completed ${label}. ${lost}. ${esc(m.name)} endures, but it will not be remembered as the realm that remade the world.</p>`;
   } else if (e.why === 'fallen') {
     title = 'Your realm has fallen'; cls = 'bad';
     text = `<p class="lore">Every town of ${esc(m.name)} has been in enemy hands for half a year. The court survives only in name. You may watch the world go on, or keep fighting from what is left.</p>`;

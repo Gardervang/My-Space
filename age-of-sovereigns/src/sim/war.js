@@ -13,6 +13,7 @@
 import { anchorAt } from './ambition.js';
 import { WAR, TERRAIN, TIERS, DIPLO } from './data.js';
 import { rand } from './rng.js';
+import { bonus, pct } from './bonus.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
 import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
@@ -44,8 +45,12 @@ export function bordering(state, a, b) {
 }
 
 // ------------------------------------------------------------------ strength
-export function baseExp(civ) { return has(civ, 'drill_regulations') ? WAR.drilledExp : WAR.recruitExp; }
-export function menQuality(civ, exp) { return (0.4 + 0.6 * civ.readiness) * (0.8 + 0.4 * exp / 100); }
+export function baseExp(civ) {
+  const barracks = civ.barracks || 0; // counted monthly with the ledger
+  return Math.min(100, (has(civ, 'drill_regulations') ? WAR.drilledExp : WAR.recruitExp) + bonus(civ, 'recruitExp') + (barracks ? 10 : 0));
+}
+export function menQuality(civ, exp) { return (0.4 + 0.6 * civ.readiness) * (0.8 + 0.4 * exp / 100) * pct(civ, 'combat'); }
+const walled = (p) => !!p.settlement && p.settlement.buildings.some(b => b.type === 'walls');
 export const armiesOf = (state, civId) => state.armies.filter(a => a.civ === civId);
 export const armiesIn = (state, pid) => state.armies.filter(a => a.prov === pid);
 export function gunsWork(a) { return a.guns > 0 && !a.silent; }
@@ -103,7 +108,7 @@ export function armyPath(state, civ, from, to, homeward = false) {
 export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
 export function stepDays(state, a, pid, from = a.prov) {
   if (isSeaLeg(state, from, pid)) return sailDays(state, from, pid);
-  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1));
+  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march'));
 }
 export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid, i) => s + stepDays(state, a, pid, path[i]), 0); }
 
@@ -594,7 +599,7 @@ export function garrison(state, p) {
   const owner = state.civs[p.owner];
   let g = WAR.garrisonPerTier * p.settlement.tier;
   if (p.id === owner.capital && p.occupier == null) g += owner.troops * menQuality(owner, baseExp(owner));
-  return Math.round(g);
+  return Math.round(g * pct(owner, 'defence') * (walled(p) && p.occupier == null ? 1.5 : 1));
 }
 
 function sieges(state) {
@@ -629,14 +634,14 @@ function sieges(state) {
     const wc = att.length ? warBetween(state, att[0].civ, ctl) : null;
     if (!att.length || here.some(a => a.civ === ctl || (wc && sideOf(wc, a.civ) === sideOf(wc, ctl)))) { p.siege = null; continue; }
     const lead = att.slice().sort((x, y) => (y.men + y.dead) - (x.men + x.dead) || x.id - y.id)[0];
-    if (!p.siege || p.siege.civ !== lead.civ) p.siege = { civ: lead.civ, progress: 0, need: p.settlement ? WAR.siegeDays[p.settlement.tier] : WAR.frontierDays };
+    if (!p.siege || p.siege.civ !== lead.civ) p.siege = { civ: lead.civ, progress: 0, need: p.settlement ? Math.round(WAR.siegeDays[p.settlement.tier] * (walled(p) && p.occupier == null ? 1.3 : 1)) : WAR.frontierDays };
     if (!p.settlement) p.siege.progress += 1;
     else {
       const pw = att.reduce((s, a) => s + armyPower(state, a), 0);
       const ratio = pw / Math.max(1, garrison(state, p));
       const guns = att.reduce((s, a) => s + (gunsWork(a) ? a.guns : 0), 0);
       const plan = WAR.plans[lead.plan];
-      p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * plan.siege);
+      p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * plan.siege * pct(state.civs[lead.civ], 'siege'));
       if (plan.siegeLoss) for (const a of att) {
         a.sfrac = (a.sfrac || 0) + a.men * plan.siegeLoss;
         const n = Math.floor(a.sfrac); a.sfrac = r2(a.sfrac - n);

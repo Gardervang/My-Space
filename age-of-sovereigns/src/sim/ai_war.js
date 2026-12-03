@@ -4,6 +4,7 @@
 // known land, published market wants, treaties, war score and exhaustion.
 
 import { knownAmbitions, anchorsNeeded } from './ambition.js';
+import { threatOf } from './victories.js';
 import { WAR, DIPLO, MARKET } from './data.js';
 import { applyCommand, settledProvinces, has } from './sim.js';
 import { rand } from './rng.js';
@@ -191,7 +192,7 @@ export function fleetOrders(state, civ) {
 // ------------------------------------------------------------------ declaring
 // How much stronger a court wants to be before it starts a war (personality changes
 // weights, never eligibility).
-const AGGRESSION = { conventional: 1.25, industrial: 1.2, verdant: 1.35, deathly: 1.2 };
+const AGGRESSION = { conventional: 1.25, industrial: 1.2, verdant: 1.35, deathly: 1.2, martial: 1.1 };
 function considerWar(state, civ) {
   if (state.rules?.noWar) return;
   if (stopTheEngine(state, civ)) return;
@@ -203,6 +204,7 @@ function considerWar(state, civ) {
   for (const o of state.civs) {
     if (o === civ || !bordering(state, civ.id, o.id)) continue;
     if (truceUntil(state, civ.id, o.id) || hasTreaty(state, 'alliance', civ.id, o.id) || hasTreaty(state, 'nap', civ.id, o.id)) continue;
+    if ((civ.pacts || {})[o.id] > state.day) continue; // a secret understanding holds
     // a court already at war elsewhere has its forces committed
     const ratio = myPower / Math.max(1, coalitionPower(state, o) * (warsOf(state, o.id).length ? 0.6 : 1));
     const op = opinionOf(state, civ, o);
@@ -228,15 +230,20 @@ function stopTheEngine(state, civ) {
   if (warsOf(state, civ.id).length || civ.authority < WAR.declareAuthority || civ.troops + civ.troopsAway < 400) return false;
   for (const a of knownAmbitions(state, civ)) {
     const done = a.anchors.filter(x => x.done);
-    if (a.stage === 'anchors' && done.length < anchorsNeeded(state) - 1) continue;
+    const threat = threatOf(a);
+    if (a.kind === 'empire' ? threat < 0.25 : (a.stage === 'anchors' && done.length < anchorsNeeded(state, a) - 1)) continue;
     const o = state.civs[a.civ];
     if (truceUntil(state, civ.id, o.id) || hasTreaty(state, 'alliance', civ.id, o.id)) continue;
     const ratio = realmPower(state, civ) / Math.max(1, coalitionPower(state, o) * (warsOf(state, o.id).length ? 0.6 : 1));
-    if (ratio < (a.stage === 'running' ? 0.35 : 0.6)) continue;
-    const obj = [...done, ...a.anchors.filter(x => !x.done)].map(n => state.provinces[n.prov]).find(p => !whyNotDeclare(state, civ, o.id, p.id));
+    if (ratio < (threat >= 0.5 ? 0.35 : 0.6)) continue;
+    // an empire is broken by taking any of its land; the others by striking their anchors
+    const cands = a.kind === 'empire' ? warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
+      : [...done, ...a.anchors.filter(x => !x.done)].map(n => state.provinces[n.prov]);
+    const obj = cands.find(p => !whyNotDeclare(state, civ, o.id, p.id));
     if (!obj) continue;
-    if (rand(state, 'ai:war:' + civ.id) > (a.stage === 'running' ? 0.5 : a.stage === 'heart' ? 0.25 : 0.1)) return true;
-    act(state, civ, { type: 'declare', target: o.id, objective: obj.id }, `Declare war on ${o.short} to stop the World Engine: strike the anchor at ${obj.name}.`);
+    if (rand(state, 'ai:war:' + civ.id) > threat) return true;
+    const why = { empire: `break ${o.short}'s grip on the world: take ${obj.name}`, mortality: `end the Long Night: break the sanctum at ${obj.name}` }[a.kind] || `stop the World Engine: strike the anchor at ${obj.name}`;
+    act(state, civ, { type: 'declare', target: o.id, objective: obj.id }, `Declare war on ${o.short} to ${why}.`);
     return true;
   }
   return false;

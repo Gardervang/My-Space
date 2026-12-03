@@ -9,6 +9,7 @@
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
 import { FIELDS, CAPS } from './data.js';
+import { bonus } from './bonus.js';
 
 export const DECIDE = {
   monthlyChance: 0.12,  // a realm meets a society event about once or twice a year
@@ -339,7 +340,7 @@ export function surveyAnomaly(state, civ, p) {
 
 // ---- modifiers ----
 export function modSum(civ, key, pid = null) {
-  let s = 0;
+  let s = bonus(civ, key); // standing effects of techniques and traditions
   for (const m of civ.mods || []) if (m.key === key && (m.prov == null || m.prov === pid)) s += m.amt;
   return s;
 }

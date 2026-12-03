@@ -34,6 +34,7 @@ import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
+import { KIND_LABEL } from '../sim/victories.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen } from './front.js';
@@ -1305,7 +1306,7 @@ function handle(a, arg) {
     case 'import': importFile(); break;
     case 'newgame': autosave(); setSpeed(0); showHome(); break;
     case 'amb':
-      if (cmd({ type: 'ambition', action: arg.action, prov: arg.prov })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; if (arg.action === 'proclaim') toast('The Great Restoration is proclaimed.'); }
+      if (cmd({ type: 'ambition', action: arg.action, prov: arg.prov, kind: arg.kind })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; if (arg.action === 'proclaim') toast(`${KIND_LABEL[arg.kind || 'restoration']} is proclaimed.`); }
       break;
     case 'cri': {
       const troops = parseInt($('#cri-n')?.value, 10) || 0;
@@ -1397,8 +1398,8 @@ function handle(a, arg) {
     case 'opsPlan': opsDraft.company = arg.company; openScreen('ops', true); break;
     case 'opsSet': Object.assign(opsDraft, arg); panelDirty = true; break;
     case 'opsLaunch': {
-      const { company, kind, target, tech, cover, method } = opsDraft;
-      if (cmd({ type: 'operation', company, kind, target, tech, cover, method })) toast('The company begins its preparations.');
+      const { company, kind, target, tech, site, char, cover, method } = opsDraft;
+      if (cmd({ type: 'operation', company, kind, target, tech, site, char, cover, method })) toast('The company begins its preparations.');
       break;
     }
     case 'opsAcquire': Object.assign(opsDraft, { kind: 'knowledge', target: arg.target, tech: arg.tech }); panelDirty = true; $('#panel').scrollTop = 0; break;

@@ -7,7 +7,7 @@ import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
   workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
-  whyNotCompanyExpedition,
+  whyNotCompanyExpedition, discoveryPrereq,
 } from './sim.js';
 import { companiesOf, readyMembers } from './ops.js';
 import { TIERS } from './data.js';
@@ -21,7 +21,7 @@ import { stageOf, envOf, methodEnvOk } from './env.js';
 import { planWar, fleetOrders } from './ai_war.js';
 import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
-import { aiAmbition, aiJoinCoalition, precursorKnown } from './ambition.js';
+import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
 
 export function advance(state) {
@@ -68,8 +68,20 @@ function act(state, civ, cmd, reason) {
   return r.ok;
 }
 
-const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles'];
+const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
+  'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
+  'imperial_administration', 'logistics', 'arcane_theory', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour'];
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
+// after the first two families each court leans toward its identity (vertical slice families)
+const FAMILY_LEAN = {
+  conventional: ['diplomacy', 'harmony', 'discovery', 'martial'], martial: ['martial', 'discovery', 'harmony', 'diplomacy'],
+  industrial: ['discovery', 'martial', 'diplomacy', 'harmony'], verdant: ['harmony', 'discovery', 'diplomacy', 'martial'],
+  deathly: ['discovery', 'martial', 'harmony', 'diplomacy'],
+};
+function traditionOrder(civ) {
+  const fams = FAMILY_LEAN[civ.path || 'conventional'] || FAMILY_LEAN.conventional;
+  return [...TRADITION_ORDER, ...fams.flatMap(f => [[f, 'adopt'], [f, 0], [f, 1], [f, 2]])];
+}
 
 export function planCiv(state, civ) {
   const lm = civ.lastMonth || { foodNeed: 25000, cgFulfil: 1 };
@@ -79,9 +91,14 @@ export function planCiv(state, civ) {
   // --- research: one project per idle field
   for (const f of FIELDS) {
     const r = civ.research[f];
-    if (r.active || !r.offers.length) continue;
+    if (r.active) continue;
+    // a discovery from the ruins takes the idle field first (rare knowledge, the road to the Grand Ambitions)
+    const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
+    if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`).ok) continue;
+    if (!r.offers.length) continue;
     const prio = researchPriority(civ);
-    const rank = (id) => { const i = prio.indexOf(id); return i < 0 ? 99 : i; };
+    // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
+    const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     const choice = [...r.offers].sort((a, b) => rank(a) - rank(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
@@ -93,6 +110,10 @@ export function planCiv(state, civ) {
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'traditional' }, `Revert a farm in ${p.name}: equipment is short.`);
     if (b.type === 'smithy' && b.method === 'traditional' && has(civ, 'refined_metallurgy'))
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'refined' }, `Adopt refined forging in ${p.name}.`);
+    if (b.type === 'smithy' && b.method !== 'steel' && has(civ, 'steel_making') && BUILDINGS.smithy.methods.steel && civ.stock.iron > 60)
+      act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'steel' }, `Forge steel in ${p.name}.`);
+    if (b.type === 'workshop' && b.method === 'traditional' && has(civ, 'water_mills') && BUILDINGS.workshop.methods.milled)
+      act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'milled' }, `Mill-driven crafts in ${p.name}.`);
     pathMethods(state, civ, p, b);
   }
   pathPolicies(state, civ);
@@ -101,7 +122,11 @@ export function planCiv(state, civ) {
   planAdventurers(state, civ);
 
   // --- traditions
-  for (const [fam, node] of TRADITION_ORDER) {
+  // the later families wait while an ambition needs the Unity
+  // (Unity is saved for a Grand Ambition unless one is under way or the pool is nearly full)
+  const later = civ.unity >= 800 || (ambitionOf(state, civ.id) && civ.unity >= 150);
+  for (const [fam, node] of traditionOrder(civ)) {
+    if (!later && !['expansion', 'prosperity'].includes(fam)) break;
     if (!whyNotTradition(state, civ, fam, node)) {
       const label = node === 'adopt' ? TRADITIONS[fam].adopt.label : TRADITIONS[fam].nodes[node].label;
       act(state, civ, { type: 'tradition', family: fam, node }, `Adopt ${label} with spare Unity.`);
@@ -186,7 +211,9 @@ export function planCiv(state, civ) {
   // a wealthy treasury pays for a larger standing army
   // a camp or pack raiding our towns calls for enough soldiers to clear it
   const worst = known.filter(menace).reduce((m, p) => Math.max(m, p.threat.strength), 0);
-  const wantTroops = Math.max(300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6), worst ? Math.min(4000, worst * 2.8 + 200) : 0);
+  // Martial Mastery keeps a larger professional army in peace and war
+  const martial = civ.path === 'martial' ? 1.4 : 1;
+  const wantTroops = Math.max((300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6)) * martial, worst ? Math.min(4000, worst * 2.8 + 200) : 0);
   if (civ.troops + civ.troopsAway < wantTroops && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
     act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(wantTroops)}.`);
 
@@ -231,6 +258,17 @@ function buildNeeds(state, civ, lm) {
     need.factory = 2.6;
   } else if (civ.path === 'verdant') need.grove = 2.6;
   else if (civ.path === 'deathly') need.ossuary = 2.6;
+  // vertical slice institutions
+  const has_ = (t) => !!civ.known[t];
+  need.market = has_('guild_charters') && civ.stock.civgoods > 150 ? 1.1 : 0;
+  need.granary = civ.stock.food > lm.foodNeed * 6 ? 0.5 : 0;
+  need.courthouse = has_('civil_service') ? 1.0 : 0;
+  need.infirmary = 0.4;
+  need.watchtower = 0.3;
+  need.barracks = civ.path === 'martial' ? 1.6 : 0.5;
+  need.walls = 0.45;
+  need.academy = has_('arcane_theory') ? 1.0 : 0;
+  if (civ.path === 'martial') { need.smithy = Math.max(need.smithy, civ.stock.equipment < 200 ? 2.4 : 1.2); need.mine = Math.max(need.mine, 1.8); }
   return need;
 }
 
@@ -304,15 +342,17 @@ export function autoTrain(state, civ) {
 // Personalities lean toward a path; every action still passes the same validators.
 const PATH_TECHS = {
   conventional: [],
-  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories'],
-  verdant: ['grove_rites', 'systematic_inquiry'],
-  deathly: ['death_lore', 'reanimation', 'systematic_inquiry'],
+  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories', 'water_mills', 'steel_making', 'guild_charters'],
+  verdant: ['grove_rites', 'systematic_inquiry', 'heartwood_pact'],
+  deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding'],
+  martial: ['drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics'],
 };
 const AVOID = {
-  conventional: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories'],
-  industrial: ['grove_rites', 'death_lore', 'reanimation'],
-  verdant: ['death_lore', 'reanimation', 'blast_furnace', 'manufactories'],
-  deathly: ['grove_rites', 'manufactories'],
+  conventional: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories', 'soul_binding', 'heartwood_pact'],
+  industrial: ['grove_rites', 'death_lore', 'reanimation', 'soul_binding', 'heartwood_pact'],
+  verdant: ['death_lore', 'reanimation', 'blast_furnace', 'manufactories', 'soul_binding'],
+  deathly: ['grove_rites', 'manufactories', 'heartwood_pact'],
+  martial: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories', 'soul_binding', 'heartwood_pact'],
 };
 function researchPriority(civ) {
   const path = civ.path || 'conventional';
@@ -343,7 +383,7 @@ function pathPolicies(state, civ) {
   if (permits(civ) && civ.legitimacy < 25 && !whyNotLaw(state, civ, 'forbidden'))
     act(state, civ, { type: 'law', value: 'forbidden' }, 'Forbid reanimation: the realm\'s legitimacy is collapsing.');
   // restoration: fund a project against influences that harm this realm's way of life
-  const harmful = { conventional: ['industrial', 'deathly', 'verdant'], industrial: ['verdant', 'deathly'], verdant: ['industrial', 'deathly'], deathly: ['industrial', 'verdant'] }[civ.path || 'conventional'];
+  const harmful = { conventional: ['industrial', 'deathly', 'verdant'], martial: ['industrial', 'deathly', 'verdant'], industrial: ['verdant', 'deathly'], verdant: ['industrial', 'deathly'], deathly: ['industrial', 'verdant'] }[civ.path || 'conventional'];
   if (civ.stock.gold < 300) return;
   for (const p of settledProvinces(state, civ)) {
     if (p.restore) continue;

@@ -34,6 +34,12 @@ import { CRISIS, monthlyCrisis, whyNotCrisis, crisisActive } from '../src/sim/cr
 import { transferProvince } from '../src/sim/war.js';
 import { moveDays, formatDate, dateOf } from '../src/sim/sim.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
+import { TRADITIONS } from '../src/sim/data.js';
+import { EMPIRE, MORTALITY, empireMeasure, mortalityMeasure, riteReach, warded } from '../src/sim/victories.js';
+import { bonus } from '../src/sim/bonus.js';
+import { applyOpOutcome, sabotageTarget } from '../src/sim/ops.js';
+import { garrison, menQuality, baseExp } from '../src/sim/war.js';
+import { storageCaps } from '../src/sim/sim.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -1265,7 +1271,7 @@ console.log('Campaigns with an ambition and a crisis (AI-run, standard map)');
   const tally = { proclaimed: 0, completed: 0, anchorsLost: 0, stopWars: 0, crisisWoke: 0, answered: 0 }, outcomes = {}, years = [];
   for (let seed = 1; seed <= N; seed++) {
     const { state } = newGame(seed, { allAI: true, peoples: 'mixed' });
-    for (const x of state.civs) x._startPop = totalPopulation(state, x);
+    for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
     for (let y = 0; y < Y && !state.result; y++) advanceDays(state, 365);
     for (const x of checkInvariants(state, `ambition seed ${seed}`) || []) fail(x);
     tally.proclaimed += state.ambitions.length;
@@ -1278,6 +1284,255 @@ console.log('Campaigns with an ambition and a crisis (AI-run, standard map)');
   tally.proclaimed > 0 ? pass(`AI courts pursue the ambition: ${tally.proclaimed} proclamations in ${N} worlds, ${tally.completed} completed${years.length ? ` (years ${years.join(', ')})` : ''}`) : fail('no AI ambitions');
   tally.anchorsLost + tally.stopWars > 0 || tally.completed < N ? pass(`and it is contested: ${tally.anchorsLost} anchors torn down in war`) : fail('never contested');
   tally.crisisWoke === 0 || tally.answered === tally.crisisWoke ? pass(`every crisis that woke was answered (${tally.answered}/${tally.crisisWoke}; outcomes ${JSON.stringify(outcomes)})`) : fail(`crises unanswered ${tally.answered}/${tally.crisisWoke}`);
+}
+
+// ---------------------------------------------------------------- Prototype F: the vertical slice
+console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
+{
+  const { state } = newGame(4, { mapSize: 'vertical', peoples: 'mixed', allAI: true });
+  state.provinces.length === 150 ? pass('150 provinces') : fail(`${state.provinces.length} provinces`);
+  state.seas.length >= 20 && state.seas.length <= 25 ? pass(`${state.seas.length} sea zones (target 25)`) : fail(`${state.seas.length} seas`);
+  state.civs.length === 8 && new Set(state.civs.map(c => c.capital)).size === 8 ? pass('eight civilizations, eight separate capitals') : fail('civs');
+  const peoples = new Set(state.civs.map(c => c.ancestry));
+  peoples.size >= 4 ? pass(`peoples dealt: ${[...peoples].join(', ')} (four or more)`) : fail(`peoples ${[...peoples]}`);
+  const paths = new Set(state.civs.map(c => c.path));
+  paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
+  const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
+  techs >= 40 && techs <= 60 ? pass(`${techs} techniques (coverage target 40–60)`) : fail(`${techs} techs`);
+  builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
+  trads === 6 ? pass('six tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
+  const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
+    .concat(Object.entries(BUILDINGS).filter(([, b]) => b.needs && !TECHS[b.needs]).map(([k]) => k))
+    .concat(Object.values(BUILDINGS).flatMap(b => Object.values(b.methods)).filter(m => m.needs && !TECHS[m.needs]).map(m => m.label));
+  !broken.length ? pass('every prerequisite names a real technique') : fail(`broken prerequisites: ${broken.join(', ')}`);
+  const keys = new Set(['tax', 'growth', 'happiness', 'research', 'authority', 'unity', 'upkeep', 'recruitExp', 'combat', 'defence', 'siege', 'march', 'survey', 'control', 'opinion', 'diploCap']);
+  const bad = [...Object.values(TECHS).map(t => t.bonus), ...Object.values(TRADITIONS).flatMap(t => [t.adopt.bonus, ...t.nodes.map(n => n.bonus)])].filter(Boolean).flatMap(b => Object.keys(b)).filter(k => !keys.has(k));
+  !bad.length ? pass('every standing bonus is read by the simulation') : fail(`unread bonus keys ${bad}`);
+  // headless speed on the reference map (target ≥ 30 days/sec)
+  const t0 = performance.now();
+  advanceDays(state, 365 * 5);
+  const dps = Math.round(365 * 5 / ((performance.now() - t0) / 1000));
+  dps >= 30 ? pass(`headless speed on 150 provinces: ${dps.toLocaleString('en')} days/sec (target 30)`) : fail(`${dps} days/sec`);
+}
+
+console.log('Vertical slice content: effects are real');
+{
+  const { state } = newGame(3, { established: true, noWar: true });
+  const A = state.civs[state.playerCiv];
+  A.known.census_rolls = 1;
+  bonus(A, 'tax') === 6 && modSum(A, 'tax', A.capital) === 6 ? pass('Census rolls: +6% taxes through the same modifier as events') : fail(`tax ${bonus(A, 'tax')}`);
+  const q0 = menQuality(A, 50); A.known.plate_armour = 1; const q1 = menQuality(A, 50);
+  Math.abs(q1 / q0 - 1.12) < 1e-9 ? pass('Plate armour: +12% combat strength') : fail(`quality ${q0} → ${q1}`);
+  const cap = state.provinces[A.capital];
+  const g0 = garrison(state, cap);
+  cap.settlement.buildings.push({ id: state.nextId++, type: 'walls', method: 'traditional' });
+  const g1 = garrison(state, cap);
+  Math.abs(g1 / g0 - 1.5) < 0.01 ? pass(`Walls: the garrison counts half again (${g0} → ${g1})`) : fail(`walls ${g0} → ${g1}`);
+  const e0 = baseExp(A); A.traditions.martial = { adopted: true, nodes: ['veteran_cadres'] };
+  baseExp(A) === e0 + 10 ? pass('Veteran Cadres: recruits join with 10 more experience') : fail(`exp ${e0} → ${baseExp(A)}`);
+  const f0 = storageCaps(state, A).food;
+  cap.settlement.buildings.push({ id: state.nextId++, type: 'granary', method: 'traditional' });
+  storageCaps(state, A).food > f0 ? pass('Granary: the realm keeps another month of food') : fail('granary');
+  // a market hall turns goods into gold through the ledger
+  A.known.guild_charters = 1;
+  cap.settlement.buildings.push({ id: state.nextId++, type: 'market', method: 'traditional' });
+  A.stock.civgoods = 500;
+  advanceDays(state, 31);
+  (A.lastLedger.flows.gold.production || 0) > 0 && (A.lastLedger.flows.civgoods['production inputs'] || 0) < 0 ? pass(`Market hall: ${Math.round(A.lastLedger.flows.gold.production)} gold from civilian goods, on the ledger`) : fail(`market ${JSON.stringify(A.lastLedger.flows.gold)}`);
+  // a sabotaged building produces nothing
+  const m = cap.settlement.buildings.find(b => b.type === 'market');
+  m.down = state.day + 90;
+  advanceDays(state, 31);
+  !(A.lastLedger.flows.gold.production > 0) ? pass('a sabotaged building is out of action until repaired') : fail('sabotaged building still produced');
+}
+
+console.log('Eternal Empire (F: conquest victory with counterplay)');
+{
+  const months = (st, n) => { for (let i = 0; i < n && !st.result; i++) advanceDays(st, 30); };
+  const { state } = newGame(5, { established: true, noWar: true });
+  const A = state.civs[state.playerCiv];
+  /Imperial administration/.test(whyNotProclaim(state, A, 'empire')) ? pass('it needs a developed administration (Imperial administration)') : fail(whyNotProclaim(state, A, 'empire'));
+  A.known.imperial_administration = 1;
+  /Rule at least/.test(whyNotProclaim(state, A, 'empire') || '') ? pass(`and a realm that already rules a quarter of the world ("${whyNotProclaim(state, A, 'empire')}")`) : fail(whyNotProclaim(state, A, 'empire'));
+  // conquest: A takes the lands of two rivals
+  const [B, C, D] = state.civs.filter(c => c !== A);
+  for (const v of [B, C]) for (const p of state.provinces.filter(q => q.owner === v.id)) transferProvince(state, p, A.id);
+  for (const p of state.provinces.filter(q => q.owner === A.id && q.settlement)) p.stability = 60;
+  A.authority = 400; A.unity = 600; A.stock.gold = 5000;
+  applyCommand(state, { civ: A.id, type: 'ambition', action: 'proclaim', kind: 'empire' }).ok ? pass('proclaimed with real costs (Authority and Unity)') : fail(whyNotProclaim(state, A, 'empire'));
+  const amb = ambitionOf(state, A.id);
+  amb.known.length === state.civs.length ? pass('an imperial claim is public: every court knows') : fail('claim hidden');
+  const base0 = amb.baseline.length;
+  months(state, 2);
+  const m = empireMeasure(state, A, amb.baseline);
+  amb.stage === 'running' ? pass(`holding ${Math.round(m.prov * 100)}% of the frozen inhabited provinces and ${Math.round(m.pop * 100)}% of the people: the count begins`) : fail(`stage ${amb.stage} ${JSON.stringify(amb.measure)}`);
+  opinionFactors(state, D, A).some(([l, v]) => /world/.test(l) && v < 0) ? pass('rivals fear it (opinion)') : fail('no opinion factor');
+  const save = serialize(state);
+  months(state, 6);
+  // liberation: D takes back provinces; the hold is broken and resets
+  const held = state.provinces.filter(q => q.owner === A.id && q.settlement && q.id !== A.capital).slice(0, 4);
+  for (const p of held) transferProvince(state, p, D.id);
+  months(state, 2);
+  amb.stage === 'claim' && amb.hold === 0 ? pass(`liberation breaks it: below ${EMPIRE.provShare * 100}% the hold resets (${amb.measure.prov}% held)`) : fail(`after liberation ${amb.stage} ${amb.hold}`);
+  amb.baseline.length >= base0 ? pass('the baseline never shrinks') : fail('baseline shrank');
+  // rebellion: low stability does not count as recognized authority
+  const r = deserialize(save).state, rA = r.civs[r.playerCiv], ra = ambitionOf(r, rA.id);
+  for (const p of r.provinces.filter(q => q.owner === rA.id && q.settlement && q.id !== rA.capital).slice(0, 4)) p.stability = 5;
+  advanceDays(r, 31);
+  ra.stage === 'claim' ? pass('unrest breaks it too: provinces in rebellion are not held') : fail(`rebellion ${ra.stage} ${JSON.stringify(ra.measure)}`);
+  // uninterrupted, it decides the age
+  const w = deserialize(save).state, wA = w.civs[w.playerCiv];
+  for (const p of w.provinces.filter(q => q.owner === wA.id && q.settlement)) p.happiness = 80;
+  months(w, EMPIRE.holdMonths + 2);
+  w.result && w.result.kind === 'empire' && w.result.winners.includes(wA.id) ? pass(`held for ${EMPIRE.holdMonths} months, the empire is eternal (${formatDate(w.result.day)})`) : fail(`no empire victory ${JSON.stringify(ambitionOf(w, wA.id)?.measure)} ${ambitionOf(w, wA.id)?.stage}`);
+  const e = endingFor(w, wA.id);
+  e && e.kind === 'victory' && e.ambition === 'empire' ? pass('the ending names the Eternal Empire') : fail(`ending ${JSON.stringify(e)}`);
+}
+
+console.log('End of Mortality (F: transformation victory, VIC-01)');
+{
+  const months = (st, n) => { for (let i = 0; i < n && !st.result; i++) advanceDays(st, 30); };
+  const setup = () => {
+    const { state } = newGame(7, { established: true, noWar: true });
+    const A = state.civs[state.playerCiv];
+    for (const t of ['death_lore', 'reanimation', 'soul_binding']) A.known[t] = 1;
+    A.laws.reanimation = 'permitted';
+    for (const p of settledProvinces(state, A)) if (!p.settlement.buildings.some(b => b.type === 'ossuary')) p.settlement.buildings.push({ id: state.nextId++, type: 'ossuary', method: 'traditional' });
+    A.authority = 400; A.unity = 800; A.stock.gold = 20000; A.stock.stone = 2000; A.stock.food = 2000000;
+    advanceDays(state, 31); state.violations.length = 0; // the fixture's grants close outside the ledger
+    for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
+    return state;
+  };
+  const state = setup(), A = state.civs[state.playerCiv];
+  applyCommand(state, { civ: A.id, type: 'ambition', action: 'proclaim', kind: 'mortality' }).ok ? pass('a deathless realm with Soul binding proclaims it') : fail(whyNotProclaim(state, A, 'mortality'));
+  const amb = ambitionOf(state, A.id);
+  const off = state.provinces.find(p => p.owner !== A.id && p.settlement);
+  /ossuary/.test(applyCommand(state, { civ: A.id, type: 'ambition', action: 'anchor', prov: off.id }).reason || '') ? pass('Black Sanctums stand only in its own towns, by an ossuary or on Deathly land') : fail('sanctum anywhere');
+  for (const p of settledProvinces(state, A)) applyCommand(state, { civ: A.id, type: 'ambition', action: 'anchor', prov: p.id });
+  months(state, MORTALITY.anchorMonths + 1);
+  amb.anchors.filter(x => x.done).length >= 3 ? pass('the sanctums are raised over a paid year') : fail(`sanctums ${JSON.stringify(amb.anchors)}`);
+  applyCommand(state, { civ: A.id, type: 'ambition', action: 'heart' }).ok && amb.stage === 'heart' ? pass('the Long Night begins: every court learns of it') : fail(`rite ${amb.stage}`);
+  const B0 = amb.B;
+  B0 > 0 && state.provinces.filter(p => p.pop && p.settlement).every(p => p.pop.base === p.pop.civilians) ? pass(`the living are tagged as the baseline (B = ${B0.toLocaleString('en')})`) : fail('baseline');
+  months(state, 6);
+  const m1 = mortalityMeasure(state, amb);
+  m1.bound > 0 && amb.B === B0 ? pass(`after six months ${m1.bound.toLocaleString('en')} are bound (${Math.round(m1.base * 100)}% of the baseline); B never changes`) : fail(`bound ${m1.bound}`);
+  const reach = riteReach(state, amb);
+  const inReach = [...reach].map(id => state.provinces[id]);
+  inReach.some(p => envSources(state, p).some(s => s.label === 'The Long Night')) ? pass('the rite casts Deathly pressure over its reach') : fail('no pressure');
+  const errs = checkInvariants(state, 'mortality');
+  !errs.length ? pass('people are conserved: the bound leave the living and join the deathless, on the books') : errs.slice(0, 3).forEach(fail);
+  const save = serialize(state);
+  // carried through (rivals may sabotage the sanctums; the rite resumes when they are rebuilt), mortality ends
+  months(state, MORTALITY.ritualMonths + MORTALITY.holdMonths + 48);
+  state.result && state.result.kind === 'mortality' ? pass(`carried through, the rite completes and holds: mortality ends (${formatDate(state.result.day)}; ${amb.measure.base}% of the baseline, ${amb.measure.share}% of all)`) : fail(`no victory: ${amb.stage} ${JSON.stringify(amb.measure)} ${amb.paused}`);
+  // counterplay 1: warded realms resist and lay the bound to rest
+  const w = deserialize(save).state, wA = w.civs[w.playerCiv], wa = ambitionOf(w, wA.id);
+  for (const c of w.civs) if (c !== wA) c.known.warding_circles = 1;
+  months(w, MORTALITY.ritualMonths + MORTALITY.holdMonths + 48);
+  const foreign = w.provinces.filter(p => p.owner !== wA.id && p.pop && p.settlement);
+  !w.result && foreign.every(p => warded(w, p)) ? pass(`warding circles protect the living: no victory (${wa.measure?.base}% of the baseline bound)`) : fail(`wards failed ${JSON.stringify(wa.measure)} ${JSON.stringify(w.result)}`);
+  // counterplay 2: a taken sanctum silences the rite
+  const t = deserialize(save).state, tA = t.civs[t.playerCiv], ta = ambitionOf(t, tA.id);
+  const sp = t.provinces[ta.anchors[0].prov];
+  transferProvince(t, sp, t.civs.find(c => c !== tA).id);
+  advanceDays(t, 30);
+  ta.stage === 'anchors' ? pass('taking a Black Sanctum breaks the Long Night until it is raised again') : fail(`after taking sanctum ${ta.stage}`);
+}
+
+console.log('Special operations of the vertical slice (OPS-01: sabotage, rescue, unofficial diplomacy)');
+{
+  const { state } = newGame(6, { mapSize: 'small', noWar: true });
+  const A = state.civs[state.playerCiv], B = state.civs.find(c => c !== A);
+  const k = companiesOf(state, A.id)[0];
+  for (const p of state.provinces) A.knowledge[p.id] = Math.max(1, A.knowledge[p.id]);
+  A.stock.gold = 3000; A.stock.equipment = 300;
+  /Diplomatic corps/.test(whyNotOp(state, A, { company: k.id, kind: 'parley', target: B.id, cover: 'covert', method: 'envoys' }) || '') ? pass('secret talks need a Diplomatic corps') : fail('parley without corps');
+  /prisoner|held there/i.test(whyNotOp(state, A, { company: k.id, kind: 'rescue', target: B.id, cover: 'covert', method: 'bribe', char: null }) || '') ? pass('a rescue needs one of your people held there') : fail('rescue with no prisoner');
+  // sabotage against a Grand Ambition: B's Engine is running
+  for (const t of [...AMB.precursor.slice(0, 2), AMB.needsTech]) B.known[t] = true;
+  const ruins = state.provinces.filter(p => p.ruin).sort((x, y) => x.id - y.id).slice(0, anchorsNeeded(state));
+  for (const p of ruins) { p.owner = B.id; p.occupier = null; B.knowledge[p.id] = 2; p.settlement ||= { tier: 1, buildings: [], construction: [], upgrade: null }; p.pop ||= { ancestry: B.ancestry, civilians: 500, frac: 0, undead: 0, ufrac: 0 }; }
+  B.authority = 400; B.unity = 500;
+  applyCommand(state, { civ: B.id, type: 'ambition', action: 'proclaim' });
+  const amb = ambitionOf(state, B.id);
+  for (const p of ruins) amb.anchors.push({ prov: p.id, months: AMB.anchorMonths, done: true });
+  amb.stage = 'running'; amb.heart = AMB.heartMonths; amb.hold = 10;
+  const site = ruins[0];
+  sabotageTarget(state, site)?.anchor ? pass('in a province with an anchor, sabotage strikes the anchor') : fail('no anchor target');
+  !whyNotOp(state, A, { company: k.id, kind: 'sabotage', target: B.id, site: site.id, cover: 'covert', method: 'night' }) ? pass('a company may be sent to wreck it') : fail(whyNotOp(state, A, { company: k.id, kind: 'sabotage', target: B.id, site: site.id, cover: 'covert', method: 'night' }));
+  applyOpOutcome(state, { kind: 'sabotage', civ: A.id, target: B.id, site: site.id, log: [] }, 'success');
+  amb.stage === 'anchors' && amb.hold === 0 ? pass(`a successful sabotage silences the Engine: the anchor is set back ${OPS.sabotage.setback.success} months`) : fail(`after sabotage ${amb.stage} ${amb.hold}`);
+  // rescue
+  const c = state.characters.find(x => x.civ === A.id && x.health !== 'dead');
+  const ko = state.companies.find(x => x.id === c.company);
+  ko.members = ko.members.filter(id => id !== c.id); c.company = null;
+  c.status = 'prisoner'; c.heldBy = B.id; c.heldSince = state.day;
+  const op = { kind: 'rescue', civ: A.id, target: B.id, char: c.id, members: [], log: [] };
+  applyOpOutcome(state, op, 'partial');
+  c.status === 'prisoner' ? pass('a partial rescue fails to reach them') : fail('partial freed');
+  applyOpOutcome(state, op, 'success');
+  c.status === 'away' && op.members.includes(c.id) && c.heldBy == null ? pass('a successful rescue frees them to ride home with the company') : fail(`rescue ${c.status}`);
+  c.status = 'home'; // the fixture's operation is not on the books: bring them home by hand
+  // unofficial diplomacy
+  A.known.diplomatic_corps = 1;
+  const o0 = opinionOf(state, B, A);
+  applyOpOutcome(state, { kind: 'parley', civ: A.id, target: B.id, log: [] }, 'success');
+  const o1 = opinionOf(state, B, A);
+  o1 > o0 && A.pacts[B.id] > state.day && B.pacts[A.id] === A.pacts[B.id] ? pass(`secret talks leave a deniable understanding: ${B.short}'s opinion ${o0} → ${o1}, no treaty on the record`) : fail(`parley ${o0} → ${o1}`);
+  !state.treaties.some(t => (t.a === A.id && t.b === B.id) || (t.a === B.id && t.b === A.id)) ? pass('nothing appears among the public treaties') : fail('treaty recorded');
+  // a launched operation runs to its end cleanly
+  advanceDays(state, 31); state.violations.length = 0; // the fixture's grants close outside the ledger
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
+  const k2 = companiesOf(state, A.id).find(x => !x.assignment && readyMembers(state, x).length);
+  const C = state.civs.find(c => c !== A && c !== B);
+  if (k2) {
+    const r = applyCommand(state, { civ: A.id, type: 'operation', company: k2.id, kind: 'parley', target: C.id, cover: legalEntry(state, A, C.id).ok ? 'legal' : 'covert', method: 'envoys' });
+    if (r.ok) {
+      for (let i = 0; i < 300 && state.ops.some(o => o.id === r.detail.op && o.stage !== 'done'); i++) advanceDays(state, 1);
+      const done = state.ops.find(o => o.id === r.detail.op);
+      done && done.stage === 'done' ? pass(`secret talks run their stages and come home: ${done.outcome}`) : fail('op did not finish');
+      const errs = checkInvariants(state, 'parley');
+      !errs.length ? pass('no invariant broken by the operation') : errs.slice(0, 3).forEach(fail);
+    } else fail(`launch: ${r.reason}`);
+  }
+}
+
+console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
+{
+  const N = 20, Y = quick ? 40 : 150;
+  const tally = { crashes: 0, errs: 0, results: {}, proclaimed: {}, wars: 0, ops: {}, martial: [], other: [] };
+  let days = 0, ms = 0;
+  for (let seed = 1; seed <= N; seed++) {
+    try {
+      const { state } = newGame(1000 + seed, { allAI: true, peoples: 'mixed', mapSize: 'vertical', campaignYears: 150 });
+      for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
+      const t0 = performance.now();
+      for (let y = 0; y < Y; y++) {
+        advanceDays(state, 365); days += 365;
+        if (y % 10 === 9 || y === Y - 1) {
+          const e = checkInvariants(state, `vertical seed ${seed} y${y + 1}`);
+          if (e.length) { tally.errs += e.length; e.slice(0, 2).forEach(fail); break; }
+        }
+      }
+      ms += performance.now() - t0;
+      if (state.result) tally.results[state.result.kind] = (tally.results[state.result.kind] || 0) + 1;
+      for (const a of state.ambitions) tally.proclaimed[a.kind || 'restoration'] = (tally.proclaimed[a.kind || 'restoration'] || 0) + 1;
+      tally.wars += state.wars.length;
+      for (const o of state.ops) tally.ops[o.kind] = (tally.ops[o.kind] || 0) + 1;
+      for (const c of state.civs) (c.path === 'martial' ? tally.martial : tally.other).push({ men: c.troops + c.troopsAway, q: menQuality(c, baseExp(c)) / Math.max(0.01, 0.4 + 0.6 * c.readiness), arms: ['steel_making', 'plate_armour', 'professional_regiments'].filter(t => c.known[t]).length, mt: c.traditions.martial ? 1 + c.traditions.martial.nodes.length : 0 });
+    } catch (e) { tally.crashes++; fail(`vertical seed ${seed} crashed: ${e.stack.split('\n').slice(0, 3).join(' ')}`); }
+  }
+  !tally.crashes && !tally.errs ? pass(`${N} campaigns × ${Y} years: no crashes, no invalid states`) : fail(`${tally.crashes} crashes, ${tally.errs} invariant errors`);
+  pass(`average headless speed ${Math.round(days / (ms / 1000)).toLocaleString('en')} days/sec on 150 provinces`);
+  Object.keys(tally.proclaimed).length ? pass(`ambitions proclaimed: ${JSON.stringify(tally.proclaimed)}; decided: ${JSON.stringify(tally.results)}`) : fail('no ambitions');
+  tally.wars > 0 ? pass(`${tally.wars} wars fought`) : fail('no wars');
+  pass(`operations in the final records: ${JSON.stringify(tally.ops)}`);
+  const avg = (a, k) => a.reduce((s, x) => s + x[k], 0) / Math.max(1, a.length);
+  // Martial Mastery as a distinct identity: better-trained, better-armed soldiers (equipment-independent quality)
+  avg(tally.martial, 'q') > avg(tally.other, 'q') && avg(tally.martial, 'mt') > avg(tally.other, 'mt')
+    ? pass(`Martial Mastery is a distinct identity: soldier quality ×${avg(tally.martial, 'q').toFixed(2)} vs ×${avg(tally.other, 'q').toFixed(2)}, martial tradition ${avg(tally.martial, 'mt').toFixed(1)} vs ${avg(tally.other, 'mt').toFixed(1)} nodes, ${avg(tally.martial, 'arms').toFixed(1)} vs ${avg(tally.other, 'arms').toFixed(1)} arms techniques; armies ${Math.round(avg(tally.martial, 'men'))} vs ${Math.round(avg(tally.other, 'men'))} soldiers`)
+    : fail(`martial identity q ${avg(tally.martial, 'q')} vs ${avg(tally.other, 'q')}, mt ${avg(tally.martial, 'mt')} vs ${avg(tally.other, 'mt')}`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

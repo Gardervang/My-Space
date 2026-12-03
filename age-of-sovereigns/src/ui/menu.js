@@ -76,7 +76,7 @@ export function openSettings() {
     <h3>Game</h3>
     <label class="set"><span><b>Events pause the game</b><small>Events in your society open as pop-ups and wait for your decision. Off: they wait in the alerts and the court decides when time runs out.</small></span>${chk('pauseEvents')}</label>
     <label class="set"><span><b>Autosave</b><small>Into the autosave slot.</small></span>${sel('autosave', [['season', 'Every season'], ['year', 'Every year'], ['off', 'Off']])}</label>
-    <label class="set"><span><b>Size of new worlds</b><small>Standard: 64 provinces and 16 seas. Small: 30 provinces, a quicker game.</small></span>${sel('mapSize', [['standard', 'Standard'], ['small', 'Small']])}</label>
+    <label class="set"><span><b>Size of new worlds</b><small>Grand: 150 provinces, 25 seas and eight realms. Standard: 64 provinces and 16 seas. Small: 30 provinces, a quicker game.</small></span>${sel('mapSize', [['standard', 'Standard'], ['small', 'Small'], ['vertical', 'Grand']])}</label>
     <h3>Interface</h3>
     <label class="set"><span><b>Danger warning</b><small>The edges of the screen glow red while your realm is in danger: invasion, siege, battle, blockade, famine.</small></span>${chk('dangerEdge')}</label>
     <label class="set"><span><b>Fold the news</b><small>Start with the news box folded (N).</small></span>${chk('newsFolded')}</label>

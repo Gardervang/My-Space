@@ -4,6 +4,7 @@
 // scored as a visible-factor utility; it is accepted at 0 or more. Trade contracts move
 // real goods for real gold each month and are cut by war or a blocked route.
 
+import { bonus } from './bonus.js';
 import { ambitionOpinion } from './ambition.js';
 import { DIPLO, MARKET, WAR, GOODS, OPS } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
@@ -61,6 +62,9 @@ export function opinionFactors(state, civ, other) {
   const amb = ambitionOpinion(state, civ, other);
   if (amb) f.push(amb);
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
+  if ((civ.pacts || {})[b] > state.day) f.push(['Secret understanding', 15]);
+  const envoys = bonus(other, 'opinion');
+  if (envoys) f.push(['Envoys and embassies', envoys]);
   return f;
 }
 export function opinionOf(state, civ, other) {
@@ -70,7 +74,7 @@ export function opinionOf(state, civ, other) {
 // ------------------------------------------------------------------ capacity
 export function diploCapacity(state, civ) {
   const towns = settledProvinces(state, civ).filter(p => p.settlement.tier >= 2).length;
-  return Math.min(DIPLO.capacityCap, DIPLO.baseCapacity + towns);
+  return Math.min(DIPLO.capacityCap + bonus(civ, 'diploCap'), DIPLO.baseCapacity + towns + bonus(civ, 'diploCap'));
 }
 export const diploUsed = (state, civ) => treatiesOf(state, civ.id).length;
 

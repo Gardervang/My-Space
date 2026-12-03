@@ -15,6 +15,8 @@ import { rand } from './rng.js';
 import { log, post, findPath, moveDays, missingText, settledProvinces } from './sim.js';
 import { attrMod, chars, cohesion, cohesionMod, grantXp, passChance, PROFESSIONS } from './sites.js';
 import { atWar, hasTreaty, armiesOf, realmPower } from './war.js';
+import { anchorAt, anchorMonthsOf, labelOf } from './ambition.js';
+import { BUILDINGS } from './data.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const d20 = (state, stream) => 1 + Math.floor(rand(state, stream) * 20);
@@ -312,6 +314,18 @@ export function whyNotOp(state, civ, plan) {
   const legal = legalEntry(state, civ, host.id);
   if (plan.cover === 'legal' && !legal.ok) return legal.why;
   if (M.legalOnly && plan.cover !== 'legal') return `${M.label} needs legal cover`;
+  if (K.needs && !civ.known[K.needs]) return `Requires ${TECHS[K.needs].label}`;
+  if (plan.kind === 'sabotage') {
+    const p = state.provinces[plan.site];
+    if (!p || p.owner !== host.id || !p.settlement) return 'Choose a settled province of that realm';
+    if (civ.knowledge[p.id] < 1) return 'You do not know that province';
+    if (!sabotageTarget(state, p)) return 'Nothing there worth wrecking';
+  }
+  if (plan.kind === 'rescue') {
+    const c = state.characters.find(x => x.id === plan.char);
+    if (!c || c.civ !== civ.id || c.status !== 'prisoner' || c.heldBy !== host.id) return 'Choose one of your adventurers held there';
+  }
+  if (plan.kind === 'parley' && (civ.pacts || {})[host.id] > state.day) return 'A secret understanding already holds';
   if (plan.kind === 'knowledge') {
     if (!civ.intel[host.id]) return 'Gather intelligence on this realm first: you do not know what it knows';
     if (!plan.tech) return 'Choose the knowledge to acquire';
@@ -339,6 +353,7 @@ export function launchOp(state, civ, plan) {
   const travel = travelDays(state, civ, plan.target);
   const op = {
     id: state.nextId++, civ: civ.id, company: k.id, kind: plan.kind, target: plan.target, tech: plan.kind === 'knowledge' ? plan.tech : null,
+    site: plan.kind === 'sabotage' ? plan.site : null, char: plan.kind === 'rescue' ? plan.char : null,
     cover: plan.cover, method: plan.method, members: ready.map(c => c.id), stage: 'prep', daysLeft: K.prepDays, travel,
     evidence: 0, log: [], outcome: null, started: state.day, ended: null, seen: false,
   };
@@ -440,6 +455,9 @@ function resolveOperation(state, op) {
   oplog(state, op, `${stageSpec(op, 'operate').label}: ${{ exceptional: 'exceptional success', success: 'success', partial: 'partial success', major: 'failure', disaster: 'disaster' }[b]} ${c.text}.`);
   op.result = b;
   if (op.kind === 'intel') intelOutcome(state, op, b);
+  else if (op.kind === 'sabotage') sabotageOutcome(state, op, b);
+  else if (op.kind === 'rescue') rescueOutcome(state, op, b);
+  else if (op.kind === 'parley') parleyOutcome(state, op, b);
   else knowledgeOutcome(state, op, b);
   if (c.margin >= 0) {
     const ups = grantXp(c.actor, K.xp + (b === 'exceptional' ? 50 : 0), `ops:${op.civ}:${op.target}:${op.kind}:${op.tech || ''}:${civ.opCount?.[op.target] || 0}`);
@@ -555,6 +573,65 @@ function knowledgeOutcome(state, op, b) {
   else if (b === 'partial') { civ.opProgress[key] = Math.min(4, (civ.opProgress[key] || 0) + 2); oplog(state, op, 'Only fragments: another attempt would build on them (+2).'); }
   else if (b === 'major') { add(1, true); oplog(state, op, `Papers on ${t.label} are taken in haste.`); }
   else oplog(state, op, 'Nothing of value is taken.');
+}
+
+// ---- vertical slice operations ----
+// What a sabotage in this province would strike: a Grand Ambition's anchor first, else the most valuable building.
+const SABOTAGE_ORDER = ['factory', 'academy', 'ossuary', 'grove', 'smithy', 'colliery', 'market', 'library', 'courthouse', 'barracks', 'workshop', 'temple', 'mine'];
+export function sabotageTarget(state, p) {
+  const at = anchorAt(state, p.id);
+  if (at && at.amb.civ === p.owner) return { anchor: at };
+  const bs = p.settlement?.buildings || [];
+  for (const t of SABOTAGE_ORDER) { const b = bs.find(x => x.type === t && !(x.down > state.day)); if (b) return { building: b }; }
+  return null;
+}
+function sabotageOutcome(state, op, b) {
+  const p = state.provinces[op.site], host = state.civs[op.target], civ = state.civs[op.civ];
+  const t = p.owner === host.id ? sabotageTarget(state, p) : null;
+  if (!t || b === 'major' || b === 'disaster') { oplog(state, op, 'The works are untouched.'); return; }
+  civ.stats.sabotage = (civ.stats.sabotage || 0) + 1;
+  if (t.anchor) {
+    const { amb, anchor } = t.anchor;
+    const set = OPS.sabotage.setback[b];
+    const was = anchor.done;
+    anchor.months = Math.max(0, (anchor.done ? anchorMonthsOf(amb) : anchor.months) - set);
+    anchor.done = anchor.months >= anchorMonthsOf(amb);
+    if (was && !anchor.done && amb.stage !== 'anchors' && amb.kind !== 'empire') {
+      amb.stage = 'anchors'; amb.hold = 0;
+      amb.history.push({ day: state.day, text: `Sabotage at ${p.name}` });
+    }
+    if (amb.stage === 'running') amb.hold = Math.max(0, amb.hold - set);
+    oplog(state, op, `The works at ${p.name} are wrecked: ${labelOf(amb)} is set back ${set} months.`);
+    log(state, host.id, `Saboteurs wrecked the works at ${p.name}. ${labelOf(amb)} is set back.`, true);
+    return;
+  }
+  const bl = t.building;
+  bl.down = state.day + OPS.sabotage.down[b];
+  oplog(state, op, `The ${BUILDINGS[bl.type].label.toLowerCase()} at ${p.name} is put out of action for ${Math.round(OPS.sabotage.down[b] / 30)} months.`);
+  log(state, host.id, `Saboteurs struck the ${BUILDINGS[bl.type].label.toLowerCase()} at ${p.name}.`);
+}
+function rescueOutcome(state, op, b) {
+  const c = state.characters.find(x => x.id === op.char);
+  if (!c || c.status !== 'prisoner' || c.heldBy !== op.target) { oplog(state, op, 'The prisoner is no longer there.'); return; }
+  if (b === 'major' || b === 'disaster' || b === 'partial') { oplog(state, op, `${c.name} could not be reached.`); return; }
+  c.status = 'away'; c.heldBy = null; c.heldSince = null;
+  op.members.push(c.id);
+  c.deeds.push(`Rescued from ${state.civs[op.target].short}`);
+  state.civs[op.civ].stats.rescued = (state.civs[op.civ].stats.rescued || 0) + 1;
+  oplog(state, op, `${c.name} is free and rides home with the company.`);
+}
+function parleyOutcome(state, op, b) {
+  const civ = state.civs[op.civ], host = state.civs[op.target];
+  if (b === 'major' || b === 'disaster') { oplog(state, op, `${host.short}'s court will not listen.`); return; }
+  const amt = OPS.pactOpinion[b];
+  host.trust[civ.id] = clamp((host.trust[civ.id] || 0) + amt, -100, 100);
+  civ.trust[host.id] = clamp((civ.trust[host.id] || 0) + Math.round(amt / 2), -100, 100);
+  if (b !== 'partial') {
+    const until = state.day + OPS.pactYears * 365;
+    (civ.pacts ||= {})[host.id] = until; (host.pacts ||= {})[civ.id] = until;
+    oplog(state, op, `A secret understanding with ${host.short}: neither will attack the other for ${OPS.pactYears} years.`);
+    log(state, host.id, `Envoys of ${civ.short} reached a quiet understanding with ${host.short}.`);
+  } else oplog(state, op, `${host.short}'s court listens, but promises nothing.`);
 }
 
 // ------------------------------------------------------------------ exposure, capture, prisoners
@@ -728,3 +805,8 @@ export function knownAgents(state, host) {
 }
 
 export { PROFESSIONS };
+
+// Test fixtures: apply an operation's outcome band directly (the same code a resolved roll runs).
+export function applyOpOutcome(state, op, band) {
+  ({ intel: intelOutcome, knowledge: knowledgeOutcome, sabotage: sabotageOutcome, rescue: rescueOutcome, parley: parleyOutcome })[op.kind](state, op, band);
+}

@@ -202,7 +202,7 @@ export function whyNotCrisis(state, civ, action, pid, troops = 0) {
   }
   if (action === 'ward') {
     if (c.known[civ.id] !== true || c.nature !== 'ward') return 'Only a ward can be renewed, and you do not know it is one';
-    if (!has(civ, CRISIS.ward.tech)) return 'Needs Ward lore';
+    if (!has(civ, CRISIS.ward.tech) && !has(civ, 'warding_circles')) return 'Needs Ward lore or Warding circles';
     if (busy(state, civ, 'ward')) return 'Your wardens are already at work';
     return haveAll(civ, CRISIS.ward.cost);
   }

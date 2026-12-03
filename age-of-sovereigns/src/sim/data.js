@@ -211,10 +211,66 @@ Object.assign(BUILDINGS, {
     desc: 'A house of bones and soul-lore (+2 Deathly a year). Under a reanimation law it raises labourers from the remains of the dead.',
   },
 });
+// ---- Vertical slice institutions (20 building types in all) ----
+Object.assign(BUILDINGS, {
+  market: {
+    label: 'Market hall', icon: '⚖', jobs: 300, upkeep: 1, days: 240, max: 1, needs: 'guild_charters', needTier: 2,
+    cost: { gold: 60, stone: 15, timber: 15 },
+    methods: { traditional: { label: 'Trading', in: { civgoods: 6 }, out: { gold: 14 } } },
+    desc: 'Merchants, weights and tolls: turns civilian goods into gold.',
+  },
+  granary: {
+    label: 'Granary', icon: '🏚', jobs: 100, upkeep: 1, days: 150, max: 1,
+    cost: { gold: 40, stone: 20, timber: 20 },
+    methods: { traditional: { label: 'Storage', in: {}, out: {} } },
+    store: 1,
+    desc: 'Dry stores: the realm may keep one more month of food before it rots, and spoilage falls.',
+  },
+  walls: {
+    label: 'Walls', icon: '🧱', jobs: 100, upkeep: 2, days: 360, max: 1, needs: 'fortification',
+    cost: { gold: 60, stone: 80 },
+    methods: { traditional: { label: 'Manned walls', in: {}, out: {} } },
+    desc: 'Curtain walls and towers: the garrison counts half again, and sieges take longer.',
+  },
+  barracks: {
+    label: 'Barracks', icon: '🛡', jobs: 200, upkeep: 2, days: 240, max: 1, needs: 'drill_regulations',
+    cost: { gold: 60, stone: 20, timber: 20 },
+    methods: { traditional: { label: 'Drill yard', in: { equipment: 1 }, out: {} } },
+    desc: 'A drill yard and armoury: recruits join with 10 more experience (once per realm), military upkeep −5% each (up to three).',
+  },
+  courthouse: {
+    label: 'Courthouse', icon: '🏛', jobs: 200, upkeep: 3, days: 300, max: 1, needs: 'civil_service',
+    cost: { gold: 70, stone: 30 },
+    methods: { traditional: { label: 'Assizes', in: { civgoods: 3 }, out: { authority: 1 } } },
+    amenity: 3,
+    desc: 'Royal justice: +1 Authority a month and a little local contentment.',
+  },
+  academy: {
+    label: 'Arcane academy', icon: '✶', jobs: 250, upkeep: 4, days: 360, max: 1, needs: 'arcane_theory', needTier: 2,
+    cost: { gold: 90, stone: 25, civgoods: 20 },
+    methods: { traditional: { label: 'Ward study', in: { civgoods: 6 }, out: { mysticism: 6 } } },
+    desc: 'Students of wards and sigils. Adds mysticism research without feeding any environmental influence.',
+  },
+  infirmary: {
+    label: 'Infirmary', icon: '✚', jobs: 150, upkeep: 2, days: 200, max: 1, needs: 'folk_remedies',
+    cost: { gold: 50, stone: 10, timber: 10 },
+    methods: { traditional: { label: 'Healing', in: { civgoods: 3 }, out: {} } },
+    amenity: 4, growth: 10,
+    desc: 'Healers and herb gardens: +10% growth and a little contentment in this province.',
+  },
+  watchtower: {
+    label: 'Watchtower', icon: '🗼', jobs: 50, upkeep: 1, days: 120, max: 1,
+    cost: { gold: 25, stone: 20, timber: 10 },
+    methods: { traditional: { label: 'Watch', in: {}, out: {} } },
+    desc: 'Beacons and sentries: nearby threats no longer frighten this province, and foreign agents here are noticed sooner.',
+  },
+});
+BUILDINGS.workshop.methods.milled = { label: 'Milled crafts', in: { timber: 10, iron: 5 }, out: { civgoods: 55 }, needs: 'water_mills' };
+BUILDINGS.smithy.methods.steel = { label: 'Steel forging', in: { iron: 18, timber: 8 }, out: { equipment: 22 }, needs: 'steel_making' };
 BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, needs: 'blast_furnace', env: { industrial: 1 } };
 BUILDINGS.farm.methods.arcane = { label: 'Arcane cultivation', in: { civgoods: 1 }, out: { food: 11000 }, needs: 'grove_rites', envNeeds: { verdant: 20 } };
 BUILDINGS.forest.methods.living = { label: 'Living timber', in: {}, out: { timber: 80 }, needs: 'grove_rites', envNeeds: { verdant: 40 } };
-export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'colliery', 'factory', 'grove', 'ossuary'];
+export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary'];
 
 // ---- Economy fixtures (ch. 9, 29) ----
 export const ECON = {
@@ -284,6 +340,34 @@ export const TECHS = {
   reanimation:         { field: 'mysticism', cost: 720, label: 'Reanimation', req: ['death_lore'], path: 'magical', effect: 'The dead can be raised as labourers, if the realm permits it by law. They need no food and never tire.' },
 };
 
+// ---- Vertical slice techniques (GDD ch. 29: 40–60 technologies). `bonus` entries are standing
+// effects read through bonus.js; buildings and methods name their technique in `needs`.
+Object.assign(TECHS, {
+  // Society: administration, law and diplomacy
+  civil_service:       { field: 'society', cost: 300, label: 'Civil service', req: ['public_archives'], bonus: { authority: 0.5 }, effect: 'Salaried clerks and seals: +0.5 Authority a month. Courthouses can be built.' },
+  census_rolls:        { field: 'society', cost: 300, label: 'Census rolls', req: ['public_archives'], bonus: { tax: 6 }, effect: 'Every household counted: +6% taxes.' },
+  guild_charters:      { field: 'society', cost: 300, label: 'Guild charters', req: ['crop_rotation'], effect: 'Chartered guilds: towns may build a Market hall that turns civilian goods into gold.' },
+  diplomatic_corps:    { field: 'society', cost: 300, label: 'Diplomatic corps', req: ['public_archives'], bonus: { opinion: 5, diploCap: 1 }, effect: 'Resident envoys: other courts think better of you (+5), one more treaty, and companies may open secret talks.' },
+  poor_relief:         { field: 'society', cost: 300, label: 'Poor relief', req: ['census_rolls'], bonus: { happiness: 3 }, effect: 'Parish relief for the destitute: +3 happiness everywhere.' },
+  imperial_administration: { field: 'society', cost: 720, label: 'Imperial administration', req: ['civil_service', 'road_building'], bonus: { control: 10, authority: 0.5 }, effect: 'Governors and circuits: frontier land aims for 10 more control, +0.5 Authority a month. A realm may proclaim the Eternal Empire.' },
+  logistics:           { field: 'society', cost: 300, label: 'Military logistics', req: ['road_building'], bonus: { march: -15 }, effect: 'Depots and wagon trains: armies march 15% faster.' },
+  professional_regiments: { field: 'society', cost: 720, label: 'Professional regiments', req: ['drill_regulations'], bonus: { upkeep: -20, recruitExp: 10 }, effect: 'Long-service soldiers: military upkeep −20%, recruits join with 10 more experience.' },
+  // Engineering: craft, fortification and Martial Mastery
+  water_mills:         { field: 'engineering', cost: 120, label: 'Water mills', effect: 'Workshops may use Milled crafts: 55 civilian goods from the same inputs.' },
+  fortification:       { field: 'engineering', cost: 300, label: 'Fortification', req: ['masonry'], effect: 'Stone curtain walls: settlements may build Walls (garrison ×1.5, sieges take longer).' },
+  cartography:         { field: 'engineering', cost: 300, label: 'Cartography', req: ['surveying_tools'], bonus: { survey: -20 }, effect: 'Measured maps: surveys take 20% less time.' },
+  steel_making:        { field: 'engineering', cost: 720, label: 'Steel making', req: ['refined_metallurgy'], bonus: { combat: 5 }, effect: 'Crucible steel: smithies may use Steel forging (22 equipment), and blades hold their edge (+5% combat).' },
+  plate_armour:        { field: 'engineering', cost: 720, label: 'Plate armour', req: ['steel_making'], bonus: { combat: 12 }, effect: 'Full harness for the line: +12% combat strength.' },
+  siege_engineering:   { field: 'engineering', cost: 720, label: 'Siege engineering', req: ['fortification', 'mechanical_principles'], bonus: { siege: 30 }, effect: 'Trebuchets and saps: sieges progress 30% faster.' },
+  longbows:            { field: 'engineering', cost: 300, label: 'Longbows', req: ['drill_regulations'], bonus: { defence: 10 }, effect: 'Yew bows and trained archers: garrisons hold 10% stronger.' },
+  // Mysticism: arcane wards, necromancy and nature communion
+  astronomy:           { field: 'mysticism', cost: 300, label: 'Astronomy', req: ['star_calendars'], bonus: { research: 1.5 }, effect: 'Observatories and tables: +1.5 research work in every field.' },
+  arcane_theory:       { field: 'mysticism', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy.' },
+  warding_circles:     { field: 'mysticism', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
+  soul_binding:        { field: 'mysticism', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
+  heartwood_pact:      { field: 'mysticism', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
+});
+
 // ---- Traditions (ch. 11, TRD-01 fixtures: adoption 50, nodes 50/75/100) ----
 export const TRADITIONS = {
   expansion: {
@@ -305,6 +389,45 @@ export const TRADITIONS = {
     ],
   },
 };
+// the vertical slice's six core families (ch. 11): Discovery, Expansion, Prosperity, Martial, Diplomacy, Harmony
+Object.assign(TRADITIONS, {
+  discovery: {
+    label: 'Discovery',
+    adopt: { label: 'Royal Society', effect: 'Surveys take 15% less time.', bonus: { survey: -15 } },
+    nodes: [
+      { id: 'antiquarians', label: 'Antiquarians', effect: '+1 research work in every field.', bonus: { research: 1 } },
+      { id: 'map_rooms', label: 'Map Rooms', effect: 'Armies march 10% faster on surveyed roads.', bonus: { march: -10 } },
+      { id: 'natural_philosophy', label: 'Natural Philosophy', effect: '+2 research work in every field.', bonus: { research: 2 } },
+    ],
+  },
+  martial: {
+    label: 'Martial',
+    adopt: { label: 'Standing Army', effect: 'Military upkeep −15%.', bonus: { upkeep: -15 } },
+    nodes: [
+      { id: 'veteran_cadres', label: 'Veteran Cadres', effect: 'Recruits join with 10 more experience.', bonus: { recruitExp: 10 } },
+      { id: 'iron_discipline', label: 'Iron Discipline', effect: '+8% combat strength.', bonus: { combat: 8 } },
+      { id: 'war_colleges', label: 'War Colleges', effect: 'Garrisons +10%, sieges +15%.', bonus: { defence: 10, siege: 15 } },
+    ],
+  },
+  diplomacy: {
+    label: 'Diplomacy',
+    adopt: { label: 'Embassies', effect: 'Other courts think better of you (+5).', bonus: { opinion: 5 } },
+    nodes: [
+      { id: 'envoys', label: 'Standing Envoys', effect: 'One more treaty.', bonus: { diploCap: 1 } },
+      { id: 'sworn_treaties', label: 'Sworn Treaties', effect: '+0.3 Authority a month.', bonus: { authority: 0.3 } },
+      { id: 'great_councils', label: 'Great Councils', effect: '+5 opinion and one more treaty.', bonus: { opinion: 5, diploCap: 1 } },
+    ],
+  },
+  harmony: {
+    label: 'Harmony',
+    adopt: { label: 'Common Hearth', effect: '+3 happiness everywhere.', bonus: { happiness: 3 } },
+    nodes: [
+      { id: 'shared_rites', label: 'Shared Rites', effect: '+1 Unity a month.', bonus: { unity: 1 } },
+      { id: 'open_doors', label: 'Open Doors', effect: '+5% population growth.', bonus: { growth: 5 } },
+      { id: 'peace_of_the_land', label: 'Peace of the Land', effect: '+3 happiness and +4% taxes.', bonus: { happiness: 3, tax: 4 } },
+    ],
+  },
+});
 export const TRADITION_COSTS = { adopt: 50, nodes: [50, 75, 100] };
 
 // ---- Local threats (ch. 7: independent actors obstruct claims) ----
@@ -450,6 +573,37 @@ export const OPS = {
         archives: { label: 'Break into the archives', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 18, days: 0, suspicion: 14, note: 'Faster, risky' },
       },
     },
+    // vertical slice categories (OPS-01, milestone F)
+    sabotage: {
+      label: 'Sabotage', short: 'Sabotage',
+      desc: 'Wreck works in a chosen province: an anchor, sanctum or other great work is set back; otherwise its most valuable workshop is put out of action. This is how a ritual or an engine is disrupted without an army.',
+      prepDays: 25, investigateDays: 30, operateDays: 15, gold: 60, equipment: 4, dc: 18, xp: 300, suspicion: 14,
+      operate: { label: 'Strike the works', attr: 'dex', prof: 'engineer', alt: 'rogue' },
+      methods: {
+        labourers: { label: 'Hire on as labourers', attr: 'cha', prof: 'rogue', alt: 'engineer', dc: 12, days: 15, suspicion: 5, note: 'Slower, better placed' },
+        night: { label: 'Strike by night', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 15, days: 0, suspicion: 10, note: 'Faster, risky' },
+      },
+    },
+    rescue: {
+      label: 'Rescue', short: 'Rescue',
+      desc: 'Free one of your imprisoned adventurers from a foreign gaol. They come home with the company.',
+      prepDays: 15, investigateDays: 25, operateDays: 10, gold: 40, equipment: 2, dc: 16, xp: 250, suspicion: 12,
+      operate: { label: 'Break them out', attr: 'dex', prof: 'rogue', alt: 'ranger' },
+      methods: {
+        bribe: { label: 'Bribe the gaolers', attr: 'cha', prof: 'priest', alt: 'rogue', dc: 12, days: 10, suspicion: 4, note: 'Quieter' },
+        watch: { label: 'Watch the gaol', attr: 'wis', prof: 'ranger', alt: 'rogue', dc: 12, days: 0, suspicion: 8, note: 'Faster' },
+      },
+    },
+    parley: {
+      label: 'Unofficial diplomacy', short: 'Secret talks',
+      desc: 'Deniable contact with another court: a secret understanding that warms relations and keeps both realms from attacking each other while it holds. Works even in war, and leaves no treaty on the record.',
+      prepDays: 15, investigateDays: 20, operateDays: 20, gold: 50, equipment: 0, dc: 15, xp: 250, suspicion: 4, needs: 'diplomatic_corps',
+      operate: { label: 'Secret talks', attr: 'cha', prof: 'priest', alt: 'scholar' },
+      methods: {
+        envoys: { label: 'Quiet envoys', attr: 'cha', prof: 'priest', alt: 'scholar', dc: 12, days: 15, suspicion: 2, note: 'Patient' },
+        favours: { label: 'Gifts and favours', attr: 'wis', prof: 'rogue', alt: 'priest', dc: 12, days: 5, suspicion: 5, note: 'Faster, more noticed' },
+      },
+    },
   },
   covers: {
     legal: { label: 'Legal visitors', attr: 'cha', prof: 'scholar', alt: 'priest', dc: 12, suspicion: 0 },
@@ -471,6 +625,8 @@ export const OPS = {
   ransomPerLevel: 60, releaseMonths: 36,
   reportFresh: 365,
   estimateWidth: { fresh: 5, stale: 15 },
+  sabotage: { setback: { exceptional: 12, success: 6, partial: 2 }, down: { exceptional: 360, success: 180, partial: 60 } },
+  pactYears: 5, pactOpinion: { exceptional: 25, success: 15, partial: 5 },
 };
 
 // ---- Faction creation (player-made realm) ----

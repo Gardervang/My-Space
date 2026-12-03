@@ -5,6 +5,7 @@
 // Effects act through existing systems (habitability, method eligibility, farm
 // output, construction cost, happiness, births), never as free resources.
 
+import { longNightAt, MORTALITY } from './victories.js';
 import { INFLUENCES, INFLUENCE_ORDER, OPPOSED, STAGES, HYBRIDS, ENV, ENV_ACTORS, BUILDINGS } from './data.js';
 import { staffing, lastFulfil, log, post } from './sim.js';
 
@@ -30,6 +31,7 @@ export function envSources(state, p) {
     out.push({ kind: a.kind, pressure: a.pressure, label: a.label, owner: null });
   }
   if (state.crisis && state.crisis.provs.includes(p.id)) out.push({ kind: 'verdant', pressure: 3, label: 'The Weeping Forest', owner: null });
+  if (longNightAt(state, p.id)) out.push({ kind: 'deathly', pressure: MORTALITY.pressure, label: 'The Long Night', owner: null });
   if (p.settlement) {
     const st = staffing(p);
     for (const b of p.settlement.buildings) {

@@ -1,7 +1,7 @@
-# Age of Sovereigns — Prototype E (Campaign loop)
+# Age of Sovereigns — Prototype F (Vertical slice)
 
 A playable browser build of milestones **A · Foundation**, **B · First discovery**, **C · Paths
-of development**, **D · War, diplomacy and trade** and **E · Campaign loop** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
+of development**, **D · War, diplomacy and trade**, **E · Campaign loop** and **F · Vertical slice** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
 a seeded map, time with pause, a monthly ledger, ordinary surveys, frontier claims, settlement
 development and a basic AI. Prototype B adds a named adventuring party, persistent ancient sites,
 encounter checks with exact odds, character progression and a discovery that changes what your
@@ -13,7 +13,10 @@ visible reasons, trade contracts that move real goods, counterplay between the p
 special operations (OPS-01): intelligence, knowledge acquisition and counterespionage carried out by
 named adventuring companies. Prototype E closes the loop: a regional crisis with a hidden nature
 (the Weeping Forest), one contestable Grand Ambition (the Great Restoration) and campaign closure
-with victory, defeat, a closing-year review and play-on. It has no
+with victory, defeat, a closing-year review and play-on. Prototype F is the vertical slice: a
+150-province Grand world with eight courts, 41 technologies, 20 buildings, six tradition families,
+three Grand Ambitions (the Great Restoration, the Eternal Empire, the End of Mortality), Martial
+Mastery as a fourth identity and three more special operations. It has no
 build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
@@ -316,10 +319,53 @@ has fallen. A closing year (60, 100 or 150, or none) brings a review: the histor
 frozen at setup), which never outranks a completed ambition. After any ending you can play on, hand
 the realm to the council and watch, or return to the main menu.
 
+## Prototype F · Vertical slice (GDD v1.4 ch. 29)
+
+**The Grand world** (World options → Size → Grand, or Settings): 150 provinces, 25 seas, eight
+courts and a 150-year reference horizon. Four new realms join: the March of Ostrava (human,
+Martial), the Silverwood Court (elves, Verdant), the Hordes of Gragmar (orcs, Martial) and the
+Marshes of Ssethka (lizardfolk, Deathly). Headless, the simulation runs several thousand days a
+second on it (the gate is 30).
+
+**Reference content.** 41 technologies (20 new: civil service, census rolls, guild charters,
+diplomatic corps, poor relief, imperial administration, logistics, professional regiments, water
+mills, fortification, cartography, steel making, plate armour, siege engineering, longbows,
+astronomy, arcane theory, warding circles, soul binding, the heartwood pact), 20 buildings (new:
+market, granary, walls, barracks, courthouse, academy, infirmary, watchtower) and six tradition
+families (new: discovery, martial, diplomacy, harmony). Standing bonuses (`src/sim/bonus.js`) are
+derived from what a realm knows and has adopted, never stored: tax, growth, happiness, research,
+Authority, Unity, upkeep, recruit experience, combat, defence, siege, march speed, survey speed,
+frontier control, opinion and diplomatic capacity. Walls hold a garrison half again as well and
+slow a siege; barracks drill recruits and cut upkeep; granaries keep food and spoil less.
+With the larger pool, research keeps its lines: when a technology is mastered, the next step in
+that line takes the free offer slot (RES-01 offers are otherwise still drawn at random).
+
+**Martial Mastery** is the fourth identity: a martial court fields more soldiers of better quality,
+takes the martial tradition and arms techniques first and goes to war more readily.
+
+**Three Grand Ambitions** (`src/sim/ambition.js`, `src/sim/victories.js`; one per realm at a time):
+
+| Ambition | Needs | How it is won | How it is stopped |
+| --- | --- | --- | --- |
+| The Great Restoration | precursor knowledge, ruins | anchors on ruins (4 on a Grand world), the heart, the Engine running 24 months | occupy, besiege or take an anchor; sabotage |
+| The Eternal Empire | Imperial administration, 30% of the inhabited provinces, 200 Authority and Unity | the inhabited provinces at proclamation are the measure (land settled later is added, never removed); hold 70% of them and 60% of all people in stable, unoccupied towns for 24 months (10 gold a month) | liberation and rebellion: every lost province or town in unrest breaks the hold |
+| The End of Mortality | Soul binding, the law permitting the raised, towns for the sanctums (by an ossuary or on Deathly land), 200 Authority and 250 Unity | Black Sanctums (3), then the Long Night for 24 months: its reach grows from the sanctums and binds 5% of the living a month as deathless (half again in the realm's own towns); then the bound must be at least 70% of those living when the rite began and 70% of all people for 12 months | wards (Warding circles, or a warded temple) cut binding to a fifth and lay 6% of the bound to rest each month; a taken or wrecked sanctum silences the rite |
+
+The End of Mortality follows VIC-01: the baseline of the living is frozen when the rite begins, the
+bound are counted against it on the books (each one a death and a raising), the bound never
+crumble, and the Long Night casts Deathly pressure over its reach. AI courts pursue whichever
+ambition they can, fear each by how close it is, sabotage its works and go to war to stop it.
+
+**Special operations.** Three more operation kinds: *sabotage* (a building put out of action for
+months, or an anchor or sanctum set back and silenced), *rescue* (one of your people held abroad
+freed to ride home with the company) and *unofficial diplomacy* (with a Diplomatic corps: secret
+talks that leave a deniable understanding for five years, better opinion and no war, with nothing
+on the public record). The AI uses all three.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, crisis, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, crisis, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -362,6 +408,13 @@ nature fixed by the seed, its warning, spread and effects (Verdant pressure, slo
 limited to realms it touches, study, each nature answering only the right response, burning a ward
 releasing what it held, containment after two years at its heart, and soldiers and people kept on
 the books; a closing-year review, frozen score weights and fallen realms; and AI-only campaigns in
-which the ambition is pursued and contested and every crisis that wakes is answered.
+which the ambition is pursued and contested and every crisis that wakes is answered. Prototype F
+gates: the Grand world's counts and the speed gate (≥ 30 days/sec on 150 provinces); every new
+building, tradition and technology has a measurable effect; each ambition has a test fixture that
+is won (the Eternal Empire held, mortality ended) and counterplay fixtures that stop it (liberation,
+rebellion, wards, a taken sanctum); people are conserved through binding and rest; sabotage, rescue
+and secret talks work and run to their end with every invariant intact; and 20 seeded Grand
+campaigns, all realms AI-run (40 years each in quick mode, 150 in full), finish without a crash
+or an invalid state.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.
