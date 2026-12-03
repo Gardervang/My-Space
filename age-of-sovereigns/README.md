@@ -382,6 +382,25 @@ Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a 
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
 
+**Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
+soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
+batteries and the raised dead, that makes 19 archetypes:
+
+| Family | Formations (unlock) | What they do |
+| --- | --- | --- |
+| Infantry | militia, spearmen, shield guards (Masonry), men-at-arms (Refined metallurgy), pikemen (Drill regulations), halberdiers (Steel making), sword regiments (Professional regiments) | the line: melee, armour; pikes and polearms stop horse |
+| Ranged | slingers, archers, longbowmen (Longbows), crossbowmen (Mechanical principles), musketeers (Manufactories) | opening volleys (full for two days, then half); crossbows and muskets pierce armour |
+| Cavalry | light horse, lancers (Drill regulations), knights (Plate armour); all need a town on plains or hills | a first-day charge (weak in forest, marsh and mountains, broken by pikes), double pursuit, faster marches when the whole army rides |
+| Siege | engineers (Mechanical principles), siege engines (Siege engineering) | walls fall three or six times as fast; engines slow the march |
+
+Special formations cost gold, equipment or timber per 100 at the muster, and horse, professionals,
+engines and musket shot draw monthly pay; all of it goes through the ledger. Soldiers not given a
+formation serve as spearmen, and so do replacements. Losses come off every formation in proportion.
+Armour divides the damage a side takes, after the enemy's penetration. Battle reports say what
+happened: the volleys, the charge, the pikes, the bolts through armour, the horse riding down the
+beaten. AI courts muster mixed armies (shot, horse, engineers at war) as far as they can pay for
+them.
+
 **Special operations.** Three more operation kinds: *sabotage* (a building put out of action for
 months, or an anchor or sanctum set back and silenced), *rescue* (one of your people held abroad
 freed to ride home with the company) and *unofficial diplomacy* (with a Diplomatic corps: secret

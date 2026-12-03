@@ -678,3 +678,6 @@ table.score tr.me td{background:rgba(176,141,79,.1)}
 table.score .sh{display:none}
 .ending .modal__card{min-width:0;max-width:100%}
 @media (max-width:600px){.answers .row{flex-wrap:wrap}.answers .row .btn{min-width:0}table.score{font-size:12px}table.score td,table.score th{padding:3px 3px}table.score .lg{display:none}table.score .sh{display:inline}.ending .modal__card{padding:18px 16px}.ending__go .btn{flex:1 1 auto}}
+label.unitrow { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+.unitrow > span { flex: 1; min-width: 0; }
+.unitrow input { width: 76px; flex: none; }

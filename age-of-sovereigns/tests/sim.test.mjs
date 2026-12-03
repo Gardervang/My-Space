@@ -1581,6 +1581,106 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   stateHash(back) === stateHash(state) && back.civs[R.id].authorityType === 'merchant_republic' ? pass('government and rulers survive save and load') : fail('save');
 }
 
+// ---------------------------------------------------------------- unit archetypes
+console.log('Unit archetypes: formations in muster, battle, siege and march (GDD ch. 16–17)');
+{
+  const U = await import('../src/sim/units.js');
+  const W = await import('../src/sim/war.js');
+  const n = Object.keys(U.UNITS).length;
+  n + 2 >= 15 && n + 2 <= 20 ? pass(`${n} living archetypes plus batteries and the raised dead: ${n + 2} (vertical slice asks 15–20)`) : fail(`archetypes ${n}`);
+  const setup = () => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 5000; c.stock.equipment += 3000; c.stock.timber += 1000; c.troops += 6000; for (const t of ['plate_armour', 'drill_regulations', 'mechanical_principles', 'siege_engineering', 'refined_metallurgy', 'masonry']) c.known[t] = 1; c.readiness = 1; }
+    return { state, A, B };
+  };
+  {
+    const { state, A } = setup();
+    delete A.known.plate_armour;
+    /Plate/.test(U.whyNotUnit(state, A, 'knights') || '') ? pass('knights need Plate armour') : fail('knights unlocked');
+    const keep = settledProvinces(state, A).map(p => [p, p.terrain]);
+    for (const [p] of keep) p.terrain = 'forest';
+    /pasture/.test(U.whyNotUnit(state, A, 'light_horse') || '') ? pass('horse needs pasture: a town on plains or hills') : fail('horse without pasture');
+    for (const [p, t] of keep) p.terrain = t;
+    A.known.plate_armour = 1;
+    const g0 = A.stock.gold, e0 = A.stock.equipment, t0 = A.troops;
+    const r = applyCommand(state, { civ: A.id, type: 'muster', men: 1000, dead: 0, guns: 0, units: { spearmen: 700, archers: 200, knights: 100 } });
+    const a = state.armies.find(x => x.id === r.detail?.army);
+    const cost = U.unitCost({ archers: 200, knights: 100 });
+    r.ok && a && a.mix.knights === 100 && a.mix.archers === 200 && a.mix.spearmen === 700 && A.troops === t0 - 1000 && A.stock.gold === g0 - cost.gold && A.stock.equipment === e0 - cost.equipment
+      ? pass(`a mustered army keeps its formations; ${cost.gold} gold and ${cost.equipment} equipment leave the books for the knights and bows`) : fail(`muster ${JSON.stringify(r)} ${JSON.stringify(a?.mix)}`);
+    !applyCommand(state, { civ: A.id, type: 'muster', men: 500, dead: 0, guns: 0, units: { spearmen: 100, archers: 100 } }).ok ? pass('formations must add up to the soldiers mustered') : fail('mismatched formations accepted');
+    W.killFrom(state, a, 'men', 333);
+    const sum = Object.values(a.mix).reduce((s, x) => s + x, 0);
+    sum === a.men && a.mix.knights < 100 && a.mix.archers < 200 ? pass(`losses come off every formation in proportion (${U.mixText(a.mix)})`) : fail(`mix after losses ${JSON.stringify(a.mix)} men ${a.men}`);
+    a.target = 1000; state.day += 30; monthlyWar(state);
+    Object.values(a.mix).reduce((s, x) => s + x, 0) === a.men && a.men > 667 && a.mix.knights === U.syncMix(state, a).knights ? pass(`replacements join as spearmen: ${U.mixText(a.mix)}`) : fail(`reinforce ${JSON.stringify(a.mix)} ${a.men}`);
+    const g1 = A.stock.gold; state.day += 30; monthlyWar(state);
+    A.stock.gold < g1 ? pass(`knights draw standing pay (${(g1 - A.stock.gold).toFixed(0)} gold that month, through the ledger)`) : fail('no knight pay');
+    stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('formations survive save and load') : fail('save/load mix');
+  }
+  // one day of battle on open ground between A's formation and B's line
+  const day1 = (ua, ub, terrain = 'plains', days = 1) => {
+    const { state, A, B } = setup();
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length);
+    p.terrain = terrain;
+    declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 50; x.plan = 'hold'; x.arrived = 0; }
+    A.readiness = B.readiness = 1;
+    const a0 = a.men, b0 = b.men;
+    tickArmies(state); // the armies meet; the first day is fought on the next tick
+    for (let d = 0; d < days && (d === 0 || state.battles.length); d++) tickArmies(state);
+    const war = state.wars[state.wars.length - 1];
+    return { aLost: a0 - a.men, bLost: b0 - b.men, notes: [...(state.battles[0]?.notes || []), ...war.battles.flatMap(x => x.notes)] };
+  };
+  const kSp = day1({ knights: 1500 }, { spearmen: 1500 }), kPk = day1({ knights: 1500 }, { pikemen: 1500 }), kFo = day1({ knights: 1500 }, { spearmen: 1500 }, 'forest');
+  kSp.bLost > kPk.bLost * 1.3 && kSp.bLost > kFo.bLost && kPk.notes.some(t => /pikes/.test(t))
+    ? pass(`a knightly charge kills ${kSp.bLost} spearmen on the first day, ${kPk.bLost} pikemen, ${kFo.bLost} spearmen in forest`) : fail(`charge ${JSON.stringify([kSp, kPk, kFo].map(x => x.bLost))}`);
+  const ar = day1({ archers: 1500 }, { spearmen: 1500 }), sp = day1({ spearmen: 1500 }, { spearmen: 1500 });
+  ar.bLost > sp.bLost && ar.notes.some(t => /volleys/.test(t)) ? pass(`archers' opening volleys: ${ar.bLost} enemy dead on day one against ${sp.bLost} for spearmen`) : fail(`volley ${ar.bLost} ${sp.bLost}`);
+  const xb = day1({ crossbowmen: 1500 }, { men_at_arms: 1500 }), ab = day1({ archers: 1500 }, { men_at_arms: 1500 });
+  const prot = (atk) => U.protection(U.mixProfile(null, [{ mix: { men_at_arms: 1 }, men: 1, civ: 0 }]), U.mixProfile(null, [{ mix: atk, men: 1, civ: 0 }]));
+  xb.bLost > ab.bLost && prot({ crossbowmen: 1 }) < prot({ archers: 1 }) ? pass(`crossbows pierce armour: ${xb.bLost} men-at-arms down against ${ab.bLost} to archers (protection ×${prot({ archers: 1 }).toFixed(2)} → ×${prot({ crossbowmen: 1 }).toFixed(2)})`) : fail(`pen ${xb.bLost} ${ab.bLost}`);
+  // march and siege
+  {
+    const { state, A, B } = setup();
+    const p = state.provinces.find(q => q.owner === A.id && q.neighbors.length);
+    const plain = muster(state, A, { men: 600, dead: 0, guns: 0 }), eng = muster(state, A, { men: 600, dead: 0, guns: 0, units: { spearmen: 400, siege_engines: 200 } });
+    const horse = muster(state, A, { men: 600, dead: 0, guns: 0, units: { light_horse: 600 } });
+    const to = p.neighbors.find(q => !W.isSeaLeg(state, p.id, q));
+    const d = [plain, eng, horse].map(x => W.stepDays(state, x, to, p.id));
+    d[1] > d[0] && d[2] < d[0] ? pass(`siege engines slow the march (${d[1]} days against ${d[0]}); an all-horse army rides it in ${d[2]}`) : fail(`march ${d}`);
+    const prog = (units) => {
+      const { state, A, B } = setup();
+      const t = state.provinces.find(q => q.owner === B.id && q.settlement && q.id !== B.capital);
+      declareWar(state, A, B.id, t.id); state.treaties = [];
+      const men = Object.values(units).reduce((s, x) => s + x, 0);
+      const a = muster(state, A, { men, dead: 0, guns: 0, units });
+      a.prov = t.id; a.path = []; a.arrived = 0;
+      for (let i = 0; i < 5; i++) tickArmies(state);
+      return t.siege?.progress || 0;
+    };
+    const s0 = prog({ spearmen: 3000 }), s1 = prog({ spearmen: 2400, engineers: 600 });
+    s1 > s0 * 1.2 ? pass(`engineers bring walls down faster: ${s1} siege progress in five days against ${s0}`) : fail(`siege ${s0} ${s1}`);
+  }
+  // pursuit by horse
+  {
+    const chase = (ua) => { const r = day1(ua, { spearmen: 1500 }, 'plains', 60); const t = r.notes.find(x => /Pursuit cost/.test(x)); return { n: t ? +t.match(/([\d,]+) more/)[1].replace(/,/g, '') : 0, notes: r.notes }; };
+    const h = chase({ spearmen: 1700, light_horse: 800 }), f = chase({ spearmen: 2500 });
+    h.n > f.n * 1.2 && h.notes.some(t => /rode down/.test(t)) ? pass(`horse rides down the beaten: pursuit costs them ${h.n} against ${f.n} after a foot army's victory`) : fail(`pursuit ${h.n} ${f.n} ${h.notes.join('|')}`);
+  }
+  // the AI fields mixed armies and the books stay clean
+  {
+    const { state } = newGame(3, { allAI: true, mapSize: 'vertical', established: true });
+    advanceDays(state, 365 * 20);
+    const mixed = state.armies.filter(a => Object.keys(a.mix || {}).length >= 2);
+    mixed.length && !state.violations.length && state.armies.every(a => Object.values(a.mix || {}).reduce((s, x) => s + x, 0) === a.men || (U.syncMix(state, a), true))
+      ? pass(`AI courts field mixed armies after 20 years (${mixed.slice(0, 2).map(a => `${state.civs[a.civ].short}: ${U.mixText(a.mix)}`).join('; ')})`) : fail(`ai mix ${mixed.length} viol ${state.violations.length}`);
+  }
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

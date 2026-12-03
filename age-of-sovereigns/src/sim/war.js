@@ -18,6 +18,7 @@ import { log, post, has, settledProvinces, moveDays, missingText, formatDate } f
 import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
 import { legOpen, blockadeShare } from './navy.js';
+import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, attackFactor, protection, speedFactor, powerFactor, mixUpkeep } from './units.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -56,7 +57,7 @@ export const armiesIn = (state, pid) => state.armies.filter(a => a.prov === pid)
 export function gunsWork(a) { return a.guns > 0 && !a.silent; }
 export function armyPower(state, a) {
   const civ = state.civs[a.civ];
-  return Math.round(a.men * menQuality(civ, a.exp) + a.dead * WAR.deadRate / WAR.rate + (gunsWork(a) ? a.guns * WAR.gunWeight : 0));
+  return Math.round(a.men * menQuality(civ, a.exp) * (a.men ? powerFactor(state, a) : 1) + a.dead * WAR.deadRate / WAR.rate + (gunsWork(a) ? a.guns * WAR.gunWeight : 0));
 }
 // What a realm can field: its armies plus the reserve at home.
 export function realmPower(state, civ) {
@@ -108,7 +109,7 @@ export function armyPath(state, civ, from, to, homeward = false) {
 export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
 export function stepDays(state, a, pid, from = a.prov) {
   if (isSeaLeg(state, from, pid)) return sailDays(state, from, pid);
-  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march'));
+  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march') / speedFactor(state, a));
 }
 export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid, i) => s + stepDays(state, a, pid, path[i]), 0); }
 
@@ -179,10 +180,27 @@ export function whyNotMuster(state, civ, o) {
   if (dead > 0 && !f.dead) return 'Raising the dead for war needs Reanimation and a law that permits it';
   if (dead > availableDead(state, civ)) return `Only ${availableDead(state, civ).toLocaleString('en')} reanimated labourers to call up`;
   if (guns > 0 && !f.guns) return 'Artillery needs Manufactories and a working Manufactory';
-  if (guns > 0) return missingText(civ, gunCost(guns));
+  const units = musterUnits(state, civ, o);
+  if (units === null) return 'The formations must add up to the soldiers mustered';
+  for (const [k, n] of Object.entries(units)) { if (n < 0 || n !== Math.floor(n)) return 'Invalid numbers'; const why = n > 0 && whyNotUnit(state, civ, k); if (why) return `${UNITS[k]?.label || k}: ${why}`; }
+  const cost = musterCost(state, civ, o);
+  if (Object.keys(cost).length) return missingText(civ, cost);
   return null;
 }
 
+// The formations of a muster: given per archetype, or all as the best line infantry.
+export function musterUnits(state, civ, o) {
+  const men = o.men | 0;
+  if (!o.units || !Object.keys(o.units).length) return men > 0 ? { [defaultUnit(state, civ)]: men } : {};
+  const u = {};
+  for (const [k, n] of Object.entries(o.units)) if (n) u[k] = Number(n);
+  return Object.values(u).reduce((s, n) => s + n, 0) === men ? u : null;
+}
+export function musterCost(state, civ, o) {
+  const out = { ...unitCost(musterUnits(state, civ, o) || {}) };
+  for (const [k, v] of Object.entries(o.guns ? gunCost(o.guns | 0) : {})) out[k] = (out[k] || 0) + v;
+  return out;
+}
 const ORD = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth', 'Ninth', 'Tenth'];
 export function muster(state, civ, o) {
   const men = o.men | 0, guns = o.guns | 0;
@@ -199,6 +217,8 @@ export function muster(state, civ, o) {
   }
   // Weighted experience replacement (ch. 19): retained × previous + new × baseline.
   if (men > 0) army.exp = r1(clamp((army.men * army.exp + men * baseExp(civ)) / (army.men + men), 0, 100));
+  addToMix(state, army, musterUnits(state, civ, o) || {});
+  for (const [k, v] of Object.entries(unitCost(musterUnits(state, civ, o) || {}))) post(civ, k, -v, 'arms');
   army.men += men; army.target += men;
   civ.troops -= men; civ.troopsAway += men;
   // The raised are called up from their workplaces, largest hosts first.
@@ -399,6 +419,7 @@ export function fightDay(state, b) {
   if (war.ended || !arm.att.length || !arm.def.length) return endBattle(state, b, war, arm.att.length ? 'def' : arm.def.length ? 'att' : null, 'the enemy left the field');
   for (const s of ['att', 'def']) for (const a of arm[s]) if (!b.armies.includes(a.id)) { b.armies.push(a.id); a.path = []; note(b, `${a.name} of ${state.civs[a.civ].short} joined the battle.`); }
   const S = { att: sideStats(state, arm.att), def: sideStats(state, arm.def) };
+  const M = { att: mixProfile(state, arm.att), def: mixProfile(state, arm.def) };
   const F = WAR.frontage[p.terrain];
   const power = (s) => s.men * s.q + s.dead * WAR.deadRate / WAR.rate + s.guns * WAR.gunWeight;
   const dmg = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } }; // damage RECEIVED by side
@@ -412,7 +433,9 @@ export function fightDay(state, b) {
       const engaged = Math.min(total, F);
       if (total > F) note(b, `${p.name}'s ${TERRAIN[p.terrain].label.toLowerCase()} limited the front to ${F.toLocaleString('en')}: reserves waited their turn.`);
       const mShare = sx.men / total;
-      atk = engaged * (mShare * WAR.rate * sx.q + (1 - mShare) * WAR.deadRate);
+      const af = attackFactor(M[X], M[Y], b.day, p.terrain);
+      atk = engaged * (mShare * WAR.rate * sx.q * af + (1 - mShare) * WAR.deadRate);
+      formationNotes(state, b, X, M[X], M[Y], p);
       let mod = X === holder && sx.plan === 'hold' ? P.held : P.att;
       if (X === holder) {
         mod *= WAR.defTerrain[p.terrain];
@@ -439,7 +462,7 @@ export function fightDay(state, b) {
     const yTotal = sy.men + sy.dead;
     if (yTotal <= 0) continue;
     const ys = sy.men / yTotal;
-    let toMen = D * ys, toDead = D * (1 - ys);
+    let toMen = D * ys / protection(M[Y], M[X]), toDead = D * (1 - ys);
     if (P.vsDead && sy.dead > 0) { toDead *= P.vsDead; toMen *= P.vsMen; note(b, `Consecration: priests burned the fallen and hunted the binders (+${Math.round((P.vsDead - 1) * 100)}% against the raised).`); }
     dmg[Y].men += toMen; dmg[Y].dead += toDead;
   }
@@ -499,6 +522,19 @@ export function fightDay(state, b) {
   if (b.day >= WAR.maxDays) return endBattle(state, b, war, null, `no decision after ${WAR.maxDays} days`, true);
 }
 
+const sideName = (X) => (X === 'att' ? 'the attackers' : 'the defenders');
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
+function formationNotes(state, b, X, mx, my, p) {
+  if (!mx.men) return;
+  if (b.day === 0 && mx.r >= 0.15) note(b, `${cap(sideName(X))}' opening volleys thinned the enemy before the lines met.`);
+  if (b.day === 0 && mx.s >= 0.1) {
+    if (my.al >= 0.5) note(b, `${cap(sideName(X))}' horse charged into a hedge of pikes and polearms and the charge broke.`);
+    else if ((p.terrain === 'forest' || p.terrain === 'marsh' || p.terrain === 'mountains')) note(b, `${cap(sideName(X))}' horse could not charge in the ${TERRAIN[p.terrain].label.toLowerCase()}.`);
+    else note(b, `${cap(sideName(X))}' cavalry charged and broke into the enemy line.`);
+  }
+  if (mx.pen >= 0.1 && my.d > 1.05) note(b, `Crossbow bolts and shot pierced the armour of ${sideName(X === 'att' ? 'def' : 'att')}.`);
+}
+
 function applyLosses(state, armies, kind, n) {
   const total = armies.reduce((s, a) => s + a[kind], 0);
   if (!total) return;
@@ -514,7 +550,7 @@ export function killFrom(state, a, kind, n) {
   if (n <= 0) return 0;
   const civ = state.civs[a.civ];
   a[kind] -= n;
-  if (kind === 'men') { civ.troopsAway -= n; civ.stats.deaths += n; civ.monthLosses = (civ.monthLosses || 0) + n; }
+  if (kind === 'men') { syncMix(state, a); civ.troopsAway -= n; civ.stats.deaths += n; civ.monthLosses = (civ.monthLosses || 0) + n; }
   else civ.stats.slain = (civ.stats.slain || 0) + n;
   return n;
 }
@@ -528,7 +564,9 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
     const L = other(winner);
     const s = sideStats(state, arm[L]);
     if (!WAR.plans[s.plan].noPursuit) {
-      const n = Math.floor(s.men * WAR.pursuit);
+      const chase = mixProfile(state, arm[winner]).pursuit;
+      const n = Math.min(s.men, Math.floor(s.men * WAR.pursuit * chase));
+      if (chase > 1.15) note(b, 'The victors\' horse rode down the fleeing.');
       if (n > 0) { applyLosses(state, arm[L], 'men', n); b.lost[L].men += n; note(b, `Pursuit cost the beaten side ${n.toLocaleString('en')} more.`); }
     } else note(b, 'A planned withdrawal: no pursuit.');
   }
@@ -641,7 +679,8 @@ function sieges(state) {
       const ratio = pw / Math.max(1, garrison(state, p));
       const guns = att.reduce((s, a) => s + (gunsWork(a) ? a.guns : 0), 0);
       const plan = WAR.plans[lead.plan];
-      p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * plan.siege * pct(state.civs[lead.civ], 'siege'));
+      const craft = Math.min(3, mixProfile(state, att).siege); // engineers and engines
+      p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * craft * plan.siege * pct(state.civs[lead.civ], 'siege'));
       if (plan.siegeLoss) for (const a of att) {
         a.sfrac = (a.sfrac || 0) + a.men * plan.siegeLoss;
         const n = Math.floor(a.sfrac); a.sfrac = r2(a.sfrac - n);
@@ -695,6 +734,16 @@ export function monthlyWar(state) {
         a.silent = true;
       }
     }
+    // standing pay of costly formations (horse, professionals, engines, musket shot)
+    if (a.men) {
+      syncMix(state, a);
+      for (const [k, v] of Object.entries(mixUpkeep(a.mix))) {
+        a.ufrac = a.ufrac || {};
+        const exact = v + (a.ufrac[k] || 0), n = Math.min(Math.floor(exact), Math.floor(civ.stock[k] || 0));
+        a.ufrac[k] = r2(exact - Math.floor(exact));
+        if (n > 0) post(civ, k, -n, 'arms');
+      }
+    }
     const sup = supplied(state, a);
     if (!sup && a.men) {
       const n = Math.max(1, Math.floor(a.men * WAR.supplyAttrition));
@@ -728,7 +777,9 @@ export function monthlyWar(state) {
     if (sup && !fighting && p.owner === civ.id && p.occupier == null && a.men < a.target && civ.troops > 0) {
       const add = Math.min(civ.troops, Math.ceil(a.target * WAR.reinforceShare), a.target - a.men);
       a.exp = r1(clamp((a.men * a.exp + add * baseExp(civ)) / (a.men + add), 0, 100));
+      syncMix(state, a);
       a.men += add; civ.troops -= add; civ.troopsAway += add;
+      syncMix(state, a); // replacements join as line infantry
     }
   }
   dropEmpty(state);

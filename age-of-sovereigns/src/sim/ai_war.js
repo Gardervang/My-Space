@@ -8,6 +8,7 @@ import { threatOf } from './victories.js';
 import { WAR, DIPLO, MARKET } from './data.js';
 import { applyCommand, settledProvinces, has } from './sim.js';
 import { rand } from './rng.js';
+import { aiComposition, aiAffordable } from './units.js';
 import {
   warsOf, atWar, sideOf, other, bordering, hasTreaty, truceUntil, armiesOf, armyPower, realmPower, inBattle,
   canField, availableDead, gunCost, warObjectives, whyNotDeclare, scoreFor, cedable, demandCost, opponentLeader,
@@ -60,12 +61,13 @@ function keepArmy(state, civ) {
     return;
   }
   const men = Math.max(0, civ.troops - keep);
+  const units = men > 0 ? aiAffordable(civ, aiComposition(state, civ, men, wars.length > 0), guns ? gunCost(guns) : {}) : undefined;
   if (!main) {
-    if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);
+    if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns, units }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);
     return;
   }
   if (main.prov === civ.capital && !inBattle(state, main) && (men >= 200 || dead >= 200 || guns > 0))
-    act(state, civ, { type: 'muster', army: main.id, men, dead, guns }, `Strengthen the ${main.name}.`);
+    act(state, civ, { type: 'muster', army: main.id, men, dead, guns, units }, `Strengthen the ${main.name}.`);
 }
 
 function visibleEnemyArmies(state, civ) {

@@ -11,8 +11,9 @@ import {
   whyNotDisband, whyNotPlan, armyPath, pathDays, warsOf, sideOf, other, warScore, scoreFor, cedable, demandCost,
   whyNotPeace, peaceUtility, opponentLeader, whyNotDeclare, warObjectives, atWar, hasTreaty, truceUntil,
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
-  attritionHere, isSeaLeg,
+  attritionHere, isSeaLeg, musterCost,
 } from '../sim/war.js';
+import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard,
   whyNotTreaty, treatyUtility, tradeRoute,
@@ -120,6 +121,7 @@ export function armyCard(state, m, a) {
   const why = whyNotDisband(state, m, a);
   h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + pathDays(state, a, a.path)} days)` : ''}</span></div>
     <dl class="kv"><dt>Soldiers</dt><dd>${n0(a.men)}${a.target > a.men ? ` <span class="muted">/ ${n0(a.target)}</span>` : ''}</dd>
+    ${a.men ? `<dt>Formations</dt><dd class="small">${esc(mixText(syncMix(state, a)))}${(() => { const u = Object.entries(mixUpkeep(a.mix)).map(([k, v]) => `${Math.round(v * 10) / 10} ${k}`); return u.length ? ` <span class="muted">· pay ${esc(u.join(', '))} a month</span>` : ''; })()}</dd>` : ''}
     ${a.dead ? `<dt>Raised dead</dt><dd>${n0(a.dead)} ${sustainedHere(state, a) ? '<span class="muted">sustained here</span>' : '<span class="down">crumbling (5%/month away from deathly land or an ossuary)</span>'}</dd>` : ''}
     ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
     <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
@@ -144,19 +146,39 @@ function armiesBlock(state, m) {
 }
 
 // Raise an army from the reserve at the capital, or reinforce one standing there.
+// The muster draft names the special formations; the rest of the soldiers are spearmen.
+export function musterOrder(d) {
+  const extra = Object.fromEntries(Object.entries(d.extra || {}).filter(([k, n]) => n > 0 && k !== 'spearmen' && UNITS[k]));
+  const rest = (d.men | 0) - Object.values(extra).reduce((s, n) => s + n, 0);
+  return { men: d.men | 0, dead: d.dead | 0, guns: d.guns | 0, units: rest > 0 ? { ...extra, spearmen: rest } : extra, over: rest < 0 };
+}
+const costText = (c) => Object.entries(c).map(([k, v]) => `${n0(v)} ${k}`).join(', ');
 export function musterBlock(state, m) {
   let h = '';
   const mine = armiesOf(state, m.id);
   const f = canField(state, m);
   const d = ui.muster || { men: Math.max(0, m.troops - 200), dead: 0, guns: 0 };
   const atCap = mine.find(a => a.prov === m.capital && !inBattle(state, a));
-  const whyNew = whyNotMuster(state, m, d);
-  const whyAdd = atCap ? whyNotMuster(state, m, { ...d, army: atCap.id }) : 'No army at the capital';
+  const o = musterOrder(d);
+  const whyNew = o.over ? 'The formations add up to more than the soldiers' : whyNotMuster(state, m, o);
+  const whyAdd = !atCap ? 'No army at the capital' : o.over ? whyNew : whyNotMuster(state, m, { ...o, army: atCap.id });
+  const cost = musterCost(state, m, o);
+  const open = UNIT_ORDER.filter(k => k !== 'spearmen' && !whyNotUnit(state, m, k));
+  const shut = UNIT_ORDER.filter(k => whyNotUnit(state, m, k));
+  const fam = (k) => UNITS[k].family;
+  const unitRow = (k) => { const U = UNITS[k]; const c = costText(Object.fromEntries(Object.entries(U.cost || {}))); const up = costText(U.upkeep || {});
+    return `<label class="small unitrow" title="${esc(U.desc)}"><span><b>${esc(U.label)}</b> <span class="muted">${esc(fam(k))}${c ? ` · ${esc(c)} per 100` : ''}${up ? ` · pay ${esc(up)} per 100 a month` : ''}</span></span><input id="mus-u-${k}" type="number" min="0" step="50" value="${(d.extra || {})[k] || 0}" data-draft="muster"></label>`; };
   h += `<div class="card"><b>Muster at ${esc(state.provinces[m.capital].name)}</b>
     <p class="small muted">${n0(m.troops)} soldiers in the reserve${f.dead ? ` · ${n0(availableDead(state, m))} raised labourers` : ''}. New soldiers join with ${baseExp(m)} experience.</p>
     <div class="row"><label class="small">Soldiers <input id="mus-men" type="number" min="0" step="50" value="${d.men}" data-draft="muster"></label>
     ${f.dead ? `<label class="small">Raised dead <input id="mus-dead" type="number" min="0" step="50" value="${d.dead}" data-draft="muster"></label>` : ''}
     ${f.guns ? `<label class="small">Batteries <input id="mus-guns" type="number" min="0" step="1" value="${d.guns}" data-draft="muster"></label>` : ''}</div>
+    <details ${d.extra ? 'open' : ''}><summary class="small">Formations: ${o.units && Object.keys(o.units).length ? esc(mixText(o.units)) : 'all spearmen'}</summary>
+      <p class="small muted">Soldiers not given another formation serve as spearmen. Archers and shot open the battle with volleys; horse charges on the first day and rides down the beaten, but not in forest, marsh or mountains, and pikes stop it; armour divides the damage taken, and crossbows and muskets pierce it; engineers and siege engines bring walls down faster (engines slow the march).</p>
+      ${open.map(unitRow).join('')}
+      ${shut.length ? `<p class="small muted">Not yet: ${shut.map(k => `${esc(UNITS[k].label)} (${esc(whyNotUnit(state, m, k).replace(/^Needs /, ''))})`).join(' · ')}</p>` : ''}
+    </details>
+    ${Object.keys(cost).length ? `<p class="small">Cost: ${esc(costText(cost))}</p>` : ''}
     ${f.guns ? `<p class="small muted">Each battery: ${gunCost(1).equipment} equipment and ${gunCost(1).iron} iron, then ${WAR.gunUpkeep.coal} coal and ${WAR.gunUpkeep.equipment} equipment a month, or it falls silent.</p>` : ''}
     <div class="row"><button class="btn solid" ${act('muster', {})} ${whyNew ? 'disabled' : ''}>Raise a new army</button>${atCap ? `<button class="btn" ${act('muster', { army: atCap.id })} ${whyAdd ? 'disabled' : ''}>Add to the ${esc(atCap.name)}</button>` : ''}</div>
     ${whyNew && (!atCap || whyAdd) ? `<div class="why">${esc(whyNew)}</div>` : ''}</div>`;

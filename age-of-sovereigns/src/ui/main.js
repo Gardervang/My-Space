@@ -31,7 +31,7 @@ import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } 
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
-import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock } from './war_ui.js';
+import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
@@ -50,6 +50,12 @@ import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, 
 import { endingFor, ackEnding } from '../sim/ambition.js';
 
 const $ = (s) => document.querySelector(s);
+function readMuster() {
+  const v = (id) => Math.max(0, parseInt($(id)?.value, 10) || 0);
+  const extra = {};
+  for (const el of document.querySelectorAll('input[id^="mus-u-"]')) { const n = Math.max(0, parseInt(el.value, 10) || 0); if (n) extra[el.id.slice(6)] = n; }
+  return { men: v('#mus-men'), dead: v('#mus-dead'), guns: v('#mus-guns'), extra };
+}
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let state = null, geo = null, map = null;
@@ -1234,7 +1240,7 @@ function bindGlobal() {
       const v = Math.max(0, parseInt(d.value, 10) || 0);
       if (d.dataset.draft === 'trade') ui.trade.qty = v;
       else if (d.dataset.draft === 'peace') ui.peace.gold = v;
-      else if (d.dataset.draft === 'muster') ui.muster = { men: Math.max(0, parseInt($('#mus-men')?.value, 10) || 0), dead: Math.max(0, parseInt($('#mus-dead')?.value, 10) || 0), guns: Math.max(0, parseInt($('#mus-guns')?.value, 10) || 0) };
+      else if (d.dataset.draft === 'muster') ui.muster = readMuster();
       d.blur(); panelDirty = inspDirty = true; return;
     }
     const s = e.target.closest('select[data-act]');
@@ -1369,9 +1375,9 @@ function handle(a, arg) {
     }
     case 'march': if (cmd({ type: 'march', army: arg.army, to: arg.to })) toast('The army marches.'); break;
     case 'muster': {
-      const v = (id) => Math.max(0, parseInt($(id)?.value, 10) || 0);
-      const o = { men: v('#mus-men'), dead: v('#mus-dead'), guns: v('#mus-guns') };
-      const r = applyCommand(state, { civ: state.playerCiv, type: 'muster', ...o, army: arg.army });
+      const o = musterOrder(readMuster());
+      if (o.over) { toast('The formations add up to more than the soldiers.', true); break; }
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'muster', men: o.men, dead: o.dead, guns: o.guns, units: o.units, army: arg.army });
       if (!r.ok) toast(r.reason, true);
       else { ui.selArmy = r.detail.army; map.selArmy = ui.selArmy; ui.muster = null; select({ kind: 'army', id: r.detail.army }); toast(`Mustered. ${RC} a province to march.`); }
       panelDirty = hudDirty = true;
