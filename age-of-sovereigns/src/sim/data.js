@@ -415,7 +415,72 @@ export const ORIGINS = {
   delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer.', tech: 'systematic_inquiry', adventurer: 'ranger' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
 };
-export const HERALDRY = { tower: '♜', crown: '♛', star: '✦', hammer: '⚒', tree: '♣', mountain: '▲', moon: '☾', cross: '✠', lion: '♌', wolf: '◆' };
+// Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
+// ︎ asks for the plain text form of symbols some systems would draw as emoji.
+export const HERALDRY = {
+  tower: '♜', crown: '♛', star: '✦', hammer: '⚒︎', tree: '♣', mountain: '▲', moon: '☾', cross: '✠', lion: '♌', wolf: '◆',
+  fleur: '⚜︎', horse: '♞', swords: '⚔︎', sun: '☀︎', rose: '❀', anchor: '⚓︎', trident: '♆', skull: '☠︎',
+  key: '⚷', eye: '◉', flame: '♨︎', bell: '♫', shell: '❦', bolt: 'ϟ',
+};
+export const DIVISIONS = {
+  plain: 'Plain', perPale: 'Per pale', perFess: 'Per fess', perBend: 'Per bend', quarterly: 'Quarterly', chevron: 'Chevron',
+  saltire: 'Saltire', cross: 'Cross', pale: 'Pale', fess: 'Fess', chief: 'Chief', bordure: 'Bordure', paly: 'Paly', chequy: 'Chequy',
+};
+export const SHIELDS = { heater: 'Heater', round: 'Round', kite: 'Kite', banner: 'Banner', swallow: 'Swallowtail' };
+export const TINCTURES = { or: '#d9b44a', argent: '#e7e2d4', sable: '#1d1b19', gules: '#9e2b25', azure: '#2f5a9a', vert: '#3f7a3a', purpure: '#6c3f8f' };
+export function defaultArms(heraldry = 'tower') { return { charge: heraldry, division: 'plain', tincture: 'or', chargeColor: 'or', shape: 'heater', motto: '' }; }
+export function sanitizeArms(a, heraldry) {
+  const d = defaultArms(HERALDRY[heraldry] ? heraldry : 'tower');
+  if (!a || typeof a !== 'object') return d;
+  return {
+    charge: HERALDRY[a.charge] ? a.charge : d.charge,
+    division: DIVISIONS[a.division] ? a.division : 'plain',
+    tincture: TINCTURES[a.tincture] ? a.tincture : 'or',
+    chargeColor: TINCTURES[a.chargeColor] ? a.chargeColor : 'or',
+    shape: SHIELDS[a.shape] ? a.shape : 'heater',
+    motto: String(a.motto || '').slice(0, 48),
+  };
+}
+
+// ---- Rarity: research and finds are graded white → green → blue → purple → orange.
+export const RARITY = {
+  common: { label: 'Common', color: '#d8d3c6', tier: 0 },
+  uncommon: { label: 'Uncommon', color: '#5cc25a', tier: 1 },
+  rare: { label: 'Rare', color: '#4f93e8', tier: 2 },
+  epic: { label: 'Epic', color: '#b070ea', tier: 3 },
+  legendary: { label: 'Legendary', color: '#f0902c', tier: 4 },
+};
+export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+// A technology's rarity follows its depth: cost, a development path, or knowledge recovered from the precursors.
+export function techRarity(id) {
+  const t = TECHS[id];
+  if (!t) return 'common';
+  if (t.rarity) return t.rarity;
+  let tier = t.cost >= 720 ? 2 : t.cost >= 300 ? 1 : 0;
+  if (t.path || t.evidence) tier += 1;
+  if (t.discovered) tier = 3;
+  return RARITY_ORDER[Math.min(4, tier)];
+}
+// Treasure found in ruins: rolled on its own stream, sold to merchants for gold or kept.
+export const TREASURE = {
+  chance: 0.4,
+  weights: { common: 50, uncommon: 28, rare: 14, epic: 6, legendary: 2 },
+  value: { common: 15, uncommon: 35, rare: 80, epic: 170, legendary: 380 },
+  names: {
+    common: ['Tarnished bronze ring', 'Bundle of old coins', 'Cracked ceramic lamp', 'Carved bone token', 'Corroded belt buckle'],
+    uncommon: ['Silver-chased drinking horn', 'Precursor measuring rod', 'Jade seal of an unknown house', 'Bronze astrolabe fragment'],
+    rare: ['Moonsilver circlet', 'Map tablet of the old coast', 'Ever-warm brazier', 'Sapphire-eyed idol'],
+    epic: ['Crown of a drowned king', 'Singing glass lens', 'Orrery of nine moons'],
+    legendary: ['Heartstone of the First City', 'Blade that remembers its maker'],
+  },
+  desc: {
+    common: 'Worth a little to a collector.', uncommon: 'Fine work, and old. Merchants will pay well.',
+    rare: 'Few such pieces survived the Sundering.', epic: 'A treasure that princes would bargain for.',
+    legendary: 'There is nothing like it anywhere in the known world.',
+  },
+};
+// Companies rest at home after each task before they can be sent again.
+export const COMPANY = { restDays: 30 };
 export const PLAYER_COLORS = ['#3f6fa8', '#c08a2e', '#2f8080', '#b0546f', '#6d7a2f', '#4b4f9a', '#9a6a3a', '#7a8a95'];
 // Starting capital: one Town of about 12,000 people (one-province start).
 export const START = {

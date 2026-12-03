@@ -73,10 +73,10 @@ function makeName(rng, used) {
 }
 
 export const CIV_DEFS = [
-  { name: 'Kingdom of Aldmere', short: 'Aldmere', color: '#3f6fa8', ancestry: 'human', heraldry: 'lion', path: 'conventional' },
-  { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer', path: 'industrial' },
-  { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree', path: 'verdant' },
-  { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain', path: 'deathly' },
+  { name: 'Kingdom of Aldmere', short: 'Aldmere', color: '#3f6fa8', ancestry: 'human', heraldry: 'lion', path: 'conventional', arms: { charge: 'lion', division: 'chief', tincture: 'or', chargeColor: 'or', shape: 'heater', motto: 'By right and by law' } },
+  { name: 'Holds of Karak Dun', short: 'Karak Dun', color: '#a5473a', ancestry: 'dwarf', heraldry: 'hammer', path: 'industrial', arms: { charge: 'hammer', division: 'chequy', tincture: 'sable', chargeColor: 'or', shape: 'kite', motto: 'Stone remembers' } },
+  { name: 'Free Cities of Vey', short: 'Vey', color: '#5f8a4a', ancestry: 'human', heraldry: 'tree', path: 'verdant', arms: { charge: 'tree', division: 'perBend', tincture: 'argent', chargeColor: 'argent', shape: 'round', motto: 'We grow' } },
+  { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain', path: 'deathly', arms: { charge: 'skull', division: 'chevron', tincture: 'sable', chargeColor: 'argent', shape: 'swallow', motto: 'Nothing is lost' } },
 ];
 
 // `ancestries` (optional) overrides each starting realm's people, e.g. for a player-made faction;

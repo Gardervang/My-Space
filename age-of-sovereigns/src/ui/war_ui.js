@@ -100,7 +100,7 @@ export function warPanel(state) {
   return h;
 }
 
-function termsLine(state, t) {
+export function termsLine(state, t) {
   if (t.from == null) return 'White peace: no terms, occupations released';
   const g = state.civs[t.from];
   const parts = (t.cede || []).map(pid => state.provinces[pid].name);
@@ -135,7 +135,13 @@ function armiesBlock(state, m) {
   const mine = armiesOf(state, m.id);
   if (!mine.length) h += '<p class="small muted">No army in the field. Muster soldiers from the reserve at your capital.</p>';
   for (const a of mine) h += armyCard(state, m, a);
-  // muster form
+  return h + musterBlock(state, m);
+}
+
+// Raise an army from the reserve at the capital, or reinforce one standing there.
+export function musterBlock(state, m) {
+  let h = '';
+  const mine = armiesOf(state, m.id);
   const f = canField(state, m);
   const d = ui.muster || { men: Math.max(0, m.troops - 200), dead: 0, guns: 0 };
   const atCap = mine.find(a => a.prov === m.capital && !inBattle(state, a));
@@ -222,13 +228,18 @@ function plansHelp() {
 }
 
 // ------------------------------------------------------------------ Diplomacy tab
+export function treatyDesc(state, o) {
+  const from = state.civs[o.from];
+  return o.o.kind === 'trade' ? `${o.o.sell ? `${from.short} sells you` : `${from.short} buys from you`} ${n0(o.o.qty)} ${LABEL[o.o.good].toLowerCase()} a month at ${MARKET.ref[o.o.good]} gold each (${(o.o.qty * MARKET.ref[o.o.good]).toFixed(1)} gold), for ${DIPLO.tradeMonths} months` : DIPLO.treaties[o.o.kind].desc;
+}
+
 export function diploPanel(state) {
   const m = state.civs[state.playerCiv];
   let h = `<h2>Diplomacy</h2><p class="small muted">Envoys: ${diploUsed(state, m)} of ${diploCapacity(state, m)} agreements in use (each town or city adds an envoy). Each court weighs offers by visible interests; the numbers shown are the same ones they use.</p>`;
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) {
     const from = state.civs[o.from];
     const T = DIPLO.treaties[o.o.kind];
-    const desc = o.o.kind === 'trade' ? `${o.o.sell ? `${from.short} sells you` : `${from.short} buys from you`} ${n0(o.o.qty)} ${LABEL[o.o.good].toLowerCase()} a month at ${MARKET.ref[o.o.good]} gold each (${(o.o.qty * MARKET.ref[o.o.good]).toFixed(1)} gold), for ${DIPLO.tradeMonths} months` : T.desc;
+    const desc = treatyDesc(state, o);
     h += `<div class="card offer"><b>${esc(from.short)} proposes a ${T.label.toLowerCase()}</b><p class="small">${esc(desc)} · answer by ${formatDate(o.expires)}</p>
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Accept</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }

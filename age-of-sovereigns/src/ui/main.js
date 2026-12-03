@@ -7,8 +7,11 @@ import { rc, RC } from './input.js';
 
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
-  THREATS, SPEEDS, FRONTIER, MILITARY, CAPS, HERALDRY,
+  THREATS, SPEEDS, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
 } from '../sim/data.js';
+import { armsSVG, armsOf } from './heraldry.js';
+import { eventView, rarityTag, rarityName } from './events_ui.js';
+import { paintEvent } from './scenes.js';
 import {
   applyCommand, formatDate, ageOf, settledProvinces, ownedProvinces, whyNotBuild, whyNotUpgrade,
   whyNotClaim, whyNotSettle, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, charterCost,
@@ -26,7 +29,7 @@ import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, path
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } from '../sim/data.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
-import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard } from './war_ui.js';
+import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
@@ -45,6 +48,7 @@ let inspTab = 'overview';
 let panelDirty = true, hudDirty = true, inspDirty = true, alertsDirty = true;
 let lastSig = '', seenChron = null, lastPanelDay = -1, lastInspDay = -1;
 let decisionKey = '', decisionHidden = false, decisionDirty = true;
+let eventShown = null, eventResume = 0;   // the story event on screen, and the speed to return to afterwards
 
 const me = () => state.civs[state.playerCiv];
 const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal' };
@@ -92,6 +96,7 @@ function start(s, g) {
   screen = null; sel = null; inspTab = 'overview';
   cui.member = null; cui.exp = { company: null, policy: 'balanced', site: null }; cui.form = [];
   decisionKey = ''; decisionHidden = false; decisionDirty = true;
+  eventShown = null; eventResume = 0; $('#event').hidden = true;
   select({ kind: 'prov', id: me().capital });
   panelDirty = hudDirty = inspDirty = alertsDirty = true;
   if (!lastT) requestAnimationFrame(frame);
@@ -101,10 +106,10 @@ function start(s, g) {
 function frame(t) {
   const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
   lastT = t;
-  if (state && speedIdx > 0 && !frontOpen()) {
+  if (state && speedIdx > 0 && !frontOpen() && !eventShown) {
     acc += dt * SPEEDS[speedIdx - 1];
     let n = 0;
-    while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); }
+    while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); if ((me().inbox || []).length) { acc = 0; break; } }
   }
   if (state) {
     const sig = signature();
@@ -114,6 +119,7 @@ function frame(t) {
     if (inspDirty || (sel && state.day - lastInspDay >= 3 && speedIdx > 0)) renderInspector();
     if (alertsDirty) renderAlerts();
     if (decisionDirty) renderDecision();
+    renderEvent();
     map.draw(t);
   }
   requestAnimationFrame(frame);
@@ -210,10 +216,10 @@ function renderHud() {
   $('#hud-res').innerHTML = items.join('');
   $('#hud-date').textContent = formatDate(state.day);
   const crest = $('#crest');
-  const sig = `${m.name}|${m.color}|${m.heraldry}|${m.ruler}`;
+  const sig = `${m.name}|${m.color}|${JSON.stringify(m.arms)}|${m.ruler}`;
   if (crest.dataset.sig !== sig) {
     crest.dataset.sig = sig;
-    crest.innerHTML = `<span class="shield" style="background:${m.color}">${HERALDRY[m.heraldry] || '♜'}</span><span class="txt"><b>${esc(m.name)}</b><small>${m.ruler ? esc(m.ruler) : ANCESTRIES[m.ancestry].label + ' realm'}</small></span>`;
+    crest.innerHTML = `<span class="crest__arms">${armsSVG(m.color, armsOf(m), 38)}</span><span class="txt"><b>${esc(m.name)}</b><small>${m.ruler ? esc(m.ruler) : ANCESTRIES[m.ancestry].label + ' realm'}</small></span>`;
   }
   const dot = (id, on) => document.querySelector(`#dock [data-screen=${id}]`)?.classList.toggle('alert', on);
   dot('war', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
@@ -247,6 +253,12 @@ function renderScreen() {
 
 // ------------------------------------------------------------------ selection and the inspector
 function select(s, tab = null) {
+  // map markers that stand for a province: its settlement, its ruin or lair
+  if (s && (s.kind === 'settlement' || s.kind === 'site')) {
+    const p = state.provinces[s.id];
+    tab = s.kind === 'site' ? 'land' : (p.owner === me().id ? 'settlement' : null);
+    s = { kind: 'prov', id: s.id };
+  }
   const same = sel && s && sel.kind === s.kind && sel.id === s.id;
   sel = s;
   if (!same) inspTab = 'overview';
@@ -282,11 +294,12 @@ function renderInspector() {
   const view = sel.kind === 'prov' ? provInspector(state.provinces[sel.id])
     : sel.kind === 'army' ? armyInspector(sel.id)
     : sel.kind === 'explorer' ? explorerInspector(sel.id)
-    : sel.kind === 'company' ? companyInspector(sel.id) : null;
+    : sel.kind === 'company' ? companyInspector(sel.id)
+    : sel.kind === 'garrison' ? garrisonInspector(sel.id) : null;
   if (!view) { sel = null; map.selected = null; map.selObj = null; el.hidden = true; return; }
   const tabs = view.tabs.filter(Boolean);
   if (!tabs.some(t => t.id === inspTab)) inspTab = tabs[0].id;
-  $('#insp-h').innerHTML = `<div class="mark" style="background:${view.color || '#4a463c'}">${view.glyph || ''}</div><div class="ttl"><h2>${esc(view.title)}</h2>${view.chips ? `<div class="chips">${view.chips}</div>` : ''}</div><button class="window__x" data-close="insp" aria-label="Close (Esc)">×</button>`;
+  $('#insp-h').innerHTML = `${view.arms ? `<div class="mark mark--arms">${armsSVG(view.color, view.arms, 46)}</div>` : `<div class="mark" style="background:${view.color || '#4a463c'}">${view.glyph || ''}</div>`}<div class="ttl"><h2>${esc(view.title)}</h2>${view.chips ? `<div class="chips">${view.chips}</div>` : ''}</div><button class="window__x" data-close="insp" aria-label="Close (Esc)">×</button>`;
   $('#insp-tabs').innerHTML = tabs.length > 1 ? tabs.map(t => `<button class="${t.id === inspTab ? 'on' : ''} ${t.dot ? 'dot' : ''}" data-itab="${t.id}">${t.label}</button>`).join('') : '';
   const scroll = body.scrollTop;
   body.innerHTML = tabs.find(t => t.id === inspTab).html();
@@ -307,7 +320,7 @@ function provInspector(p) {
   const mine = p.owner === m.id && p.settlement;
   return {
     title: p.name, chips,
-    glyph: p.settlement ? (HERALDRY[owner?.heraldry] || '♜') : TERRAIN_GLYPH[p.terrain],
+    glyph: TERRAIN_GLYPH[p.terrain], arms: owner ? armsOf(owner) : null,
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
@@ -445,10 +458,33 @@ function armyInspector(id) {
   const m = me(), c = state.civs[a.civ];
   const p = state.provinces[a.prov];
   if (a.civ !== m.id && m.knowledge[a.prov] === 0) return null;
+  const atCap = a.prov === m.capital;
   const html = a.civ === m.id
-    ? () => armyCard(state, m, a) + `<p class="small muted">${RC} any province on the map to march there. Esc releases the army.</p>`
+    ? () => armyCard(state, m, a) + `<div class="cta"><button class="btn" ${act('armyHome', { army: a.id })} ${atCap || a.path.length && a.path[a.path.length - 1] === m.capital ? 'disabled' : ''}>Return to ${esc(state.provinces[m.capital].name)}</button><button class="btn" ${act('goto', { prov: a.prov })}>Show where it stands</button></div>
+      <p class="small muted">${RC} any province on the map to march there. Esc releases the army.</p>`
     : () => `<p class="small">${esc(c.name)}'s army at <button class="linkbtn" ${act('goto', { prov: a.prov })}>${esc(p.name)}</button>: ${fmt(a.men)} soldiers${a.dead ? `, ${fmt(a.dead)} raised dead` : ''}${a.guns ? `, ${a.guns} batteries` : ''}. Your officers judge its strength at about ${fmt(Math.round(armyPower(state, a) / 50) * 50)}.</p>${atWar(state, m.id, c.id) ? '<p class="note bad">You are at war with this realm.</p>' : ''}`;
-  return { title: a.name, glyph: '⚑', color: c.color, chips: ownerChip(c) + `<span class="chip">${fmt(a.men + a.dead)} strong</span>`, tabs: [{ id: 'overview', label: 'Overview', html }] };
+  return { title: a.name, arms: armsOf(c), color: c.color, chips: ownerChip(c) + `<span class="chip">${fmt(a.men + a.dead)} strong</span>${a.path.length ? '<span class="chip">Marching</span>' : ''}`,
+    tabs: [{ id: 'overview', label: 'Orders', html }, a.civ === m.id && atCap && { id: 'reinforce', label: 'Reinforce', html: () => musterBlock(state, m) }] };
+}
+
+// The soldiers kept at home: shown on the map as a banner over the capital.
+function garrisonInspector(civId) {
+  const m = me();
+  if (civId !== m.id) return null;
+  const cap = state.provinces[m.capital];
+  const training = state.operations.filter(o => o.civ === m.id && o.type === 'recruit').reduce((t, o) => t + o.people, 0);
+  const away = state.operations.filter(o => o.civ === m.id && o.type === 'clear');
+  const whyR = whyNotRecruit(state, m);
+  const html = () => `<div class="stats">
+      <div class="stat"><small>At home</small><b>${fmt(m.troops)}</b></div><div class="stat"><small>Readiness</small><b class="${m.readiness < 0.7 ? 'bad' : ''}">${Math.round(m.readiness * 100)}%</b></div>
+      <div class="stat"><small>In training</small><b>${fmt(training)}</b></div><div class="stat"><small>Against threats</small><b>${fmt(m.troopsAway)}</b></div>
+      <div class="stat"><small>Armies</small><b>${state.armies.filter(a => a.civ === m.id).length}</b></div><div class="stat"><small>Equipment</small><b class="${m.stock.equipment < 30 ? 'bad' : ''}">${fmt(m.stock.equipment)}</b></div></div>
+    <p class="small muted">The reserve guards ${esc(cap.name)}. Send part of it against a lair from that province's Land tab, or muster it into an army to march.</p>
+    <div class="cta"><button class="btn" ${act('recruit')} ${whyR ? 'disabled' : ''} title="${esc(whyR || costLine(MILITARY.recruitCost) + ' · 2 months')}">Recruit ${MILITARY.recruitBatch}</button><button class="btn" ${act('disband', { n: 250 })} ${m.troops < 250 ? 'disabled' : ''}>Disband 250</button></div>
+    ${whyR ? `<div class="why">${esc(whyR)}</div>` : ''}
+    ${away.map(o => `<p class="small">${o.people} soldiers ${o.phase === 'return' ? 'returning from' : 'marching on'} ${esc(state.provinces[o.prov].name)} (${o.daysLeft} days)</p>`).join('')}
+    ${musterBlock(state, m)}`;
+  return { title: `Garrison of ${cap.name}`, arms: armsOf(m), color: m.color, chips: ownerChip(m) + `<span class="chip">${fmt(m.troops)} soldiers</span>`, tabs: [{ id: 'overview', label: 'Overview', html }] };
 }
 
 function explorerInspector(id) {
@@ -697,11 +733,20 @@ function realmPanel() {
   }
 
   h += pathBlock(m);
-  const relics = state.items.filter(i => i.holder === m.id);
-  if (relics.length) h += `<h3>Treasury of relics</h3>${relics.map(i => `<p class="small"><b>${esc(i.name)}</b> — from ${esc(state.provinces[i.origin].name)}. ${esc(i.desc)}</p>`).join('')}`;
+  h += treasuryBlock(m);
   h += `<h3>Game</h3><div class="row"><button class="btn" ${act('save')}>Save</button><button class="btn" ${act('export')}>Export file</button><button class="btn" ${act('import')}>Load file</button><button class="btn" ${act('newgame')}>Title screen</button></div>
     <p class="small muted">Seed ${state.seed}. Autosaves every new year in this browser.</p>`;
   return h;
+}
+
+function treasuryBlock(m) {
+  const relics = state.items.filter(i => i.holder === m.id);
+  const finds = (state.finds || []).filter(f => f.holder === m.id).sort((a, b) => RARITY[b.rarity].tier - RARITY[a.rarity].tier);
+  if (!relics.length && !finds.length) return '<h3>Treasury</h3><p class="small muted">Empty. Companies bring treasure home from the ruins they explore.</p>';
+  let h = '<h3>Treasury</h3><div class="loot">';
+  for (const i of relics) h += `<div class="item rar-b" style="--rar:${RARITY.legendary.color}"><b>${rarityName(i.name, 'legendary')}</b>${rarityTag('legendary')}<p class="small">${esc(i.desc)}</p><p class="small muted">Relic from ${esc(state.provinces[i.origin].name)}. Its knowledge stays open to you while you hold it.</p></div>`;
+  for (const f of finds) h += `<div class="item rar-b" style="--rar:${RARITY[f.rarity].color}"><b>${rarityName(f.name, f.rarity)}</b>${rarityTag(f.rarity)}<p class="small">${esc(f.desc)} From ${esc(state.provinces[f.origin].name)}.</p><button class="btn" ${act('sellFind', { id: f.id })}>Sell for ${f.value} gold</button></div>`;
+  return h + '</div>';
 }
 
 function economyPanel() {
@@ -747,19 +792,19 @@ function knowledgePanel() {
     if (r.active) {
       const t = TECHS[r.active];
       const cost = r.cost || t.cost;
-      h += `<p class="small"><b>${t.label}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
+      h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
       for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (discovered) can start when this field is free.</p>`;
     } else if (discs.length) {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
         const pre = discoveryPrereq(m, d);
-        return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${TECHS[d.tech].label}<span class="badge">${d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
-      }).join('') + r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work</span></button>`).join('');
+        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
+      }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
-      h += r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}${TECHS[id].path ? `<span class="badge">${TECHS[id].path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${TECHS[id].cost} work · ~${Math.ceil(TECHS[id].cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[id].effect)}</span></button>`).join('');
+      h += r.offers.map(id => techOffer(f, id, rate)).join('');
     } else h += '<p class="small muted">This field has nothing more to offer from ordinary study. Further knowledge will come from discoveries, contact and investigation (Prototype B).</p>';
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
-    if (known.length) h += `<p class="small muted">Known: ${known.map(id => TECHS[id].label).join(', ')}</p>`;
+    if (known.length) h += `<p class="small muted">Known: ${known.map(id => rarityName(TECHS[id].label, techRarity(id))).join(', ')}</p>`;
     h += '</div>';
   }
   h += `<h3>Traditions</h3><p class="small muted">Spend Unity (${Math.floor(m.unity)}) on lasting institutional habits.</p>`;
@@ -776,6 +821,11 @@ function knowledgePanel() {
     h += '</div></div>';
   }
   return h;
+}
+
+function techOffer(f, id, rate) {
+  const T = TECHS[id], r = techRarity(id);
+  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${T.cost} work · ~${Math.ceil(T.cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span></button>`;
 }
 
 function chroniclePanel() {
@@ -879,8 +929,49 @@ function renderDecision() {
   el.hidden = false;
 }
 
-// ------------------------------------------------------------------ events
+// ------------------------------------------------------------------ story events (pop-ups)
+// The first event in the realm's inbox is shown over the map and pauses the game until answered.
+function renderEvent() {
+  const el = $('#event');
+  const inbox = state && !frontOpen() ? me().inbox || [] : [];
+  let ev = inbox[0], view = null;
+  while (ev && !(view = eventView(state, ev))) { applyCommand(state, { civ: state.playerCiv, type: 'ackEvent', id: ev.id }); ev = inbox[0]; }
+  if (!ev) {
+    if (eventShown) { el.hidden = true; eventShown = null; if (eventResume) setSpeed(eventResume); eventResume = 0; }
+    return;
+  }
+  if (eventShown === ev.id) return;
+  if (!eventShown && speedIdx > 0) eventResume = speedIdx;
+  eventShown = ev.id;
+  setSpeed(0);
+  const left = inbox.length - 1;
+  el.className = `event event--${ev.kind}${view.rarity ? ' event--' + view.rarity : ''}`;
+  el.style.setProperty('--rar', view.rarity ? RARITY[view.rarity].color : 'var(--brass)');
+  $('#event-body').innerHTML = `<p class="eyebrow"><span>${esc(view.eyebrow)}</span>${left ? `<span>${left} more waiting</span>` : ''}</p>
+    <h2 id="event-title">${esc(view.title)}</h2><div class="story">${view.html}</div>
+    <div class="event__btns">${view.buttons.map(b => `<button class="btn ${b.primary ? 'solid' : ''}" ${act(b.act, b.arg)}>${esc(b.label)}</button>`).join('')}</div>`;
+  el.hidden = false;
+  paintEvent($('#event-art'), view.art.kind, view.art);
+  el.querySelector('.event__btns .solid')?.focus();
+}
+
+function eventAck(arg) {
+  cmd({ type: 'ackEvent', id: arg.id });
+  const t = arg.then;
+  if (t) {
+    if (t.sell != null) cmd({ type: 'sellFind', id: t.sell });
+    if (t.answer != null) cmd({ type: 'answer', id: t.answer, accept: t.accept });
+    if (t.screen) { eventResume = 0; openScreen(t.screen, true); }
+    if (t.prov != null) { eventResume = 0; select({ kind: 'prov', id: t.prov }, t.tab || null); map.centerOn(t.prov); }
+    if (t.company != null) { eventResume = 0; select({ kind: 'company', id: t.company }); }
+  }
+  hudDirty = panelDirty = inspDirty = alertsDirty = true;
+  renderEvent();
+}
+
+// ------------------------------------------------------------------ input
 function closeTop() {
+  if (eventShown) return true; // a story event wants an answer
   if (!$('#gamemenu').hidden) { $('#gamemenu').hidden = true; return true; }
   if (!$('#help').hidden) { $('#help').hidden = true; return true; }
   if (!$('#decision').hidden) { decisionHidden = true; decisionDirty = true; return true; }
@@ -922,7 +1013,7 @@ function bindGlobal() {
     }
     const t = e.target.closest('[data-itab]');
     if (t) { inspTab = t.dataset.itab; $('#insp-body').scrollTop = 0; inspDirty = true; renderInspector(); return; }
-    const b = e.target.closest('#panel [data-act], #insp [data-act], #decision [data-act], #alerts [data-act]');
+    const b = e.target.closest('#panel [data-act], #insp [data-act], #decision [data-act], #alerts [data-act], #event [data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
     if (b.tagName === 'A') e.preventDefault();
     handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
@@ -957,7 +1048,7 @@ function bindGlobal() {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     if (e.code === 'Escape') { if (!closeTop()) { setSpeed(0); $('#gamemenu').hidden = false; } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Space') { e.preventDefault(); setSpeed(speedIdx ? 0 : lastSpeed); return; }
+    if (e.code === 'Space') { e.preventDefault(); if (!eventShown) setSpeed(speedIdx ? 0 : lastSpeed); return; }
     if (/^Digit[1-4]$/.test(e.code)) { setSpeed(+e.code.slice(5)); return; }
     const s = Object.entries(SCREENS).find(([, v]) => v.key === e.code);
     if (s) openScreen(s[0]);
@@ -1010,6 +1101,9 @@ function handle(a, arg) {
     case 'screen': openScreen(arg.id, true); break;
     case 'itab': inspTab = arg.tab; $('#insp-body').scrollTop = 0; inspDirty = true; break;
     case 'mapMode': setMode(arg.mode); toast('Green provinces can be claimed now. Click one to open a charter.'); break;
+    case 'armyHome': { const a = state.armies.find(x => x.id === arg.army); if (a && cmd({ type: 'march', army: a.id, to: me().capital })) toast(`The ${a.name} turns for home.`); break; }
+    case 'sellFind': cmd({ type: 'sellFind', id: arg.id }); break;
+    case 'evAck': eventAck(arg); break;
     case 'goto': select({ kind: 'prov', id: arg.prov }, arg.tab || null); map.centerOn(arg.prov); break;
     case 'selExplorer': { const ex = state.explorers.find(x => x.id === arg.id); select({ kind: 'explorer', id: arg.id }); if (ex) map.centerOn(ex.prov); break; }
     case 'member': cui.member = cui.member === arg.id ? null : arg.id; panelDirty = inspDirty = true; break;

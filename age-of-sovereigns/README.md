@@ -56,6 +56,29 @@ strongest ratings (Raiders, Ruin-delvers, Loremasters, Envoys and so on), a grad
 level (Green, Seasoned, Veteran, Legendary), what it excels at and where it is weak. Companies go
 into ruins, abroad on operations, or stay on home duty as a group. Training can run automatically.
 
+**Click anything on the map.** Your home garrison stands as a banner beside the capital: click it
+to recruit, disband or muster an army. Armies, surveyors and companies on the road, settlements,
+ruins (◈) and lairs (⚔) are all clickable and open the inspector at the right tab. An army's
+inspector gives its orders: plan, march (right-click a province), return home, reinforce, disband.
+
+**Story events.** When something happens that a ruler should hear about, a pop-up with a painted
+scene and a short story pauses the game until you answer: first contact with another realm, a
+ruin or a lair found by your surveyors, research mastered, treasure and relics, a declaration of
+war, an envoy's offer (accept or decline on the spot), a new village, a company coming home.
+
+**Rarity.** Research and finds are graded white (common), green (uncommon), blue (rare), purple
+(epic) and orange (legendary). A technology's grade follows its depth: cost, a development path, or
+precursor knowledge. Companies find treasure in ruins (its own random stream, so it never changes
+anything else); keep it in the treasury or sell it to merchants. Relics of the old world are
+legendary.
+
+**Arms.** A realm's coat of arms has a field colour, a charge (24 symbols), a division (14: per pale,
+quarterly, chevron, saltire, chequy…), a second tincture, a charge colour, a shield shape and a motto.
+The same arms appear in the creation screen, the top bar, the inspector, on the map and in events.
+
+**Companies rest.** After every expedition or operation a company comes home on its own and rests
+for about a month before it can be sent again.
+
 ## Prototype B · First discovery
 
 | GDD scope (Prototype B)               | Here                                                                                           |

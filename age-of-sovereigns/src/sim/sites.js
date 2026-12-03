@@ -11,7 +11,7 @@
 // partial progress persists on the site.
 
 import { rand } from './rng.js';
-import { BUILDINGS, TECHS, FIELDS } from './data.js';
+import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 
@@ -490,6 +490,7 @@ function resolveCheck(state, exp) {
     }
     for (const m of chars(state, exp.members)) if (m !== actor) grantXp(m, Math.round(xp / 4), `${exp.id}:${exp.node}:${ap.id}:share`);
     exp.shared = Math.min(10, (exp.shared || 0) + 1);
+    findTreasure(state, exp, actor, margin);
     finishSuccess(state, exp, ap, actor, margin);
     return;
   }
@@ -520,6 +521,23 @@ function resolveCheck(state, exp) {
   exp.decision = exp.node;
 }
 
+// Something of value turns up along the way (its own random stream: finds never change the odds of anything else).
+// An exceptional success makes a find likelier and finer.
+function findTreasure(state, exp, actor, margin) {
+  if (rand(state, 'loot') >= TREASURE.chance + (margin >= 5 ? 0.15 : 0)) return;
+  const W = TREASURE.weights, total = RARITY_ORDER.reduce((s, r) => s + W[r], 0);
+  let x = rand(state, 'loot') * total, rarity = 'common';
+  for (const r of RARITY_ORDER) { if (x < W[r]) { rarity = r; break; } x -= W[r]; }
+  if (margin >= 5 && rarity !== 'legendary') rarity = RARITY_ORDER[RARITY_ORDER.indexOf(rarity) + 1];
+  const names = TREASURE.names[rarity];
+  const name = names[Math.floor(rand(state, 'loot') * names.length)];
+  const p = state.provinces[exp.site];
+  const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, day: state.day };
+  (state.finds ||= []).push(f);
+  elog(state, exp, `${actor.name} finds something: ${name}.`);
+  actor.deeds.push(`Found the ${name} in ${p.name}`);
+}
+
 function finishSuccess(state, exp, ap, actor, margin) {
   const site = state.provinces[exp.site].site;
   const ev = (state.civs[exp.civ].evidence[exp.site] ||= {});
@@ -543,7 +561,7 @@ function sanctumChoice(state, exp, choiceId) {
   if (site.sanctum !== 'intact' && choiceId !== 'document') return 'Only traces remain to document';
   if (choiceId === 'recover') {
     site.sanctum = 'taken'; site.takenBy = civ.id;
-    const item = { id: state.nextId++, name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, variant: site.variant, evidence: discoveryId };
+    const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, variant: site.variant, evidence: discoveryId };
     state.items.push(item);
     ev.documented = true; ev.relic = item.id;
     addDiscovery(state, civ, v.tech, discoveryId, 1);

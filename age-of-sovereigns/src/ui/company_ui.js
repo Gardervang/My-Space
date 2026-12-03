@@ -32,6 +32,7 @@ function assignmentText(state, k) {
   const a = k.assignment;
   if (!a) return activeMembers(state, k).some(c => c.status === 'home' && c.health === 'healthy') ? 'Ready' : 'Recovering';
   if (a.kind === 'guard') return 'Home duty';
+  if (a.kind === 'rest') return `Resting · ${Math.max(1, a.until - state.day)} days`;
   if (a.kind === 'expedition') {
     const e = state.expeditions.find(x => x.id === a.exp);
     return e ? (e.phase === 'site' ? `In the ruin at ${state.provinces[e.site].name}` : e.phase === 'out' ? `Bound for ${state.provinces[e.site].name}` : 'Returning home') : 'On an expedition';

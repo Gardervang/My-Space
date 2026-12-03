@@ -9,7 +9,8 @@
 // success and survival are separate. Company ratings are derived on demand, never stored.
 // Suspicion is held per host realm and company; the operator only ever sees an estimate.
 
-import { OPS, TECHS, FIELDS } from './data.js';
+import { OPS, TECHS, FIELDS, COMPANY } from './data.js';
+import { notify } from './events.js';
 import { rand } from './rng.js';
 import { log, post, findPath, moveDays, missingText, settledProvinces } from './sim.js';
 import { attrMod, chars, cohesion, cohesionMod, grantXp, passChance, PROFESSIONS } from './sites.js';
@@ -49,6 +50,18 @@ export function whyNotForm(state, civ, name, memberIds) {
     if (why) return why;
   }
   return null;
+}
+// Why a company cannot take a new task: away on one, or resting after the last.
+export function busyWhy(state, k) {
+  const a = k.assignment;
+  if (!a) return null;
+  if (a.kind === 'rest') return `${k.name} is resting after their last task (${Math.max(1, a.until - state.day)} more days)`;
+  return `${k.name} is already on assignment`;
+}
+// After any task the company goes home to rest, then is ready again.
+export function sendHomeToRest(state, k, text) {
+  k.assignment = { kind: 'rest', until: state.day + COMPANY.restDays };
+  notify(state, k.civ, { kind: 'home', company: k.id, text });
 }
 export function whyNotJoin(state, civ, c, k) {
   if (!c || c.civ !== civ.id || c.health === 'dead') return 'Not in your service';
@@ -285,7 +298,7 @@ export function techsOnReport(state, civ, hostId) {
 export function whyNotOp(state, civ, plan) {
   const k = state.companies.find(x => x.id === plan.company);
   if (!k || k.civ !== civ.id) return 'Choose one of your companies';
-  if (k.assignment) return `${k.name} is already on assignment`;
+  if (k.assignment) return busyWhy(state, k);
   const K = OPS.kinds[plan.kind];
   if (!K) return 'Choose an operation';
   const host = state.civs[plan.target];
@@ -474,8 +487,9 @@ function finishOp(state, op, outcome) {
   op.stage = 'done'; op.ended = state.day; op.outcome = outcome;
   for (const c of chars(state, op.members)) if (c && c.status === 'away') c.status = 'home';
   if (k) {
-    k.assignment = null;
-    k.history.push({ day: state.day, text: `${OPS.kinds[op.kind].label} in ${state.civs[op.target].short}: ${outcome}.` });
+    const text = `${OPS.kinds[op.kind].label} in ${state.civs[op.target].short}: ${outcome}.`;
+    sendHomeToRest(state, k, text);
+    k.history.push({ day: state.day, text });
     if (k.history.length > 30) k.history.splice(0, k.history.length - 30);
   }
   const civ = state.civs[op.civ];
@@ -609,7 +623,7 @@ function release(state, c, how) {
 export function whyNotGuard(state, civ, k, on) {
   if (!k || k.civ !== civ.id) return 'Not your company';
   if (on) {
-    if (k.assignment) return `${k.name} is already on assignment`;
+    if (k.assignment) return busyWhy(state, k);
     if (!activeMembers(state, k).some(c => c.status === 'home')) return 'No member is at home';
     return null;
   }

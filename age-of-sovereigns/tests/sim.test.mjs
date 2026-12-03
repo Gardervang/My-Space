@@ -21,7 +21,7 @@ import {
 } from '../src/sim/war.js';
 import { treatyUtility, makeTreaty, monthlyDiplomacy, opinionOf, tradeRoute, opinionFactors } from '../src/sim/diplo.js';
 import { tick } from '../src/sim/sim.js';
-import { OPS } from '../src/sim/data.js';
+import { OPS, RARITY_ORDER, techRarity, sanitizeArms } from '../src/sim/data.js';
 import {
   whyNotOp, launchOp, previewOp, suspicion, suspicionEstimate, companiesOf, readyMembers, companyRatings, monthlyOps,
   setGuard, refusals, opCost, legalEntry, techsOnReport, prisonersOf, whyNotRansom, willingMembers,
@@ -166,7 +166,7 @@ console.log('Save / load');
 console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-run`);
 {
   const t0 = Date.now();
-  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0 };
+  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0, finds: {}, events: {} };
   let invariantErrors = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state;
@@ -191,6 +191,8 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
         summary.exposed += c.stats.exposed || 0; summary.captured += c.stats.captured || 0;
       }
       summary.guards += state.companies.filter(k => k.assignment && k.assignment.kind === 'guard').length;
+      for (const f of state.finds) summary.finds[f.rarity] = (summary.finds[f.rarity] || 0) + 1;
+      for (const e of state.civs[state.playerCiv].inbox || []) summary.events[e.kind] = (summary.events[e.kind] || 0) + 1;
       for (const c of state.civs) {
         summary.provinces.push(state.provinces.filter(p => p.owner === c.id).length);
         summary.settled.push(settledProvinces(state, c).length);
@@ -215,6 +217,7 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
   console.log(`    wars: ${summary.wars} in ${summary.warCampaigns} of ${SEEDS} campaigns · ${summary.battles} battles · ${summary.cessions} ended in concessions, ${summary.white} in white peace · ${summary.contracts} trade contracts running at the end`);
   console.log(`    special operations: ${summary.ops} completed (${summary.knowledgeOps} knowledge acquisition, ${summary.acquired} research opportunities taken home) · ${summary.exposed} companies exposed · ${summary.captured} agents imprisoned · ${summary.guards} companies on home duty at the end`);
+  console.log(`    treasure found in ruins: ${RARITY_ORDER.map(r => `${summary.finds[r] || 0} ${r}`).join(', ')} · story events waiting in the last inbox: ${Object.entries(summary.events).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
   console.log(`    declared by path: ${Object.entries(summary.byPath).map(([k, v]) => `${k} ${v.declared} (gained terms ${v.won})`).join(', ')}`);
   console.log(`    ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // Prototype C: equal starts, different paths, measured outcomes and costs
@@ -755,7 +758,11 @@ console.log('Special operations (OPS-01, ch. 14)');
   ['prep', 'entry', 'investigate', 'operate', 'extract'].every(x => stagesSeen.has(x)) ? pass('the operation passes through preparation, entry, investigation, operation and extraction') : fail(`stages ${[...stagesSeen]}`);
   const rep1 = A1.intel[B1.id];
   (op1.outcome === 'complete' || op1.outcome === 'partly done') === !!rep1 || op1.result === 'major' ? pass(`outcome: ${op1.outcome}${rep1 ? `; report quality ${rep1.quality}, dated ${rep1.day}` : ''}`) : fail(`report vs outcome: ${op1.outcome}`);
-  !k1.assignment ? pass('the company is free again on its return') : fail('assignment stuck');
+  k1.assignment && k1.assignment.kind === 'rest' ? pass(`the company comes home on its own and rests (${k1.assignment.until - s1.day} days)`) : fail('no rest on return');
+  { const why = whyNotOp(s1, A1, { company: k1.id, kind: 'intel', target: B1.id, cover: 'legal', method: 'informants' });
+    /resting/.test(why || '') ? pass(`a resting company cannot be sent again ("${why}")`) : fail(`rest not enforced: ${why}`); }
+  for (let d = 0; d < 40 && k1.assignment; d++) tick(s1);
+  !k1.assignment ? pass('…and is free again once rested') : fail('assignment stuck');
   const est = suspicionEstimate(s1, A1, B1.id, k1.id), truth = suspicion(s1, B1.id, k1.id);
   est.lo <= truth && truth <= est.hi ? pass(`suspicion is seen only as an estimate (${est.lo}–${est.hi}) that contains the true value`) : fail(`estimate ${est.lo}-${est.hi} vs ${truth}`);
 
@@ -812,6 +819,34 @@ console.log('Special operations (OPS-01, ch. 14)');
   } else fail('knowledge was never acquired in 12 attempts with strong scholars');
   const pk = Object.keys(A3.opProgress);
   pass(`partial copies persist between attempts (${pk.length ? 'seen' : 'not needed in this run'}); there is no rerolling to success`);
+}
+
+// ---------------------------------------------------------------- rarity, arms and story events
+console.log('Rarity, arms and story events');
+{
+  const r = ['crop_rotation', 'irrigation', 'grove_rites', 'blast_furnace', 'precursor_agronomy'].map(techRarity);
+  r.join() === 'common,uncommon,rare,epic,epic' ? pass(`research is graded by depth: ${r.join(', ')}`) : fail(`rarity ${r}`);
+  const a = sanitizeArms({ charge: 'nonsense', division: 'quarterly', tincture: '#fff', motto: 'x'.repeat(99) }, 'lion');
+  a.charge === 'lion' && a.division === 'quarterly' && a.tincture === 'or' && a.motto.length === 48 ? pass('arms are validated: unknown pieces fall back, mottos are bounded') : fail(`arms ${JSON.stringify(a)}`);
+  const g = newGame(7, { faction: { name: 'Test Realm', color: '#3f6fa8', heraldry: 'star', arms: { charge: 'fleur', division: 'saltire', tincture: 'argent', chargeColor: 'sable', shape: 'round' } } }).state;
+  const me = g.civs[g.playerCiv];
+  me.arms.charge === 'fleur' && me.arms.division === 'saltire' && me.arms.shape === 'round' && g.civs.every(c => c.arms && c.arms.charge) ? pass('a player-made coat of arms reaches the game; every realm bears arms') : fail('arms not applied');
+  tick(g);
+  !(me.inbox || []).length ? pass('a new game opens without a flood of events') : fail(`inbox at start: ${me.inbox.map(e => e.kind)}`);
+  me.ai = true;
+  for (let d = 0; d < 365 * 12; d++) advance(g);
+  const kinds = new Set((me.inbox || []).map(e => e.kind));
+  const all = Object.keys(me.seen.civs).length;
+  all >= 1 && me.inbox.length <= 12 ? pass(`events are recorded for the player only and bounded (${me.inbox.length} waiting: ${[...kinds].join(', ')}; ${all} realms met)`) : fail(`events ${me.inbox && me.inbox.length} met ${all}`);
+  g.civs.every(c => c.id === g.playerCiv || !c.inbox) ? pass('rival realms keep no inbox') : fail('rival inbox');
+  const first = me.inbox[0];
+  applyCommand(g, { civ: me.id, type: 'ackEvent', id: first.id }).ok && !me.inbox.some(e => e.id === first.id) ? pass('acknowledging an event removes it') : fail('ack');
+  // selling a find goes through the ledger
+  g.finds.push({ id: 99999, kind: 'treasure', name: 'Test idol', rarity: 'rare', value: 80, desc: '', origin: 0, holder: me.id, day: g.day });
+  const gold = me.stock.gold;
+  applyCommand(g, { civ: me.id, type: 'sellFind', id: 99999 }).ok && me.stock.gold === Math.round((gold + 80) * 100) / 100 && !g.finds.some(f => f.id === 99999) ? pass('selling a treasure pays its value into the ledger') : fail('sell');
+  const h1 = stateHash(g), g2 = deserialize(serialize(g)).state;
+  stateHash(g2) === h1 ? pass('events, finds and arms survive save and load') : fail('save/load hash');
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

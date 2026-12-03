@@ -3,7 +3,8 @@ import { rc, RC } from './input.js';
 // a canvas (no image files): a dusk landscape with the ruins of the old world and, in the opening
 // scene, the player's own banner over their capital.
 
-import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START } from '../sim/data.js';
+import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms } from '../sim/data.js';
+import { armsSVG, drawArms } from './heraldry.js';
 import { newGame } from '../sim/sim.js';
 import { CIV_DEFS } from '../sim/worldgen.js';
 import { companiesOf } from '../sim/ops.js';
@@ -66,6 +67,7 @@ function presetDraft(slot) {
   return {
     slot, name: d.name, short: d.short, ruler: rnd(RULERS[d.ancestry]), ancestry: d.ancestry,
     color: d.color, heraldry: d.heraldry, origin: 'granaries', seed: String(Math.floor(Math.random() * 99999) + 1),
+    arms: sanitizeArms(d.arms, d.heraldry),
   };
 }
 
@@ -94,9 +96,20 @@ function renderCreate() {
       <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.label}s</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Origin</h4>
       <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
-    <div class="fset"><h4>Colours and arms</h4>
+    <div class="fset"><h4>Colours and arms <button class="ghost tiny" data-roll="arms" type="button">Random arms ⚄</button></h4>
+      <p class="sub">Field colour</p>
       <div class="swatches">${COLORS.map(c => `<button class="${d.color === c ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
-      <div class="charges" style="margin-top:8px">${Object.entries(HERALDRY).map(([k, g]) => `<button class="${d.heraldry === k ? 'on' : ''}" data-arms="${k}" aria-label="${k}">${g}</button>`).join('')}</div></div>
+      <p class="sub">Charge</p>
+      <div class="charges">${Object.entries(HERALDRY).map(([k, g]) => `<button class="${d.arms.charge === k ? 'on' : ''}" data-arms="${k}" aria-label="${k}" title="${k}">${g}</button>`).join('')}</div>
+      <p class="sub">Division</p>
+      <div class="divs">${Object.entries(DIVISIONS).map(([k, label]) => `<button class="${d.arms.division === k ? 'on' : ''}" data-div="${k}" title="${label}" aria-label="${label}">${armsSVG(d.color, { ...d.arms, division: k, charge: '' }, 40)}<span>${label}</span></button>`).join('')}</div>
+      <div class="armsrow">
+        <div><p class="sub">Second tincture</p><div class="swatches sm">${Object.entries(TINCTURES).map(([k, c]) => `<button class="${d.arms.tincture === k ? 'on' : ''}" data-tinc="${k}" style="background:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
+        <div><p class="sub">Charge colour</p><div class="swatches sm">${Object.entries(TINCTURES).map(([k, c]) => `<button class="${d.arms.chargeColor === k ? 'on' : ''}" data-chc="${k}" style="background:${c}" title="${k}" aria-label="${k}"></button>`).join('')}</div></div>
+      </div>
+      <p class="sub">Shield</p>
+      <div class="shapes">${Object.entries(SHIELDS).map(([k, label]) => `<button class="${d.arms.shape === k ? 'on' : ''}" data-shape="${k}" title="${label}">${armsSVG(d.color, { ...d.arms, shape: k }, 38)}<span>${label}</span></button>`).join('')}</div>
+      <div class="fields" style="margin-top:10px"><label>Motto<input id="f-motto" maxlength="48" value="${esc(d.arms.motto)}" placeholder="e.g. Through fire, the dawn" autocomplete="off"></label></div></div>
     <div class="fset"><h4>World</h4>
       <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div></div>`;
   renderPreview();
@@ -107,8 +120,8 @@ function renderPreview() {
   const d = draft;
   const A = ANCESTRIES[d.ancestry], O = ORIGINS[d.origin];
   $('#create-preview').innerHTML = `
-    <div class="banner"><div class="banner__shield" style="background-color:${d.color}">${HERALDRY[d.heraldry]}</div>
-      <div><b>${esc(d.name || 'Unnamed realm')}</b><span>${esc(d.ruler || 'A ruler without a name')}</span><span>${A.label} realm · ${esc(O.label)}</span></div></div>
+    <div class="banner"><div class="banner__arms">${armsSVG(d.color, d.arms, 118)}</div>
+      <div><b>${esc(d.name || 'Unnamed realm')}</b><span>${esc(d.ruler || 'A ruler without a name')}</span><span>${A.label} realm · ${esc(O.label)}</span>${d.arms.motto ? `<i class="motto">“${esc(d.arms.motto)}”</i>` : ''}</div></div>
     <dl class="kv">
       <dt>Capital</dt><dd>one town, ~${(START.capitalPop + 500).toLocaleString('en')}</dd>
       <dt>Known land</dt><dd>the capital only</dd>
@@ -129,7 +142,18 @@ function onCreateClick(e) {
   if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
   if (b.dataset.origin) { d.origin = b.dataset.origin; return renderCreate(); }
   if (b.dataset.color) { d.color = b.dataset.color; return renderCreate(); }
-  if (b.dataset.arms) { d.heraldry = b.dataset.arms; return renderCreate(); }
+  if (b.dataset.arms) { d.heraldry = d.arms.charge = b.dataset.arms; return renderCreate(); }
+  if (b.dataset.div) { d.arms.division = b.dataset.div; return renderCreate(); }
+  if (b.dataset.tinc) { d.arms.tincture = b.dataset.tinc; return renderCreate(); }
+  if (b.dataset.chc) { d.arms.chargeColor = b.dataset.chc; return renderCreate(); }
+  if (b.dataset.shape) { d.arms.shape = b.dataset.shape; return renderCreate(); }
+  if (b.dataset.roll === 'arms') {
+    const metals = ['or', 'argent'], all = Object.keys(TINCTURES);
+    const tinc = rnd(Math.random() < 0.7 ? metals : all);
+    d.arms = { ...d.arms, charge: rnd(Object.keys(HERALDRY)), division: rnd(Object.keys(DIVISIONS)), tincture: tinc, chargeColor: rnd(metals.filter(m => m !== tinc).concat(tinc === 'sable' ? ['or'] : ['sable'])), shape: rnd(Object.keys(SHIELDS)) };
+    d.heraldry = d.arms.charge; d.color = rnd(COLORS);
+    return renderCreate();
+  }
   if (b.dataset.roll === 'seed') { d.seed = String(Math.floor(Math.random() * 99999) + 1); return renderCreate(); }
   if (b.dataset.roll === 'names') {
     const place = rnd(PLACE);
@@ -144,6 +168,7 @@ function onCreateInput(e) {
   else if (t.id === 'f-short') d.short = t.value;
   else if (t.id === 'f-ruler') d.ruler = t.value;
   else if (t.id === 'f-seed') d.seed = t.value.replace(/\D/g, '');
+  else if (t.id === 'f-motto') d.arms.motto = t.value;
   else return;
   renderPreview();
 }
@@ -153,7 +178,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.heraldry, origin: d.origin } });
+  const g = newGame(seed, { playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
   hideAll();
   opts.onNew(g);
 }
@@ -167,10 +192,10 @@ export function showIntro(state, onDone) {
   const rivals = state.civs.filter(c => c !== m).length;
   const A = ANCESTRIES[m.ancestry];
   const O = m.origin ? ORIGINS[m.origin] : null;
-  lastIntro = { seed: state.seed, color: m.color, glyph: HERALDRY[m.heraldry] || '♜', dwarf: m.ancestry === 'dwarf' };
+  lastIntro = { seed: state.seed, color: m.color, arms: m.arms, dwarf: m.ancestry === 'dwarf' };
   $('#intro-text').innerHTML = `
     <p class="eyebrow">Year 1 · Age of Mortals</p>
-    <h2 id="intro-title">${esc(m.name)}</h2>
+    <div class="intro__h">${armsSVG(m.color, m.arms, 64)}<div><h2 id="intro-title">${esc(m.name)}</h2>${m.arms && m.arms.motto ? `<i class="motto">“${esc(m.arms.motto)}”</i>` : ''}</div></div>
     <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again.</p>
     <p>${m.ruler ? `<b>${esc(m.ruler)}</b> rules` : 'You rule'} <b>${esc(cap.name)}</b>, a ${A.label.toLowerCase()} town of about ${Math.round(cap.pop.civilians / 1000)},000 people on the ${cap.terrain}${cap.river ? ' beside a river' : ''}. No map survived the dark years: beyond your walls, every valley is unknown. Somewhere out there ${rivals} other courts are rising, and the ruins of the ancients still hold their secrets.${O ? ` ${esc(O.desc.split('. ')[0].replace(/\.$/, ''))}.` : ''}</p>
     <ul class="intro__steps">
@@ -276,8 +301,7 @@ function paintScene(canvas, o) {
     for (let i = 10; i >= 0; i--) { const x = px + 1 + fw * i / 10; ctx.lineTo(x, py - H * 0.16 + fh + Math.sin(i / 10 * Math.PI * 1.5 + t) * fh * 0.06 - (i === 10 ? fh * 0.2 : 0)); }
     ctx.closePath(); ctx.fillStyle = o.color; ctx.fill();
     ctx.strokeStyle = 'rgba(230,215,170,.8)'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = '#f3ead2'; ctx.font = `700 ${Math.round(fh * 0.55)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(o.glyph || '♜', px + 1 + fw / 2, py - H * 0.16 + fh / 2);
+    drawArms(ctx, px + 1 + fw / 2, py - H * 0.16 + fh / 2, fh * 0.8, o.color, o.arms);
   }
   // foreground road and a small company setting out
   ctx.strokeStyle = 'rgba(200,160,110,.25)'; ctx.lineWidth = 2;

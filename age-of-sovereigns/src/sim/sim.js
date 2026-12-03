@@ -31,9 +31,10 @@ import {
 import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
 import {
   tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
-  whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom, readyMembers,
+  whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom, readyMembers, busyWhy, sendHomeToRest,
 } from './ops.js';
-import { OPS, ORIGINS, START, HERALDRY } from './data.js';
+import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
+import { scanEvents, ackEvent } from './events.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -77,6 +78,8 @@ export function newGame(seed, opts = {}) {
       heraldry: HERALDRY[fac.heraldry] ? fac.heraldry : d.heraldry, path: 'conventional', origin: ORIGINS[fac.origin] ? fac.origin : null,
       ruler: String(fac.ruler || '').slice(0, 40) || null,
     });
+    d.arms = sanitizeArms(fac.arms ? { ...fac.arms, charge: fac.arms.charge || d.heraldry } : null, d.heraldry);
+    d.heraldry = d.arms.charge;
     if (!/^#[0-9a-f]{6}$/i.test(d.color)) d.color = CIV_DEFS[playerSlot].color;
     // a rival wearing the player's colours gives them up for the slot's own
     for (const o of defs) if (o !== d && o.color.toLowerCase() === d.color.toLowerCase()) o.color = CIV_DEFS[playerSlot].color;
@@ -87,7 +90,7 @@ export function newGame(seed, opts = {}) {
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar },
-    characters: [], expeditions: [], items: [], pairs: {},
+    characters: [], expeditions: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
       ...p,
@@ -104,7 +107,7 @@ export function newGame(seed, opts = {}) {
   world.realms.forEach((realm, i) => {
     const def = defs[i];
     const civ = {
-      id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry,
+      id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry, arms: sanitizeArms(def.arms, def.heraldry),
       ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
       capital: realm[0],
       stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0 },
@@ -230,6 +233,9 @@ export function migrate(state) {
     }
     state.version = 5;
   }
+  // within version 5: treasure finds and coats of arms arrived later
+  state.finds ||= [];
+  for (const civ of state.civs) civ.arms = sanitizeArms(civ.arms, civ.heraldry);
   return state;
 }
 
@@ -777,6 +783,16 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'autoTrain': civ.autoTrain = !!cmd.on; break;
+    case 'ackEvent': why = ackEvent(civ, cmd.id); break;
+    case 'sellFind': {
+      const i = (state.finds || []).findIndex(f => f.id === cmd.id && f.holder === civ.id);
+      if (i < 0) { why = 'Not in your treasury'; break; }
+      const f = state.finds[i];
+      post(civ, 'gold', f.value, 'treasure sold');
+      state.finds.splice(i, 1);
+      log(state, civ.id, `Merchants paid ${f.value} gold for the ${f.name}.`);
+      break;
+    }
     case 'expChoose': {
       const exp = state.expeditions.find(e => e.id === cmd.exp && e.civ === civ.id);
       if (!exp) { why = 'No such expedition'; break; }
@@ -975,7 +991,7 @@ export function expeditionMembers(state, k) { return readyMembers(state, k).slic
 export function whyNotCompanyExpedition(state, civ, site, companyId, policy) {
   const k = state.companies.find(x => x.id === companyId && x.civ === civ.id);
   if (!k) return 'No such company';
-  if (k.assignment) return `${k.name} is already on assignment`;
+  if (k.assignment) return busyWhy(state, k);
   const members = expeditionMembers(state, k);
   if (!members.length) return `No one in ${k.name} is fit to travel`;
   return whyNotExpedition(state, civ, site, members, policy);
@@ -1108,11 +1124,19 @@ export function tick(state) {
   for (const k of state.companies) {
     if (!k.assignment || k.assignment.kind !== 'expedition') continue;
     const exp = state.expeditions.find(e => e.id === k.assignment.exp);
-    if (!exp || exp.phase === 'done') { k.assignment = null; if (exp) k.history.push({ day: state.day, text: `Home from ${state.provinces[exp.site].name}${exp.outcome === 'recovered' ? ' with the prize' : ''}.` }); }
+    if (!exp || exp.phase === 'done') {
+      if (!exp) { k.assignment = null; continue; }
+      const text = `Home from ${state.provinces[exp.site].name}${exp.outcome === 'recovered' ? ' with the prize' : ''}.`;
+      k.history.push({ day: state.day, text });
+      sendHomeToRest(state, k, text);
+    }
   }
+  // rested companies are ready again
+  for (const k of state.companies) if (k.assignment && k.assignment.kind === 'rest' && state.day >= k.assignment.until) k.assignment = null;
   tickArmies(state);
   tickOps(state);
 
+  scanEvents(state);
   if (isMonthEnd(state.day)) monthly(state);
   state.day++;
 }

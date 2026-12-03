@@ -5,6 +5,7 @@ import { rc, RC } from './input.js';
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil } from '../sim/war.js';
+import { drawArms, armsOf } from './heraldry.js';
 
 const TERRAIN_TONE = {
   plains: [96, 92, 66], forest: [62, 76, 54], hills: [104, 88, 66], mountains: [112, 106, 96], marsh: [70, 78, 68],
@@ -96,8 +97,10 @@ export class MapView {
     if (zoom) this.view.scale = Math.max(this.minScale, Math.min(this.minScale * 8, this.minScale / 0.8 * zoom));
     const s = this.view.scale;
     const sx = this.view.ox + p.lx * s, sy = this.view.oy + p.ly * s;
-    if (!zoom && sx > r.width * 0.2 && sx < r.width * 0.75 && sy > r.height * 0.2 && sy < r.height * 0.8) return;
-    this.view.ox = r.width * 0.45 - p.lx * s; this.view.oy = r.height * 0.5 - p.ly * s;
+    // on a phone the inspector is a sheet over the lower half: keep the place in the upper part
+    const narrow = r.width < 860, top = narrow ? 0.12 : 0.2, bottom = narrow ? 0.42 : 0.8;
+    if (!zoom && sx > r.width * 0.2 && sx < r.width * 0.75 && sy > r.height * top && sy < r.height * bottom) return;
+    this.view.ox = r.width * (narrow ? 0.5 : 0.45) - p.lx * s; this.view.oy = r.height * (narrow ? 0.3 : 0.5) - p.ly * s;
   }
   // Clickable markers drawn this frame (armies, surveyors, companies), topmost last.
   hitAt(clientX, clientY) {
@@ -114,6 +117,9 @@ export class MapView {
     if (o.kind === 'army') { const a = st.armies.find(x => x.id === o.id); return a ? `${a.name} · ${st.civs[a.civ].short} · ${a.men + a.dead} strong${a.path.length ? ' · marching' : ''}` : ''; }
     if (o.kind === 'explorer') { const e = st.explorers.find(x => x.id === o.id); return e ? `${e.name} · ${e.task ? (e.task.surveying ? 'surveying' : 'travelling') : `idle: click, then ${rc} a province`}` : ''; }
     if (o.kind === 'company') { const k = st.companies.find(x => x.id === o.id); return k ? `${k.name} · expedition` : ''; }
+    if (o.kind === 'garrison') { const c = st.civs[o.id]; return `Garrison of ${st.provinces[c.capital].name} · ${c.troops} soldiers at home · click for orders`; }
+    if (o.kind === 'settlement') { const p = st.provinces[o.id]; return `${p.name} · click to see the settlement`; }
+    if (o.kind === 'site') { const p = st.provinces[o.id]; return `${p.name} · ${p.threat ? THREATS[p.threat.kind].label : ''}${p.threat && p.ruin ? ' · ' : ''}${p.ruin ? 'ancient ruin' : ''} · click for details`; }
     return '';
   }
   isSel(kind, id) { return this.selObj && this.selObj.kind === kind && this.selObj.id === id; }
@@ -304,7 +310,26 @@ export class MapView {
       const owner = p.owner !== null ? st.civs[p.owner] : null;
       const isCap = owner && owner.capital === p.id;
       const focus = this.selected === p.id || this.hover === p.id;
-      if (p.settlement) this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap);
+      if (p.settlement) {
+        const hovS = this.hoverObj && this.hoverObj.kind === 'settlement' && this.hoverObj.id === p.id;
+        if (hovS) { ctx.beginPath(); ctx.arc(x, y - ls * 0.9, ls * 1.25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.18)'; ctx.fill(); }
+        this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap);
+        this.hits.push({ kind: 'settlement', id: p.id, x, y: y - ls * 0.9, w: ls * 2.4, h: ls * 2 });
+      }
+      // the realm's home garrison stands beside its capital
+      if (isCap && owner === me && me.troops > 0) {
+        const gx = x - ls * 2.3, gy = y - ls * 0.95;
+        const selG = this.isSel('garrison', me.id), hovG = this.hoverObj && this.hoverObj.kind === 'garrison';
+        if (selG || hovG) { ctx.beginPath(); ctx.arc(gx, gy, ls * 1.3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.2)'; ctx.fill(); }
+        drawArms(ctx, gx, gy, ls * (selG || hovG ? 2.1 : 1.85), me.color, armsOf(me), { sel: selG });
+        const n = me.troops, txt = n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+        ctx.font = `700 ${ls * 0.62}px "Space Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(txt).width + ls * 0.5;
+        const ty = gy - ls * 1.45;
+        ctx.fillStyle = 'rgba(12,11,9,.85)'; ctx.fillRect(gx - tw / 2, ty - ls * 0.39, tw, ls * 0.78);
+        ctx.fillStyle = '#f3ead2'; ctx.fillText(txt, gx, ty + 0.5);
+        this.hits.push({ kind: 'garrison', id: me.id, x: gx, y: gy - ls * 0.3, w: ls * 2, h: ls * 2.8 });
+      }
       const showName = focus || z >= 1.25 || p.settlement || (z >= 0.95 && owner);
       if (showName) {
         const size = p.settlement ? ls : ls * 0.86;
@@ -330,7 +355,13 @@ export class MapView {
       }
       if (k === 1 && z >= 1.1) marks.push(['?', '#5a5442']);
       let mx = x - (marks.length - 1) * ls * 0.7;
-      for (const [t, col] of marks) { this.badge(ctx, mx, y + ls * 1.75, t, col, ls * 0.92); mx += ls * 1.4; }
+      for (const [t, col] of marks) {
+        const clickable = t === '⚔' || t === '◈' || t === '▣';
+        const hovB = clickable && this.hoverObj && this.hoverObj.kind === 'site' && this.hoverObj.id === p.id;
+        this.badge(ctx, mx, y + ls * 1.75, t, col, ls * (hovB ? 1.1 : 0.92));
+        if (clickable) this.hits.push({ kind: 'site', id: p.id, x: mx, y: y + ls * 1.75, w: ls * 1.4, h: ls * 1.4 });
+        mx += ls * 1.4;
+      }
       // charter progress ring
       for (const c of st.civs) for (const ch of c.charters) {
         if (ch.prov !== p.id) continue;
@@ -361,7 +392,7 @@ export class MapView {
         }
       }
       const selx = this.isSel('explorer', ex.id), hov = this.hoverObj && this.hoverObj.kind === 'explorer' && this.hoverObj.id === ex.id;
-      this.drawShield(ctx, x, y, ls * (selx || hov ? 1.1 : 0.95), st.civs[ex.civ].color, ex.task?.surveying ? '?' : '✦', selx);
+      this.drawShield(ctx, x, y, ls * (selx || hov ? 1.1 : 0.95), st.civs[ex.civ].color, ex.task?.surveying ? '?' : '✦', selx, armsOf(st.civs[ex.civ]));
       if (ex.civ === me.id) this.hits.push({ kind: 'explorer', id: ex.id, x, y, w: ls * 1.7, h: ls * 2 });
     }
     // companies on expeditions: own always, others when the site is known
@@ -384,7 +415,7 @@ export class MapView {
         ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(240,215,140,.75)'; ctx.lineWidth = 2; ctx.stroke();
       }
       const selc = e.company != null && this.isSel('company', e.company);
-      this.drawShield(ctx, x, y, ls * (selc ? 1.1 : 0.95), st.civs[e.civ].color, need ? '!' : '⚑', selc);
+      this.drawShield(ctx, x, y, ls * (selc ? 1.1 : 0.95), st.civs[e.civ].color, need ? '!' : '⚑', selc, armsOf(st.civs[e.civ]));
       if (e.civ === me.id && e.company != null) this.hits.push({ kind: 'company', id: e.company, x, y, w: ls * 1.7, h: ls * 2 });
     }
     // troops marching against threats
@@ -436,7 +467,7 @@ export class MapView {
         }
         const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
         const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
-        this.hits.push({ kind: 'army', id: a.id, x, y, w: box.w + 6, h: box.h + 8 });
+        this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
       });
     }
     for (const b of st.battles) {
@@ -517,7 +548,12 @@ export class MapView {
     ctx.restore();
   }
 
-  drawShield(ctx, x, y, size, color, glyph, sel = false) {
+  drawShield(ctx, x, y, size, color, glyph, sel = false, arms = null) {
+    if (arms) {
+      if (sel) { ctx.beginPath(); ctx.arc(x, y, size * 1.35, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.22)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(240,215,140,.9)'; ctx.stroke(); }
+      drawArms(ctx, x, y, size * 2, color, { ...arms, division: 'plain' }, { glyph, sel });
+      return;
+    }
     ctx.save(); ctx.translate(x, y);
     if (sel) { ctx.beginPath(); ctx.arc(0, 0, size * 1.35, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.22)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(240,215,140,.9)'; ctx.stroke(); }
     const w = size * 0.8, h = size;
