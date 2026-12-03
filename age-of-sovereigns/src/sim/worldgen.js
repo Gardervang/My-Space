@@ -2,6 +2,7 @@
 // same hidden facts. The raster is presentation geometry; province facts go into state.
 
 import { makeLocalRng, hashString } from './rng.js';
+import { ANCESTRIES } from './data.js';
 
 // World sizes. 'small' is the first prototype map (old saves without a size use it, so their
 // geography regenerates exactly); 'standard' is larger with about twice the provinces.
@@ -279,11 +280,12 @@ function generateAttempt(seed, attempt, ancestries) {
     const anc = (ancestries && ancestries[i]) || CIV_DEFS[i].ancestry;
     const [cap, a, b] = realm.map(id => provinces[id]);
     // one-province start: a river capital that can feed itself; good land waits next door
-    cap.terrain = anc === 'dwarf' ? 'hills' : 'plains'; cap.river = true;
+    const H = (ANCESTRIES[anc] || ANCESTRIES.human).home;
+    cap.terrain = H.cap; cap.river = true;
     cap.deposits.iron = Math.max(1, cap.deposits.iron || 0);
-    if (anc === 'dwarf') cap.deposits.stone = true;
-    a.terrain = anc === 'dwarf' ? 'plains' : 'forest'; a.river = anc === 'dwarf';
-    b.terrain = anc === 'dwarf' ? 'mountains' : 'hills'; b.river = false;
+    if (H.capStone) cap.deposits.stone = true;
+    a.terrain = H.a; a.river = !!H.aRiver;
+    b.terrain = H.b; b.river = false;
     b.deposits.iron = 2; b.deposits.stone = true;
   });
   const startSet = new Set(bestSet.flat());

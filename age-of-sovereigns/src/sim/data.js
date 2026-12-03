@@ -33,17 +33,70 @@ export const AGES = [
 
 // ---- Ancestries (ch. 4) — habitability derives from traits x terrain, never a flat race bonus ----
 export const ANCESTRIES = {
+  // home: the start geography (capital, the good land next door, the hard land beyond)
+  // attrs: inherited tendencies of named characters; rulers, forms and places name realms and their courts
   human: {
-    label: 'Human', growth: 0.014, food: 1.0,
+    label: 'Human', plural: 'Humans', growth: 0.014, food: 1.0,
     note: 'Adaptable, relatively short-lived, quick to grow.',
     hab: { plains: 85, forest: 70, hills: 60, mountains: 40, marsh: 45 },
+    home: { cap: 'plains', a: 'forest', b: 'hills' }, attrs: {},
+    rulers: ['Queen Aldis', 'King Haldor', 'Queen Merewen', 'Lord Protector Osric', 'Queen Ysolde', 'King Bertram', 'Lady Regent Elswyth', 'King Cedric'],
+    forms: ['Kingdom of', 'Principality of', 'March of', 'Free Realm of'],
+    places: ['Aranmoor', 'Velmere', 'Thornwick', 'Caer Dunn', 'Highmere', 'Ashford', 'Brightwater', 'Emberfell'],
+    names: { first: ['Aldric', 'Maren', 'Tobin', 'Elsbeth', 'Corwin', 'Ysolde', 'Hale', 'Brienne', 'Osric', 'Wenna', 'Garrick', 'Linnet', 'Rowan', 'Edda', 'Piers', 'Sabeth', 'Ansel', 'Iselde'], last: ['of Fenmoor', 'Ashdown', 'Greywater', 'Holloway', 'Marsh', 'Thorne', 'Vale', 'Wickham', 'Coldbrook', 'Harrow'] },
   },
   dwarf: {
-    label: 'Dwarf', growth: 0.009, food: 1.0,
+    label: 'Dwarf', plural: 'Dwarves', growth: 0.009, food: 1.0,
     note: 'Enduring and at home underground; slower to grow.',
     hab: { plains: 65, forest: 50, hills: 85, mountains: 90, marsh: 30 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { sta: 1, dex: -1 },
+    rulers: ['High Thane Brokk', 'Thane Hilda Ironvein', 'Lord of Halls Durin', 'Thane Magna Stonehand', 'High Thane Orri', 'Thane Sigrun Deepdelve', 'Forge-Lord Thrain', 'Thane Ylva Coalbeard'],
+    forms: ['Holds of', 'Thanedom of', 'Deepholds of', 'Compact of'],
+    places: ['Kel Varra', 'Stonegarde', 'Gildholm', 'Hollowdeep', 'Khazad Rum', 'Brannhall', 'Irondelve', 'Grimmark'],
+    names: { first: ['Durin', 'Brokka', 'Thrain', 'Hilde', 'Gimra', 'Balor', 'Dagny', 'Orrin', 'Skeld', 'Vigdis', 'Korrin', 'Helga', 'Brann', 'Sigrun', 'Torvald', 'Ingrid'], last: ['Stonehand', 'Ironfoot', 'Deepdelver', 'Coppervein', 'Anvilborn', 'Greybeard', 'Emberforge', 'Flintson'] },
+  },
+  elf: {
+    label: 'Elf', plural: 'Elves', growth: 0.007, food: 0.9,
+    note: 'Long-lived and keen-sensed, at home in old woods; few children, so every life counts.',
+    hab: { plains: 70, forest: 90, hills: 60, mountains: 40, marsh: 50 },
+    home: { cap: 'forest', a: 'plains', b: 'forest', aRiver: true }, attrs: { dex: 1, wis: 1, sta: -1 },
+    rulers: ['Queen Ithrielle', 'Lord Caelwyn', 'Lady Sereth of the Boughs', 'High Warden Aerion', 'Queen Nimloth', 'Lord Thalanor', 'Lady Ellisande', 'Prince Faelar'],
+    forms: ['Sylvan Court of', 'Woodland Realm of', 'Glades of', 'Elder Court of'],
+    places: ['Lothien', 'Aelwood', 'Silverbough', 'Caras Mir', 'Thelandor', 'Ithilmere', 'Faewyn', 'Elderglade'],
+    names: { first: ['Aerith', 'Caelan', 'Elowen', 'Faelar', 'Ilyra', 'Lethril', 'Mirethel', 'Naeris', 'Saelith', 'Thalion', 'Vaelis', 'Yllar', 'Sirion', 'Aranel'], last: ['Moonwhisper', 'of the Silverbough', 'Leafsong', 'Dawnstrider', 'Starbreeze', 'Willowmere', 'Nightbloom', 'Brightwood'] },
+  },
+  orc: {
+    label: 'Orc', plural: 'Orcs', growth: 0.016, food: 1.2,
+    note: 'Strong and resilient, quick to grow; hungry, with a greater need for food.',
+    hab: { plains: 75, forest: 65, hills: 85, mountains: 60, marsh: 55 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true }, attrs: { str: 1, sta: 1, cha: -1 },
+    rulers: ['Warchief Grukka', 'Chieftain Morra Bonebreaker', 'High Chief Ulgar', 'Warmother Shagra', 'Chief Dorgash', 'Khan Vrakka', 'Chieftain Brugga', 'Warchief Thokk'],
+    forms: ['Clans of', 'Horde of', 'Warbands of', 'Blood Pact of'],
+    places: ['Gorrak', 'Durbash', 'Ugmarr', 'Krag Tul', 'Ashgor', 'Morgrim', 'Rakkath', 'Zhul'],
+    names: { first: ['Grukk', 'Morra', 'Ulgar', 'Shagra', 'Dorgash', 'Vrakka', 'Brugga', 'Thokk', 'Ruzga', 'Krell', 'Yagga', 'Murz', 'Ogrim', 'Hagra'], last: ['Bonebreaker', 'Ironjaw', 'Skullsplitter', 'Redtusk', 'Ashhide', 'Stonefist', 'Blackmaw', 'Wolfrider'] },
+  },
+  halfling: {
+    label: 'Halfling', plural: 'Halflings', growth: 0.017, food: 0.8,
+    note: 'Small and nimble, at home in green hills and fields; eat little and grow fast.',
+    hab: { plains: 90, forest: 70, hills: 85, mountains: 30, marsh: 45 },
+    home: { cap: 'plains', a: 'hills', b: 'plains' }, attrs: { dex: 1, cha: 1, str: -1 },
+    rulers: ['Mayor Bramble Goodbarrow', 'Thain Rosie Underhill', 'Elder Tobold Greenhand', 'Mayor Lily Puddifoot', 'Thain Fosco Brandybank', 'Elder Mirabel Tunnelly', 'Mayor Pip Hayward', 'Thain Daisy Bolger'],
+    forms: ['Shire of', 'Free Hamlets of', 'Burrows of', 'Downs of'],
+    places: ['Greenhollow', 'Buckleby', 'Tookbridge', 'Applemead', 'Bywell', 'Hobbleford', 'Thistledown', 'Clovermere'],
+    names: { first: ['Bramble', 'Rosie', 'Tobold', 'Lily', 'Fosco', 'Mirabel', 'Pip', 'Daisy', 'Milo', 'Poppy', 'Odo', 'Tansy', 'Wilcome', 'Marigold'], last: ['Goodbarrow', 'Underhill', 'Greenhand', 'Puddifoot', 'Brandybank', 'Tunnelly', 'Hayward', 'Thornburrow'] },
+  },
+  lizardfolk: {
+    label: 'Lizardfolk', plural: 'Lizardfolk', growth: 0.012, food: 0.9,
+    note: 'Cold-blooded and patient, at home in fens and warm marshes; hardy, keen-nosed hunters.',
+    hab: { plains: 60, forest: 70, hills: 45, mountains: 25, marsh: 90 },
+    home: { cap: 'marsh', a: 'forest', b: 'plains', aRiver: true }, attrs: { sta: 1, wis: 1, cha: -1 },
+    rulers: ['Elder Ssyrith', 'Matriarch Kesh-Ka', 'Sun-Speaker Thoss', 'Elder Ixali', 'Clutch-Mother Zhessa', 'First Hunter Rakash', 'Elder Ossik', 'Sun-Speaker Ylith'],
+    forms: ['Fen-Clutches of', 'Mire Kingdom of', 'Sunscale Tribes of', 'Reed Courts of'],
+    places: ['Ssalith', 'Xoth Mire', 'Keshwater', 'Ixtla', 'Zhar Fen', 'Ossmarsh', 'Tlaxis', 'Sethra'],
+    names: { first: ['Ssyrith', 'Kesh', 'Thoss', 'Ixali', 'Zhessa', 'Rakash', 'Ossik', 'Ylith', 'Sseth', 'Tzal', 'Hassa', 'Xilo', 'Ressk', 'Vashti'], last: ['of the Reeds', 'Sunscale', 'Deepwater', 'Mudclaw', 'Greentooth', 'Stillwater', 'Longtail', 'Fenborn'] },
   },
 };
+export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
 
 // ---- Terrain (ch. 3, 7, 8). Caps are district limits per province ----
 export const TERRAIN = {
@@ -501,5 +554,9 @@ export const START = {
   buildings: {
     human: ['farm', 'farm', 'farm', 'forest', 'workshop'], // one free slot: the first choice is the player's
     dwarf: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    elf: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    orc: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    halfling: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    lizardfolk: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };

@@ -12,15 +12,9 @@ import { companiesOf } from '../sim/ops.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-const RULERS = {
-  human: ['Queen Aldis', 'King Haldor', 'Queen Merewen', 'Lord Protector Osric', 'Queen Ysolde', 'King Bertram', 'Lady Regent Elswyth', 'King Cedric'],
-  dwarf: ['High Thane Brokk', 'Thane Hilda Ironvein', 'Lord of Halls Durin', 'Thane Magna Stonehand', 'High Thane Orri', 'Thane Sigrun Deepdelve', 'Forge-Lord Thrain', 'Thane Ylva Coalbeard'],
-};
-const SUFFIX = {
-  human: ['Kingdom of', 'Principality of', 'March of', 'Free Realm of'],
-  dwarf: ['Holds of', 'Thanedom of', 'Deepholds of', 'Compact of'],
-};
-const PLACE = ['Aranmoor', 'Velmere', 'Thornwick', 'Caer Dunn', 'Highmere', 'Ashford', 'Kel Varra', 'Brightwater', 'Stonegarde', 'Emberfell', 'Gildholm', 'Hollowdeep'];
+const RULERS = Object.fromEntries(Object.entries(ANCESTRIES).map(([k, a]) => [k, a.rulers]));
+const SUFFIX = Object.fromEntries(Object.entries(ANCESTRIES).map(([k, a]) => [k, a.forms]));
+const PLACES = Object.fromEntries(Object.entries(ANCESTRIES).map(([k, a]) => [k, a.places]));
 
 let opts = null;
 let draft = null;
@@ -100,7 +94,7 @@ function renderCreate() {
         <label>&nbsp;<button class="ghost" data-roll="names" type="button">Suggest names ⚄</button></label>
       </div></div>
     <div class="fset"><h4>People</h4>
-      <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.label}s</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
+      <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Origin</h4>
       <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Colours and arms <button class="ghost tiny" data-roll="arms" type="button">Random arms ⚄</button></h4>
@@ -118,7 +112,9 @@ function renderCreate() {
       <div class="shapes">${Object.entries(SHIELDS).map(([k, label]) => `<button class="${d.arms.shape === k ? 'on' : ''}" data-shape="${k}" title="${label}">${armsSVG(d.color, { ...d.arms, shape: k }, 38)}<span>${label}</span></button>`).join('')}</div>
       <div class="fields" style="margin-top:10px"><label>Motto<input id="f-motto" maxlength="48" value="${esc(d.arms.motto)}" placeholder="e.g. Through fire, the dawn" autocomplete="off"></label></div></div>
     <div class="fset"><h4>World</h4>
-      <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div></div>`;
+      <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div>
+      <p class="sub">Rival peoples</p>
+      <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div></div>`;
   renderPreview();
   void A;
 }
@@ -146,6 +142,7 @@ function onCreateClick(e) {
   const d = draft;
   if (b.id === 'create-begin') return begin();
   if (b.dataset.preset !== undefined) { const keep = d.seed; draft = presetDraft(+b.dataset.preset); draft.seed = keep; draft.origin = d.origin; return renderCreate(); }
+  if (b.dataset.peoples) { d.peoples = b.dataset.peoples; return renderCreate(); }
   if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
   if (b.dataset.origin) { d.origin = b.dataset.origin; return renderCreate(); }
   if (b.dataset.color) { d.color = b.dataset.color; return renderCreate(); }
@@ -163,7 +160,7 @@ function onCreateClick(e) {
   }
   if (b.dataset.roll === 'seed') { d.seed = String(Math.floor(Math.random() * 99999) + 1); return renderCreate(); }
   if (b.dataset.roll === 'names') {
-    const place = rnd(PLACE);
+    const place = rnd(PLACES[d.ancestry]);
     d.name = `${rnd(SUFFIX[d.ancestry])} ${place}`; d.short = place; d.ruler = rnd(RULERS[d.ancestry]);
     return renderCreate();
   }
@@ -185,7 +182,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { mapSize: opts.mapSize(), playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
+  const g = newGame(seed, { mapSize: opts.mapSize(), peoples: d.peoples || 'mixed', playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
   hideAll();
   opts.onNew(g);
 }
@@ -199,7 +196,7 @@ export function showIntro(state, onDone) {
   const rivals = state.civs.filter(c => c !== m).length;
   const A = ANCESTRIES[m.ancestry];
   const O = m.origin ? ORIGINS[m.origin] : null;
-  lastIntro = { seed: state.seed, color: m.color, arms: m.arms, dwarf: m.ancestry === 'dwarf' };
+  lastIntro = { seed: state.seed, color: m.color, arms: m.arms, dwarf: m.ancestry === 'dwarf' || m.ancestry === 'orc' };
   $('#intro-text').innerHTML = `
     <p class="eyebrow">Year 1 · Age of Mortals</p>
     <div class="intro__h">${armsSVG(m.color, m.arms, 64)}<div><h2 id="intro-title">${esc(m.name)}</h2>${m.arms && m.arms.motto ? `<i class="motto">“${esc(m.arms.motto)}”</i>` : ''}</div></div>

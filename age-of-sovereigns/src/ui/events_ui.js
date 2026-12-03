@@ -52,7 +52,7 @@ export function eventView(state, ev) {
       return { ...base, art: { ...base.art, otherColor: o.color, otherArms: o.arms },
         eyebrow: `${when} · First contact`, title: `Banners on the horizon: ${o.name}`,
         html: `<p>Riders came back to ${esc(P(m.capital).name)} with news. Beyond ${esc(p.name)} they saw banners they did not know, ${esc(armsLine(o))}${o.arms && o.arms.motto ? `, stitched with the words <i>“${esc(o.arms.motto)}”</i>` : ''}.</p>
-          <p>These are the people of <b>${esc(o.name)}</b>: ${A.label.toLowerCase()}s, ruled from ${m.knowledge[cap.id] ? esc(cap.name) : 'a city your scouts have not yet seen'}${o.ruler ? ` by ${esc(o.ruler)}` : ''}. They have surely been watching your riders too.</p>
+          <p>These are the people of <b>${esc(o.name)}</b>: ${A.plural.toLowerCase()}, ruled from ${m.knowledge[cap.id] ? esc(cap.name) : 'a city your scouts have not yet seen'}${o.ruler ? ` by ${esc(o.ruler)}` : ''}. They have surely been watching your riders too.</p>
           <p class="muted">You are no longer alone in the world. Friend, partner or rival: what they become is up to you.</p>`,
         buttons: [go('Send envoys', { screen: 'diplomacy' }), go('Show me their land', { prov: ev.prov }), ok('We will watch them')] };
     }

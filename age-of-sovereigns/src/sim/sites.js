@@ -11,7 +11,7 @@
 // partial progress persists on the site.
 
 import { rand } from './rng.js';
-import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER } from './data.js';
+import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 
@@ -31,10 +31,6 @@ export const PROFESSIONS = {
 const TRAITS = ['brave', 'cautious', 'curious', 'stubborn', 'loyal', 'proud', 'cheerful', 'grim'];
 const TRAIT_CLASH = { brave: 'cautious', cautious: 'brave', proud: 'stubborn', stubborn: 'proud', cheerful: 'grim', grim: 'cheerful' };
 
-const NAMES = {
-  human: { first: ['Aldric', 'Maren', 'Tobin', 'Elsbeth', 'Corwin', 'Ysolde', 'Hale', 'Brienne', 'Osric', 'Wenna', 'Garrick', 'Linnet', 'Rowan', 'Edda', 'Piers', 'Sabeth', 'Ansel', 'Iselde'], last: ['of Fenmoor', 'Ashdown', 'Greywater', 'Holloway', 'Marsh', 'Thorne', 'Vale', 'Wickham', 'Coldbrook', 'Harrow'] },
-  dwarf: { first: ['Durin', 'Brokka', 'Thrain', 'Hilde', 'Gimra', 'Balor', 'Dagny', 'Orrin', 'Skeld', 'Vigdis', 'Korrin', 'Helga', 'Brann', 'Sigrun', 'Torvald', 'Ingrid'], last: ['Stonehand', 'Ironfoot', 'Deepdelver', 'Coppervein', 'Anvilborn', 'Greybeard', 'Emberforge', 'Flintson'] },
-};
 
 export function xpForLevel(L) { return L <= 1 ? 0 : Math.round(100 * Math.pow(L - 1, 1.8)); }
 
@@ -46,11 +42,11 @@ export function makeCharacter(state, civId, ancestry, profession, stream, level 
   const [p1, p2] = PROFESSIONS[profession].attrs;
   attrs[p1] = Math.min(18, attrs[p1] + 4 + Math.floor(r() * 3)); // 13–18
   attrs[p2] = Math.min(18, attrs[p2] + 1 + Math.floor(r() * 3));
-  if (ancestry === 'dwarf') { attrs.sta = Math.min(20, attrs.sta + 1); attrs.dex = Math.max(1, attrs.dex - 1); }
+  for (const [k, v] of Object.entries((ANCESTRIES[ancestry] || ANCESTRIES.human).attrs)) attrs[k] = Math.max(1, Math.min(20, attrs[k] + v));
   const prof = { [profession]: 6 + Math.floor(r() * 4) };
   const second = pickR(Object.keys(PROFESSIONS).filter(p => p !== profession));
   prof[second] = 1 + Math.floor(r() * 3);
-  const n = NAMES[ancestry] || NAMES.human;
+  const n = (ANCESTRIES[ancestry] || ANCESTRIES.human).names;
   const c = {
     id: null, civ: civId, name: `${pickR(n.first)} ${pickR(n.last)}`, ancestry, profession, attrs, prof,
     trait: pickR(TRAITS), level: 1, xp: 0, attrPoints: 0, talentPoints: 1, attrSpent: 0,

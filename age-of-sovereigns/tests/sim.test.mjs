@@ -8,7 +8,7 @@
 import { newGame, totalPopulation, whyNotBuild, settledProvinces, workers, jobs, ownedProvinces } from '../src/sim/sim.js';
 import { advance, advanceDays } from '../src/sim/ai.js';
 import { serialize, deserialize, stateHash } from '../src/sim/save.js';
-import { BUILDING_ORDER } from '../src/sim/data.js';
+import { BUILDING_ORDER, ANCESTRIES, ANCESTRY_ORDER } from '../src/sim/data.js';
 import { passChance, grantXp, xpForLevel, nodeView, NODES, VARIANTS, makeCharacter } from '../src/sim/sites.js';
 import { applyCommand, housingCap } from '../src/sim/sim.js';
 import { envForecast, applyForecast, computeStage, envSources, stageOf } from '../src/sim/env.js';
@@ -1059,6 +1059,34 @@ console.log('Threats left alone grow');
   advanceDays(run, 365 * 12);
   const n1 = run.provinces.filter(p => p.threat).length;
   n1 <= n0 + 3 ? pass(`rival realms keep their camps and packs in check (${n0} threats at the start, ${n1} after twelve years)`) : fail(`threats ${n0} → ${n1}`);
+}
+
+console.log('Peoples of the world');
+{
+  // every people has a home that suits it and a start that can live
+  for (const anc of ANCESTRY_ORDER) {
+    const A = ANCESTRIES[anc];
+    const { state } = newGame(4, { mapSize: 'small', allAI: true, playerCiv: 1, faction: { name: 'Test', ancestry: anc } });
+    const m = state.civs[1], cap = state.provinces[m.capital];
+    const best = Math.max(...Object.values(A.hab));
+    if (m.ancestry !== anc || cap.terrain !== A.home.cap || A.hab[cap.terrain] < best - 5) { fail(`${anc}: start ${cap.terrain}`); continue; }
+    const pop0 = cap.pop.civilians;
+    advanceDays(state, 365 * 6);
+    const pop1 = totalPopulation(state, m);
+    checkInvariants(state, anc);
+    pop1 > pop0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
+      ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed`) : fail(`${anc}: ${pop0} → ${pop1}`);
+  }
+  // characters inherit their people's tendencies and names
+  const elf = makeCharacter(newGame(2, { mapSize: 'small' }).state, 0, 'elf', 'scholar', 'fixture');
+  ANCESTRIES.elf.names.first.includes(elf.name.split(' ')[0]) ? pass(`characters take their people's names (${elf.name})`) : fail(`elf name ${elf.name}`);
+  // mixed peoples: varied rivals, the classic world unchanged
+  const classic = newGame(9, { mapSize: 'small' }).state, again = newGame(9, { mapSize: 'small', peoples: 'classic' }).state;
+  stateHash(classic) === stateHash(again) ? pass('the classic world is unchanged by the new peoples') : fail('classic world changed');
+  const mixed = newGame(9, { mapSize: 'small', peoples: 'mixed', faction: { name: 'Test', ancestry: 'orc' } }).state;
+  const kinds = new Set(mixed.civs.map(c => c.ancestry));
+  kinds.size === mixed.civs.length && mixed.civs.every(c => c === mixed.civs[0] || mixed.provinces[c.capital].terrain === ANCESTRIES[c.ancestry].home.cap)
+    ? pass(`mixed peoples deal every court a different people: ${mixed.civs.map(c => `${c.short} (${c.ancestry})`).join(', ')}`) : fail(`mixed ${[...kinds]}`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

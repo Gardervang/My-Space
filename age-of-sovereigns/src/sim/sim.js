@@ -5,11 +5,11 @@
 // advance projects/charters/operations → at month end settle the ledger.
 
 import {
-  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, AGES, ANCESTRIES,
+  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, AGES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
   TRADITIONS, TRADITION_COSTS, THREATS,
 } from './data.js';
-import { rand } from './rng.js';
+import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS } from './worldgen.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, refreshHall, launch, choose, whyNotExpedition,
@@ -77,7 +77,7 @@ export function newGame(seed, opts = {}) {
     const d = defs[playerSlot];
     Object.assign(d, {
       name: String(fac.name || d.name).slice(0, 40), short: String(fac.short || fac.name || d.short).slice(0, 16),
-      color: fac.color || d.color, ancestry: fac.ancestry === 'dwarf' ? 'dwarf' : 'human',
+      color: fac.color || d.color, ancestry: ANCESTRIES[fac.ancestry] ? fac.ancestry : 'human',
       heraldry: HERALDRY[fac.heraldry] ? fac.heraldry : d.heraldry, path: 'conventional', origin: ORIGINS[fac.origin] ? fac.origin : null,
       ruler: String(fac.ruler || '').slice(0, 40) || null,
     });
@@ -87,13 +87,33 @@ export function newGame(seed, opts = {}) {
     // a rival wearing the player's colours gives them up for the slot's own
     for (const o of defs) if (o !== d && o.color.toLowerCase() === d.color.toLowerCase()) o.color = CIV_DEFS[playerSlot].color;
   }
+  // Mixed peoples: each rival court is drawn from any ancestry (its own seeded stream, so the classic
+  // world stays exactly as it was). A rival of a new people takes a name and ruler of that people.
+  if (opts.peoples === 'mixed') {
+    const r = makeLocalRng(hashString('peoples:' + seed));
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    const used = new Set(defs.map(d => d.short));
+    // a shuffled deal of peoples, the player's own people last, so the rivals are as varied as can be
+    const own = fac ? defs[playerSlot].ancestry : null;
+    const deal = ANCESTRY_ORDER.filter(k => k !== own).map(k => [r(), k]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+    for (const [i, d] of defs.entries()) {
+      if (i === playerSlot && fac) continue;
+      const anc = deal.shift() || own;
+      if (anc === d.ancestry) continue;
+      const A = ANCESTRIES[anc];
+      let place = pick(A.places);
+      for (let k = 0; k < 8 && used.has(place); k++) place = pick(A.places);
+      used.add(place);
+      Object.assign(d, { ancestry: anc, name: `${pick(A.forms)} ${place}`, short: place, ruler: pick(A.rulers) });
+    }
+  }
   const mapSize = opts.mapSize === 'small' ? 'small' : 'standard';
   const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize);
   const state = {
     version: 5, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
-    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents },
+    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
     characters: [], expeditions: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({

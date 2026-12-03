@@ -47,6 +47,22 @@ the news box, text size and map detail.
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
+**Six peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
+the tendencies its heroes inherit:
+
+| People | Growth/yr | Food | At home on | Heroes |
+|---|---|---|---|---|
+| Humans | 1.4% | 1.0 | plains, forest | adaptable |
+| Dwarves | 0.9% | 1.0 | mountains, hills | +Stamina, −Dexterity |
+| Elves | 0.7% | 0.9 | forest, plains | +Dexterity, +Wisdom, −Stamina |
+| Orcs | 1.6% | 1.2 | hills, plains | +Strength, +Stamina, −Charisma |
+| Halflings | 1.7% | 0.8 | plains, hills | +Dexterity, +Charisma, −Strength |
+| Lizardfolk | 1.2% | 0.9 | marsh, forest | +Stamina, +Wisdom, −Charisma |
+
+Under World, **Rival peoples** chooses *Mixed* (the default: every rival court is dealt a different
+people from yours, with a name and ruler of that people) or *Classic* (two human and two dwarven
+courts). The same seed deals the same peoples.
+
 Every realm begins with **one province**: a capital town of about 14,000 people, 500 troops, and a
 free building slot. Everything around it is unknown. Your Royal Surveyors reveal the land,
 province by province; claims, settlers and armies follow what they find.

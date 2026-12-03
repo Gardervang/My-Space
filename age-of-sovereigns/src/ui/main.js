@@ -772,7 +772,7 @@ function settlementBlock(p) {
   const K = housingCap(p);
   const st = staffing(p);
   let h = `<h3>${tier.name}</h3><dl class="kv">
-    <dt>Residents</dt><dd>${p.pop.civilians.toLocaleString('en')} ${ANCESTRIES[p.pop.ancestry].label.toLowerCase()}s</dd>
+    <dt>Residents</dt><dd>${p.pop.civilians.toLocaleString('en')} ${ANCESTRIES[p.pop.ancestry].plural.toLowerCase()}</dd>
     <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p)}${envHabDelta(p) ? `, ${envHabDelta(p)} from the land` : ''})</dd>
     ${p.pop.undead ? `<dt>Reanimated</dt><dd>${p.pop.undead.toLocaleString('en')} labourers (not citizens)</dd>` : ''}
     <dt>Workers / jobs</dt><dd>${w.toLocaleString('en')} / ${j.toLocaleString('en')}${w > j ? ` · ${(w - j).toLocaleString('en')} idle` : ''}</dd>
