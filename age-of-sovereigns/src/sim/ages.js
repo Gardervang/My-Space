@@ -9,6 +9,7 @@
 // wakes within the Age of Discovery. Nothing is suppressed because the date is early: every kind
 // of anomaly can still be found from the start.
 
+import { chronicleAll } from './legacy.js';
 import { makeLocalRng, hashString } from './rng.js';
 import { DECISIONS, ANOMALY_KINDS } from './decisions.js';
 import { log } from './sim.js';
@@ -52,6 +53,7 @@ export function monthlyAges(state) {
 function beginAge(state, n) {
   state.age = n;
   log(state, null, `The ${AGES[n].name} begins: ${AGES[n].text}`, true);
+  chronicleAll(state, 'age', `The ${AGES[n].name}`, `The ${AGES[n].name} begins: ${AGES[n].text}`, { age: n }); // LEG-01
   if (state.civs[state.playerCiv]) notify(state, state.playerCiv, { kind: 'age', age: n });
   if (!(state.rules && state.rules.noEvents)) emergeAnomalies(state, n);
 }

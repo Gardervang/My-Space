@@ -681,3 +681,4 @@ table.score .sh{display:none}
 label.unitrow { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
 .unitrow > span { flex: 1; min-width: 0; }
 .unitrow input { width: 76px; flex: none; }
+.pillars{list-style:none;padding:0;margin:4px 0} .pillars li{margin:3px 0} .chron .rn{margin-left:6px} .annal-kind{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--brass);margin-right:6px}

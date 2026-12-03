@@ -26,6 +26,7 @@ import { warsOf } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
 import { aiSecrecy } from './diffusion.js';
+import { aiInstitutions } from './institutions.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 
 export function advance(state) {
@@ -216,6 +217,7 @@ export function planCiv(state, civ) {
   }
   planLinks(state, civ, spareBuild);
   aiSecrecy(state, civ, act);
+  aiInstitutions(state, civ, act);
 
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);
@@ -428,6 +430,8 @@ function pathMethods(state, civ, p, b) {
   if (b.type === 'library' && b.method === 'lenses' && civ.stock.mana < 15) set('traditional', `The library of ${p.name} puts its lenses away: mana is short.`);
   if (path === 'verdant' && b.type === 'farm' && b.method !== 'arcane' && has(civ, 'grove_rites') && methodEnvOk(p, m('arcane')) && civ.stock.civgoods > 30)
     set('arcane', `Adopt arcane cultivation on the Verdant fields of ${p.name}.`);
+  // arcane fields need a little civilian goods: without them they yield nothing, so fall back
+  if (b.type === 'farm' && b.method === 'arcane' && civ.stock.civgoods < 5) set('traditional', `Return the fields of ${p.name} to the plough: civilian goods are short.`);
   if (path === 'verdant' && b.type === 'forest' && b.method !== 'living' && has(civ, 'grove_rites') && methodEnvOk(p, m('living')))
     set('living', `Harvest living timber in ${p.name}.`);
 }

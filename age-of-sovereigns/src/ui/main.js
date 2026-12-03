@@ -37,7 +37,8 @@ import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, mus
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
-import { governmentBlock, govDraft } from './gov_ui.js';
+import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
+import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays } from '../sim/sim.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
@@ -918,6 +919,7 @@ function realmPanel() {
   if (lm && lm.cgFulfil < 1) h += `<p class="note bad">Households received ${Math.round(lm.cgFulfil * 100)}% of the civilian goods they expect. Happiness is falling.</p>`;
   if (m.arrears > 0) h += `<p class="note bad">The treasury could not pay ${fmt(m.arrears)} gold of bills. Legitimacy is falling each month this continues.</p>`;
   h += governmentBlock(state, m);
+  h += postsBlock(state, m) + institutionsBlock(state, m) + masteryBlock(state, m);
 
   h += `<h3>Administration</h3><dl class="kv"><dt>Frontier load</dt><dd>${adminLoad(state, m)} / ${adminCapacity(m)}</dd><dt>Charter desks</dt><dd>${m.charters.length} busy / ${charterSlots(m)}</dd><dt>Next charter cost</dt><dd>${charterCost(state, m)} Authority</dd></dl>
   <p class="small muted">Above capacity, charters cost more. Each extra desk costs ${2} gold a month.</p>
@@ -1048,10 +1050,18 @@ function techOffer(f, id, rate) {
   return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${techCost(id)} work · ~${Math.ceil(techCost(id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span></button>`;
 }
 
+const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title' };
 function chroniclePanel() {
   const m = me();
   const entries = state.chronicle.filter(e => e.civ === m.id || e.pub || e.civ === null).slice(-120).reverse();
-  return `<h2>Chronicle</h2><ul class="chron">${entries.map(e => `<li class="${e.civ === m.id ? '' : 'pub'}"><span class="d">${formatDate(e.day)}</span>${esc(e.text)}</li>`).join('')}</ul>`;
+  // LEG-01: the national chronicle, then the day-by-day log
+  const era = currentEra(m);
+  const annals = (m.annals || []).slice().reverse();
+  let h = `<h2>Chronicle</h2><h3>National chronicle${era ? ` <span class="small muted">· ${esc(entryTitle(era))}</span>` : ''}</h3>
+    <p class="small muted">What history will remember of ${esc(m.short)}: first contacts, callings opened, institutions, wars concluded, crises, and the eras that sustained shifts of 25 years produce. Entries are tags for events, titles and memory, not rewards; recent victories and defeats sway legitimacy a little. You may rename any entry.</p>
+    <ul class="chron annals">${annals.map(e => `<li><span class="d">Year ${Math.floor(e.day / 365) + 1}</span><span class="annal-kind">${ANNAL_KIND[e.kind] || e.kind}</span><b>${esc(entryTitle(e))}</b>${e.name ? ` <span class="muted small">(${esc(e.title)})</span>` : ''} <button class="linkbtn small rn" ${act('renameEntry', { id: e.id })} title="Rename this entry">rename</button><br><span class="small">${esc(e.text)}</span></li>`).join('') || '<li class="muted">Nothing yet.</li>'}</ul>`;
+  h += `<h3>Day by day</h3><ul class="chron">${entries.map(e => `<li class="${e.civ === m.id ? '' : 'pub'}"><span class="d">${formatDate(e.day)}</span>${esc(e.text)}</li>`).join('')}</ul>`;
+  return h;
 }
 
 // INF-01: the links from this province to each neighbour, with what the next level would cost
@@ -1290,6 +1300,7 @@ function bindGlobal() {
     if (a === 'opsDraft') { const f = s.dataset.field; opsDraft[f] = f === 'tech' ? s.value : +s.value; panelDirty = true; return; }
     if (a === 'expDraft') { cui.exp[s.dataset.field] = +s.value; panelDirty = inspDirty = true; return; }
     if (a === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
+    if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
     if (a === 'tradeDraft') {
       const f = s.dataset.field;
@@ -1371,6 +1382,12 @@ function handle(a, arg) {
     case 'mapMode': setMode(arg.mode); toast('Green provinces can be claimed now. Click one to open a charter.'); break;
     case 'armyHome': { const a = state.armies.find(x => x.id === arg.army); if (a && cmd({ type: 'march', army: a.id, to: me().capital })) toast(`The ${a.name} turns for home.`); break; }
     case 'sellFind': cmd({ type: 'sellFind', id: arg.id }); break;
+    case 'renameEntry': {
+      const e = (me().annals || []).find(x => x.id === arg.id); if (!e) break;
+      const name = window.prompt('A name for this entry in the national chronicle:', entryTitle(e));
+      if (name != null && cmd({ type: 'renameEntry', id: arg.id, name })) panelDirty = true;
+      break;
+    }
     case 'evAck': eventAck(arg); break;
     case 'chooseEvent':
       if (cmd({ type: 'chooseEvent', id: arg.id, option: arg.option })) { decisionOpen = null; hudDirty = panelDirty = inspDirty = alertsDirty = true; renderEvent(); }

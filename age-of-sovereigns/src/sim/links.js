@@ -16,6 +16,7 @@
 import { INFRA, TECHS, TIERS } from './data.js';
 import { post, log, has, missingText } from './sim.js';
 import { hasTreaty, atWar } from './war.js';
+import { buildDays } from './institutions.js';
 
 export const linkKey = (a, b) => (a < b ? `${a}-${b}` : `${b}-${a}`);
 export const linkOf = (state, a, b) => (state.links || {})[linkKey(a, b)] || null;
@@ -95,7 +96,7 @@ export function buildLink(state, civ, a, b) {
   state.links ||= {};
   const key = linkKey(a, b);
   const l = state.links[key] ||= { level: 0, lapse: 0 };
-  const level = l.level + 1, cost = linkCost(state, a, b, level), days = linkDays(state, a, b, level);
+  const level = l.level + 1, cost = linkCost(state, a, b, level), days = buildDays(state, civ, linkDays(state, a, b, level)); // a Master of works
   for (const k in cost) post(civ, k, -cost[k], 'infrastructure');
   l.build = { level, civ: civ.id, daysLeft: days, total: days, kind: level === 5 ? specializedName(civ) : null };
   return l;

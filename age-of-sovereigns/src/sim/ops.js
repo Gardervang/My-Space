@@ -98,7 +98,7 @@ export const RATINGS = {
   infiltration: { label: 'Infiltration', parts: [['dex', 'rogue'], ['dex', 'ranger'], ['dex', 'monk'], ['dex', 'artificer']] },
   intelligence: { label: 'Intelligence', parts: [['int', 'mage'], ['wis', 'ranger'], ['cha', 'bard']] },
   diplomacy: { label: 'Diplomacy', parts: [['cha', 'bard'], ['cha', 'priest'], ['cha', 'paladin']] },
-  special: { label: 'Special ops', full: 'Special operations', parts: [['int', 'artificer'], ['int', 'mage'], ['cha', 'warlock'], ['int', 'necromancer'], ['wis', 'druid'], ['wis', 'shaman']] },
+  special: { label: 'Special ops', full: 'Special operations', parts: [['int', 'artificer'], ['int', 'engineer'], ['int', 'alchemist'], ['int', 'mage'], ['cha', 'warlock'], ['int', 'necromancer'], ['wis', 'druid'], ['wis', 'shaman']] },
 };
 export function ratingValue(state, members, axis) {
   const fit = members.filter(c => c.health === 'healthy' || c.health === 'injured');

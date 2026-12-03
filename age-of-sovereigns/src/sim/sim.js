@@ -43,6 +43,8 @@ import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
 import { monthlyAges, guaranteeNearCapitals, investigate, ageAt } from './ages.js';
 import { monthlyDiffusion, whyNotSecrecy } from './diffusion.js';
+import { monthlyInstitutions, instOutput, buildDays, worksOutput, physicOutput, physicRelief, whyNotInstitution, respond, whyNotAppoint, appoint } from './institutions.js';
+import { monthlyLegacy, whyNotRename, renameEntry } from './legacy.js';
 import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
@@ -116,7 +118,7 @@ export function newGame(seed, opts = {}) {
   }
   const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize);
   const state = {
-    version: 5, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
+    version: 5, vocations: 2, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
@@ -781,7 +783,23 @@ export function applyCommand(state, cmd) {
       const cost = buildCost(p, cmd.building, civ);
       payCost(civ, cost, 'construction');
       if (def.unityCost) post(civ, 'unity', -def.unityCost, 'institutions');
-      p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: cost });
+      const days = buildDays(state, civ, def.days); // a Master of works
+      p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: days, total: days, paid: cost });
+      break;
+    }
+    case 'institution': {
+      why = whyNotInstitution(state, civ, cmd.inst, cmd.act); if (why) break;
+      respond(state, civ, cmd.inst, cmd.act);
+      break;
+    }
+    case 'appoint': {
+      why = whyNotAppoint(state, civ, cmd.post, cmd.char ?? null); if (why) break;
+      appoint(state, civ, cmd.post, cmd.char ?? null);
+      break;
+    }
+    case 'renameEntry': {
+      why = whyNotRename(civ, cmd.id, cmd.name); if (why) break;
+      renameEntry(civ, cmd.id, cmd.name);
       break;
     }
     case 'secrecy': {
@@ -827,7 +845,8 @@ export function applyCommand(state, cmd) {
       why = whyNotUpgrade(state, civ, p); if (why) break;
       const next = TIERS[p.settlement.tier + 1];
       payCost(civ, next.cost, 'construction');
-      p.settlement.upgrade = { toTier: p.settlement.tier + 1, daysLeft: next.days, total: next.days };
+      const days = buildDays(state, civ, next.days);
+      p.settlement.upgrade = { toTier: p.settlement.tier + 1, daysLeft: days, total: days };
       break;
     }
     case 'explore': {
@@ -1421,6 +1440,8 @@ function monthly(state) {
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);
+  monthlyInstitutions(state);
+  monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -1469,7 +1490,8 @@ function settleCiv(state, civ) {
     for (const k in run.m.in) f = Math.min(f, avail[k]);
     run.f = f;
     for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
-    const inst = pct(civ, 'b_' + run.b.type); // institutions (civics, authority) that favour this work
+    // institutions (civics, authority, INS-01 guilds and orders) and court offices that favour this work
+    const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type);
     for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env * inst;
     lastFulfil.set(run.b.id, f);
   }
@@ -1509,6 +1531,7 @@ function settleCiv(state, civ) {
   if (has(civ, 'star_calendars')) spoil /= 2;
   if (hasNode(civ, 'prosperity', 'granaries')) spoil /= 2;
   if (provs.some(p => p.settlement.buildings.some(b => b.type === 'granary'))) spoil *= 0.85;
+  spoil *= physicRelief(state, civ); // a court alchemist's preserves
   const caps = storageCaps(state, civ, foodNeed);
   const overFood = Math.max(0, civ.stock.food - caps.food);
   post(civ, 'food', -Math.floor((civ.stock.food - overFood) * spoil + overFood * 0.25), 'spoilage');
@@ -1589,7 +1612,7 @@ function settleCiv(state, civ) {
   for (const f of FIELDS) if (!civ.research[f].offers.length) drawOffers(state, civ, f);
 
   // 6. Population (aggregated communities, ch. 10)
-  const famineFactor = has(civ, 'folk_remedies') ? 0.5 : 1;
+  const famineFactor = (has(civ, 'folk_remedies') ? 0.5 : 1) * physicRelief(state, civ); // and medicines
   for (const p of provs) {
     const anc = ANCESTRIES[p.pop.ancestry];
     const K = housingCap(p);

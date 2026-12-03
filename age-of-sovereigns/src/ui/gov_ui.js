@@ -1,6 +1,7 @@
 // Government block of the Realm screen: the authority (form of rule), its ruler and succession,
 // and the civics (institutions). Pure rendering; buttons route to validated commands.
-import { AUTHORITIES, CIVICS, GOV, TECHS, RULER_CLASS } from '../sim/data.js';
+import { AUTHORITIES, CIVICS, GOV, TECHS, RULER_CLASS, INSTITUTIONS, INST, PILLARS, MASTERY, POSTS } from '../sim/data.js';
+import { institutionsOf, instWeight, whyNotInstitution, postHolder, postPower } from '../sim/institutions.js';
 import { authorityOf, civicsOf, civicSlots, whyNotCivic, whyNotReform, rulerAge, lifespan, govCostText, rulerClassOf } from '../sim/government.js';
 import { formatDate } from '../sim/sim.js';
 
@@ -12,7 +13,7 @@ export const govDraft = { replace: null, reform: false };
 const KEY = {
   tax: (v) => `${v > 0 ? '+' : ''}${v}% taxes`, growth: (v) => `${v > 0 ? '+' : ''}${v}% growth`, happiness: (v) => `${v > 0 ? '+' : ''}${v} happiness`,
   research: (v) => `${v > 0 ? '+' : ''}${v} research per field`, authority: (v) => `${v > 0 ? '+' : ''}${v} Authority a month`, unity: (v) => `${v > 0 ? '+' : ''}${v} Unity a month`,
-  upkeep: (v) => `${v}% army upkeep`, recruitExp: (v) => `${v > 0 ? '+' : ''}${v} recruit experience`, combat: (v) => `${v > 0 ? '+' : ''}${v}% combat`,
+  upkeep: (v) => `${v > 0 ? '+' : ''}${v}% army upkeep`, recruitExp: (v) => `${v > 0 ? '+' : ''}${v} recruit experience`, combat: (v) => `${v > 0 ? '+' : ''}${v}% combat`,
   defence: (v) => `${v > 0 ? '+' : ''}${v}% garrison defence`, march: (v) => `${v > 0 ? '+' : ''}${v}% march speed`, survey: (v) => `${v}% survey time`,
   control: (v) => `+${v} frontier control`, opinion: (v) => `${v > 0 ? '+' : ''}${v} opinion abroad`, diploCap: (v) => `+${v} diplomatic capacity`,
   siege: (v) => `+${v}% siege progress`, legit: (v) => `${v > 0 ? '+' : ''}${v} legitimacy`, recruitCost: (v) => `${v}% recruit cost`, recruitDays: (v) => `${v}% training time`,
@@ -71,6 +72,65 @@ export function governmentBlock(state, m) {
       h += `<div class="row small"><button class="btn tiny ${why ? '' : 'solid'}" ${why ? 'disabled' : ''} ${act('civic', { civic: id, replace: govDraft.replace })} title="${esc(why || C.desc)}">${esc(C.label)}</button><span class="muted">${esc(effectText(C.bonus))}${C.wallsCost ? ' · walls at half cost' : ''}${C.calmSuccession ? ' · calm successions' : ''}${why ? ` · <i>${esc(why)}</i>` : ''}</span></div>`;
     }
     h += '</details>';
+  }
+  return h;
+}
+
+// ------------------------------------------------------------------ INS-01 institutions
+const bar = (v, cls = '') => `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, v))}%"></i></div>`;
+const RESP = {
+  appease: 'Meet its demand: loyalty +15.',
+  restrict: `Restrict it for ten years: its influence aims ${INST.restrictBy} lower, loyalty −20. ${govCostText(INST.cost.restrict)}.`,
+  reform: `Reform its charter: influence −15, a privilege revoked, loyalty +5. ${govCostText(INST.cost.reform)}.`,
+  confront: `Confront it: seize its treasury, influence −30, loyalty −30 (−10 legitimacy if it holds 60+ influence). ${govCostText(INST.cost.confront)}.`,
+};
+export function institutionsBlock(state, m) {
+  const ids = institutionsOf(m);
+  let h = `<h3>Institutions</h3><p class="small muted">Guilds, orders, academies and leagues grow with what you invest in their path: staffed sites, members in your hall, knowledge and privileges. At ${INST.block} influence they block laws and civic changes against their interests; at ${INST.autonomy} with loyalty below ${INST.autonomyLoyalty} they seek autonomy. A loyal institution's sites work better (+1% per 10 influence).</p>`;
+  if (!ids.length) {
+    const near = Object.keys(INSTITUTIONS).map(id => [id, instWeight(state, m, id).total]).sort((a, b) => b[1] - a[1])[0];
+    return h + `<p class="small muted">None has formed yet. The nearest is the ${esc(INSTITUTIONS[near[0]].label.toLowerCase())} (${near[1]}/${INST.found}).</p>`;
+  }
+  for (const id of ids) {
+    const I = INSTITUTIONS[id], i = m.institutions[id], w = instWeight(state, m, id);
+    const state_ = i.autonomy ? '<span class="chip bad">Autonomous</span>' : i.influence >= INST.block ? '<span class="chip">Blocks laws</span>' : '';
+    h += `<div class="card inst" data-inst="${id}"><div class="row"><b>${esc(I.label)}</b>${state_}<span class="small muted">treasury ${Math.round(i.treasury)} gold</span></div>
+      <p class="small">${esc(I.desc)}</p>
+      <div class="field"><div class="field__h"><span>Influence</span><span class="num">${Math.round(i.influence)} → ${w.total}</span></div>${bar(i.influence)}</div>
+      <div class="field"><div class="field__h"><span>Loyalty</span><span class="num">${Math.round(i.loyalty)}</span></div>${bar(i.loyalty, i.loyalty < INST.autonomyLoyalty ? 'bad' : '')}</div>
+      <p class="small muted">Weight: sites ${w.parts.sites} · members ${w.parts.members} · knowledge ${w.parts.techs} · privileges ${w.parts.privileges}${i.restricted > state.day ? ` · restricted until ${formatDate(i.restricted)}` : ''}</p>`;
+    if (i.demand) h += `<p class="note">Demand: <b>${esc(i.demand.text)}</b> · until ${formatDate(i.demand.due)}</p>`;
+    h += '<div class="row">';
+    for (const a of ['appease', 'restrict', 'reform', 'confront']) {
+      if (a === 'appease' && !i.demand) continue;
+      const why = whyNotInstitution(state, m, id, a);
+      h += `<button class="btn tiny" ${why ? 'disabled' : ''} ${act('institution', { inst: id, act: a })} title="${esc(why || RESP[a])}">${a[0].toUpperCase() + a.slice(1)}</button>`;
+    }
+    h += '</div></div>';
+  }
+  return h;
+}
+
+// ------------------------------------------------------------------ MAT-01 conventional mastery
+export function masteryBlock(state, m) {
+  const ps = m.pillars || [];
+  let h = `<h3>Conventional mastery <span class="small muted">${ps.length}/${Object.keys(PILLARS).length}</span></h3>
+    <p class="small muted">Pillars built from your vocations, traditions and institutions. Each stands while its conditions hold. ${MASTERY.title} pillars make a conventional realm a Martial Mastery or a Classical Civilization.${m.mastery ? '' : ' No pillar resists magic.'}</p>`;
+  if (m.mastery) h += `<p class="note"><b>${esc(m.mastery)}</b>: so ${esc(m.short)} is known among the realms.</p>`;
+  h += '<ul class="pillars">' + Object.entries(PILLARS).map(([k, P]) => `<li class="small ${ps.includes(k) ? '' : 'muted'}">${ps.includes(k) ? '✔' : '○'} <b>${esc(P.label)}</b> · ${esc(effectText(P.bonus))}<br><span class="muted">${esc(P.need)}</span></li>`).join('') + '</ul>';
+  return h;
+}
+
+// ------------------------------------------------------------------ court offices (PRG-01)
+export function postsBlock(state, m) {
+  let h = '<h3>Court offices</h3><p class="small muted">A character at home may serve the realm in a civilian role. The office works by the holder\'s proficiency in their class.</p>';
+  for (const [k, P] of Object.entries(POSTS)) {
+    const c = postHolder(state, m, k);
+    const cands = state.characters.filter(x => x.civ === m.id && x.health !== 'dead' && P.classes.includes(x.profession));
+    h += `<div class="card"><div class="row"><b>${esc(P.label)}</b><span class="small muted">${c ? `${esc(c.name)} · power ${postPower(state, m, k)}${c.status !== 'home' ? ' (away)' : ''}` : 'vacant'}</span></div><p class="small">${esc(P.desc)}</p>`;
+    if (cands.length) h += `<select data-act="appoint" data-arg='${esc(JSON.stringify({ post: k }))}'><option value="">— vacant —</option>${cands.map(x => `<option value="${x.id}" ${c && c.id === x.id ? 'selected' : ''}>${esc(x.name)} (${esc(x.profession)}, proficiency ${x.prof[x.profession] || 0}${x.status !== 'home' ? ', away' : ''})</option>`).join('')}</select>`;
+    else h += `<p class="small muted">No ${P.classes.join(' or ')} in your service. Hire one in the hall when the calling is open.</p>`;
+    h += '</div>';
   }
   return h;
 }

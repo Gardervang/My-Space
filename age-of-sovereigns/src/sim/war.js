@@ -948,6 +948,7 @@ export function makePeace(state, war, terms, how) {
   for (const pid of terms.cede || []) { transferProvince(state, state.provinces[pid], taker.id); names.push(state.provinces[pid].name); }
   if (giver && terms.gold) { post(giver, 'gold', -terms.gold, 'reparations'); post(taker, 'gold', terms.gold, 'reparations'); }
   war.ended = state.day;
+  war.loser = giver ? giver.id : null; // LEG-01: each side's chronicle reads victory or defeat
   war.result = giver ? `${giver.short} ${names.length ? `ceded ${names.join(', ')}` : ''}${names.length && terms.gold ? ' and ' : ''}${terms.gold ? `paid ${terms.gold} gold` : ''} to ${taker.short}` : 'White peace';
   war.final = warScore(state, war);
   for (const a of war.att) for (const d of war.def) state.truces.push({ a, b: d, until: state.day + WAR.truceDays });

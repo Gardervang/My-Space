@@ -17,6 +17,7 @@
 // Pruned back to its heart and held there for two years, it falls dormant (contained).
 // Contributions are recorded once per realm. Own random stream: 'crisis'.
 
+import { chronicleAll } from './legacy.js';
 import { ageStarts } from './ages.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, log, findPath, routeDays, has } from './sim.js';
@@ -154,6 +155,7 @@ function end(state, outcome, by) {
   if (c.stage === 'ended') { c.ended = state.day; if (outcome === 'contained') c.provs = []; }
   c.history.push({ day: state.day, text: CRISIS.outcomes[outcome] });
   log(state, by, `${CRISIS.label}: ${CRISIS.outcomes[outcome]}${by != null ? ` (${state.civs[by].short})` : ''}`, true);
+  chronicleAll(state, 'crisis', `The End of the ${CRISIS.label.replace(/^The /, '')}`, `${CRISIS.outcomes[outcome]}${by != null ? ` (${state.civs[by].short})` : ''}`, { outcome, by }); // LEG-01
   // the realms that did the work are named; each contribution counted once
   const credit = Object.entries(c.contrib).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]);
   if (credit.length) log(state, null, `Those who stood against the Weeping Forest: ${credit.map(([id]) => state.civs[id].short).join(', ')}.`, true);

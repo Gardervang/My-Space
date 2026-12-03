@@ -34,9 +34,13 @@ export const PROFESSIONS = {
   death_knight:{ label: 'Death Knight', attrs: ['str', 'int'], desc: 'A warrior bound to death: rune-blade and dark will, feared on any field.' },
   shaman:      { label: 'Shaman',      attrs: ['wis', 'cha'], desc: 'Speaker for the spirits and the elements: guidance, healing and storm.' },
   artificer:   { label: 'Artificer',   attrs: ['int', 'dex'], desc: 'Maker of devices and infusions: any mechanism, trap, lock, hoist or bridge is their trade.' },
+  engineer:    { label: 'Engineer',    attrs: ['int', 'str'], desc: 'Builder and sapper: roads, mines, water works and siege engines. At court, a Master of works.' },
+  alchemist:   { label: 'Alchemist',   attrs: ['int', 'wis'], desc: 'Medicines, preserves, dyes and fire: reads strange materials. At court, a physician and refiner.' },
 };
-// Saves from before the fantasy classes: the old callings map onto the new ones.
+// Saves from before the fantasy classes: the old callings map onto the new ones. (Saves from
+// before v1.6 vocations only: since then Engineer is a class of its own; see save.js.)
 export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
+export const VOCATIONS_VERSION = 2;
 // Classes: every people begins with two of the three basic callings (warrior, ranger, rogue). The
 // third and the learned classes open with the knowledge that trains them (or the realm's origin);
 // foreign peoples come to the hall from realms you hold a treaty with.
@@ -47,6 +51,7 @@ export const CLASS_NEEDS = {
   mage: 'systematic_inquiry', priest: 'folk_remedies', bard: 'public_archives', paladin: 'star_calendars',
   druid: 'grove_rites', warlock: 'ruin_lore', necromancer: 'death_lore',
   monk: 'poor_relief', shaman: 'astronomy', death_knight: 'reanimation', artificer: 'mechanical_principles',
+  engineer: 'ironworking', alchemist: 'alchemy',
 };
 export function whyNotClass(civ, id) {
   if (!PROFESSIONS[id]) return 'Unknown class';
@@ -401,7 +406,7 @@ export function situational(state, exp, actor, ap) {
 export function profFor(actor, ap) {
   const a = actor.prof[ap.prof] || 0;
   const b = ap.altProf ? actor.prof[ap.altProf] || 0 : 0;
-  const c = ap.tag === 'Mechanical' ? actor.prof.artificer || 0 : 0; // artificers know every mechanism
+  const c = ap.tag === 'Mechanical' ? Math.max(actor.prof.artificer || 0, actor.prof.engineer || 0) : 0; // artificers and engineers know every mechanism
   return Math.max(a, b, c);
 }
 

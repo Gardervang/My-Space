@@ -389,7 +389,7 @@ Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a 
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
 
-**Classes and peoples.** Every named character has one of fourteen fantasy classes and a people. The
+**Classes and peoples.** Every named character has one of sixteen fantasy classes and a people. The
 class sets the character's main attributes and skill, and which talent branches, ruin approaches and
 operations suit them:
 
@@ -409,6 +409,8 @@ operations suit them:
 | Death Knight | STR, INT | a warrior bound to death: combat, command, dark utility |
 | Shaman | WIS, CHA | spirits and elements: field healing, special operations, protection |
 | Artificer | INT, DEX | devices and infusions: full skill at every mechanical obstacle, infiltration, special operations |
+| Engineer | INT, STR | builder and sapper: full skill at mechanical obstacles, logistics, defence; at court the Master of works |
+| Alchemist | INT, WIS | medicines, preserves and dyes: restoration, precision; at court the Court alchemist |
 
 Each people begins with two of the three basic callings (warrior, ranger, rogue), and its first
 adventurers and first hall follow only those two:
@@ -435,7 +437,9 @@ The other classes open with research:
 - monks: Poor relief;
 - shamans: Astronomy;
 - death knights: Reanimation;
-- artificers: Mechanical principles.
+- artificers: Mechanical principles;
+- engineers: Ironworking;
+- alchemists: Alchemy (Mysticism 300, needs Folk remedies and Public archives: writing turned on strange materials).
 
 An origin's calling opens its class from the start, for example mages for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
@@ -680,6 +684,101 @@ technique a realm knows, the realms connected to it gather diffusion points thro
 - **Espionage** keeps its own faster route: knowledge operations turn stolen papers straight into
   opportunities.
 - The Knowledge screen shows what is reaching you from abroad, and from whom.
+
+## GDD v1.6 · Institutions (INS-01), national chronicle (LEG-01), conventional mastery (MAT-01)
+
+**Institutions** (`src/sim/institutions.js`, Realm screen). Five institutions can form in a realm:
+
+| Institution | Its sites | Its members | Guards at 60 influence |
+|---|---|---|---|
+| Smiths' and engineers' guild | smithies, mines, workshops, manufactories, collieries | engineers, artificers | Master craftsmen, Mining consortium |
+| Holy order | temples, infirmaries | priests, paladins, monks | the dead stay forbidden; Divine right, Monastic society |
+| Mage academy | academies, libraries, crystal delvings | mages, warlocks, alchemists | Scholarly society |
+| Merchant league | markets, granaries | bards, rogues | Merchant guilds, Maritime traders |
+| Necromantic society | ossuaries | necromancers, death knights | the dead stay permitted |
+
+- **Weight and founding:** an institution's weight is 3 per staffed site, 6 per member, 3 per
+  technique of its path and 10 per privilege, less 25 while restricted. It forms when the weight
+  reaches 20.
+- **Influence** (0–100) moves towards the weight by at most 2 a month.
+- **Loyalty** (0–100) drifts towards 50. Privileges lift it and restriction lowers it.
+- **Treasury:** the institution takes dues of 0.04 gold a month per point of influence, which the
+  ledger books as *institutions*. It stops asking once its coffers hold 15× its influence.
+- **Output:** a loyal institution (40+ loyalty) makes its sites work +1% per 10 influence.
+- **Demands:** every 3–7 years an institution of 30+ influence makes a demand, drawn from its
+  interests:
+  - a subsidy;
+  - a charter of privileges;
+  - a law (the holy order wants the dead forbidden, the necromantic society wants them permitted).
+
+  An unanswered demand costs 10 loyalty after a year.
+- **Responses:**
+
+  | Response | Cost | Effect |
+  |---|---|---|
+  | Appease | meet the demand | loyalty +15 |
+  | Restrict | 25 Authority | ten years held down, loyalty −20 |
+  | Reform | 150 gold, 15 Authority | influence −15, a privilege revoked, loyalty +5 |
+  | Confront | 40 Authority | seize its treasury, influence and loyalty −30; −10 legitimacy if it held 60+ |
+
+- **At 60 influence** it blocks laws and civic changes against its interests.
+- **At 80 with loyalty below 40** it seeks **autonomy**: no dues, its sites work 10% worse, and
+  the crown loses 1 Authority a month until loyalty is won back to 55 or it is confronted.
+- **AI:** courts appease what they can afford, reform or confront a defiant institution, and a
+  deathly court breaks a holy order that stands in its way.
+
+**National chronicle** (Chronicle screen). Every realm keeps a chronicle generated from what
+happened:
+
+- **What enters it:**
+  - the foundation;
+  - each contact;
+  - each calling opened;
+  - institutions founded or defiant;
+  - wars concluded, with victory, defeat or stalemate;
+  - succession crises (10+ legitimacy lost);
+  - the end of the world crisis;
+  - new ages;
+  - pillars and titles of mastery.
+- **Entries:** each has a year, a generated title, a one-line summary and the ids it concerns. Any
+  entry can be renamed.
+- **Eras:** every year is read as war, decline, learning, growth or peace. When one mood holds 18
+  of 25 years, a named era begins. A turn to scholarship with no industrial or magical knowledge
+  may be called the *Mortal Renaissance*.
+- **Entries are tags, not rewards.** The one reading is legitimacy: wars won in the last ten years
+  add 3 each to its target and wars lost take 3 (at most ±6).
+- **Both sides remember:** a war enters the chronicles of both sides.
+
+**Conventional mastery** (Realm screen). Seven pillars are built from what a realm already has. Each
+stands while its conditions hold:
+
+| Pillar | Conditions | Effect |
+|---|---|---|
+| Royal military academy | Drill regulations, a staffed barracks, a warrior or ranger at home | +5 recruit experience, −15% training time |
+| Master smiths' guild | Refined metallurgy, a smiths' guild of 40+ influence | +15% smithy output |
+| Professional standing army | Professional regiments or Standing army, 1,500 soldiers | +3% combat, +10% army upkeep |
+| Siege engineering school | Siege engineering, an engineer or artificer | +15% siege, +5% defence |
+| Knightly orders | Horse breeding, a staffed stud, a holy order or a warrior/paladin of level 5+ | +4% combat |
+| Banking houses | Guild charters, a merchant league of 40+ influence | +5% taxes, +10% market output |
+| Civil service | Civil service, a staffed courthouse | +5 frontier control, +3 legitimacy |
+
+Four pillars make a realm of conventional identity (its works neither industrial nor magical) a
+**Martial Mastery** (mostly military pillars) or a **Classical Civilization**. The title is a
+chronicle entry, not a further reward. No pillar gives resistance to magic.
+
+**Court offices** (Realm screen). Engineer and Alchemist are vocations with civilian roles. A
+character at home may hold an office, and its power is the holder's proficiency in their class
+(0–20):
+
+| Office | Holder | Effect |
+|---|---|---|
+| Master of works | engineer or artificer | buildings, town promotions and road links finish 1.5% sooner per point (at most 25%); mines and quarries +1% per point |
+| Court alchemist | alchemist | food spoils 2% less and famine kills 2% fewer per point (at most 40%); workshops +1% per point |
+
+- A holder who leaves on an expedition does not serve while away.
+- AI courts fill their offices with their best.
+- New ruler classes: Engineer (+10% mines and quarries, +5% siege) and Alchemist (+10% workshops,
+  +1 happiness).
 
 ## Layout
 

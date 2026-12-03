@@ -460,6 +460,7 @@ Object.assign(TECHS, {
   arcane_theory:       { field: 'mysticism', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy.' },
   warding_circles:     { field: 'mysticism', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
   soul_binding:        { field: 'mysticism', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
+  alchemy:             { field: 'mysticism', cost: 300, label: 'Alchemy', req: ['folk_remedies', 'public_archives'], effect: 'Writing turned on strange materials: medicines, preserves, dyes and refining. Alchemists may join your hall and serve at court.' },
   heartwood_pact:      { field: 'mysticism', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
 });
 
@@ -900,6 +901,8 @@ export const RULER_CLASS = {
   death_knight:{ label: 'Death Knight', desc: 'A dread ruler: the armies fight like the damned, and the realm is afraid.', bonus: { combat: 8, happiness: -2, opinion: -3 } },
   shaman:      { label: 'Shaman', desc: 'A ruler who walks with the spirits: the people hold together and the roads are kind.', bonus: { unity: 1, march: -5 } },
   artificer:   { label: 'Artificer', desc: 'A tinkering ruler: workshops are better run, and the engineers bring walls down faster.', bonus: { b_workshop: 15, siege: 10 } },
+  engineer:    { label: 'Engineer', desc: 'A builder-ruler: roads and walls rise quickly, and the realm\'s mines are well run.', bonus: { b_mine: 10, b_quarry: 10, siege: 5 } },
+  alchemist:   { label: 'Alchemist', desc: 'A ruler of the alembic: physic for the people, and workshops that know their dyes and salts.', bonus: { b_workshop: 10, happiness: 1 } },
   necromancer: { label: 'Necromancer', desc: 'A ruler served by the dead: the realm costs less to keep, and few love it.', bonus: { buildUpkeep: -15, upkeep: -10, opinion: -5 } },
 };
 export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);
@@ -939,4 +942,60 @@ export const GOV = {
   civicCost: { unity: 100 }, swapCost: { unity: 100, authority: 50 }, swapLegit: 5, civicCooldownDays: 730,
   reformCost: { authority: 200, unity: 200 }, reformLegit: 20, reformCooldownDays: 3650,
   crisisLegit: 40, // below this a hereditary succession turns to crisis
+};
+
+// ---- INS-01 · Institutions as political powers (ch. 12). The guilds, orders, academies and leagues
+// that carry a vocation path grow into powers of their own: influence (0–100) follows what the realm
+// invests in their path (staffed sites, members, knowledge, privileges); loyalty (0–100) follows how
+// the crown treats them. `buildings` are their sites, `members` the classes that belong to them,
+// `techs` the knowledge of their path. `guards` names the laws and civics they defend at 60 influence.
+export const INSTITUTIONS = {
+  smiths_guild:    { label: "Smiths' and engineers' guild", short: "Smiths' guild", buildings: ['smithy', 'mine', 'workshop', 'factory', 'colliery'], members: ['engineer', 'artificer'],
+    techs: ['ironworking', 'refined_metallurgy', 'steel_making', 'plate_armour', 'mechanical_principles', 'siege_engineering', 'water_mills'], guards: { civics: ['master_craftsmen', 'mining_consortium'] },
+    desc: 'Masters of forge, mine and mechanism. They guard their crafts and their charters.' },
+  holy_order:      { label: 'Holy order', short: 'Holy order', buildings: ['temple', 'infirmary'], members: ['priest', 'paladin', 'monk'],
+    techs: ['folk_remedies', 'poor_relief', 'star_calendars'], guards: { law: 'forbidden', civics: ['divine_right', 'monastic_society'] },
+    desc: 'Priests, healers and knights of the faith. They will not suffer the dead to be raised.' },
+  mage_academy:    { label: 'Mage academy', short: 'Academy', buildings: ['academy', 'library', 'crystal'], members: ['mage', 'warlock', 'alchemist'],
+    techs: ['systematic_inquiry', 'astronomy', 'arcane_theory', 'warding_circles', 'crystal_lore', 'alchemy'], guards: { civics: ['scholarly_society'] },
+    desc: 'Scholars of the arcane and the alembic, jealous of their libraries.' },
+  merchant_league: { label: 'Merchant league', short: 'League', buildings: ['market', 'granary'], members: ['bard', 'rogue'],
+    techs: ['guild_charters', 'census_rolls', 'diplomatic_corps'], guards: { civics: ['merchant_guilds', 'maritime_traders'] },
+    desc: 'Factors, bankers and shipowners. Gold is their voice.' },
+  necro_society:   { label: 'Necromantic society', short: 'Society', buildings: ['ossuary'], members: ['necromancer', 'death_knight'],
+    techs: ['death_lore', 'reanimation', 'soul_binding'], guards: { law: 'permitted' },
+    desc: 'The keepers of death-lore. Once the dead walk by law, they mean to keep it so.' },
+};
+export const INST = {
+  found: 20,               // an institution forms when its weight in the realm reaches this
+  step: 2,                 // influence moves at most this far a month
+  perSite: 3, perMember: 6, perTech: 3, perPrivilege: 10,
+  block: 60, autonomy: 80, autonomyLoyalty: 40, returnLoyalty: 55,
+  dues: 0.04,              // gold a month per point of influence, into its treasury
+  output: 0.1,             // its sites produce +influence/10 % while it is loyal (40+), −10% when autonomous
+  demandEvery: [36, 84], demandMonths: 12, firstDemand: 30,
+  restrictMonths: 120, restrictBy: 25,
+  cost: { restrict: { authority: 25 }, reform: { gold: 150, authority: 15 }, confront: { authority: 40 } },
+};
+
+// ---- MAT-01 · Conventional mastery (ch. 19): pillars built from existing vocations, traditions
+// and institutions. No new currency, no resistance to magic. Each pillar stands while its
+// conditions hold; four make a realm of conventional identity a Martial Mastery or a Classical
+// Civilization (a title: an eligibility tag, not a further reward).
+export const PILLARS = {
+  academy:  { label: 'Royal military academy', need: 'Drill regulations, a staffed barracks and a warrior or ranger at home', bonus: { recruitExp: 5, recruitDays: -15 }, martial: true },
+  smiths:   { label: "Master smiths' guild", need: "Refined metallurgy and a smiths' guild of 40+ influence", bonus: { b_smithy: 15 } },
+  standing: { label: 'Professional standing army', need: 'Professional regiments or the Standing army civic, and 1,500 soldiers', bonus: { combat: 3, upkeep: 10 }, martial: true },
+  siege:    { label: 'Siege engineering school', need: 'Siege engineering and an engineer or artificer in your hall', bonus: { siege: 15, defence: 5 }, martial: true },
+  knights:  { label: 'Knightly orders', need: 'Horse breeding, a staffed stud, and a holy order or a warrior or paladin of level 5+', bonus: { combat: 4 }, martial: true },
+  banks:    { label: 'Banking houses', need: 'Guild charters and a merchant league of 40+ influence', bonus: { tax: 5, b_market: 10 } },
+  civil:    { label: 'Civil service', need: 'Civil service and a staffed courthouse', bonus: { control: 5, legit: 3 } },
+};
+export const MASTERY = { title: 4 };
+
+// ---- PRG-01 · Civilian roles of vocations: court offices held by a character at home.
+// Power is the holder's proficiency in their class (0–20).
+export const POSTS = {
+  works:  { label: 'Master of works', classes: ['engineer', 'artificer'], desc: 'Construction, roads and mines: buildings, town promotions and links finish 1.5% sooner per point of proficiency (at most 25%); mines and quarries yield +1% per point.' },
+  physic: { label: 'Court alchemist', classes: ['alchemist'], desc: 'Medicine, preservation and dyes: food spoils 2% less per point of proficiency and famine kills 2% fewer (at most 40%); workshops yield +1% per point.' },
 };

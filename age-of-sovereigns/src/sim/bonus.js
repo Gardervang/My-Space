@@ -6,13 +6,14 @@
 //   diploCap (treaty capacity)
 // Government adds: legit (legitimacy target), b_<building> (that building's output, percent),
 //   recruitCost, recruitDays, charter, buildUpkeep (percent), portGold (per port), opsDc (own ops)
-// Sources: known techniques, adopted tradition nodes, the realm's authority, its civics, the ruler's class and its origin.
+// Sources: known techniques, adopted tradition nodes, the realm's authority, its civics, the ruler's class, its origin
+// and the standing pillars of conventional mastery (MAT-01).
 // Bonuses are derived from state, never stored, so saves and the ledger are unaffected.
-import { TECHS, TRADITIONS, AUTHORITIES, CIVICS, RULER_CLASS, ORIGINS } from './data.js';
+import { TECHS, TRADITIONS, AUTHORITIES, CIVICS, RULER_CLASS, ORIGINS, PILLARS } from './data.js';
 
 const cache = new WeakMap();
 function table(civ) {
-  const sig = (civ.origin || '') + '|' + (civ.authorityType || '') + '|' + (civ.rulerClass || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
+  const sig = (civ.pillars || []).join(',') + '|' + (civ.origin || '') + '|' + (civ.authorityType || '') + '|' + (civ.rulerClass || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
   const hit = cache.get(civ);
   if (hit && hit.sig === sig) return hit.t;
   const t = {};
@@ -22,6 +23,7 @@ function table(civ) {
   for (const id of civ.civics || []) add(CIVICS[id]?.bonus);
   add(RULER_CLASS[civ.rulerClass || 'warrior']?.bonus);
   if (civ.origin) add(ORIGINS[civ.origin]?.bonus); // an origin's lasting mark
+  for (const k of civ.pillars || []) add(PILLARS[k]?.bonus); // MAT-01 pillars of conventional mastery
   for (const [fam, tr] of Object.entries(civ.traditions || {})) {
     const def = TRADITIONS[fam]; if (!def) continue;
     if (tr.adopted) add(def.adopt.bonus);

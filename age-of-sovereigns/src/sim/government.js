@@ -6,6 +6,8 @@
 import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS, ORIGINS, CAPS } from './data.js';
 import { warsOf } from './war.js';
 import { openClasses } from './sites.js';
+import { chronicle, legacyLegit } from './legacy.js';
+import { instBlocks } from './institutions.js';
 import { rand } from './rng.js';
 import { post, log, has, settledProvinces } from './sim.js';
 
@@ -51,6 +53,7 @@ export function whyNotCivic(state, civ, id, replace = null) {
   if (!C) return 'Unknown civic';
   const cur = civicsOf(civ).filter(x => x !== replace);
   if (replace != null && !civicsOf(civ).includes(replace)) return 'That civic is not adopted';
+  if (replace != null) { const b = instBlocks(state, civ, { dropCivic: replace }); if (b) return b; } // INS-01
   if (replace == null && cur.length >= civicSlots(civ)) return `All ${civicSlots(civ)} civic slots are taken: replace one`;
   const why = whyCivicConflicts(authorityOf(civ), cur, id);
   if (why) return why;
@@ -127,7 +130,7 @@ const strongArmy = (civ) => civ.troops + civ.troopsAway >= 1000;
 
 // Returns a short reason line for the log; changes legitimacy and pools through bounded steps.
 export function succeed(state, civ, why) {
-  const old = civ.ruler;
+  const old = civ.ruler, legit0 = civ.legitimacy;
   (civ.rulers ||= []).push({ name: old || 'the founder', cls: civ.rulerClass || 'warrior', from: civ.reign?.since ?? 0, to: state.day, why });
   if (civ.rulers.length > 30) civ.rulers.shift();
   const A = AUTHORITIES[authorityOf(civ)];
@@ -181,6 +184,8 @@ export function succeed(state, civ, why) {
   civ.ruler = successorName(state, civ);
   civ.rulerClass = successorClass(state, civ);
   startReign(state, civ, ageFor(state, civ));
+  // LEG-01: a succession that costs 10+ legitimacy is a crisis the chronicle remembers
+  if (legit0 - civ.legitimacy >= 10) chronicle(state, civ, 'succession', `The Succession Crisis of ${civ.ruler}`, `${note} ${civ.ruler} succeeds ${old || 'the founder'} (legitimacy ${Math.round(legit0)} → ${Math.round(civ.legitimacy)}).`, {});
   return note;
 }
 
@@ -208,12 +213,13 @@ export function monthlyGovernment(state) {
 const atWarNow = (state, civ) => warsOf(state, civ.id).length > 0;
 export function govLegit(state, civ) {
   const A = AUTHORITIES[authorityOf(civ)];
+  const chron = legacyLegit(state, civ); // LEG-01: recent wars won or lost
   if (A.succession === 'challenge') {
-    if (atWarNow(state, civ)) return A.legitWar;
-    return state.day - (civ.lastWar ?? 0) > 5 * YEAR ? A.legitPeace : 0;
+    if (atWarNow(state, civ)) return A.legitWar + chron;
+    return (state.day - (civ.lastWar ?? 0) > 5 * YEAR ? A.legitPeace : 0) + chron;
   }
-  if (A.succession === 'buyout') return civ.stock.gold >= 1000 ? A.legitRich : civ.stock.gold < 200 ? A.legitPoor : 0;
-  return 0;
+  if (A.succession === 'buyout') return (civ.stock.gold >= 1000 ? A.legitRich : civ.stock.gold < 200 ? A.legitPoor : 0) + chron;
+  return chron;
 }
 // Cursed with Bloodlust: the curse gnaws in peace and is fed by war.
 function monthlyOrigin(state, civ) {

@@ -3,7 +3,7 @@
 
 import { hashString } from './rng.js';
 import { attachGeo, migrate } from './sim.js';
-import { OLD_CLASS } from './sites.js';
+import { OLD_CLASS, VOCATIONS_VERSION } from './sites.js';
 import { GOODS } from './data.js';
 import { placeCrystals } from './worldgen.js';
 
@@ -16,7 +16,10 @@ export function stateHash(state) {
 }
 
 // Saves from before the fantasy classes: scholars became mages, engineers rogues, physicians priests.
+// Since v1.6 Engineer is a class of its own: saves that already know it are left alone.
 function migrateClasses(state) {
+  if ((state.vocations || 0) >= VOCATIONS_VERSION) return;
+  state.vocations = VOCATIONS_VERSION;
   const fix = (id) => OLD_CLASS[id] || id;
   const fixC = (c) => {
     c.profession = fix(c.profession);

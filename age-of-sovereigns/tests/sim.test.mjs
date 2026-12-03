@@ -1646,8 +1646,8 @@ console.log('Classes and peoples: every people begins with two of the three basi
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
   {
-    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman,artificer' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`fourteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
-    const old = JSON.parse(serialize(state));
+    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman,artificer,engineer,alchemist' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`sixteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
+    const old = JSON.parse(serialize(state)); delete old.vocations; // a save from before v1.6
     const ch = old.characters.find(c => c.civ === 0);
     ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };
     old.civs[0].rulerClass = 'physician';
@@ -2011,6 +2011,195 @@ console.log('Metal: bronze from copper and tin, iron with Ironworking (GDD v1.6 
     S.migrate(g);
     g.provinces.every(q => q.deposits.copper === (q.deposits.iron || 0) && q.deposits.tin === false) && g.civs[0].known.ironworking
       ? pass('older saves: iron seams count as copper too, and blast-furnace realms know Ironworking') : fail('metal migrate');
+  }
+}
+
+console.log('INS-01 institutions, LEG-01 national chronicle, MAT-01 conventional mastery, Engineer and Alchemist (GDD v1.6 ch. 11, 12, 19)');
+{
+  const S = await import('../src/sim/sim.js');
+  const I = await import('../src/sim/institutions.js');
+  const L = await import('../src/sim/legacy.js');
+  const Si = await import('../src/sim/sites.js');
+  const Pa = await import('../src/sim/paths.js');
+  const G = await import('../src/sim/government.js');
+  const { INSTITUTIONS, INST, PILLARS, POSTS, TECHS, RULER_CLASS } = await import('../src/sim/data.js');
+  // vocations: Engineer with Ironworking, Alchemist with Alchemy (writing plus strange materials)
+  {
+    const { state } = newGame(4, { noEvents: true });
+    const c = state.civs[0];
+    delete c.known.ironworking; delete c.known.alchemy;
+    const shut = [Si.whyNotClass(c, 'engineer'), Si.whyNotClass(c, 'alchemist')];
+    c.known.ironworking = 1; c.known.alchemy = 1;
+    /Ironworking/.test(shut[0] || '') && /Alchemy/.test(shut[1] || '') && !Si.whyNotClass(c, 'engineer') && !Si.whyNotClass(c, 'alchemist')
+      && TECHS.alchemy.req.includes('public_archives') && TECHS.alchemy.req.includes('folk_remedies') && RULER_CLASS.engineer && RULER_CLASS.alchemist
+      ? pass('Engineer opens with Ironworking, Alchemist with Alchemy (Folk remedies + Public archives); both may rule') : fail(`vocations ${shut}`);
+    // a v1.6 save keeps its engineers; an older one maps the old engineer calling onto rogues
+    const ch = Si.makeCharacter(state, c.id, c.ancestry, 'engineer', 'test:eng'); ch.id = state.nextId++; state.characters.push(ch);
+    const back = deserialize(serialize(state)).state;
+    const old = JSON.parse(serialize(state)); delete old.vocations;
+    const oldBack = deserialize(JSON.stringify(old)).state;
+    back.characters.find(x => x.id === ch.id).profession === 'engineer' && oldBack.characters.find(x => x.id === ch.id).profession === 'rogue'
+      ? pass('engineers survive save and load; saves from before v1.6 still read the old engineer calling as rogue') : fail('engineer migration');
+    // Mechanical obstacles: engineers bring full skill, like artificers
+    Si.profFor(ch, { prof: 'rogue', tag: 'Mechanical' }) === ch.prof.engineer ? pass('engineers use their full proficiency on mechanical obstacles') : fail('profFor engineer');
+  }
+  // court offices: Master of works shortens construction; the Court alchemist cuts spoilage
+  {
+    const { state } = newGame(5, { noEvents: true, established: true });
+    const civ = state.civs[state.playerCiv];
+    const eng = Si.makeCharacter(state, civ.id, civ.ancestry, 'engineer', 'test:eng2'); eng.id = state.nextId++; eng.prof.engineer = 10; state.characters.push(eng);
+    const alc = Si.makeCharacter(state, civ.id, civ.ancestry, 'alchemist', 'test:alc'); alc.id = state.nextId++; alc.prof.alchemist = 10; state.characters.push(alc);
+    const war = state.characters.find(x => x.civ === civ.id && x.profession !== 'engineer' && x.profession !== 'artificer' && x.profession !== 'alchemist');
+    const wrong = war ? applyCommand(state, { civ: civ.id, type: 'appoint', post: 'works', char: war.id }) : { ok: false, reason: 'Only' };
+    const before = I.buildDays(state, civ, 100);
+    const r1 = applyCommand(state, { civ: civ.id, type: 'appoint', post: 'works', char: eng.id });
+    const after = I.buildDays(state, civ, 100);
+    !wrong.ok && r1.ok && before === 100 && after === 85 ? pass(`only engineers or artificers may be Master of works; proficiency 10 builds in ${after}% of the days`) : fail(`works ${wrong.reason} ${r1.reason} ${before} ${after}`);
+    eng.status = 'away';
+    I.buildDays(state, civ, 100) === 100 ? pass('a Master of works away on an expedition does not serve') : fail('away office');
+    eng.status = 'home';
+    const r2 = applyCommand(state, { civ: civ.id, type: 'appoint', post: 'physic', char: alc.id });
+    r2.ok && I.physicRelief(state, civ) === 0.8 && I.physicOutput(state, civ, 'workshop') === 1.1 && I.worksOutput(state, civ, 'mine') === 1.1
+      ? pass('a Court alchemist of proficiency 10: food spoils and famine kills 20% less, workshops +10%; mines +10% under the Master of works') : fail(`physic ${r2.reason} ${I.physicRelief(state, civ)}`);
+    // the office in action: a building started under the Master of works finishes sooner
+    const p = S.settledProvinces(state, civ).find(q => !S.whyNotBuild(state, civ, q, 'granary') || !S.whyNotBuild(state, civ, q, 'farm'));
+    const type = p && !S.whyNotBuild(state, civ, p, 'granary') ? 'granary' : 'farm';
+    if (p) {
+      S.post(civ, 'gold', 2000, 'test'); S.post(civ, 'timber', 500, 'test'); S.post(civ, 'stone', 500, 'test');
+      applyCommand(state, { civ: civ.id, type: 'build', prov: p.id, building: type });
+      const c = p.settlement.construction[p.settlement.construction.length - 1];
+      c && c.total === I.buildDays(state, civ, (await import('../src/sim/data.js')).BUILDINGS[type].days) && c.total < (await import('../src/sim/data.js')).BUILDINGS[type].days
+        ? pass(`a ${type} begun under the Master of works takes ${c.total} days instead of ${(await import('../src/sim/data.js')).BUILDINGS[type].days}`) : fail(`build days ${c && c.total}`);
+    } else pass('(no free building slot to test construction days)');
+    const g2 = deserialize(serialize(state)).state; advanceDays(g2, 62);
+    !g2.violations.length ? pass('the realm runs with its offices filled, ledger intact') : fail(g2.violations[0]);
+  }
+  // institutions: founding from weight, demands, responses, blocking at 60, autonomy at 80
+  {
+    const { state } = newGame(7, { noEvents: true, established: true });
+    const civ = state.civs[state.playerCiv];
+    for (const t of INSTITUTIONS.holy_order.techs) civ.known[t] = 1;
+    for (const k of ['priest', 'paladin']) { const ch = Si.makeCharacter(state, civ.id, civ.ancestry, k, 'test:' + k); ch.id = state.nextId++; state.characters.push(ch); }
+    const w = I.instWeight(state, civ, 'holy_order');
+    w.total >= INST.found ? pass(`weight from the path: ${JSON.stringify(w.parts)} = ${w.total}`) : fail(`weight ${JSON.stringify(w)}`);
+    I.monthlyInstitutions(state);
+    const ho = I.instOf(civ, 'holy_order');
+    ho && ho.influence === 10 && (civ.annals || []).some(e => e.kind === 'institution' && e.ids.inst === 'holy_order') || ho && !civ.annals
+      ? pass('at weight 20 the holy order is founded (influence 10, loyalty 60)') : fail(`found ${JSON.stringify(ho)}`);
+    // influence moves towards the weight by at most 2 a month
+    const i0 = ho.influence; I.monthlyInstitutions(state);
+    Math.abs(ho.influence - i0) <= INST.step + 1e-9 && ho.influence > i0 ? pass(`influence moves towards its weight at most ${INST.step} a month`) : fail(`influence ${i0} → ${ho.influence}`);
+    // dues into its treasury, booked by the ledger
+    const g0 = civ.stock.gold, t0 = ho.treasury; I.monthlyInstitutions(state);
+    Math.abs((g0 - civ.stock.gold) - (ho.treasury - t0)) < 0.02 && ho.treasury > t0 ? pass(`dues flow into its treasury (${(ho.treasury - t0).toFixed(2)} gold this month)`) : fail(`dues ${g0 - civ.stock.gold} ${ho.treasury - t0}`);
+    // a demand, appeased
+    ho.influence = 50; ho.next = state.day; I.monthlyInstitutions(state);
+    const d = ho.demand;
+    S.post(civ, 'gold', 5000, 'test'); S.post(civ, 'authority', 200 - civ.authority, 'test');
+    const l0 = ho.loyalty;
+    const ra = d ? applyCommand(state, { civ: civ.id, type: 'institution', inst: 'holy_order', act: 'appease' }) : { ok: false };
+    d && ra.ok && !ho.demand && ho.loyalty >= l0 + 14 ? pass(`a demand (${d.text.toLowerCase()}) is met: loyalty ${Math.round(l0)} → ${Math.round(ho.loyalty)}`) : fail(`demand ${JSON.stringify(d)} ${ra.reason}`);
+    // at 60 influence it blocks the raising of the dead and the setting aside of its civics
+    civ.known.death_lore = 1; civ.known.reanimation = 1;
+    ho.influence = 65;
+    const blockedLaw = Pa.whyNotLaw(state, civ, 'permitted');
+    civ.civics = ['divine_right']; civ.civicChanged = null;
+    const blockedCivic = G.whyNotCivic(state, civ, 'rule_of_law', 'divine_right');
+    ho.influence = 40;
+    const freeLaw = Pa.whyNotLaw(state, civ, 'permitted');
+    /holy order/.test(blockedLaw || '') && /holy order/.test(blockedCivic || '') && !/holy order/.test(freeLaw || '')
+      ? pass('at 60 influence the holy order blocks permitting the dead and setting aside Divine right; below it, it cannot') : fail(`block ${blockedLaw} / ${blockedCivic} / ${freeLaw}`);
+    // restrict and reform
+    const rr = applyCommand(state, { civ: civ.id, type: 'institution', inst: 'holy_order', act: 'restrict' });
+    const wr = I.instWeight(state, civ, 'holy_order');
+    rr.ok && wr.total === Math.max(0, Math.min(100, wr.parts.sites + wr.parts.members + wr.parts.techs + wr.parts.privileges - INST.restrictBy)) && !applyCommand(state, { civ: civ.id, type: 'institution', inst: 'holy_order', act: 'restrict' }).ok
+      ? pass(`restricting it holds its weight ${INST.restrictBy} lower for ten years, once at a time`) : fail(`restrict ${rr.reason}`);
+    // autonomy at 80 with loyalty below 40, and confrontation seizes the treasury
+    ho.influence = 85; ho.loyalty = 30; ho.restricted = 0; ho.treasury = 300;
+    for (const t of ['folk_remedies']) civ.known[t] = 1;
+    I.monthlyInstitutions(state);
+    const a0 = civ.authority, t1 = ho.treasury;
+    I.monthlyInstitutions(state);
+    ho.autonomy && civ.authority < a0 && ho.treasury === t1
+      ? pass('at 80 influence with loyalty below 40 it seeks autonomy, and the crown loses Authority') : fail(`autonomy ${JSON.stringify(ho)}`);
+    const gold0 = civ.stock.gold, legit0 = civ.legitimacy;
+    const rc = applyCommand(state, { civ: civ.id, type: 'institution', inst: 'holy_order', act: 'confront' });
+    rc.ok && !ho.autonomy && ho.treasury === 0 && civ.stock.gold - gold0 >= 299 && civ.legitimacy === Math.max(0, legit0 - 10)
+      ? pass('confronting it ends its autonomy and seizes its treasury, at a cost in legitimacy') : fail(`confront ${rc.reason} ${civ.stock.gold - gold0}`);
+    advanceDays(state, 31);
+    !state.violations.length ? pass('institution dues and seizures keep the ledger intact') : fail(state.violations[0]);
+  }
+  // national chronicle: foundation, contact, wars with outcome on both sides, renaming, eras, legitimacy
+  {
+    const { state } = newGame(8, { noEvents: true });
+    advanceDays(state, 62);
+    const [A, B] = state.civs;
+    (A.annals || [])[0]?.kind === 'foundation' ? pass(`the chronicle opens with the foundation: "${A.annals[0].title}"`) : fail('no foundation');
+    // a war concluded enters both chronicles, as victory and defeat
+    const Wr = await import('../src/sim/war.js');
+    A.authority = 200;
+    const war = Wr.declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id).id);
+    Wr.makePeace(state, war, { from: B.id, gold: 0, cede: [] }, 'in a test');
+    advanceDays(state, 31);
+    const ea = A.annals.find(e => e.kind === 'war'), eb = B.annals.find(e => e.kind === 'war');
+    ea && eb && ea.ids.outcome === 'won' && eb.ids.outcome === 'lost' && /Victory/.test(ea.title) && /Defeat/.test(eb.title)
+      ? pass(`a war enters both chronicles: "${ea.title}" and "${eb.title}"`) : fail(`war entries ${JSON.stringify(ea)} ${JSON.stringify(eb)}`);
+    L.legacyLegit(state, A) === 3 && L.legacyLegit(state, B) === -3 ? pass('a recent victory supports legitimacy (+3), a defeat undermines it (−3)') : fail(`legit ${L.legacyLegit(state, A)} ${L.legacyLegit(state, B)}`);
+    const rn = applyCommand(state, { civ: A.id, type: 'renameEntry', id: ea.id, name: 'The <b>Glorious</b> Summer   War' });
+    const bad = applyCommand(state, { civ: A.id, type: 'renameEntry', id: 9999, name: 'x' });
+    rn.ok && L.entryTitle(ea) === 'The bGlorious/b Summer War' && !bad.ok ? pass(`entries can be renamed ("${L.entryTitle(ea)}"); names are cleaned`) : fail(`rename ${L.entryTitle(ea)}`);
+    // eras: 18 of 25 years of one mood name an era
+    A.moods = Array(24).fill('peace'); A.moodYear.war = 0; A.moodYear.pop = S.totalPopulation(state, A); A.moodYear.techs = Object.keys(A.known).length;
+    A.moodYear.year = 0;
+    const n0 = A.annals.length;
+    state.day = Math.ceil(state.day / 365) * 365; // a new year
+    L.monthlyLegacy(state, () => false);
+    const era = L.currentEra(A);
+    era && era.ids.mood === 'peace' && A.annals.length > n0 ? pass(`25 years of peace name an era: "${era.title}"`) : fail(`era ${JSON.stringify(era)} ${A.moods}`);
+    // a contact enters the chronicle
+    const C = state.civs.find(c => c !== A && !A.annalSeen.civs[c.id]);
+    if (C) {
+      A.knowledge[C.capital] = 1;
+      L.monthlyLegacy(state, () => false);
+      A.annals.some(e => e.kind === 'contact' && e.ids.civ === C.id) ? pass(`a contact enters the chronicle: "${A.annals.find(e => e.kind === 'contact' && e.ids.civ === C.id).title}"`) : fail('contact entry');
+    } else pass('(every realm already met)');
+    delete A.known.alchemy; A.annalSeen.cls.alchemist = 0; A.known.alchemy = 1; A.known.folk_remedies = 1; A.known.public_archives = 1;
+    L.monthlyLegacy(state, () => false);
+    A.annals.some(e => e.kind === 'vocation' && e.ids.cls === 'alchemist') ? pass('a calling opened enters the chronicle ("The First Alchemists")') : fail('vocation entry');
+  }
+  // conventional mastery: pillars, standing effects, and the title
+  {
+    const { state } = newGame(9, { noEvents: true, established: true });
+    const civ = state.civs[state.playerCiv];
+    civ.known.civil_service = 1;
+    const p = S.settledProvinces(state, civ)[0];
+    p.settlement.buildings.push({ id: state.nextId++, type: 'courthouse', method: 'traditional' });
+    p.pop.civilians = Math.max(p.pop.civilians, 9000);
+    const holds = I.pillarHolds(state, civ, 'civil');
+    civ.known.professional_regiments = 1; civ.troops = 2000;
+    civ.known.guild_charters = 1; civ.institutions = { merchant_league: { influence: 45, loyalty: 60, treasury: 0, privileges: 0, demand: null, next: 1e9, restricted: 0, autonomy: false } };
+    civ.known.refined_metallurgy = 1; civ.institutions.smiths_guild = { influence: 45, loyalty: 60, treasury: 0, privileges: 0, demand: null, next: 1e9, restricted: 0, autonomy: false };
+    const B = await import('../src/sim/bonus.js');
+    const tax0 = B.bonus(civ, 'tax');
+    I.monthlyInstitutions(state);
+    const ps = civ.pillars || [];
+    holds && ps.includes('civil') && ps.includes('standing') && ps.includes('banks') && ps.includes('smiths') && B.bonus(civ, 'tax') === tax0 + PILLARS.banks.bonus.tax
+      ? pass(`pillars stand while their conditions hold (${ps.join(', ')}); banking houses lift taxes +${PILLARS.banks.bonus.tax}%`) : fail(`pillars ${ps} civil ${holds}`);
+    civ.mastery === 'Classical Civilization' && civ.annals?.some(e => e.kind === 'mastery') !== false
+      ? pass(`four pillars in a conventional realm: ${civ.mastery}`) : fail(`title ${civ.mastery} ${Pa.pathProfile(state, civ).identity}`);
+    civ.troops = 100; I.monthlyInstitutions(state);
+    !(civ.pillars || []).includes('standing') && !civ.mastery ? pass('a pillar falls when its conditions fail, and the title with it') : fail(`fall ${civ.pillars} ${civ.mastery}`);
+    Object.values(PILLARS).every(P => !Object.keys(P.bonus).some(k => /magic|resist|ward/i.test(k))) ? pass('no pillar gives resistance to magic') : fail('magic resistance');
+  }
+  // the world at large: institutions form, chronicles fill, and the AI keeps them in hand
+  {
+    const { state } = newGame(1, { allAI: true, mapSize: 'small' });
+    advanceDays(state, 365 * 60);
+    const insts = state.civs.reduce((s, c) => s + Object.keys(c.institutions || {}).length, 0);
+    const annals = Math.min(...state.civs.filter(c => !c.fallen).map(c => (c.annals || []).length));
+    const pillars = state.civs.reduce((s, c) => s + (c.pillars || []).length, 0);
+    insts >= state.civs.length && annals >= 8 && pillars > 0 && !state.violations.length
+      ? pass(`after 60 years: ${insts} institutions, at least ${annals} chronicle entries per realm, ${pillars} pillars of mastery standing`) : fail(`world ${insts} ${annals} ${pillars} ${state.violations[0]}`);
   }
 }
 

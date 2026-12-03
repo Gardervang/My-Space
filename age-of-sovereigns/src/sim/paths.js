@@ -6,6 +6,7 @@
 import { TECHS, BUILDINGS, ENV_ACTORS, REANIMATION, INFLUENCES } from './data.js';
 import { has, log, post, settledProvinces, staffing } from './sim.js';
 import { sustainsDead } from './env.js';
+import { instBlocks } from './institutions.js';
 
 // ------------------------------------------------------------------ evidence
 // Finding a grove, a barrow field or touched land makes the matching discipline
@@ -36,6 +37,7 @@ export function evidenceFromSurvey(state, civ, p, found) {
 export function whyNotLaw(state, civ, value) {
   const cur = civ.laws?.reanimation || 'forbidden';
   if (value === cur) return 'Already the law';
+  const blocked = instBlocks(state, civ, { law: value }); if (blocked) return blocked; // INS-01
   if (value === 'permitted') {
     if (!has(civ, 'reanimation')) return 'Requires Reanimation research';
     if (civ.authority < REANIMATION.permitAuthority) return `Needs ${REANIMATION.permitAuthority} Authority`;
