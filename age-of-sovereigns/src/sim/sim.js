@@ -203,7 +203,8 @@ export function newGame(seed, opts = {}) {
     for (const f of FIELDS) drawOffers(state, civ, f);
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
     const party = startingParty(state, civ);
-    if (civ.origin && ORIGINS[civ.origin].adventurer) party.push(...startingParty(state, civ, [[ORIGINS[civ.origin].adventurer, 2]]));
+    // an origin's fourth adventurer is a fighter too, and its calling opens that class from the start
+    if (civ.origin && ORIGINS[civ.origin].adventurer) { party.push(...startingParty(state, civ, [['warrior', 2]])); civ.classesOpen = [ORIGINS[civ.origin].adventurer]; }
     state.provinces[civ.capital].pop.civilians -= party.length;
     formCompany(state, civ, null, party.map(c => c.id));
     refreshHall(state, civ);
@@ -910,7 +911,7 @@ export function applyCommand(state, cmd) {
       cand.company = null;
       state.characters.push(cand);
       civ.hall.splice(cmd.index, 1);
-      log(state, civ.id, `${cand.name}, ${cand.profession}, joined your service.`);
+      log(state, civ.id, `${cand.name}, ${ANCESTRIES[cand.ancestry]?.label.toLowerCase() || cand.ancestry} ${cand.profession}, joined your service.`);
       break;
     }
     case 'dismiss': {

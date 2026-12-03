@@ -28,6 +28,27 @@ export const PROFESSIONS = {
   physician: { label: 'Physician', attrs: ['wis', 'int'], desc: 'Treats injuries in the field; reduces their severity.' },
   priest:    { label: 'Priest',    attrs: ['wis', 'cha'], desc: 'Spiritual judgement, rites and speaking with the old powers.' },
 };
+// Classes: every realm begins with warriors of its own people. The other classes open with the
+// knowledge that trains them (or the realm's origin); foreign peoples come to the hall from realms
+// you hold a treaty with.
+export const CLASS_NEEDS = { warrior: null, ranger: 'surveying_tools', scholar: 'public_archives', engineer: 'masonry', physician: 'folk_remedies', rogue: 'frontier_law', priest: 'star_calendars' };
+export function whyNotClass(civ, id) {
+  if (!PROFESSIONS[id]) return 'Unknown class';
+  const t = CLASS_NEEDS[id];
+  if (!t || civ.known[t] || (civ.classesOpen || []).includes(id)) return null;
+  return `Needs ${TECHS[t].label}`;
+}
+export const openClasses = (civ) => Object.keys(PROFESSIONS).filter(id => !whyNotClass(civ, id));
+export function openPeoples(state, civ) {
+  const out = [civ.ancestry];
+  for (const t of state.treaties || []) {
+    const o = t.a === civ.id ? t.b : t.b === civ.id ? t.a : null;
+    if (o === null || o === undefined) continue;
+    const anc = state.civs[o]?.ancestry;
+    if (anc && !out.includes(anc)) out.push(anc);
+  }
+  return out;
+}
 const TRAITS = ['brave', 'cautious', 'curious', 'stubborn', 'loyal', 'proud', 'cheerful', 'grim'];
 const TRAIT_CLASH = { brave: 'cautious', cautious: 'brave', proud: 'stubborn', stubborn: 'proud', cheerful: 'grim', grim: 'cheerful' };
 
@@ -670,17 +691,19 @@ export function monthlyCharacters(state, civ) {
 
 export function refreshHall(state, civ) {
   civ.hall = [];
-  const profs = Object.keys(PROFESSIONS);
+  const profs = openClasses(civ), peoples = openPeoples(state, civ);
   for (let i = 0; i < 3; i++) {
     const prof = profs[Math.floor(rand(state, `hall:${civ.id}`) * profs.length)];
     const lvl = 1 + Math.floor(rand(state, `hall:${civ.id}`) * 3);
-    civ.hall.push(makeCharacter(state, null, civ.ancestry, prof, `hall:${civ.id}`, lvl));
+    // a third of the candidates are foreigners, when any foreign people may come
+    const anc = peoples.length > 1 && rand(state, `hall:${civ.id}`) < 0.35 ? peoples[1 + Math.floor(rand(state, `hall:${civ.id}`) * (peoples.length - 1))] : civ.ancestry;
+    civ.hall.push(makeCharacter(state, null, anc, prof, `hall:${civ.id}`, lvl));
   }
 }
 
 export function startingParty(state, civ, list = null) {
   const out = [];
-  if (!list) { const third = ['engineer', 'rogue'][Math.floor(rand(state, `party:${civ.id}`) * 2)]; list = [['scholar', 3], ['warrior', 2], [third, 2]]; }
+  if (!list) list = [['warrior', 3], ['warrior', 2], ['warrior', 2]]; // every realm begins with fighters
   for (const [prof, lvl] of list) {
     const c = makeCharacter(state, civ.id, civ.ancestry, prof, `party:${civ.id}`, lvl);
     c.id = state.nextId++;

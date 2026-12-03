@@ -404,14 +404,27 @@ function makeRoomForPath(state, civ, need) {
   const provs = settledProvinces(state, civ);
   for (const t of want) {
     if (provs.some(p => countType(p, t) > 0)) continue;
-    if (provs.some(p => !whyNotBuild(state, civ, p, t))) continue;
+    if (provs.some(p => !whyNotBuild(state, civ, p, t) && workers(p) - jobs(p) >= BUILDINGS[t].jobs / 2)) continue; // a free slot with hands to staff it
+    // a manufactory is the industrial successor of the artisan workshop: it takes the workshop's
+    // place and its workers, where a town has no free hands for a new building
+    if (t === 'factory') {
+      const town = provs.find(p => p.settlement.tier >= (BUILDINGS.factory.needTier || 0) && p.settlement.buildings.some(b => b.type === 'workshop') &&
+        Object.entries(BUILDINGS.factory.cost).every(([k, v]) => (civ.stock[k] || 0) >= v + (k === 'gold' ? 100 : 0)));
+      if (town) {
+        const w = town.settlement.buildings.filter(b => b.type === 'workshop').pop();
+        if (act(state, civ, { type: 'demolish', prov: town.id, id: w.id }, `Turn the workshop in ${town.name} into a manufactory.`)) {
+          act(state, civ, { type: 'build', prov: town.id, building: 'factory' }, `Build a Manufactory in ${town.name}.`);
+          return;
+        }
+      }
+    }
     for (const p of provs) {
       if (slotsUsed(p) < TIERS[p.settlement.tier].slots || (BUILDINGS[t].needTier || 0) > p.settlement.tier) continue;
-      if (workers(p) - jobs(p) < BUILDINGS[t].jobs / 2) continue;
       const bs = p.settlement.buildings;
       const dup = ['smithy', 'workshop'].find(x => bs.filter(b => b.type === x).length > 1) ||
         ['forest', 'quarry'].find(x => bs.some(b => b.type === x) && civ.stock[x === 'forest' ? 'timber' : 'stone'] > 200);
       if (!dup) continue;
+      if (workers(p) - jobs(p) + (BUILDINGS[dup].jobs || 0) < BUILDINGS[t].jobs / 3) continue;
       const b = bs.filter(x => x.type === dup).pop();
       if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Clear a ${BUILDINGS[dup].label.toLowerCase()} in ${p.name} to make room for a ${BUILDINGS[t].label.toLowerCase()}.`)) return;
     }

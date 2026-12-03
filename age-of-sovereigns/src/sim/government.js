@@ -98,7 +98,7 @@ export function reform(state, civ, to) {
 // ------------------------------------------------------------------ rulers and succession
 // Monthly chance that a ruler of this age dies: small in youth, rising steeply after fifty.
 // Long-lived peoples age more slowly: their ages scale by this factor.
-export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1 };
+export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1, gnome: 1.8, goblin: 0.7, centaur: 1.1, minotaur: 1 };
 export const lifespan = (civ) => LIFESPAN[civ.ancestry] || 1;
 export const deathChance = (age) => age < 40 ? 0.0008 : Math.min(0.08, 0.0008 * Math.exp((age - 40) / 9));
 

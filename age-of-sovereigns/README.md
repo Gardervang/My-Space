@@ -52,7 +52,7 @@ the news box, text size and map detail.
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
-**Six peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
+**Ten peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
 the tendencies its heroes inherit:
 
 | People | Growth/yr | Food | At home on | Heroes |
@@ -63,6 +63,10 @@ the tendencies its heroes inherit:
 | Orcs | 1.6% | 1.2 | hills, plains | +Strength, +Stamina, −Charisma |
 | Halflings | 1.7% | 0.8 | plains, hills | +Dexterity, +Charisma, −Strength |
 | Lizardfolk | 1.2% | 0.9 | marsh, forest | +Stamina, +Wisdom, −Charisma |
+| Gnomes | 1.1% | 0.8 | hills, forest | +Intelligence, +Dexterity, −Strength |
+| Goblins | 2.0% | 0.9 | forest, marsh | +Dexterity, +Intelligence, −Strength, −Charisma |
+| Centaurs | 1.0% | 1.3 | plains | +Stamina, +Wisdom, −Dexterity |
+| Minotaurs | 1.0% | 1.2 | hills, mountains | +2 Strength, +Stamina, −Intelligence, −Dexterity |
 
 Under World, **Rival peoples** chooses *Mixed* (the default: every rival court is dealt a different
 people from yours, with a name and ruler of that people) or *Classic* (two human and two dwarven
@@ -381,6 +385,14 @@ legitimacy, and institutions need two years to settle. Reforming the form of rul
 Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a decade; civics the
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
+
+**Classes and peoples.** Every named character has a class (warrior, ranger, rogue, scholar,
+engineer, physician or priest) and a people. Every realm begins with three warriors of its own
+people, and its first hall offers only fighters. The other classes open with the knowledge that
+trains them: rangers with Surveying instruments, scholars with Public archives, engineers with
+Masonry, physicians with Folk remedies, rogues with Frontier law and priests with Star calendars. An
+origin's calling opens its class from the start, for example rangers for Ruin-Delvers. Once you
+hold a treaty with a realm of another people, a third of the candidates may come from that people.
 
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With

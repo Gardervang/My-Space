@@ -701,7 +701,9 @@ console.log('Starter talents (CHR-01, 30-node subset)');
   const { state } = newGame(42, { established: true });
   const civ = state.civs[0];
   const warrior = state.characters.find(c => c.civ === civ.id && c.profession === 'warrior');
-  const scholar = state.characters.find(c => c.civ === civ.id && c.profession === 'scholar');
+  // every realm begins with warriors: train the second into a scholar for this fixture
+  const scholar = state.characters.find(c => c.civ === civ.id && c !== warrior);
+  scholar.profession = 'scholar'; scholar.prof = { scholar: 8, warrior: 2 };
   warrior.talentPoints = 10; scholar.talentPoints = 10;
   /Requires/.test(whyNotTalent(state, warrior, 'offence_b')) ? pass('B requires A') : fail('prerequisite skipped');
   learnTalent(warrior, 'offence_a'); learnTalent(warrior, 'offence_b'); learnTalent(warrior, 'offence_c');
@@ -1579,6 +1581,45 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   // save and load keep it all
   const back = deserialize(serialize(state)).state;
   stateHash(back) === stateHash(state) && back.civs[R.id].authorityType === 'merchant_republic' ? pass('government and rulers survive save and load') : fail('save');
+}
+
+// ---------------------------------------------------------------- classes and peoples
+console.log('Classes and peoples: every realm begins with fighters of its own people');
+{
+  const Sx = await import('../src/sim/sites.js');
+  const { ORIGINS } = await import('../src/sim/data.js');
+  ANCESTRY_ORDER.length === 10 && ['gnome', 'goblin', 'centaur', 'minotaur'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`ten peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
+  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur']) {
+    const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
+    const m = state.civs[0], cap = state.provinces[m.capital];
+    const ok = m.ancestry === anc && cap.terrain === ANCESTRIES[anc].home.cap && cap.pop.ancestry === anc;
+    advanceDays(state, 365);
+    ok && !state.violations.length && totalPopulation(state, m) > 0 ? pass(`${ANCESTRIES[anc].plural} start on ${cap.terrain} and run a year cleanly`) : fail(`${anc} start ${ok} ${state.violations[0]}`);
+  }
+  const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
+  const own = (c) => state.characters.filter(x => x.civ === c.id);
+  state.civs.every(c => own(c).length >= 3 && own(c).every(x => x.profession === 'warrior' && x.ancestry === c.ancestry))
+    ? pass('every realm begins with warriors of its own people') : fail(`start parties ${state.civs.map(c => own(c).map(x => x.profession + '/' + x.ancestry).join(',')).join(' ; ')}`);
+  state.civs.every(c => (c.hall || []).every(x => x.profession === 'warrior' && x.ancestry === c.ancestry || (c.classesOpen || []).includes(x.profession)))
+    ? pass('the first hall offers only fighters of the realm\'s own people') : fail('first hall');
+  const A = state.civs.find(c => !c.classesOpen);
+  /Public archives/.test(Sx.whyNotClass(A, 'scholar') || '') ? pass('scholars need Public archives') : fail('scholar open');
+  A.known.public_archives = 1; A.known.surveying_tools = 1;
+  const B = state.civs.find(c => c.ancestry !== A.ancestry);
+  state.treaties.push({ kind: 'trade', a: A.id, b: B.id, since: state.day });
+  for (let i = 0; i < 6; i++) Sx.refreshHall(state, A);
+  const seen = new Set(), peoples = new Set();
+  for (let i = 0; i < 12; i++) { Sx.refreshHall(state, A); for (const x of A.hall) { seen.add(x.profession); peoples.add(x.ancestry); } }
+  seen.has('scholar') && seen.has('ranger') && !seen.has('priest') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
+    ? pass(`opened classes and treaty peoples come to the hall: ${[...seen].join(', ')}; ${[...peoples].map(p => ANCESTRIES[p].plural).join(', ')}`) : fail(`hall ${[...seen]} ${[...peoples]}`);
+  const delv = newGame(3, { faction: { name: 'T', short: 'T', ancestry: 'human', color: '#335577', origin: 'delvers' }, playerCiv: 0 }).state;
+  const dm = delv.civs[0];
+  ORIGINS.delvers && delv.characters.filter(x => x.civ === 0).every(x => x.profession === 'warrior') && !Sx.whyNotClass(dm, 'ranger')
+    ? pass('an origin\'s fourth adventurer is a fighter too; its calling opens that class from the start') : fail(`delvers ${delv.characters.filter(x => x.civ === 0).map(x => x.profession)} ${dm.origin}`);
+  advanceDays(state, 365 * 8);
+  const varied = state.civs.filter(c => new Set(own(c).filter(x => x.health !== 'dead').map(x => x.profession)).size > 1);
+  varied.length >= 3 && !state.violations.length ? pass(`after eight years ${varied.length} courts have hired beyond fighters`) : fail(`varied ${varied.length}`);
+  stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
 }
 
 // ---------------------------------------------------------------- unit archetypes

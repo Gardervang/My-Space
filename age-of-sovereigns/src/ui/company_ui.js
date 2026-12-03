@@ -3,10 +3,11 @@
 // and where it is weak. Individual character sheets are one click away, never in the way.
 // Pure rendering: reads state, returns HTML whose data-act buttons main.js routes to commands.
 
-import { ANCESTRIES, OPS } from '../sim/data.js';
+import { ANCESTRIES, OPS, TECHS } from '../sim/data.js';
+const TECHS_LABEL = (t) => TECHS[t]?.label || t;
 import { formatDate, findPath, moveDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
 import {
-  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, POLICIES, NODES, xpForLevel, hireCost, knownSites, siteSummary,
+  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, CLASS_NEEDS, whyNotClass, openPeoples, POLICIES, NODES, xpForLevel, hireCost, knownSites, siteSummary,
   expeditionCost, chars,
 } from '../sim/sites.js';
 import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
@@ -52,7 +53,7 @@ export function profileCard(state, k, opts = {}) {
     <div class="traits">${P.excels.map(x => `<span class="plus">Excels: ${esc(x)}</span>`).join('')}${P.weak.map(x => `<span class="minus">Weak: ${esc(x)}</span>`).join('')}</div>
     <div class="meter">${order.map(a => `<span title="${esc(RATINGS[a].full || RATINGS[a].label)}">${esc(RATINGS[a].full || RATINGS[a].label)}</span><div class="pips ${BAND[P.ratings[a]] === top && top >= 3 ? 'top' : ''}" title="${P.ratings[a]}">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= BAND[P.ratings[a]] ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</div>`;
   if (opts.members !== false) {
-    h += `<div class="members" aria-label="Members">${members.map(c => `<button class="${c.health} ${cui.member === c.id ? 'on' : ''}" ${act('member', { id: c.id })} title="Open ${esc(c.name)}'s sheet">${esc(c.name.split(' ')[0])} · L${c.level}${c.talentPoints || c.attrPoints ? ' <span class="pts">●</span>' : ''}${c.status === 'prisoner' ? ' · held' : ''}</button>`).join('')}</div>`;
+    h += `<div class="members" aria-label="Members">${members.map(c => `<button class="${c.health} ${cui.member === c.id ? 'on' : ''}" ${act('member', { id: c.id })} title="Open ${esc(c.name)}'s sheet">${esc(c.name.split(' ')[0])} · L${c.level} ${esc(PROFESSIONS[c.profession].label)}${c.ancestry !== state.civs[c.civ]?.ancestry ? ` (${esc(ANCESTRIES[c.ancestry].label)})` : ''}${c.talentPoints || c.attrPoints ? ' <span class="pts">●</span>' : ''}${c.status === 'prisoner' ? ' · held' : ''}</button>`).join('')}</div>`;
     const sheet = members.find(c => c.id === cui.member);
     if (sheet) h += heroCard(state, sheet, { train: true, extra: memberActions(state, k, sheet) });
   }
@@ -84,10 +85,10 @@ export function heroCard(state, c, opts = {}) {
   const next = xpForLevel(c.level + 1), prev = xpForLevel(c.level);
   const profs = Object.entries(c.prof).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${PROFESSIONS[k].label} ${v}`).join(' · ');
   const status = { away: state.ops.some(o => o.stage !== 'done' && o.members.includes(c.id)) ? 'on an operation' : 'on expedition', guard: 'on home duty', prisoner: 'imprisoned abroad' }[c.status] || c.status;
-  return `<div class="hero"><div class="hero__h"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${PROFESSIONS[c.profession].label} · ${ANCESTRIES[c.ancestry].label}</span></div>
+  return `<div class="hero"><div class="hero__h"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${ANCESTRIES[c.ancestry].label} ${PROFESSIONS[c.profession].label.toLowerCase()}</span></div>
     ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
-    <div class="small">${esc(profs)}</div>
+    <div class="small"><span class="chip">${esc(PROFESSIONS[c.profession].label)}</span> <span class="muted" title="${esc(PROFESSIONS[c.profession].desc)}">Skills:</span> ${esc(profs)}</div>
     <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
     ${opts.train ? talentBlock(state, c) : ''}
@@ -176,6 +177,12 @@ export function companiesScreen(state) {
   }
 
   h += '<h3>Adventurers\' hall</h3><p class="small muted">New candidates arrive each December. Hiring takes one person from your capital into your service.</p>';
+  {
+    const cls = Object.keys(PROFESSIONS), open = cls.filter(k => !whyNotClass(m, k)), shut = cls.filter(k => whyNotClass(m, k));
+    const peoples = openPeoples(state, m);
+    h += `<p class="small"><b>Classes:</b> ${open.map(k => `<span class="chip" title="${esc(PROFESSIONS[k].desc)}">${esc(PROFESSIONS[k].label)}</span>`).join(' ')}${shut.length ? `<br><span class="muted">Not yet: ${shut.map(k => `${esc(PROFESSIONS[k].label)} (${esc(TECHS_LABEL(CLASS_NEEDS[k]))})`).join(' · ')}. A class opened by research joins the hall at the next December.</span>` : ''}</p>
+      <p class="small"><b>Peoples:</b> ${peoples.map(a => esc(ANCESTRIES[a].plural)).join(', ')}${peoples.length < 2 ? ' <span class="muted">· Foreigners come once you hold a treaty with a realm of another people.</span>' : ''}</p>`;
+  }
   h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button></div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
   const fallen = state.characters.filter(c => c.civ === m.id && c.health === 'dead');
   if (fallen.length) h += `<p class="small muted">Fallen: ${fallen.map(c => esc(c.name)).join(', ')}</p>`;

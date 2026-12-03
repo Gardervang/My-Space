@@ -129,7 +129,7 @@ function renderCreate() {
       <div class="presets">${SIZE_CHOICES.map(([k, l, t]) => `<button class="${sizeOf(d) === k ? 'on' : ''}" data-size="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="small muted">${SIZE_CHOICES.find(x => x[0] === sizeOf(d))[2]}</p>
       <p class="sub">Rival peoples</p>
-      <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
+      <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, gnomes, goblins, centaurs, minotaurs, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="sub">Closing year</p>
       <div class="presets">${[[60, 'Year 60'], [100, 'Year 100'], [150, 'Year 150'], [0, 'None']].map(([y, l]) => `<button class="${(d.years ?? 100) === y ? 'on' : ''}" data-years="${y}" type="button" title="${y ? `In year ${y} the chronicle weighs the realms if no Grand Ambition has decided the age. You may play on.` : 'Play until a Grand Ambition decides the age.'}">${l}</button>`).join('')}</div>
       <p class="sub">Regional crisis</p>

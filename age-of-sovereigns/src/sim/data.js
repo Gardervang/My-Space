@@ -95,6 +95,46 @@ export const ANCESTRIES = {
     places: ['Ssalith', 'Xoth Mire', 'Keshwater', 'Ixtla', 'Zhar Fen', 'Ossmarsh', 'Tlaxis', 'Sethra'],
     names: { first: ['Ssyrith', 'Kesh', 'Thoss', 'Ixali', 'Zhessa', 'Rakash', 'Ossik', 'Ylith', 'Sseth', 'Tzal', 'Hassa', 'Xilo', 'Ressk', 'Vashti'], last: ['of the Reeds', 'Sunscale', 'Deepwater', 'Mudclaw', 'Greentooth', 'Stillwater', 'Longtail', 'Fenborn'] },
   },
+  gnome: {
+    label: 'Gnome', plural: 'Gnomes', growth: 0.011, food: 0.8,
+    note: 'Small, clever and long-lived tinkerers of wooded hills; eat little, ask much of their tools.',
+    hab: { plains: 70, forest: 80, hills: 85, mountains: 60, marsh: 35 },
+    home: { cap: 'hills', a: 'forest', b: 'mountains', aRiver: true, capStone: true }, attrs: { int: 1, dex: 1, str: -1 },
+    rulers: ['Grand Tinker Fizzwick', 'Lady Brenna Cogsworth', 'Provost Nim Wobbletop', 'Archivist Pell Gearhart', 'Grand Tinker Tilly Sprocket', 'Provost Dabbin Quillfeather', 'Lady Orla Brasswhistle', 'Master Fennick Turnkey'],
+    forms: ['Burrow-Guilds of', 'Clockwork Commonwealth of', 'Warrens of', 'Tinkerholds of'],
+    places: ['Cogsbottom', 'Whistlecombe', 'Gearhollow', 'Brassdingle', 'Tumblewick', 'Copperknoll', 'Sprocketby', 'Glimmerdell'],
+    names: { first: ['Fizzwick', 'Brenna', 'Nim', 'Pell', 'Tilly', 'Dabbin', 'Orla', 'Fennick', 'Wizzle', 'Bimble', 'Sanna', 'Tobbin', 'Quilla', 'Merrit'], last: ['Cogsworth', 'Wobbletop', 'Gearhart', 'Sprocket', 'Quillfeather', 'Brasswhistle', 'Turnkey', 'Fuddlewick', 'Tinkerton', 'Copperpot'] },
+  },
+  goblin: {
+    label: 'Goblin', plural: 'Goblins', growth: 0.020, food: 0.9,
+    note: 'Quick, sly and many: they breed fast in damp woods and fens and live short, busy lives.',
+    hab: { plains: 60, forest: 80, hills: 75, mountains: 50, marsh: 80 },
+    home: { cap: 'forest', a: 'marsh', b: 'hills', aRiver: true }, attrs: { dex: 1, cha: -1, str: -1, int: 1 },
+    rulers: ['Boss Snaggit', 'Big Mother Grisla', 'King Nubbin the Clever', 'Boss Rikka Ratfang', 'Chief Skulk', 'Queen Wartha', 'Boss Zibbit', 'Big Mother Nagga'],
+    forms: ['Warrens of', 'Rabble of', 'Gang-Holds of', 'Sneakwood of'],
+    places: ['Snagwood', 'Grubmire', 'Rattlehole', 'Mudnook', 'Skulkfen', 'Ditchmoot', 'Nettlegrot', 'Grimble'],
+    names: { first: ['Snaggit', 'Grisla', 'Nubbin', 'Rikka', 'Skulk', 'Wartha', 'Zibbit', 'Nagga', 'Pokk', 'Grib', 'Skiv', 'Muzzle', 'Tikka', 'Ruttle'], last: ['Ratfang', 'Quickfingers', 'Mudfoot', 'Sharpear', 'Nettletooth', 'Gutterborn', 'Ditchrunner', 'Bentnose', 'Sneakwell', 'Greenteeth'] },
+  },
+  centaur: {
+    label: 'Centaur', plural: 'Centaurs', growth: 0.010, food: 1.3,
+    note: 'Swift and proud riders of the open steppe; hungry, few, and ill at ease in close country.',
+    hab: { plains: 95, forest: 60, hills: 70, mountains: 20, marsh: 30 },
+    home: { cap: 'plains', a: 'plains', b: 'hills', aRiver: true }, attrs: { sta: 1, wis: 1, dex: -1 },
+    rulers: ['Herd-Lord Kaelos', 'Matriarch Ilyana Swiftmane', 'Stargazer Orrin', 'Herd-Lord Varrak', 'Matriarch Selene Windrunner', 'Stargazer Thessaly', 'Herd-Lord Doran Ironhoof', 'Matriarch Aeris'],
+    forms: ['Herds of', 'Steppe-Moot of', 'Open Range of', 'Starlit Herds of'],
+    places: ['Windmere', 'Galloway', 'Hoofstead', 'Thessaly Downs', 'Longgrass', 'Starfield', 'Ridgeback', 'Sunmeadow'],
+    names: { first: ['Kaelos', 'Ilyana', 'Orrin', 'Varrak', 'Selene', 'Thessa', 'Doran', 'Aeris', 'Kirra', 'Laros', 'Mira', 'Taveth', 'Ysra', 'Corran'], last: ['Swiftmane', 'Windrunner', 'Ironhoof', 'Stargazer', 'Longstride', 'of the Tall Grass', 'Thunderhoof', 'Greymane', 'Farseer', 'Brightflank'] },
+  },
+  minotaur: {
+    label: 'Minotaur', plural: 'Minotaurs', growth: 0.010, food: 1.2,
+    note: 'Massive horned folk of the high crags and labyrinth-halls; very strong, slow to multiply.',
+    hab: { plains: 60, forest: 50, hills: 85, mountains: 80, marsh: 30 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { str: 2, int: -1, dex: -1, sta: 1 },
+    rulers: ['Horn-King Asterion', 'Labyrinth-Queen Pasha', 'Horn-King Bovran', 'High Horn Mekra', 'Horn-Queen Tauressa', 'Labyrinth-King Krothos', 'High Horn Dagra', 'Horn-King Orvus'],
+    forms: ['Labyrinth-Realm of', 'Horn-Kingdom of', 'Crag Halls of', 'Herd-Thrones of'],
+    places: ['Kraggoth', 'Hornhold', 'Taurmont', 'Maze of Ossa', 'Bullcrag', 'Ironhorn', 'Gorgath', 'Stonestamp'],
+    names: { first: ['Asterion', 'Pasha', 'Bovran', 'Mekra', 'Tauressa', 'Krothos', 'Dagra', 'Orvus', 'Brak', 'Hulda', 'Torrak', 'Mavra', 'Gronn', 'Syla'], last: ['Ironhorn', 'Stonehoof', 'Mazeborn', 'Cragbreaker', 'Redhorn', 'Bullheart', 'Wallsplitter', 'of the Labyrinth', 'Broadback', 'Deeplow'] },
+  },
 };
 export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
 
@@ -634,7 +674,7 @@ export const OPS = {
 export const ORIGINS = {
   granaries: { label: 'Keepers of the Granaries', desc: 'Your people saved the seed-stores through the dark years. +60,000 food at the start.', stock: { food: 60000 } },
   charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +400 gold at the start.', stock: { gold: 400 } },
-  delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer.', tech: 'systematic_inquiry', adventurer: 'ranger' },
+  delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and rangers may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'ranger' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
 };
 // Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
@@ -714,6 +754,10 @@ export const START = {
     orc: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     halfling: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     lizardfolk: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    gnome: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    goblin: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    centaur: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    minotaur: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
 
