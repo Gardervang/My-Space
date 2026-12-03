@@ -1652,6 +1652,69 @@ console.log('Classes and peoples: every people begins with two of the three basi
 }
 
 // ---------------------------------------------------------------- unit archetypes
+console.log('Origins and story chains: ten origins, five chains of linked events');
+{
+  const { ORIGINS, ECON, TECHS } = await import('../src/sim/data.js');
+  const Dx = await import('../src/sim/decisions.js');
+  const Sx = await import('../src/sim/sites.js');
+  Object.keys(ORIGINS).length === 10 ? pass(`ten origins: ${Object.values(ORIGINS).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
+  const start = (origin, seed = 4) => newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'human', color: '#335577', origin }, playerCiv: 0, noEvents: true }).state;
+  const base = start(null), b0 = base.civs[0];
+  const res = {};
+  for (const k of Object.keys(ORIGINS)) {
+    const st = start(k), m = st.civs[0];
+    advanceDays(st, 365);
+    res[k] = { m, ok: !st.violations.length && totalPopulation(st, m) > 0 };
+  }
+  Object.values(res).every(r => r.ok) ? pass('every origin runs a year cleanly') : fail(`origin runs ${Object.entries(res).filter(([, r]) => !r.ok).map(([k]) => k)}`);
+  const fresh = (k) => start(k).civs[0];
+  const nk = fresh('new_kingdom'), gf = fresh('great_famine'), ll = fresh('last_library'), fm = fresh('forge_masters'), mh = fresh('mountain_holds'), gr = fresh('great_river');
+  nk.legitimacy === b0.legitimacy + 15 && nk.authority === b0.authority + 100 ? pass(`A New Crown: legitimacy ${b0.legitimacy}→${nk.legitimacy}, Authority ${b0.authority}→${nk.authority}`) : fail(`new crown ${nk.legitimacy} ${nk.authority}`);
+  gf.stock.food === Math.round(b0.stock.food / 2) && gf.unity === b0.unity + 150 ? pass(`Survivors of the Hunger: food ${b0.stock.food}→${gf.stock.food}, Unity ${b0.unity}→${gf.unity}`) : fail(`famine ${gf.stock.food} ${gf.unity}`);
+  ll.known.public_archives && ll.research.society.bank === 40 && !Sx.whyNotClass(ll, 'bard') && Sx.whyNotClass(b0, 'bard') ? pass('The Last Library: archives known, 40 research banked per field, bards open') : fail(`library ${ll.research.society.bank} ${Sx.whyNotClass(ll, 'bard')}`);
+  fm.known.refined_metallurgy && mh.known.masonry && gr.known.crop_rotation && fm.stock.iron > b0.stock.iron && mh.stock.stone > b0.stock.stone ? pass('Forge-Masters, Mountain Holds and Children of the River start with their technique and goods') : fail('tech origins');
+
+  // chains, played by hand
+  const st = start(null, 7), m = st.civs[0], cap = m.capital;
+  const put = (ev, prov = cap) => { m.eventSeq = (m.eventSeq || 0) + 1; m.pending.push({ id: m.eventSeq, ev, prov, day: st.day, due: st.day + 60 }); return m.eventSeq; };
+  m.pending ||= [];
+  let id = put('lost_expedition');
+  let r = applyCommand(st, { civ: 0, type: 'chooseEvent', id, option: 0 });
+  const q = (m.chainQ || [])[0];
+  r.ok && q && q.ev === 'le_trail' && q.due === st.day + 60 ? pass('sending a rescue party queues the next step in 60 days') : fail(`rescue ${r.reason} ${JSON.stringify(m.chainQ)}`);
+  advanceDays(st, 95);
+  const trail = m.pending.find(e => e.ev === 'le_trail');
+  trail && !m.chainQ.length ? pass('the trail is found two months later and waits for the player') : fail(`trail ${JSON.stringify(m.pending)}`);
+  m.chainQ.push({ ev: 'le_journals', prov: cap, due: st.day });
+  advanceDays(st, 31);
+  const jr = m.pending.find(e => e.ev === 'le_journals');
+  const had = !!m.known.surveying_tools;
+  r = applyCommand(st, { civ: 0, type: 'chooseEvent', id: jr.id, option: 1 });
+  !had && m.known.surveying_tools && !m.research.engineering.offers.includes('surveying_tools') ? pass('learning the survivors\' instruments grants Surveying instruments outright') : fail(`journals ${r} ${had}`);
+  id = put('pr_prophecy');
+  r = applyCommand(st, { civ: 0, type: 'chooseEvent', id, option: 0 });
+  r.ok && !Sx.whyNotClass(m, 'priest') && m.legitimacy > 0 ? pass('raising the prophet\'s temple opens the priest calling') : fail(`prophecy ${r.reason} ${Sx.whyNotClass(m, 'priest')}`);
+  // standing stones lead on into the singing stones
+  const sp = st.provinces.find(p => p.owner !== 0 && !p.settlement) || st.provinces[cap];
+  id = put('a_stones', sp.id);
+  r = applyCommand(st, { civ: 0, type: 'chooseEvent', id, option: 1 });
+  const sq = m.chainQ.find(x => x.ev === 'ss_song');
+  r.ok && sq && sq.prov === sp.id ? pass('posting watchers by the standing stones starts the singing-stones chain') : fail(`stones ${r.reason} ${JSON.stringify(m.chainQ)}`);
+  Dx.chainActive(m, 'stones') ? pass('a running chain is not started again from the common pool') : fail('chain active');
+  // save and load in the middle of a chain
+  const { state: re } = deserialize(serialize(st));
+  advanceDays(st, 120); advanceDays(re, 120);
+  stateHash(re) === stateHash(st) && m.pending.some(e => e.ev === 'ss_song') ? pass('a chain in progress survives save and load, and fires on time') : fail('chain save');
+  !st.violations.length ? pass('chain effects keep the ledger clean') : fail(st.violations[0]);
+  Dx.CHAINS.length === 5 && Object.entries(Dx.DECISIONS).filter(([, d]) => d.chain).every(([k]) => Object.values(Dx.DECISIONS).some(d => d.options.some(o => JSON.stringify(o.eff).includes(`"ev":"${k}"`))))
+    ? pass(`five chains (${Dx.CHAINS.join(', ')}); every chain step is reached by some choice`) : fail(`chains ${Dx.CHAINS}`);
+  // rival realms walk the chains on their own
+  const w = newGame(12, { allAI: true }).state;
+  advanceDays(w, 365 * 40);
+  const steps = w.civs.reduce((a, c) => a + Object.keys(c.evDone || {}).filter(k => Dx.DECISIONS[k].chain).length, 0);
+  steps > 0 && !w.violations.length ? pass(`in 40 AI years, rival realms reached ${steps} chain steps with a clean ledger`) : fail(`ai chains ${steps} ${w.violations[0]}`);
+}
+
 console.log('Unit archetypes: formations in muster, battle, siege and march (GDD ch. 16–17)');
 {
   const U = await import('../src/sim/units.js');

@@ -197,6 +197,12 @@ export function newGame(seed, opts = {}) {
       for (const [k, v] of Object.entries(O.stock || {})) civ.stock[k] += v;
       if (O.troops) civ.troops += O.troops;
       if (O.tech) civ.known[O.tech] = 1;
+      if (O.legit) civ.legitimacy = Math.min(100, civ.legitimacy + O.legit);
+      if (O.authority) civ.authority = Math.min(CAPS.authority, civ.authority + O.authority);
+      if (O.unity) civ.unity = Math.min(CAPS.unity, civ.unity + O.unity);
+      if (O.foodMult) civ.stock.food = Math.round(civ.stock.food * O.foodMult);
+      if (O.bank) for (const f of FIELDS) civ.research[f].bank = (civ.research[f].bank || 0) + O.bank;
+      if (O.classOpen) civ.classesOpen = [...new Set([...(civ.classesOpen || []), O.classOpen])];
     }
     state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
   });
@@ -205,7 +211,7 @@ export function newGame(seed, opts = {}) {
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
     const party = startingParty(state, civ);
     // an origin's fourth adventurer follows the people's calling; the origin's own calling opens from the start
-    if (civ.origin && ORIGINS[civ.origin].adventurer) { party.push(...startingParty(state, civ, [[startClasses(civ.ancestry)[1], 2]])); civ.classesOpen = [ORIGINS[civ.origin].adventurer]; }
+    if (civ.origin && ORIGINS[civ.origin].adventurer) { party.push(...startingParty(state, civ, [[startClasses(civ.ancestry)[1], 2]])); civ.classesOpen = [...new Set([...(civ.classesOpen || []), ORIGINS[civ.origin].adventurer])]; }
     state.provinces[civ.capital].pop.civilians -= party.length;
     formCompany(state, civ, null, party.map(c => c.id));
     refreshHall(state, civ);
@@ -1504,8 +1510,9 @@ function settleCiv(state, civ) {
     const exact = delta + p.pop.frac;
     const whole = exact >= 0 ? Math.floor(exact) : -Math.floor(-exact);
     p.pop.frac = r2(exact - whole);
-    p.pop.civilians = Math.max(0, n + whole);
-    if (whole > 0) civ.stats.births += whole; else civ.stats.deaths += -whole;
+    const change = Math.max(-n, whole); // an empty province loses no one, however its remainder runs
+    p.pop.civilians = n + change;
+    if (change > 0) civ.stats.births += change; else civ.stats.deaths += -change;
   }
 
   // 7. Happiness and stability (ch. 10 prototype formula)

@@ -455,6 +455,36 @@ class the realm has opened. The class lends the realm a small bonus:
 | Death Knight | +8% combat, −2 happiness, −3 opinion abroad |
 | Shaman | +1 Unity, faster marches |
 
+**Ten origins** (`ORIGINS` in `src/sim/data.js`). The realm creator offers ten beginnings:
+
+| Origin | Start |
+|---|---|
+| Keepers of the Granaries | +60,000 food |
+| Merchant Charter | +400 gold |
+| Ruin-Delvers | Systematic inquiry, a fourth adventurer, mages open |
+| Marcher Wardens | +500 soldiers, +40 equipment |
+| A New Crown | +15 legitimacy, +100 Authority |
+| Forge-Masters | Refined metallurgy, +60 iron, +40 equipment |
+| Children of the River | Crop rotation, +30,000 food |
+| The Last Library | Public archives, +40 research per field, bards open |
+| Mountain Holds | Masonry, +120 stone, +40 iron |
+| Survivors of the Hunger (challenging) | half the food, +150 Unity |
+
+**Story chains** (`src/sim/decisions.js`). Some choices lead on: an effect `next` queues the next
+event of the story some months later (`civ.chainQ`). Chain steps never come from the common pool,
+and a story that is running does not start again. Five chains, each of up to three steps:
+
+- *The lost expedition*: a rescue party, a trail into a ruin, the survivors' journals (research, or
+  Surveying instruments learned outright).
+- *The prophet of the ash*: a preacher, pilgrims who settle, a prophecy (a temple that opens priests,
+  or a heresy that strengthens the crown and angers the people).
+- *The merchant prince*: fund a caravan; if it returns rich, a royal charter (+10% taxes for two years).
+- *The singing stones*: watchers posted by the standing stones hear a song, then a voice offering a
+  pact that opens warlocks.
+- *The blood feud*: a killing at a wedding, a feud that spreads, a reconciliation or an exile.
+
+Random events can be turned off; stories already begun still go on. Rival courts walk the chains too.
+
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
 batteries and the raised dead, that makes 19 archetypes:

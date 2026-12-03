@@ -686,6 +686,12 @@ export const ORIGINS = {
   charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +400 gold at the start.', stock: { gold: 400 } },
   delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and mages may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'mage' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
+  new_kingdom: { label: 'A New Crown', desc: 'The realm was proclaimed by acclaim, not by conquest. +15 legitimacy and +100 Authority at the start.', legit: 15, authority: 100 },
+  forge_masters: { label: 'Forge-Masters', desc: 'Your founders were smiths. You start knowing Refined metallurgy (warriors may train from it) with +60 iron and +40 equipment.', tech: 'refined_metallurgy', stock: { iron: 60, equipment: 40 } },
+  great_river: { label: 'Children of the River', desc: 'The realm grew on a floodplain. You start knowing Crop rotation, with +30,000 food.', tech: 'crop_rotation', stock: { food: 30000 } },
+  last_library: { label: 'The Last Library', desc: 'Your founders saved the books of a fallen city. You start knowing Public archives, with +40 research in each field, and bards may join your hall from the start.', tech: 'public_archives', bank: 40, classOpen: 'bard' },
+  mountain_holds: { label: 'Mountain Holds', desc: 'Your people cut their homes from rock. You start knowing Masonry, with +120 stone and +40 iron.', tech: 'masonry', stock: { stone: 120, iron: 40 } },
+  great_famine: { label: 'Survivors of the Hunger', desc: 'A challenging start: the realm was born from a famine. Half the usual food, but the shared hardship binds the people: +150 Unity.', foodMult: 0.5, unity: 150, hard: true },
 };
 // Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
 // ︎ asks for the plain text form of symbols some systems would draw as emoji.

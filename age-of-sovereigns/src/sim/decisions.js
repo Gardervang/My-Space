@@ -8,7 +8,7 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
-import { FIELDS, CAPS } from './data.js';
+import { FIELDS, CAPS, TECHS } from './data.js';
 import { bonus } from './bonus.js';
 
 export const DECIDE = {
@@ -23,7 +23,8 @@ export const DECIDE = {
 // unity, authority, legitimacy, research {field: points}, mod {key, amt, months, realm?},
 // pop (share of the province's people, + or −), troops (+ joins from the people / − lost),
 // deposit ('iron' | 'stone'), reveal (neighbouring land becomes known), threat (a camp appears nearby),
-// risk {p, good, bad}: one of two outcomes.
+// risk {p, good, bad}: one of two outcomes, tech (a technique learned outright), classOpen (a calling
+// opens to the hall), next {ev, days}: the story goes on (a chain step is raised after that many days).
 const M = (key, amt, months, realm = false) => ({ key, amt, months, realm });
 
 export const DECISIONS = {
@@ -184,12 +185,137 @@ export const DECISIONS = {
     ],
   },
 
+  // ---- story chains: a start event in the common pool; its steps (chain: true) come only through `next` ----
+  // 1. The lost expedition
+  lost_expedition: {
+    title: 'A survey party is missing', glyph: '🧭', scope: 'capital', chainId: 'lost',
+    text: 'A party of surveyors sent beyond the edge of the maps has not come back to {prov}. Their families gather at the palace gate.',
+    weight: (s, c) => s.day > 360 ? 1 : 0,
+    options: [
+      { label: 'Send a rescue party', eff: { gold: -30, troops: -20, next: { ev: 'le_trail', days: 60 } }, ai: 2 },
+      { label: 'Mourn them', eff: { unity: -5 }, ai: 1, auto: true },
+    ],
+  },
+  le_trail: {
+    title: 'The rescuers find a trail', glyph: '🧭', scope: 'capital', chain: true, chainId: 'lost',
+    text: 'The rescuers found the lost party\'s marks cut into trees, leading down into a ruin no map shows.',
+    options: [
+      { label: 'Follow them into the ruin', eff: { risk: { p: 0.65, good: { next: { ev: 'le_journals', days: 45 } }, bad: { troops: -30, unity: -5 } } }, ai: 2 },
+      { label: 'Map the ruin from outside and come home', eff: { reveal: true, research: { engineering: 15 } }, ai: 1, auto: true },
+    ],
+  },
+  le_journals: {
+    title: 'The survivors come home', glyph: '📓', scope: 'capital', chain: true, chainId: 'lost',
+    text: 'Thin and sunburnt, the lost surveyors walk into {prov} with the rescuers. Their journals are full of measurements and drawings.',
+    options: [
+      { label: 'Copy the journals for the archives', eff: { research: { engineering: 40, society: 20 }, unity: 8 }, ai: 2, auto: true },
+      { label: 'Learn their instruments', eff: { tech: 'surveying_tools', unity: 4 }, ai: 2 },
+    ],
+  },
+  // 2. The prophet of the ash
+  pr_preacher: {
+    title: 'A preacher in the ashes', glyph: '🔥', scope: 'settled', chainId: 'prophet',
+    text: 'A barefoot preacher has come to {prov}, smeared with ash, saying the gods will speak again to those who listen. Crowds follow.',
+    weight: (s, c) => c.unity < 300 ? 1 : 0,
+    options: [
+      { label: 'Let the preacher speak', eff: { unity: 5, next: { ev: 'pr_pilgrims', days: 120 } }, ai: 2 },
+      { label: 'Send the preacher away', eff: { authority: -10 }, ai: 1, auto: true },
+    ],
+  },
+  pr_pilgrims: {
+    title: 'Pilgrims on the road', glyph: '🕯', scope: 'settled', chain: true, chainId: 'prophet',
+    text: 'Word of the preacher has spread. Pilgrims crowd the roads to {prov}, sleeping in the fields.',
+    options: [
+      { label: 'Welcome the pilgrims', eff: { popAdd: 300, food: -0.1, next: { ev: 'pr_prophecy', days: 150 } }, ai: 2 },
+      { label: 'Turn them back at the border', eff: { authority: -10, unity: -5 }, ai: 1, auto: true },
+    ],
+  },
+  pr_prophecy: {
+    title: 'The prophecy', glyph: '🔥', scope: 'capital', chain: true, chainId: 'prophet',
+    text: 'Before a great crowd the preacher names {ruler} as the one the gods have chosen, and asks for a temple to be raised.',
+    options: [
+      { label: 'Raise the temple: priests may join the hall', eff: { gold: -60, legitimacy: 8, unity: 20, classOpen: 'priest' }, ai: 2 },
+      { label: 'Thank the prophet, promise nothing', eff: { legitimacy: 3 }, ai: 1, auto: true },
+      { label: 'Declare it heresy', eff: { authority: 20, unity: -20, mod: M('happiness', -6, 6, true) }, ai: 1 },
+    ],
+  },
+  // 3. The merchant prince
+  mp_offer: {
+    title: 'A merchant\'s venture', glyph: '🐪', scope: 'capital', chainId: 'merchant',
+    text: 'A bold merchant of {prov} asks the crown to fund a caravan to the far markets, and promises the crown a double share.',
+    weight: (s, c) => c.stock.gold > 300 ? 1 : 0,
+    options: [
+      { label: 'Fund the caravan (150 gold)', eff: { gold: -150, next: { ev: 'mp_return', days: 180 } }, ai: 1 },
+      { label: 'Decline', eff: {}, ai: 2, auto: true },
+    ],
+  },
+  mp_return: {
+    title: 'The caravan returns', glyph: '🐪', scope: 'capital', chain: true, chainId: 'merchant',
+    text: 'Dust on the road: the caravan the crown paid for is coming back to {prov}.',
+    options: [
+      { label: 'Count the takings', eff: { risk: { p: 0.7, good: { gold: 320, civgoods: 40, next: { ev: 'mp_charter', days: 60 } }, bad: { gold: 40 } } }, ai: 1, auto: true },
+    ],
+  },
+  mp_charter: {
+    title: 'A merchant prince', glyph: '📜', scope: 'capital', chain: true, chainId: 'merchant',
+    text: 'Rich from the venture, the merchant asks for a royal charter: a trading company under the crown\'s seal.',
+    options: [
+      { label: 'Grant the charter', eff: { authority: -15, mod: M('tax', 10, 24, true) }, ai: 2 },
+      { label: 'Tax the fortune instead', eff: { gold: 120, mod: M('happiness', -3, 6) }, ai: 1, auto: true },
+    ],
+  },
+  // 4. The singing stones (from the standing-stones anomaly)
+  ss_song: {
+    title: 'The stones sing', glyph: '🗿', chain: true, chainId: 'stones',
+    text: 'The watchers at the stones of {prov} swear that on still nights the stones hum, and the hum has words in it.',
+    options: [
+      { label: 'Let scholars write down the song', eff: { research: { mysticism: 40 }, next: { ev: 'ss_voice', days: 90 } }, ai: 2, auto: true },
+      { label: 'Bury the stones', eff: { unity: 6 }, ai: 1 },
+    ],
+  },
+  ss_voice: {
+    title: 'A voice in the stones', glyph: '👁', chain: true, chainId: 'stones',
+    text: 'The song has become a voice. It offers knowledge of old powers to whoever will bind themselves to it.',
+    options: [
+      { label: 'Accept the pact: warlocks may join the hall', eff: { classOpen: 'warlock', authority: 20, unity: -10 }, ai: 1 },
+      { label: 'Refuse, and seal the ring', eff: { unity: 10, legitimacy: 3 }, ai: 2, auto: true },
+    ],
+  },
+  // 5. The blood feud
+  bf_killing: {
+    title: 'A killing at a wedding', glyph: '🗡', scope: 'settled', chainId: 'feud',
+    text: 'At a wedding in {prov} the heir of one great family was killed by a son of another. Both houses arm their men.',
+    weight: (s, c, p) => p.pop.civilians > 1500 ? 1 : 0,
+    options: [
+      { label: 'Judge the killer by the crown\'s law', eff: { authority: -15, legitimacy: 2 }, ai: 2 },
+      { label: 'Let the families settle it', eff: { next: { ev: 'bf_spread', days: 90 } }, ai: 1, auto: true },
+    ],
+  },
+  bf_spread: {
+    title: 'The feud spreads', glyph: '🗡', scope: 'settled', chain: true, chainId: 'feud',
+    text: 'The feud in {prov} has drawn in cousins and tenants. Barns burn at night.',
+    options: [
+      { label: 'Send soldiers to keep the peace', eff: { troops: -30, next: { ev: 'bf_end', days: 60 } }, ai: 2 },
+      { label: 'Arrange a marriage between the houses', eff: { gold: -60, next: { ev: 'bf_end', days: 60 } }, ai: 1 },
+      { label: 'Look away', eff: { pop: -0.01, mod: M('happiness', -8, 12) }, ai: 1, auto: true },
+    ],
+  },
+  bf_end: {
+    title: 'The end of the feud', glyph: '🕊', scope: 'settled', chain: true, chainId: 'feud',
+    text: 'The two houses of {prov} stand before the crown\'s judge. One last decision will end it.',
+    options: [
+      { label: 'A feast of reconciliation', eff: { gold: -30, unity: 12, mod: M('happiness', 5, 6) }, ai: 2, auto: true },
+      { label: 'Exile the elder house', eff: { pop: -0.02, authority: 15, unity: -5 }, ai: 1 },
+    ],
+  },
+
   // ---- anomalies (fired by surveys) ----
   a_stones: {
     title: 'Standing stones', glyph: '🗿', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
     text: 'Your surveyors in {prov} found a ring of tall stones, carved with signs no one can read.',
     options: [
       { label: 'Study the carvings', eff: { research: { mysticism: 25 } }, ai: 2, auto: true },
+      { label: 'Post watchers by the stones', eff: { gold: -15, next: { ev: 'ss_song', days: 60 } }, ai: 1 },
       { label: 'Break them for building stone', eff: { stone: 40, unity: -5 }, ai: 1 },
       { label: 'Leave them in peace', eff: { unity: 6 }, ai: 1 },
     ],
@@ -306,6 +432,7 @@ export const DECISIONS = {
 function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
 
 export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly);
+export const CHAINS = [...new Set(Object.values(DECISIONS).map(d => d.chainId).filter(Boolean))];
 
 // ---- placement: per province, from its own stream ----
 export function placeAnomalies(state) {
@@ -464,20 +591,49 @@ function apply(state, civ, e, p, d) {
     p.threat = { kind: e.threat, strength: 250 };
     notes.push(`the pack keeps ${p.name}`);
   }
+  if (e.tech && TECHS[e.tech] && !civ.known[e.tech]) {
+    civ.known[e.tech] = state.day || 1;
+    for (const f of FIELDS) { const r = civ.research[f]; r.offers = r.offers.filter(x => x !== e.tech); if (r.active === e.tech) { r.bank = (r.bank || 0) + r.progress; r.active = null; r.progress = 0; r.cost = null; } }
+    civ.discoveries = (civ.discoveries || []).filter(x => x.tech !== e.tech);
+    notes.push(`${civ.short} learns ${TECHS[e.tech].label}`);
+  }
+  if (e.classOpen && !(civ.classesOpen ||= []).includes(e.classOpen)) {
+    civ.classesOpen.push(e.classOpen);
+    notes.push(`${e.classOpen.replace(/_/g, ' ')}s may now join the hall`);
+  }
+  if (e.next && DECISIONS[e.next.ev]) {
+    (civ.chainQ ||= []).push({ ev: e.next.ev, prov: p ? p.id : null, due: state.day + e.next.days });
+  }
   return notes.join('; ');
+}
+
+// A chain is running while one of its steps waits in the queue or among the pending events.
+export function chainActive(civ, id) {
+  return (civ.chainQ || []).some(q => DECISIONS[q.ev].chainId === id) || (civ.pending || []).some(e => DECISIONS[e.ev].chainId === id && DECISIONS[e.ev].chain);
 }
 
 // ---- monthly: society events, and pending events that have waited too long ----
 export function monthlyDecisions(state, month) {
-  if (state.rules && state.rules.noEvents) return;
+  const quiet = state.rules && state.rules.noEvents; // no random events; stories already begun go on
   for (const civ of state.civs) {
     for (const pe of [...(civ.pending || [])]) if (pe.due <= state.day) resolve(state, civ, pe, autoChoice(state, civ, pe));
+    if (civ.chainQ && civ.chainQ.length) {
+      const due = civ.chainQ.filter(q => q.due <= state.day);
+      civ.chainQ = civ.chainQ.filter(q => q.due > state.day);
+      for (const q of due) {
+        const d = DECISIONS[q.ev], pq = q.prov != null ? state.provinces[q.prov] : null;
+        const prov = d.scope === 'capital' ? civ.capital : pq && pq.owner === civ.id && (pq.settlement || d.scope !== 'settled') ? q.prov : (d.scope ? civ.capital : q.prov);
+        raise(state, civ, q.ev, prov);
+      }
+    }
+    if (quiet) continue;
     const provs = settledProvinces(state, civ);
     if (!provs.length) continue;
     if (rand(state, 'decisions') >= DECIDE.monthlyChance) continue;
     const cands = [];
     for (const [id, d] of Object.entries(DECISIONS)) {
-      if (d.anomaly) continue;
+      if (d.anomaly || d.chain) continue;
+      if (d.chainId && chainActive(civ, d.chainId)) continue;
       if ((civ.evDone || {})[id] != null && state.day - civ.evDone[id] < DECIDE.cooldown) continue;
       if ((civ.pending || []).some(e => e.ev === id)) continue;
       const p = d.scope === 'capital' ? state.provinces[civ.capital] : d.scope === 'settled' ? provs[Math.floor(rand(state, 'decisions') * provs.length)] : null;
@@ -515,5 +671,8 @@ export function effectText(eff, civ) {
   if (eff.deposit) t.push(`a new ${eff.deposit} deposit`);
   if (eff.reveal) t.push('reveals the land beyond');
   if (eff.threat) t.push('a beast pack makes its lair here');
+  if (eff.tech) t.push(`learn ${TECHS[eff.tech] ? TECHS[eff.tech].label : eff.tech}`);
+  if (eff.classOpen) t.push(`${eff.classOpen.replace(/_/g, ' ')}s may join the hall`);
+  if (eff.next) t.push('the story goes on');
   return t.length ? t.join(', ') : 'no effect';
 }
