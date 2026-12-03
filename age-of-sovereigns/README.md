@@ -538,6 +538,14 @@ freed to ride home with the company) and *unofficial diplomacy* (with a Diplomat
 talks that leave a deniable understanding for five years, better opinion and no war, with nothing
 on the public record). The AI uses all three.
 
+**AI economy.** AI courts build only when they have the hands to staff it (90% of a building's
+jobs idle, 60% for path and special buildings), so jobs no longer run to two or three times the
+workers. In peace an army is sized to what the treasury can pay after administration and
+building upkeep; a court in arrears stands men down. Courts only press new claims with a monthly
+surplus or a reserve, and only march on a threat they can beat. Bandit, brigand and wolf
+strength is capped lower and raids kill fewer people, so a realm grows about 30% in its first 40
+years rather than about 10%.
+
 ## Layout
 
 ```

@@ -157,7 +157,7 @@ console.log('Save / load');
   advanceDays(state, 365 * 8); advanceDays(loaded, 365 * 8);
   stateHash(loaded) === stateHash(state) ? pass('8 further years after reload stay identical') : fail('state diverged after reload');
   // mid-war: armies marching, sieges and battles in progress
-  const w = newGame(1, { allAI: true, established: true }).state;
+  const w = newGame(3, { allAI: true, established: true }).state;
   let found = false;
   for (let d = 0; d < 365 * 45 && !found; d++) { advance(w); found = w.battles.length > 0 || w.provinces.some(p => p.siege); }
   if (found) {

@@ -3,12 +3,12 @@
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
 import { aiGovernment } from './government.js';
-import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER } from './data.js';
+import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON } from './data.js';
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
   workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
-  whyNotCompanyExpedition, discoveryPrereq,
+  whyNotCompanyExpedition, discoveryPrereq, ownedProvinces,
 } from './sim.js';
 import { companiesOf, readyMembers } from './ops.js';
 import { TIERS } from './data.js';
@@ -161,7 +161,8 @@ export function planCiv(state, civ) {
   }
 
   // --- expansion
-  if (civ.charters.length < charterSlots(civ)) {
+  // a new charter raises administration; only a court with a surplus (or savings) takes on more land
+  if (civ.charters.length < charterSlots(civ) && (monthlySurplus(civ) > 3 || civ.stock.gold > 500)) {
     const cands = state.provinces.filter(p => !whyNotClaim(state, civ, p))
       .map(p => ({ p, v: provinceValue(state, civ, p) })).sort((a, b) => b.v - a.v);
     if (cands.length) act(state, civ, { type: 'claim', prov: cands[0].p.id }, `Charter ${cands[0].p.name} (value ${cands[0].v.toFixed(1)}).`);
@@ -184,7 +185,7 @@ export function planCiv(state, civ) {
     const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
     if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
     const options = Object.keys(BUILDINGS)
-      .filter(t => idle >= 250 || BUILDINGS[t].path || BUILDINGS[t].special)
+      .filter(t => idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path || BUILDINGS[t].special ? 0.6 : 0.9)) // staff what is built: an empty building only costs upkeep
       .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
@@ -204,9 +205,9 @@ export function planCiv(state, civ) {
   const known = state.provinces.filter(p => p.threat && civ.knowledge[p.id] >= 2).sort((a, b) => menace(b) - menace(a) || b.threat.strength - a.threat.strength);
   for (const p of known) {
     const near = menace(p);
-    const send = Math.min(civ.troops - (near ? 150 : 200), Math.round(p.threat.strength * (near ? 2.8 : 3.2) / 50) * 50);
+    const send = Math.min(civ.troops - (near ? 100 : 200), Math.round(p.threat.strength * (near ? 2.8 : 3.2) / 50) * 50);
     if (send < 100) continue;
-    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= (near ? 0.6 : 0.7) && !whyNotClear(state, civ, p, send))
+    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= (near ? 0.55 : 0.68) && !whyNotClear(state, civ, p, send))
       act(state, civ, { type: 'clear', prov: p.id, troops: send }, `Send ${send} troops against the threat in ${p.name}.`);
   }
 
@@ -216,9 +217,15 @@ export function planCiv(state, civ) {
   const worst = known.filter(menace).reduce((m, p) => Math.max(m, p.threat.strength), 0);
   // Martial Mastery keeps a larger professional army in peace and war
   const martial = civ.path === 'martial' ? 1.4 : 1;
-  const wantTroops = Math.max((300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6)) * martial, worst ? Math.min(4000, worst * 2.8 + 200) : 0);
-  if (civ.troops + civ.troopsAway < wantTroops && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
-    act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(wantTroops)}.`);
+  const wantTroops = Math.max((300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6)) * martial, worst ? Math.min(3000, worst * 2.1 + 200) : 0);
+  // in peace the standing army is what the treasury can pay: income less administration and buildings
+  const atWarNow = warsOf(state, civ.id).length > 0;
+  const budget = peaceArmyBudget(state, civ);
+  const want = atWarNow || worst ? wantTroops : Math.min(wantTroops, budget);
+  if (civ.troops + civ.troopsAway < want && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
+    act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(want)}.`);
+  else if (!atWarNow && !worst && civ.arrears > 0 && civ.troops + civ.troopsAway > budget + MILITARY.recruitBatch && civ.troops >= MILITARY.recruitBatch)
+    act(state, civ, { type: 'disband', n: MILITARY.recruitBatch }, `Send ${MILITARY.recruitBatch} soldiers home: the treasury cannot pay them (affordable about ${Math.round(budget)}).`);
 
   // --- war, peace and diplomacy (Prototype D)
   planWar(state, civ);
@@ -242,6 +249,23 @@ export function planCiv(state, civ) {
       }
     }
   }
+}
+
+// Last month's recurring balance: income less administration, army and buildings, and any arrears.
+export function monthlySurplus(civ) {
+  const f = civ.lastLedger?.flows.gold || {};
+  const keys = ['taxes', 'exports', 'sea trade', 'administration', 'military upkeep', 'building upkeep', 'adventurers'];
+  return keys.reduce((s, k) => s + (f[k] || 0), 0) - (civ.arrears || 0);
+}
+// The army a realm's income can keep in peace (gold per month after administration and buildings).
+export function peaceArmyBudget(state, civ) {
+  const f = civ.lastLedger?.flows.gold || {};
+  const income = (f.taxes || 0) + (f.exports || 0) + (f['sea trade'] || 0) + (f['trade contracts'] > 0 ? f['trade contracts'] : 0);
+  const provs = settledProvinces(state, civ);
+  const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
+  const admin = ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * Math.max(0, (civ.offices || 1) - 1);
+  const builds = provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0);
+  return Math.max(400, (income - admin - builds - 4) * 0.8 / ECON.troopUpkeep);
 }
 
 function buildNeeds(state, civ, lm) {

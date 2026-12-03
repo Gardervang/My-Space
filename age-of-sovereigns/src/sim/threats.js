@@ -8,9 +8,9 @@ import { post, log } from './sim.js';
 import { THREATS } from './data.js';
 
 export const GROWTH = {
-  bandits:  { grow: 0.009, cap: 800, raidAt: 350, spreadAt: 650, becomes: 'brigands' },
-  brigands: { grow: 0.004, cap: 1000, raidAt: 350, spreadAt: 950 },
-  wolves:   { grow: 0.007, cap: 700, raidAt: 300, spreadAt: 600 },
+  bandits:  { grow: 0.009, cap: 650, raidAt: 350, spreadAt: 550, becomes: 'brigands' },
+  brigands: { grow: 0.004, cap: 800, raidAt: 350, spreadAt: 750 },
+  wolves:   { grow: 0.007, cap: 550, raidAt: 300, spreadAt: 500 },
   raidChance: 1 / 5000,     // per point of strength each month: 800 strong ≈ 16%
   walls: 0.5,               // towns and larger are raided half as often
   spreadChance: 0.025,       // a month, once strong enough
@@ -79,7 +79,7 @@ function raid(state, from, q, label) {
     const goods = Math.min(civ.stock.civgoods, Math.round(t.strength * 0.02));
     if (goods > 0) { post(civ, 'civgoods', -goods, 'raids'); notes.push(`${goods} goods`); }
   }
-  const dead = Math.min(q.pop.civilians, Math.round(t.strength / (wolves ? 60 : 40)));
+  const dead = Math.min(q.pop.civilians, Math.round(t.strength / (wolves ? 90 : 60))); // most flee; a few are killed
   if (dead > 0) { q.pop.civilians -= dead; civ.stats.deaths += dead; notes.push(`${dead} people killed`); }
   (civ.mods ||= []).push({ key: 'happiness', amt: GROWTH.hate, until: state.day + GROWTH.hateMonths * 30, prov: q.id, src: 'Raided' });
   civ.lastRaid = { day: state.day, prov: q.id, from: from.id };
