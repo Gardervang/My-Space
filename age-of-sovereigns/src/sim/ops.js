@@ -546,6 +546,8 @@ function capture(state, op, actor, where) {
 }
 function imprison(state, c, host, op) {
   c.status = 'prisoner'; c.heldBy = host.id; c.heldSince = state.day;
+  op.members = op.members.filter(id => id !== c.id); // no longer with the operation
+  (op.lost ||= []).push(c.id);
   c.deeds.push(`Imprisoned by ${host.short}`);
   state.civs[op.civ].stats.captured = (state.civs[op.civ].stats.captured || 0) + 1;
   log(state, op.civ, `${c.name} is imprisoned in ${host.name}. Pay a ransom to free them, or wait.`, false);

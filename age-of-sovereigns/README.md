@@ -122,6 +122,11 @@ or federations, and the paths' military counters are first calibration values.
 | Refusal                                  | Shown at assignment with its reason: the proud will not enter covertly, priests will not carry necromancy home, the cautious will not go where the company is hunted. Refusers stay home; the others go |
 | AI (AI-01)                               | `src/sim/ai_ops.js`: same commands, its own reports and estimates only; investigates enemies and neighbours, acquires knowledge it can use, stations counterespionage when threatened, closes borders in war, ransoms its people |
 
+Measured across the 100 seeded 50-year campaigns: 7,913 operations completed (about 20 per realm),
+301 of them knowledge acquisition bringing home 157 research opportunities; 102 companies exposed,
+986 agents imprisoned over the period, and 117 companies on home duty at the end. Every character
+holds at most one assignment at a time throughout.
+
 Deferred to later milestones, as the GDD stages them: unofficial diplomacy, acquisition of relics,
 rescue, sabotage, supernatural operations, assassination (F) and political interference (G);
 company doctrines; governor automation of routine intelligence; achievements.
@@ -137,7 +142,7 @@ tests/     headless acceptance tests
 ## Tests
 
 ```
-node tests/sim.test.mjs           # 100 seeds × 50 years (≈90 s)
+node tests/sim.test.mjs           # 100 seeds × 50 years (≈2.5 min)
 node tests/sim.test.mjs --quick   # 10 seeds × 20 years
 ```
 
