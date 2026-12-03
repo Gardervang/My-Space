@@ -7,7 +7,7 @@
 import {
   DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
-  TRADITIONS, TRADITION_COSTS, THREATS,
+  TRADITIONS, TRADITION_COSTS, THREATS, INFRA,
 } from './data.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
@@ -42,6 +42,7 @@ import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
 import { monthlyAges, guaranteeNearCapitals, investigate, ageAt } from './ages.js';
+import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
@@ -218,6 +219,7 @@ export function newGame(seed, opts = {}) {
   initClosure(state, opts);
   placeCrisis(state, opts.crisis !== false);
   guaranteeNearCapitals(state);
+  initLinks(state);
   state.age = 1;
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
@@ -299,6 +301,7 @@ export function migrate(state) {
   }
   for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
   initClosure(state);
+  migrateLinks(state); // older saves: capitals' links and those their towns' tiers need
   state.age ||= ageAt(state); // older saves: the age is read from the calendar, with no retroactive wave
   placeCrisis(state);
   return state;
@@ -506,6 +509,7 @@ export function whyNotUpgrade(state, civ, p) {
   if (!next) return 'Already the highest tier';
   if (p.pop.civilians < next.needPop) return `Needs ${next.needPop.toLocaleString('en')} residents`;
   if (next.needBuilding && !s.buildings.some(b => b.type === next.needBuilding)) return `Needs a ${BUILDINGS[next.needBuilding].label.toLowerCase()}`;
+  const links = whyNotLinks(state, p, s.tier + 1); if (links) return links;
   return missingText(civ, next.cost);
 }
 export function whyNotClaim(state, civ, p) {
@@ -738,6 +742,16 @@ export function applyCommand(state, cmd) {
       p.settlement.construction.push({ id: state.nextId++, type: cmd.building, daysLeft: def.days, total: def.days, paid: cost });
       break;
     }
+    case 'buildLink': {
+      why = whyNotBuildLink(state, civ, cmd.from, cmd.to); if (why) break;
+      buildLink(state, civ, cmd.from, cmd.to);
+      break;
+    }
+    case 'damageLink': {
+      why = whyNotDamageLink(state, civ, cmd.from, cmd.to); if (why) break;
+      damageLink(state, civ, cmd.from, cmd.to);
+      break;
+    }
     case 'cancelBuild': {
       const s = p?.settlement; const i = s ? s.construction.findIndex(c => c.id === cmd.id) : -1;
       if (p?.owner !== civ.id || i < 0) { why = 'Nothing to cancel'; break; }
@@ -776,7 +790,7 @@ export function applyCommand(state, cmd) {
       const path = findPath(state, ex.prov, cmd.target);
       if (!path) { why = 'No route'; break; }
       ex.path = path.slice(1); ex.task = { type: 'survey', target: cmd.target };
-      ex.daysLeft = ex.path.length ? moveDays(state, ex.path[0]) : surveyDays(civ);
+      ex.daysLeft = ex.path.length ? moveDays(state, ex.path[0], ex.prov) : surveyDays(civ);
       if (!ex.path.length) ex.task.surveying = true;
       break;
     }
@@ -856,7 +870,7 @@ export function applyCommand(state, cmd) {
       civ.troops -= cmd.troops; civ.troopsAway += cmd.troops;
       const from = civ.capital;
       const path = findPath(state, from, p.id) || [from, p.id];
-      const days = path.slice(1).reduce((s, id) => s + moveDays(state, id), 0);
+      const days = routeDays(state, path);
       state.operations.push({ id: state.nextId++, civ: civ.id, type: 'clear', prov: p.id, people: cmd.troops, daysLeft: days, total: days, back: days });
       break;
     }
@@ -1084,10 +1098,16 @@ export function termsText(state, terms) {
 }
 
 // ------------------------------------------------------------------ movement
-export function moveDays(state, toId) {
+// Days to step into a province: its terrain, shortened by the link it is entered along (INF-01).
+export function moveDays(state, toId, fromId = null) {
   const p = state.provinces[toId];
-  const d = Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
+  let d = Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
+  if (fromId != null && fromId !== toId) d = Math.max(2, Math.round(d * travelFactor(state, fromId, toId)));
   return isOvergrown(state, p) ? Math.round(d * CRISIS.roads) : d; // roots close the roads
+}
+// Days along a whole path of neighbouring provinces.
+export function routeDays(state, path) {
+  return path.slice(1).reduce((s, id, i) => s + moveDays(state, id, path[i]), 0);
 }
 export function surveyDays(civ) {
   let d = EXPLORE.surveyDays;
@@ -1176,13 +1196,14 @@ export function tick(state) {
     if (ex.path.length) {
       ex.prov = ex.path.shift();
       discover(state, civ, ex.prov);
-      if (ex.path.length) ex.daysLeft = moveDays(state, ex.path[0]);
+      if (ex.path.length) ex.daysLeft = moveDays(state, ex.path[0], ex.prov);
       else { ex.task.surveying = true; ex.daysLeft = surveyDays(civ); }
     } else if (ex.task.surveying) {
       completeSurvey(state, civ, state.provinces[ex.prov]);
       ex.task = null;
     }
   }
+  dailyLinks(state);
   // construction & upgrades
   for (const p of state.provinces) {
     const s = p.settlement; if (!s) continue;
@@ -1332,7 +1353,7 @@ function monthly(state) {
   for (const p of state.provinces) {
     if (p.owner === null || p.settlement) continue;
     const civ = state.civs[p.owner];
-    let target = (isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45) + bonus(civ, 'control');
+    let target = (isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45) + bonus(civ, 'control') + INFRA.control[bestLink(state, p.id)];
     if (p.threat) target -= 30;
     if (isOvergrown(state, p)) target -= CRISIS.control;
     const d = Math.max(-FRONTIER.maxControlStep, Math.min(FRONTIER.maxControlStep, target - p.control));
@@ -1341,6 +1362,7 @@ function monthly(state) {
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyThreats(state);
   monthlyAges(state);
+  monthlyLinks(state);
   monthlyCrisis(state);
   monthlyWar(state);
   monthlyFleets(state);

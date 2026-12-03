@@ -12,7 +12,7 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
-import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
+import { log, post, findPath, routeDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 
 // ------------------------------------------------------------------ professions
@@ -535,7 +535,7 @@ export function launch(state, civ, siteId, memberIds, policy) {
   const cost = expeditionCost(memberIds.length, policy);
   for (const k in cost) post(civ, k, -cost[k], 'expeditions');
   const path = findPath(state, civ.capital, siteId) || [civ.capital, siteId];
-  const travel = path.slice(1).reduce((s, id) => s + moveDays(state, id), 0);
+  const travel = routeDays(state, path);
   const exp = {
     id: state.nextId++, civ: civ.id, members: [...memberIds], site: siteId, policy,
     phase: 'out', daysLeft: Math.max(3, travel), travelDays: Math.max(3, travel),

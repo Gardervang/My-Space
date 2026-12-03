@@ -1887,6 +1887,139 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
   }
 }
 
+console.log('INF-01: links between provinces (travel, supply, upkeep, decay, promotion, war)');
+{
+  const S = await import('../src/sim/sim.js');
+  const L = await import('../src/sim/links.js');
+  const W = await import('../src/sim/war.js');
+  const { INFRA } = await import('../src/sim/data.js');
+  // the Bronze Age start: capitals have level-1 links to their neighbours, every other link is wilderness
+  {
+    const { state } = newGame(3);
+    const okCap = state.civs.every(c => state.provinces[c.capital].neighbors.every(n => L.linkLevel(state, c.capital, n) === 1));
+    const caps = new Set(state.civs.map(c => c.capital));
+    const others = Object.keys(state.links).every(k => L.linkEnds(k).some(id => caps.has(id)));
+    okCap && others ? pass(`capitals start with level-1 links to all neighbours (${Object.keys(state.links).length} links); the rest is wilderness`) : fail('start links wrong');
+  }
+  const { state } = newGame(5, { noEvents: true, established: true });
+  const civ = state.civs[state.playerCiv];
+  const cap = state.provinces[civ.capital];
+  // travel: a level-2 link takes 70% of the terrain's days
+  const n0 = cap.neighbors[0];
+  const base = S.moveDays(state, n0), l1 = S.moveDays(state, n0, cap.id);
+  state.links[L.linkKey(cap.id, n0)].level = 2;
+  const l2 = S.moveDays(state, n0, cap.id);
+  l1 === Math.max(2, Math.round(base * 0.85)) && l2 === Math.max(2, Math.round(base * 0.7)) && S.routeDays(state, [cap.id, n0]) === l2
+    ? pass(`travel follows the link: ${base} days over trails, ${l1} on a basic road, ${l2} on an established one`) : fail(`travel ${base}/${l1}/${l2}`);
+  state.links[L.linkKey(cap.id, n0)].level = 1;
+  // building: both ends yours, costs posted to the ledger as infrastructure, done after its days
+  const mineN = cap.neighbors.find(n => state.provinces[n].owner === civ.id) ?? n0;
+  state.provinces[mineN].owner = civ.id; state.provinces[mineN].occupier = null;
+  Object.assign(civ.stock, { gold: 5000, timber: 500, stone: 500, iron: 200 });
+  delete civ.known.masonry;
+  const noMason = L.whyNotBuildLink(state, civ, cap.id, mineN);
+  civ.known.masonry = true;
+  const g0 = civ.stock.gold;
+  const r = applyCommand(state, { civ: civ.id, type: 'buildLink', from: cap.id, to: mineN });
+  const cost = L.linkCost(state, cap.id, mineN, 2), lk = L.linkOf(state, cap.id, mineN);
+  const paid = r.ok && civ.stock.gold === g0 - cost.gold && (civ.ledger.flows.gold.infrastructure || 0) <= -cost.gold;
+  const days = lk.build.daysLeft;
+  for (let i = 0; i < days; i++) L.dailyLinks(state);
+  /Masonry/.test(noMason || '') && paid && lk.level === 2 && !lk.build
+    ? pass(`level 2 needs Masonry; built for ${cost.gold} gold, ${cost.stone} stone (ledger: infrastructure) in ${days} days`) : fail(`build: ${noMason} ${JSON.stringify(r)} level ${lk.level}`);
+  civ.known.road_building = true;
+  const again = applyCommand(state, { civ: civ.id, type: 'buildLink', from: cap.id, to: mineN });
+  const dup = again.ok && /Already being built/.test(L.whyNotBuildLink(state, civ, cap.id, mineN) || '');
+  delete civ.known.road_building; lk.build = null;
+  /Road building/.test(L.whyNotBuildLink(state, civ, cap.id, mineN) || '') && dup ? pass('one project per link at a time; level 3 needs Road building') : fail('link gates');
+  // across a border: needs a treaty with the other owner
+  {
+    const foreign = state.provinces[cap.neighbors.find(n => n !== mineN)], keepOwner = foreign.owner;
+    foreign.owner = state.civs.find(c => c.id !== civ.id).id;
+    const mineSide = cap.id;
+    state.treaties = state.treaties.filter(t => !((t.a === civ.id && t.b === foreign.owner) || (t.b === civ.id && t.a === foreign.owner)));
+    /treaty/.test(L.whyNotBuildLink(state, civ, mineSide, foreign.id) || '') ? pass('a link into another realm needs a treaty with it') : fail('cross-border link allowed without a treaty');
+    foreign.owner = keepOwner;
+  }
+  // upkeep and decay: an unpaid level-3 link falls to 2 after ten years; a level-1 link never decays
+  {
+    const k3 = L.linkKey(cap.id, mineN);
+    state.links[k3] = { level: 3, lapse: 0 };
+    const gBefore = civ.stock.gold;
+    L.monthlyLinks(state);
+    const upkept = civ.stock.gold < gBefore;
+    civ.stock.gold = 0;
+    const k1 = L.linkKey(cap.id, cap.neighbors.find(n => n !== mineN));
+    state.links[k1] = { level: 1, lapse: 0 };
+    for (let mth = 0; mth < 120; mth++) { civ.stock.gold = 0; L.monthlyLinks(state); }
+    upkept && state.links[k3].level === 2 && state.links[k1].level === 1
+      ? pass(`links cost upkeep (${INFRA.upkeep[3]} gold a year at level 3); unpaid for ten years a level-3 road falls to 2, a level-1 road stays`) : fail(`decay ${state.links[k3].level} ${state.links[k1].level} upkeep ${upkept}`);
+    civ.stock.gold = 5000;
+  }
+  // promotion: a town needs a level-2 link to become a city
+  {
+    for (const n of cap.neighbors) state.links[L.linkKey(cap.id, n)] = { level: 1, lapse: 0 };
+    cap.settlement.tier = 2; cap.settlement.upgrade = null; cap.pop.civilians = 20000;
+    if (!cap.settlement.buildings.some(b => b.type === 'temple')) cap.settlement.buildings.push({ id: 9901, type: 'temple', method: 'traditional' });
+    const w1 = S.whyNotUpgrade(state, civ, cap);
+    state.links[L.linkKey(cap.id, mineN)].level = 2;
+    const w2 = S.whyNotUpgrade(state, civ, cap);
+    /level-2 link/.test(w1 || '') && !/link/.test(w2 || '') ? pass(`promotion needs links: "${w1}"; met once a road reaches level 2`) : fail(`promotion ${w1} / ${w2}`);
+  }
+  // supply: an army two steps from home along established roads is supplied; along trails it is not
+  {
+    const g = newGame(7, { noEvents: true }).state;
+    const c = g.civs[0];
+    const home = g.provinces[c.capital];
+    let far = null, mid = null;
+    for (const m of home.neighbors) for (const f of g.provinces[m].neighbors) {
+      const fp = g.provinces[f];
+      if (!far && f !== home.id && !home.neighbors.includes(f) && fp.owner !== c.id && fp.neighbors.every(x => g.provinces[x].owner !== c.id)) { far = f; mid = m; }
+    }
+    for (const p of g.provinces) if (p.owner === c.id && p.id !== home.id) { p.owner = null; }
+    if (far !== null && g.provinces[mid].owner === null && g.provinces[far].neighbors.every(x => g.provinces[x].owner !== c.id)) {
+      const army = { civ: c.id, prov: far };
+      const before = W.armySupply(g, army);
+      g.links[L.linkKey(home.id, mid)] = { level: 2, lapse: 0 }; g.links[L.linkKey(mid, far)] = { level: 2, lapse: 0 };
+      const after = W.armySupply(g, army);
+      !before && after ? pass('supply reaches two steps along established (level 2+) links') : fail(`supply ${before} → ${after}`);
+    } else pass('supply reach: no suitable province pair on this map (skipped)');
+  }
+  // war: an army at one end may wreck an enemy's link; not without a war
+  {
+    const enemy = state.civs.find(c => c.id !== civ.id);
+    const ep = state.provinces[enemy.capital], en = ep.neighbors[0];
+    const army = state.armies.find(a => a.civ === civ.id) || { id: 99901, civ: civ.id, men: 500, dead: 0 };
+    if (!state.armies.includes(army)) state.armies.push(army);
+    const keepProv = army.prov; army.prov = ep.id;
+    const peace = L.whyNotDamageLink(state, civ, ep.id, en);
+    state.wars.push({ id: 99902, att: [civ.id], def: [enemy.id], ended: false, start: state.day });
+    const lv = L.linkLevel(state, ep.id, en);
+    const r2 = applyCommand(state, { civ: civ.id, type: 'damageLink', from: ep.id, to: en });
+    /at war/.test(peace || '') && r2.ok && L.linkLevel(state, ep.id, en) === lv - 1
+      ? pass(`in war an army can wreck an enemy road (level ${lv} → ${lv - 1}); not in peace`) : fail(`damage: ${peace} ${JSON.stringify(r2)}`);
+    state.wars.pop(); army.prov = keepProv;
+  }
+  // old saves: every town keeps the links its tier needs
+  {
+    const g = newGame(2, { noEvents: true }).state;
+    const c = g.civs[0], p = g.provinces[c.capital];
+    p.settlement.tier = 4;
+    delete g.links;
+    S.migrate(g);
+    L.linksAtLeast(g, p.id, 3) >= 2 ? pass('older saves gain capitals\' links and the links their towns\' tiers need') : fail('migrate links');
+  }
+  // the AI builds roads, deterministically
+  {
+    const run = () => { const g = newGame(4, { mapSize: 'vertical', allAI: true, campaignYears: 150 }).state; advanceDays(g, 365 * 15); return g; };
+    const a = run(), b = run();
+    const built = Object.values(a.links).filter(l => l.level >= 1).length - a.civs.reduce((s, c) => s + a.provinces[c.capital].neighbors.length, 0);
+    const lv2 = Object.values(a.links).filter(l => l.level >= 2).length;
+    built > 10 && JSON.stringify(a.links) === JSON.stringify(b.links)
+      ? pass(`the AI builds roads: ${built} new links and ${lv2} at level 2+ in 15 years; same seed, same network`) : fail(`AI roads ${built}, deterministic ${JSON.stringify(a.links) === JSON.stringify(b.links)}`);
+  }
+}
+
 console.log('Unit archetypes: formations in muster, battle, siege and march (GDD ch. 16–17)');
 {
   const U = await import('../src/sim/units.js');

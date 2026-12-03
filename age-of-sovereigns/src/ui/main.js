@@ -17,7 +17,7 @@ import {
   whyNotClaim, whyNotSettle, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, charterCost,
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
-  marketPrice, marketRoom, traditionCost, has, roundStrength, moveDays, findPath, surveyDays,
+  marketPrice, marketRoom, traditionCost, has, roundStrength, routeDays, findPath, surveyDays,
   storageCaps, lastFulfil, isConnected, buildCost, threatStrength, discoveryPrereq, whyNotExplore, whyNotCompanyExpedition,
   seaCharted,
 } from '../sim/sim.js';
@@ -27,7 +27,8 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA } from '../sim/data.js';
+import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
@@ -482,7 +483,7 @@ function provInspector(p) {
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
       mine && { id: 'settlement', label: 'Settlement', html: () => settlementBlock(p), dot: freeSlots(p) > 0 && idleWorkers(p) >= 250 },
-      k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + landBlock(p) },
+      k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
   };
@@ -573,7 +574,7 @@ function unknownOverview(p) {
 // the best surveyors for a province, as one button
 function bestExplorer(pid) {
   const exs = state.explorers.filter(e => e.civ === me().id);
-  const dist = (ex) => { const path = findPath(state, ex.prov, pid); return path ? path.slice(1).reduce((s, id) => s + moveDays(state, id), 0) : Infinity; };
+  const dist = (ex) => { const path = findPath(state, ex.prov, pid); return path ? routeDays(state, path) : Infinity; };
   return exs.map(ex => ({ ex, d: dist(ex), idle: !ex.task })).sort((a, b) => (b.idle - a.idle) || a.d - b.d)[0] || null;
 }
 function surveyCta(p) {
@@ -690,7 +691,7 @@ function explorerInspector(id) {
     let h = `<p class="small">${status}</p><p class="small muted">Surveyors reveal a province's resources, threats and ruins, and the land around it. ${RC} any province on the map to send them, or pick one of the nearest:</p>`;
     // nearest unknown or unsurveyed land they could go to
     const cands = state.provinces.filter(p => m.knowledge[p.id] < 2 && !whyNotExplore(state, m, p.id))
-      .map(p => { const path = findPath(state, ex.prov, p.id); return { p, d: path ? path.slice(1).reduce((s, x) => s + moveDays(state, x), 0) : Infinity }; })
+      .map(p => { const path = findPath(state, ex.prov, p.id); return { p, d: path ? routeDays(state, path) : Infinity }; })
       .filter(x => x.d < Infinity).sort((a, b) => a.d - b.d).slice(0, 5);
     h += cands.length ? `<div class="cta">${cands.map(({ p, d }) => `<button class="btn" ${act('explore', { explorer: ex.id, target: p.id })}>${m.knowledge[p.id] ? esc(p.name) : 'Unknown land'} · ${d + surveyDays(m)} days</button>`).join('')}</div>` : '<p class="small muted">All the land you can reach is surveyed.</p>';
     return h;
@@ -1037,6 +1038,26 @@ function chroniclePanel() {
   const m = me();
   const entries = state.chronicle.filter(e => e.civ === m.id || e.pub || e.civ === null).slice(-120).reverse();
   return `<h2>Chronicle</h2><ul class="chron">${entries.map(e => `<li class="${e.civ === m.id ? '' : 'pub'}"><span class="d">${formatDate(e.day)}</span>${esc(e.text)}</li>`).join('')}</ul>`;
+}
+
+// INF-01: the links from this province to each neighbour, with what the next level would cost
+function roadsBlock(p) {
+  const m = me();
+  const rows = p.neighbors.filter(n => m.knowledge[n] > 0).map(n => {
+    const q = state.provinces[n], l = linkOf(state, p.id, n), lv = l ? l.level : 0;
+    const f = edgeFeature(state, p.id, n);
+    const name = linkName(state, p.id, n) + (f ? ` · ${featureLabel(f, lv)}` : '');
+    let h = `<div class="field"><div class="field__h"><span>→ ${esc(q.name)} <span class="muted small">${esc(name)}</span></span><span class="num" title="travel time · supply · upkeep a year">${Math.round(INFRA.travel[lv] * 100)}% · ×${INFRA.supply[lv]} · ${INFRA.upkeep[lv]}g</span></div>`;
+    if (l && l.build) h += `<p class="small">Building level ${l.build.level}${l.build.kind ? ` (${esc(l.build.kind)})` : ''}: ${l.build.daysLeft} days left.</p>${bar(1 - l.build.daysLeft / l.build.total)}`;
+    else if (lv < 5 && (p.owner === m.id || q.owner === m.id)) {
+      const why = whyNotBuildLink(state, m, p.id, n);
+      h += `<div class="row"><button class="btn" ${act('buildLink', { from: p.id, to: n })} ${why ? 'disabled' : ''}>Build level ${lv + 1}</button><span class="small muted">${costLine(linkCost(state, p.id, n, lv + 1))} · ${linkDays(state, p.id, n, lv + 1)} days · ${esc(INFRA.forms[lv + 1])}</span></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
+    }
+    if (l && l.lapse && lv > 1) h += `<p class="note bad">Unpaid for ${l.lapse} months: it falls a level after ${INFRA.decayYears} years.</p>`;
+    if (!whyNotDamageLink(state, m, p.id, n)) h += `<div class="row"><button class="btn" ${act('damageLink', { from: p.id, to: n })}>Wreck the road</button><span class="small muted">lowers the enemy's link a level</span></div>`;
+    return h + '</div>';
+  });
+  return `<h3>Roads</h3><p class="small muted">Links to each neighbour: travel time, supply and upkeep. Towns need good links to grow (town: level 1, city: 2, metropolis: 3 on two links, great city: 4 on two).</p>${rows.join('') || '<p class="small muted">Survey the neighbouring land to plan roads into it.</p>'}`;
 }
 
 function landBlock(p) {

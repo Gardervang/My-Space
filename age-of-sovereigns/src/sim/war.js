@@ -11,7 +11,8 @@
 // separate and affects willingness to negotiate and happiness, never score.
 
 import { anchorAt } from './ambition.js';
-import { WAR, TERRAIN, TIERS, DIPLO } from './data.js';
+import { WAR, TERRAIN, TIERS, DIPLO, INFRA } from './data.js';
+import { linkLevel, bestLink } from './links.js';
 import { rand } from './rng.js';
 import { bonus, pct } from './bonus.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
@@ -90,7 +91,7 @@ export function armyPath(state, civ, from, to, homeward = false) {
     done[u] = true;
     for (const v of state.provinces[u].neighbors) {
       if (done[v] || !ok(state.provinces[v])) continue;
-      const d = best + moveDays(state, v);
+      const d = best + moveDays(state, v, u);
       if (d < dist[v]) { dist[v] = d; prev[v] = u; }
     }
     // sea lanes from a port you hold
@@ -109,7 +110,7 @@ export function armyPath(state, civ, from, to, homeward = false) {
 export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
 export function stepDays(state, a, pid, from = a.prov) {
   if (isSeaLeg(state, from, pid)) return sailDays(state, from, pid);
-  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march') / speedFactor(state, a));
+  return Math.round(moveDays(state, pid, from) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march') / speedFactor(state, a));
 }
 export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid, i) => s + stepDays(state, a, pid, path[i]), 0); }
 
@@ -709,7 +710,10 @@ function supplied(state, a) {
   const own = (q) => (q.owner === civ.id && q.occupier == null) || q.occupier === civ.id ||
     (q.owner !== null && q.owner !== civ.id && hasTreaty(state, 'alliance', q.owner, civ.id) && q.occupier == null);
   if (own(p)) return true;
-  return p.neighbors.some(n => own(state.provinces[n]));
+  if (p.neighbors.some(n => own(state.provinces[n]))) return true;
+  // INF-01: supply carries two steps along established (level 2+) links
+  return p.neighbors.some(n => linkLevel(state, p.id, n) >= 2 &&
+    state.provinces[n].neighbors.some(m => linkLevel(state, n, m) >= 2 && own(state.provinces[m])));
 }
 export function armySupply(state, a) { return supplied(state, a); }
 export function sustainedHere(state, a) {
@@ -775,7 +779,7 @@ export function monthlyWar(state) {
     }
     // reinforcement from the reserve, in own land and in supply
     if (sup && !fighting && p.owner === civ.id && p.occupier == null && a.men < a.target && civ.troops > 0) {
-      const add = Math.min(civ.troops, Math.ceil(a.target * WAR.reinforceShare), a.target - a.men);
+      const add = Math.min(civ.troops, Math.ceil(a.target * WAR.reinforceShare * INFRA.supply[bestLink(state, p.id)]), a.target - a.men); // roads bring replacements faster
       a.exp = r1(clamp((a.men * a.exp + add * baseExp(civ)) / (a.men + add), 0, 100));
       syncMix(state, a);
       a.men += add; civ.troops -= add; civ.troopsAway += add;

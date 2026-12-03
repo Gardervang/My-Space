@@ -19,7 +19,7 @@
 
 import { ageStarts } from './ages.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
-import { post, log, findPath, moveDays, has } from './sim.js';
+import { post, log, findPath, routeDays, has } from './sim.js';
 
 export const CRISIS = {
   label: 'The Weeping Forest',
@@ -234,7 +234,7 @@ export function startCrisis(state, civ, action, pid, troops = 0) {
   }
   const p = state.provinces[pid];
   const path = findPath(state, from, p.id) || [from, p.id];
-  const days = Math.max(1, path.slice(1).reduce((s, id) => s + moveDays(state, id), 0));
+  const days = Math.max(1, routeDays(state, path));
   civ.troops -= troops; civ.troopsAway += troops;
   state.operations.push({ id: state.nextId++, civ: civ.id, type: action, prov: p.id, people: troops, daysLeft: days, total: days, back: days, phase: 'travel' });
   log(state, civ.id, `${troops} soldiers march to ${ACTIONS[action].verb} the forest in ${p.name}.`);

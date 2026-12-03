@@ -13,7 +13,7 @@ import { bonus } from './bonus.js';
 import { OPS, TECHS, FIELDS, COMPANY } from './data.js';
 import { notify } from './events.js';
 import { rand } from './rng.js';
-import { log, post, findPath, moveDays, missingText, settledProvinces } from './sim.js';
+import { log, post, findPath, routeDays, missingText, settledProvinces } from './sim.js';
 import { attrMod, chars, cohesion, cohesionMod, grantXp, passChance, PROFESSIONS } from './sites.js';
 import { atWar, hasTreaty, armiesOf, realmPower } from './war.js';
 import { anchorAt, anchorMonthsOf, labelOf } from './ambition.js';
@@ -346,7 +346,7 @@ export function whyNotOp(state, civ, plan) {
 function travelDays(state, civ, hostId) {
   const host = state.civs[hostId];
   const path = findPath(state, civ.capital, host.capital) || [civ.capital, host.capital];
-  return Math.max(5, path.slice(1).reduce((s, id) => s + moveDays(state, id), 0));
+  return Math.max(5, routeDays(state, path));
 }
 
 export function launchOp(state, civ, plan) {

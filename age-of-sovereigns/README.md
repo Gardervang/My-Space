@@ -588,10 +588,46 @@ Every 300 work its scholars trace old records to something hidden in land the re
 anomaly, weighted by the age, announced as a lead to survey. In a 150-year Grand campaign each
 realm finds about one to one and a half leads a year from year 40 on.
 
+## GDD v1.6 · Infrastructure links (INF-01)
+
+**Roads belong to the links between provinces**, not to provinces (`src/sim/links.js`). Every land
+border has a level 0–5: wilderness, basic, established, developed, advanced and specialized.
+
+| Level | Form | Travel | Supply | Upkeep/yr | Needs |
+|---|---|---|---|---|---|
+| 0 | trails and natural crossings | 100% | ×1 | 0 | — |
+| 1 | dirt roads, wooden bridges | 85% | ×1.5 | 1 | — |
+| 2 | maintained roads, stone bridges | 70% | ×2 | 2 | Masonry |
+| 3 | paved roads, waystations | 55% | ×3 | 3 | Road building |
+| 4 | highways, canals, depots | 40% | ×4 | 4 | Military logistics |
+| 5 | railway / leyroad / living road | 30% | ×6 | 6 | Manufactories, Arcane theory or Heartwood pact |
+
+- **Start:** capitals begin with level-1 links to every neighbour. Every other link starts as wilderness.
+- **Building:** each level is a construction project of Gold, timber, stone and (from level 4) iron,
+  taking 60 to 365 days. River crossings (ford, then bridge) cost a quarter more; mountain passes
+  cost half again and take longer.
+  - A link needs one end in your hands. If the other end belongs to another realm, you need a
+    treaty with them (non-aggression, alliance, access or trade).
+  - Build from the **Roads** section of a province's Land tab.
+- **Travel:** a step is shortened by the link it crosses, for armies, explorers, companies, settlers
+  and agents alike.
+- **Supply:** an army is supplied up to two steps from your land along links of level 2 or more.
+  Replacements reach an army at home faster on good roads (×supply of the best link).
+- **Control:** a link raises the control its frontier province aims for, by +2 per level.
+- **Upkeep:** each link costs Gold every month (ledger category *infrastructure*), shared by the
+  owners of its two ends. A link above level 1 that goes unpaid for ten years falls a level.
+- **Promotion:** a town needs a level-1 link to a neighbour, a city a level-2 link, a metropolis
+  level 3 on two links and a great city level 4 on two links.
+- **War:** an army standing at either end can wreck an enemy's link, lowering it a level. Repairing
+  it means building that level again.
+- **AI:** builds the links a growing town needs first, then roads between its towns and the land
+  around them. It runs one project at a time (two when rich), and the map shows the network.
+- **Old saves** gain the capitals' links, plus the links each town's present tier needs.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ages, links, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```

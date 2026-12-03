@@ -163,6 +163,29 @@ export const TIERS = [
   { name: 'Great City', slots: 16, housing: 90000, needPop: 46000, cost: { gold: 900, timber: 200, stone: 350 }, days: 1460 },
 ];
 
+// ---- INF-01: infrastructure belongs to the links between provinces, not to provinces (ch. 7).
+// Every land adjacency has a level 0–5. Travel is a multiplier on the terrain's marching days,
+// supply the throughput of the link, upkeep reference Gold per year. Links above level 1 that go
+// unpaid for ten years lose a level. Level 5 needs the capability of a path.
+export const INFRA = {
+  names: ['Wilderness', 'Basic', 'Established', 'Developed', 'Advanced', 'Specialized'],
+  forms: ['trails and natural crossings', 'dirt roads and wooden bridges', 'maintained roads and stone bridges',
+    'paved roads, waystations and drainage', 'highways, canals and logistics depots', 'railways, leyroads or living roads'],
+  travel: [1, 0.85, 0.7, 0.55, 0.4, 0.3],
+  supply: [1, 1.5, 2, 3, 4, 6],
+  upkeep: [0, 1, 2, 3, 4, 6],
+  control: [0, 2, 4, 6, 8, 10],         // frontier control a link brings to the land it serves
+  decayYears: 10,
+  tech: [null, null, 'masonry', 'road_building', 'logistics', null],
+  cost: [null, { gold: 20, timber: 20 }, { gold: 40, timber: 30, stone: 30 }, { gold: 80, timber: 30, stone: 60 },
+    { gold: 150, timber: 40, stone: 100, iron: 20 }, { gold: 300, stone: 120, iron: 60 }],
+  days: [0, 60, 120, 180, 270, 365],
+  feature: { river: 1.25, pass: 1.5 },  // bridges and pass roads cost more
+  // settlement promotion (ch. 7 thresholds): the town's best links, by the tier it would become
+  promotion: [null, null, { level: 1, count: 1 }, { level: 2, count: 1 }, { level: 3, count: 2 }, { level: 4, count: 2 }],
+  specialized: [{ tech: 'manufactories', name: 'railway' }, { tech: 'arcane_theory', name: 'leyroad' }, { tech: 'heartwood_pact', name: 'living road' }],
+};
+
 // ---- The eight basic buildings (ch. 9 reference recipes, scaled so one building
 // is a district of several 100-worker batches). in/out are per month at full staffing.
 export const BUILDINGS = {

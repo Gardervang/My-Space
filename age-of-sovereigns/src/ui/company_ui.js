@@ -5,7 +5,7 @@
 
 import { ANCESTRIES, OPS, TECHS } from '../sim/data.js';
 const TECHS_LABEL = (t) => TECHS[t]?.label || t;
-import { formatDate, findPath, moveDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
+import { formatDate, findPath, routeDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
 import {
   ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, CLASS_NEEDS, whyNotClass, openPeoples, POLICIES, NODES, expNode, xpForLevel, hireCost, knownSites, siteSummary,
   expeditionCost, chars,
@@ -111,7 +111,7 @@ export function expeditionForm(state, m, siteId, fixedCompany = null) {
   const why = whyNotCompanyExpedition(state, m, D.site, D.company, D.policy);
   const n = expeditionMembers(state, k).length;
   const path = findPath(state, m.capital, D.site);
-  const d = path ? path.slice(1).reduce((s, id) => s + moveDays(state, id), 0) : 0;
+  const d = path ? routeDays(state, path) : 0;
   let h = '';
   if (siteId == null) h += `<div class="row"><label class="small muted" for="exp-site">Ruin</label><select id="exp-site" data-act="expDraft" data-field="site">${sites.map(p => `<option value="${p.id}" ${p.id === D.site ? 'selected' : ''}>${esc(p.name)}${p.site.sanctum === 'sealed' ? ' (sealed)' : p.site.flooded ? ' (flooded)' : p.site.sanctum === 'taken' ? ' (emptied)' : ''}</option>`).join('')}</select></div>`;
   if (fixedCompany == null) h += `<div class="row"><label class="small muted" for="exp-company">Company</label><select id="exp-company" data-act="expDraft" data-field="company">${comps.map(x => `<option value="${x.id}" ${x.id === D.company ? 'selected' : ''}>${esc(x.name)} · ${esc(companyProfile(state, x).title)}</option>`).join('')}</select></div>`;

@@ -25,6 +25,7 @@ import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
+import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 
 export function advance(state) {
   tick(state);
@@ -212,6 +213,7 @@ export function planCiv(state, civ) {
     if (next && !whyNotUpgrade(state, civ, p) && spareBuild(next.cost) && slotsUsed(p) >= TIERS[p.settlement.tier].slots - 1)
       act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
   }
+  planLinks(state, civ, spareBuild);
 
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);
@@ -483,4 +485,41 @@ function makeRoomForPath(state, civ, need) {
       if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Clear a ${BUILDINGS[dup].label.toLowerCase()} in ${p.name} to make room for a ${BUILDINGS[t].label.toLowerCase()}.`)) return;
     }
   }
+}
+
+// --- roads (INF-01): first the links a growing town needs for promotion, then the roads between
+// our own towns and the land around them. One project at a time (two for a rich realm), and the
+// upkeep kept a small share of what the treasury holds.
+function planLinks(state, civ, spareBuild) {
+  const mine = Object.values(state.links || {}).filter(l => l.build && l.build.civ === civ.id).length;
+  if (mine >= (civ.stock.gold > 2500 ? 2 : 1)) return;
+  if (linkUpkeep(state, civ) * 25 > civ.stock.gold) return;
+  const sprov = settledProvinces(state, civ);
+  const tryBuild = (a, b, why) => {
+    if (whyNotBuildLink(state, civ, a, b) || !spareBuild(linkCost(state, a, b, linkLevel(state, a, b) + 1))) return false;
+    return act(state, civ, { type: 'buildLink', from: a, to: b }, why);
+  };
+  // a town close to the people of its next tier
+  for (const p of sprov) {
+    const next = TIERS[p.settlement.tier + 1];
+    if (!next || p.pop.civilians < next.needPop * 0.8) continue;
+    const n = promotionLink(state, civ, p);
+    if (n != null && tryBuild(p.id, n, `Improve the road from ${p.name} to ${state.provinces[n].name}: the town will need it to grow into a ${next.name.toLowerCase()}.`)) return;
+  }
+  // roads out of our towns: level 1 everywhere around them, 2 with masonry between towns, 3 with road building
+  const want = (p, q) => {
+    if (q.owner !== civ.id) return 0;
+    const both = !!q.settlement, cap = p.id === civ.capital || q.id === civ.capital;
+    if (both && has(civ, 'road_building') && cap && civ.stock.gold > 1500) return 3;
+    if (both && has(civ, 'masonry') && civ.stock.gold > 600) return 2;
+    return 1;
+  };
+  const opts = [];
+  for (const p of sprov) for (const n of p.neighbors) {
+    const q = state.provinces[n], l = linkLevel(state, p.id, n), w = want(p, q);
+    if (l >= w || (linkOf(state, p.id, n) || {}).build) continue;
+    opts.push({ a: p.id, b: n, score: (w - l) * 2 + (q.settlement ? 2 : 0) + (p.id === civ.capital ? 1 : 0) - l });
+  }
+  opts.sort((x, y) => y.score - x.score || x.a - y.a || x.b - y.b);
+  for (const o of opts.slice(0, 4)) if (tryBuild(o.a, o.b, `Build a road from ${state.provinces[o.a].name} to ${state.provinces[o.b].name}.`)) return;
 }

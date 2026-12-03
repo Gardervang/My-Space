@@ -413,19 +413,30 @@ export class MapView {
       ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
     }
 
-    // roads between the settlements of one realm that touch: towns trade and soldiers march along them
-    if (this.relief && z >= 0.85) {
+    // INF-01 roads: every built link between provinces your realm knows, wider and brighter with its level
+    if (this.relief && st.links) {
       ctx.save();
       ctx.lineCap = 'round';
-      for (const p of st.provinces) {
-        if (!p.settlement || p.owner === null || me.knowledge[p.id] === 0) continue;
-        for (const n of p.neighbors) {
-          const q = st.provinces[n];
-          if (n < p.id || !q.settlement || q.owner !== p.owner || me.knowledge[n] === 0) continue;
-          const b = this.relief.border(p.id, n); if (!b) continue;
-          const path = () => { ctx.beginPath(); ctx.moveTo(X(this.ax(p)), Y(this.ay(p))); ctx.quadraticCurveTo(X(b.x), Y(b.y), X(this.ax(q)), Y(this.ay(q))); };
-          ctx.setLineDash([]); ctx.strokeStyle = 'rgba(20,16,10,.45)'; ctx.lineWidth = Math.max(1.6, s * 0.75); path(); ctx.stroke();
-          ctx.setLineDash([Math.max(3, s * 1.4), Math.max(2, s * 0.8)]); ctx.strokeStyle = p.owner === me.id ? 'rgba(226,200,146,.8)' : 'rgba(200,184,150,.55)'; ctx.lineWidth = Math.max(1, s * 0.4); path(); ctx.stroke();
+      const ROAD = [null, 'rgba(200,176,128,.75)', 'rgba(222,198,146,.85)', 'rgba(236,214,160,.92)', 'rgba(246,228,178,.95)'];
+      const SPECIAL = { railway: 'rgba(60,56,64,.95)', leyroad: 'rgba(150,170,255,.95)', 'living road': 'rgba(120,200,110,.95)' };
+      for (const key in st.links) {
+        const l = st.links[key];
+        if (!l.level && !l.build) continue;
+        if (l.level < 3 && z < 0.85 && !l.build) continue;
+        const [ia, ib] = key.split('-').map(Number);
+        if (me.knowledge[ia] === 0 || me.knowledge[ib] === 0) continue;
+        const p = st.provinces[ia], q = st.provinces[ib];
+        const b = this.relief.border(ia, ib); if (!b) continue;
+        const path = () => { ctx.beginPath(); ctx.moveTo(X(this.ax(p)), Y(this.ay(p))); ctx.quadraticCurveTo(X(b.x), Y(b.y), X(this.ax(q)), Y(this.ay(q))); };
+        if (l.level) {
+          const w = Math.max(1, s * (0.3 + 0.13 * l.level));
+          ctx.setLineDash([]); ctx.strokeStyle = 'rgba(20,16,10,.5)'; ctx.lineWidth = w + Math.max(1, s * 0.35); path(); ctx.stroke();
+          if (l.level === 1) ctx.setLineDash([Math.max(3, s * 1.4), Math.max(2, s * 0.8)]);
+          ctx.strokeStyle = l.level === 5 ? (SPECIAL[l.kind] || ROAD[4]) : ROAD[l.level]; ctx.lineWidth = w; path(); ctx.stroke();
+          if (l.level === 5 && l.kind === 'railway') { ctx.setLineDash([Math.max(1, s * 0.25), Math.max(2, s * 0.6)]); ctx.strokeStyle = 'rgba(210,200,180,.9)'; ctx.lineWidth = w * 1.8; path(); ctx.stroke(); }
+        }
+        if (l.build && (p.owner === me.id || q.owner === me.id)) {
+          ctx.setLineDash([Math.max(1.5, s * 0.5), Math.max(2, s * 0.9)]); ctx.strokeStyle = 'rgba(255,236,170,.75)'; ctx.lineWidth = Math.max(1, s * 0.3); path(); ctx.stroke();
         }
       }
       ctx.restore();
