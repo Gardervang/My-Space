@@ -37,6 +37,8 @@ function migrateGoods(state) {
     if (civ.ledger) { if (civ.ledger.opening[g] == null) civ.ledger.opening[g] = civ.stock[g]; civ.ledger.flows[g] ||= {}; }
   }
   if ((state.provinces || []).some(p => p.deposits && p.deposits.mana == null)) placeCrystals(state.seed, state.provinces);
+  // saves from before bronze: an old iron seam counts as copper too, so existing mines keep working
+  for (const p of state.provinces || []) if (p.deposits && p.deposits.copper == null) { p.deposits.copper = p.deposits.iron || 0; p.deposits.tin = false; }
 }
 export function deserialize(json) {
   const state = JSON.parse(json);

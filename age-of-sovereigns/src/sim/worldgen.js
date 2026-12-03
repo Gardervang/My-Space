@@ -362,6 +362,9 @@ function generateAttempt(seed, attempt, ancestries) {
   // 9. Leyline crystal veins, from their own stream (the land above is unchanged).
   placeCrystals(seed, provinces);
 
+  // 10. Copper and tin for bronze (GDD v1.6), from their own stream: every start has copper.
+  placeOres(seed, provinces, bestSet);
+
   const geo = { w: W, h: H, cells, border, seaCells: seaInfo.seaCells, seaDist: seaInfo.dist };
   return { provinces, realms: bestSet, geo, seas: seaInfo.seas };
 }
@@ -377,6 +380,23 @@ export function placeCrystals(seed, provinces) {
     const t = p.terrain;
     const chance = t === 'mountains' ? 0.3 : t === 'hills' ? 0.2 : t === 'marsh' ? 0.18 : t === 'forest' ? 0.08 : 0.04;
     p.deposits.mana = rng() < chance ? 1 + (rng() < 0.3 ? 1 : 0) : 0;
+  }
+}
+
+// Copper is common in hills and mountains and found here and there elsewhere; tin is rare, so most
+// realms cast bronze with tin bought from merchants or traded from a realm that has it. Every
+// starting capital has copper, and the established start's mining province has two seams.
+export function placeOres(seed, provinces, realms = []) {
+  const rng = makeLocalRng(hashString('ores:' + seed));
+  for (const p of provinces) {
+    const t = p.terrain, high = t === 'hills' || t === 'mountains';
+    p.deposits.copper = rng() < (high ? 0.55 : t === 'forest' ? 0.12 : 0.08) ? (high && rng() < 0.4 ? 2 : 1) : 0;
+    p.deposits.tin = rng() < (high ? 0.16 : 0.03);
+  }
+  for (const realm of realms) {
+    const [cap, , b] = realm.map(id => provinces[id]);
+    cap.deposits.copper = Math.max(1, cap.deposits.copper);
+    if (b) b.deposits.copper = 2;
   }
 }
 

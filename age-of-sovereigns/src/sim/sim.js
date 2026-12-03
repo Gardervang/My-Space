@@ -7,7 +7,7 @@
 import {
   DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
-  TRADITIONS, TRADITION_COSTS, THREATS, INFRA,
+  TRADITIONS, TRADITION_COSTS, THREATS, INFRA, METAL, goodName,
 } from './data.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
@@ -303,6 +303,8 @@ export function migrate(state) {
   }
   for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
   initClosure(state);
+  for (const civ of state.civs) if ((civ.known.blast_furnace || civ.known.steel_making) && !civ.known.ironworking) civ.known.ironworking = Math.max(1, state.day); // bronze-age saves
+  for (const p of state.provinces) if (p.deposits && p.deposits.copper == null) { p.deposits.copper = p.deposits.iron || 0; p.deposits.tin = false; }
   migrateLinks(state); // older saves: capitals' links and those their towns' tiers need
   state.age ||= ageAt(state); // older saves: the age is read from the calendar, with no retroactive wave
   placeCrisis(state);
@@ -340,10 +342,10 @@ function canPay(civ, cost) {
   return true;
 }
 function costText(cost) {
-  return Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'civilian goods' : k}`).join(', ');
+  return Object.entries(cost).map(([k, v]) => `${v} ${goodName(k)}`).join(', ');
 }
 export function missingText(civ, cost) {
-  const miss = Object.entries(cost).filter(([k, v]) => (civ.stock[k] ?? 0) < v).map(([k, v]) => `${Math.ceil(v - civ.stock[k])} ${k === 'civgoods' ? 'civilian goods' : k}`);
+  const miss = Object.entries(cost).filter(([k, v]) => (civ.stock[k] ?? 0) < v).map(([k, v]) => `${Math.ceil(v - civ.stock[k])} ${goodName(k)}`);
   return miss.length ? 'Need ' + miss.join(', ') + ' more' : null;
 }
 
@@ -393,7 +395,7 @@ export function slotCap(state, civ, p, type) {
     case 'forest': return t.forest;
     case 'quarry': return t.quarry + (p.deposits.stone && civ.knowledge[p.id] === 2 ? 2 : 0) +
       ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0);
-    case 'mine': return civ.knowledge[p.id] === 2 ? p.deposits.iron + (civ.deepSurveyed[p.id] ? p.deposits.deepIron : 0) : 0;
+    case 'mine': return oreCap(civ, p, 'copper') + oreCap(civ, p, 'iron');
     case 'colliery': return civ.knowledge[p.id] === 2 && has(civ, 'coal_prospecting') ? (p.deposits.coal || 0) : 0;
     case 'crystal': return civ.knowledge[p.id] === 2 && has(civ, 'crystal_lore') ? (p.deposits.mana || 0) : 0;
     case 'stud': return p.terrain === 'plains' || p.terrain === 'hills' ? b.max : 0;
@@ -401,6 +403,44 @@ export function slotCap(state, civ, p, type) {
     default: return b.max || 99;
   }
 }
+// ---- Metal (GDD v1.6): bronze from copper (and tin), iron from iron seams once Ironworking is known.
+// Each mine works one seam; a province holds as many mines of each ore as it has seams.
+export function oreCap(civ, p, ore) {
+  if (civ.knowledge[p.id] !== 2) return 0;
+  if (ore === 'copper') return p.deposits.copper || 0;
+  return has(civ, 'ironworking') ? (p.deposits.iron || 0) + (civ.deepSurveyed[p.id] ? p.deposits.deepIron || 0 : 0) : 0;
+}
+export const mineOre = (method) => (BUILDINGS.mine.methods[method] || BUILDINGS.mine.methods.traditional).ore;
+export function oreUsed(p, ore, except = null) {
+  const s = p.settlement; if (!s) return 0;
+  return s.buildings.filter(b => b.type === 'mine' && b !== except && mineOre(b.method) === ore).length;
+}
+// the method a new mine starts with: bronze while copper seams are free, else iron
+export function defaultMineMethod(civ, p) {
+  if (oreUsed(p, 'copper') < oreCap(civ, p, 'copper')) return 'traditional';
+  if (oreUsed(p, 'iron') < oreCap(civ, p, 'iron')) return 'iron';
+  return 'traditional';
+}
+export function whyNotMethod(state, civ, p, b, method) {
+  const m = BUILDINGS[b.type].methods[method];
+  if (!m) return 'Unknown method';
+  if (m.needs && !has(civ, m.needs)) return `Requires ${TECHS[m.needs].label}`;
+  if (!methodEnvOk(p, m)) return `Needs ${methodEnvText(m)} land here`;
+  if (b.type === 'mine' && m.ore && mineOre(b.method) !== m.ore && oreUsed(p, m.ore, b) >= oreCap(civ, p, m.ore))
+    return m.ore === 'copper' ? 'No free copper seam here' : 'No free iron seam here';
+  return null;
+}
+// tin: a known deposit in your own land, or a trade contract with a realm that holds one
+export function holdsTin(state, civ) {
+  return state.provinces.some(p => p.owner === civ.id && p.occupier == null && p.deposits.tin && civ.knowledge[p.id] === 2);
+}
+export function tinAccess(state, civ) {
+  if (holdsTin(state, civ)) return 'own';
+  const partner = state.treaties.find(t => t.kind === 'trade' && (t.a === civ.id || t.b === civ.id) && holdsTin(state, state.civs[t.a === civ.id ? t.b : t.a]));
+  return partner ? 'trade' : null;
+}
+const BRONZE_IMPORT = (() => { const m = BUILDINGS.mine.methods.traditional; return { ...m, label: 'Bronze smelting (merchant tin)', in: { ...m.in, gold: METAL.tinImportGold } }; })();
+
 export function countType(p, type) {
   const s = p.settlement; if (!s) return 0;
   return s.buildings.filter(b => b.type === type).length + s.construction.filter(c => c.type === type).length;
@@ -779,8 +819,7 @@ export function applyCommand(state, cmd) {
       const b = p?.settlement?.buildings.find(x => x.id === cmd.id);
       const m = b && BUILDINGS[b.type].methods[cmd.method];
       if (p?.owner !== civ.id || !m) { why = 'Unknown method'; break; }
-      if (m.needs && !has(civ, m.needs)) { why = `Requires ${TECHS[m.needs].label}`; break; }
-      if (!methodEnvOk(p, m)) { why = `Needs ${methodEnvText(m)} land here`; break; }
+      why = whyNotMethod(state, civ, p, b, cmd.method); if (why) break;
       b.method = cmd.method;
       break;
     }
@@ -1172,7 +1211,9 @@ function completeSurvey(state, civ, p) {
   const first = civ.knowledge[p.id] < 2;
   civ.knowledge[p.id] = 2;
   const found = [];
-  if (p.deposits.iron && first) found.push(`iron (${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''})`);
+  if (p.deposits.copper && first) found.push(`copper (${p.deposits.copper} mine${p.deposits.copper > 1 ? 's' : ''})`);
+  if (p.deposits.tin && first) found.push('tin, for bronze');
+  if (p.deposits.iron && first) found.push(`iron ore (${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''} with Ironworking)`);
   if (p.deposits.stone && first) found.push('good building stone');
   if (has(civ, 'deep_excavation') && !civ.deepSurveyed[p.id] && (p.terrain === 'hills' || p.terrain === 'mountains')) {
     civ.deepSurveyed[p.id] = true;
@@ -1219,7 +1260,7 @@ export function tick(state) {
       const c = s.construction[i];
       if (--c.daysLeft <= 0) {
         s.construction.splice(i, 1);
-        s.buildings.push({ id: c.id, type: c.type, method: 'traditional' });
+        s.buildings.push({ id: c.id, type: c.type, method: c.type === 'mine' && p.owner !== null ? defaultMineMethod(state.civs[p.owner], p) : 'traditional' });
         if (p.owner !== null) log(state, p.owner, `${BUILDINGS[c.type].label} completed in ${p.name}.`);
       }
     }
@@ -1402,6 +1443,8 @@ function settleCiv(state, civ) {
 
   // 1. Production pass: inputs are limited by stock at the start of the pass.
   const runs = [];
+  const tin = tinAccess(state, civ);
+  civ.tin = tin; // shown in the economy panel
   for (const p of provs) {
     if (p.occupier != null) continue; // occupied: the enemy holds the fields and workshops
     const st = staffing(p);
@@ -1410,6 +1453,7 @@ function settleCiv(state, civ) {
       if (b.down > state.day) continue; // sabotaged: out of action
       let m = BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional;
       if (!methodEnvOk(p, m)) m = BUILDINGS[b.type].methods.traditional; // land no longer supports it
+      if (m.tin && !tin) m = BRONZE_IMPORT; // no tin of your own: merchants sell it for gold
       const scale = (st.get(b.id) ?? 0) * prod;
       if (scale <= 0) continue;
       runs.push({ p, b, m, scale, env: envOutputFactor(p, b, m === BUILDINGS[b.type].methods[b.method] ? b.method : 'traditional') });

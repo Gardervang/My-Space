@@ -1950,6 +1950,70 @@ console.log('New forms of rule (warchief, cartel, hivemind) and origins (fallen 
   }
 }
 
+console.log('Metal: bronze from copper and tin, iron with Ironworking (GDD v1.6 ch. 9)');
+{
+  const S = await import('../src/sim/sim.js');
+  const { LABEL, TECHS, METAL } = await import('../src/sim/data.js');
+  {
+    const { state } = newGame(3, { mapSize: 'vertical' });
+    const tinShare = state.provinces.filter(p => p.deposits.tin).length / state.provinces.length;
+    state.civs.every(c => state.provinces[c.capital].deposits.copper >= 1) && tinShare > 0 && tinShare < 0.15 && LABEL.iron === 'Metal'
+      ? pass(`every capital has copper; tin is rare (${Math.round(tinShare * 100)}% of provinces); the stock is called Metal`) : fail(`ores: tin ${tinShare}`);
+    TECHS.blast_furnace.req.includes('ironworking') ? pass('Blast furnaces need Ironworking') : fail('blast furnace req');
+  }
+  // seams: copper for bronze; iron only with Ironworking
+  const { state } = newGame(5, { noEvents: true, established: true });
+  const civ = state.civs[state.playerCiv];
+  const p = S.settledProvinces(state, civ).find(q => q.settlement.buildings.some(b => b.type === 'mine')) || state.provinces[civ.capital];
+  p.deposits.copper = 1; p.deposits.iron = 1; p.deposits.deepIron = 0; civ.knowledge[p.id] = 2;
+  delete civ.known.ironworking;
+  const capNo = S.slotCap(state, civ, p, 'mine');
+  civ.known.ironworking = 1;
+  const capYes = S.slotCap(state, civ, p, 'mine');
+  capNo === 1 && capYes === 2 ? pass('a copper seam holds a bronze mine; an iron seam adds one only with Ironworking') : fail(`mine caps ${capNo} ${capYes}`);
+  p.settlement.buildings = p.settlement.buildings.filter(b => b.type !== 'mine');
+  const mine = { id: 99701, type: 'mine', method: 'traditional' };
+  p.settlement.buildings.push(mine);
+  const toIron = S.whyNotMethod(state, civ, p, mine, 'iron');
+  p.deposits.iron = 0;
+  const noSeam = S.whyNotMethod(state, civ, p, mine, 'iron');
+  p.deposits.iron = 1; delete civ.known.ironworking;
+  const noTech = S.whyNotMethod(state, civ, p, mine, 'iron');
+  civ.known.ironworking = 1;
+  !toIron && /iron seam/.test(noSeam || '') && /Ironworking/.test(noTech || '') ? pass('iron smelting needs a free iron seam and Ironworking') : fail(`methods ${toIron} / ${noSeam} / ${noTech}`);
+  const r = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: p.id, id: mine.id, method: 'iron' });
+  r.ok && S.defaultMineMethod(civ, p) === 'traditional' ? pass('moved onto the iron seam, the mine frees its copper for a new bronze mine') : fail(`switch ${r.reason}`);
+  mine.method = 'traditional';
+  // tin: without it merchants are paid in gold; a deposit of your own or a contract removes the cost
+  for (const q of state.provinces) if (q.owner === civ.id) q.deposits.tin = false;
+  state.treaties = state.treaties.filter(t => !(t.kind === 'trade' && (t.a === civ.id || t.b === civ.id)));
+  p.pop.civilians = Math.max(p.pop.civilians, 8000);
+  const without = deserialize(serialize(state)).state, withTin = deserialize(serialize(state)).state;
+  const cw = without.civs[civ.id], ct = withTin.civs[civ.id];
+  withTin.provinces[p.id].deposits.tin = true;
+  const access = [S.tinAccess(without, cw), S.tinAccess(withTin, ct)];
+  const g0 = cw.stock.gold;
+  advanceDays(without, 31); advanceDays(withTin, 31);
+  const diff = ct.stock.gold - cw.stock.gold;
+  access[0] === null && access[1] === 'own' && diff > 0 && diff <= METAL.tinImportGold * 1.21 + 0.01 && !without.violations.length
+    ? pass(`without tin a bronze mine buys it from merchants (${diff.toFixed(1)} gold that month); a tin deposit of your own saves it`) : fail(`tin ${access} gold diff ${diff}`);
+  // a trade contract with a realm that holds tin also serves
+  const other = without.civs.find(c => c.id !== civ.id);
+  const tp = without.provinces.find(q => q.owner === other.id);
+  tp.deposits.tin = true; other.knowledge[tp.id] = 2;
+  without.treaties.push({ kind: 'trade', a: civ.id, b: other.id, good: 'food', qty: 0, price: 0, until: without.day + 9999 });
+  S.tinAccess(without, cw) === 'trade' ? pass('a trade contract with a realm that holds tin brings tin') : fail('tin by trade');
+  // old saves: an old iron seam counts as copper too
+  {
+    const g = newGame(2, { noEvents: true }).state;
+    for (const q of g.provinces) { delete q.deposits.copper; delete q.deposits.tin; }
+    g.civs[0].known.blast_furnace = 1; delete g.civs[0].known.ironworking;
+    S.migrate(g);
+    g.provinces.every(q => q.deposits.copper === (q.deposits.iron || 0) && q.deposits.tin === false) && g.civs[0].known.ironworking
+      ? pass('older saves: iron seams count as copper too, and blast-furnace realms know Ironworking') : fail('metal migrate');
+  }
+}
+
 console.log('DIF-01: knowledge diffusion (borders, trade, alliances, archives, secrecy)');
 {
   const D = await import('../src/sim/diffusion.js');

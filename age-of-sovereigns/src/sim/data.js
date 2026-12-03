@@ -15,12 +15,17 @@ export const POOLS = ['unity', 'authority'];
 export const FIELDS = ['society', 'engineering', 'mysticism'];
 
 export const LABEL = {
-  gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron',
+  gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Metal',
   equipment: 'Equipment', civgoods: 'Civilian goods', coal: 'Coal', horses: 'Horses', mana: 'Mana crystals', essence: 'Soul essence', unity: 'Unity', authority: 'Authority',
   society: 'Society', engineering: 'Engineering', mysticism: 'Mysticism',
 };
 
 export const CAPS = { unity: 1000, authority: 500 };
+// The stock kept under the key 'iron' is Metal (GDD v1.6): usable bronze or iron, whichever made it.
+export const goodName = (k) => (k === 'civgoods' ? 'civilian goods' : k === 'iron' ? 'metal' : k);
+// Bronze needs tin: from a deposit the realm holds, a trade contract with a realm that holds one,
+// or merchants, who sell it for gold with every batch.
+export const METAL = { tinImportGold: 4 };
 
 // ---- Calendar (ch. 2): 365-day year, 12 months of fixed length ----
 export const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -213,8 +218,11 @@ export const BUILDINGS = {
   mine: {
     label: 'Mine & smelter', icon: '⛏', jobs: 500, upkeep: 2, days: 240,
     cost: { gold: 50, timber: 20, stone: 10 },
-    methods: { traditional: { label: 'Bloomery', in: { timber: 20 }, out: { iron: 40 } } },
-    desc: 'Digs and smelts iron, burning timber as fuel. Needs a surveyed iron deposit.',
+    methods: {
+      traditional: { label: 'Bronze smelting', in: { timber: 20 }, out: { iron: 40 }, ore: 'copper', tin: true },
+      iron: { label: 'Iron smelting', in: { timber: 20 }, out: { iron: 50 }, ore: 'iron', needs: 'ironworking' },
+    },
+    desc: 'Digs ore and smelts metal, burning timber as fuel. Bronze needs a copper seam and tin (held, traded or bought); iron needs an iron seam and Ironworking.',
   },
   smithy: {
     label: 'Smithy', icon: '⚒', jobs: 300, upkeep: 2, days: 180, max: 2,
@@ -223,7 +231,7 @@ export const BUILDINGS = {
       traditional: { label: 'Forging', in: { iron: 15, timber: 6 }, out: { equipment: 12 } },
       refined: { label: 'Refined forging', in: { iron: 15, timber: 6 }, out: { equipment: 16 }, needs: 'refined_metallurgy' },
     },
-    desc: 'Turns iron and timber into tools and arms.',
+    desc: 'Turns metal and timber into tools and arms.',
   },
   workshop: {
     label: 'Artisan workshop', icon: '🧵', jobs: 500, upkeep: 2, days: 180, max: 2,
@@ -350,7 +358,7 @@ Object.assign(BUILDINGS, {
 });
 BUILDINGS.workshop.methods.milled = { label: 'Milled crafts', in: { timber: 10, iron: 5 }, out: { civgoods: 55 }, needs: 'water_mills' };
 BUILDINGS.smithy.methods.steel = { label: 'Steel forging', in: { iron: 18, timber: 8 }, out: { equipment: 22 }, needs: 'steel_making' };
-BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, needs: 'blast_furnace', env: { industrial: 1 } };
+BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, ore: 'iron', needs: 'blast_furnace', env: { industrial: 1 } };
 BUILDINGS.farm.methods.arcane = { label: 'Arcane cultivation', in: { civgoods: 1 }, out: { food: 11000 }, needs: 'grove_rites', envNeeds: { verdant: 20 } };
 BUILDINGS.forest.methods.living = { label: 'Living timber', in: {}, out: { timber: 80 }, needs: 'grove_rites', envNeeds: { verdant: 40 } };
 export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary', 'stud', 'crystal'];
@@ -404,6 +412,7 @@ export const TECHS = {
   frontier_law:        { field: 'society', cost: 300, label: 'Frontier law', req: ['public_archives'], effect: 'Charter offices hold 2 more load before overextension.' },
   drill_regulations:   { field: 'society', cost: 300, label: 'Drill regulations', req: ['public_archives'], effect: 'Written drill: recruits join regiments with 45 experience instead of 25.' },
   // Engineering
+  ironworking:         { field: 'engineering', cost: 300, label: 'Ironworking', effect: 'Mines may smelt iron seams: 50 metal from 20 timber, and no tin needed.' },
   refined_metallurgy:  { field: 'engineering', cost: 300, label: 'Refined metallurgy', effect: 'Smithies may use Refined forging: 16 equipment from the same inputs.' },
   surveying_tools:     { field: 'engineering', cost: 120, label: 'Surveying instruments', effect: 'Surveys take 25 days instead of 45.' },
   masonry:             { field: 'engineering', cost: 120, label: 'Masonry', effect: '+1 quarry district in hills and mountains.' },
@@ -411,7 +420,7 @@ export const TECHS = {
   mechanical_principles: { field: 'engineering', cost: 300, label: 'Mechanical principles', req: ['masonry'], effect: 'Gears, cranks and pumps: the foundation of the industrial path.' },
   // Industrial path (Prototype C)
   coal_prospecting:    { field: 'engineering', cost: 300, label: 'Coal prospecting', req: ['mechanical_principles'], path: 'industrial', effect: 'Coal seams in surveyed land are recognised; collieries can be dug (50 coal a month).' },
-  blast_furnace:       { field: 'engineering', cost: 720, label: 'Blast furnaces', req: ['coal_prospecting'], path: 'industrial', effect: 'Mines may use Coke smelting: 65 iron from 15 coal, no timber. Adds Industrial pressure.' },
+  blast_furnace:       { field: 'engineering', cost: 720, label: 'Blast furnaces', req: ['coal_prospecting', 'ironworking'], path: 'industrial', effect: 'Mines on iron seams may use Coke smelting: 65 metal from 15 coal, no timber. Adds Industrial pressure.' },
   manufactories:       { field: 'engineering', cost: 720, label: 'Manufactories', req: ['blast_furnace'], path: 'industrial', effect: 'Towns may build a Manufactory: 140 civilian goods (or 40 equipment) a month from coal and iron, with 600 workers.' },
   // Mysticism — Age I: no reliable magic, only folklore and inquiry
   horse_breeding:      { field: 'society', cost: 120, label: 'Horse breeding', effect: 'Stud books: towns on plains and hills may keep Horse runs (15 horses a month). Cavalry needs horses: 20–30 for every 100 riders.' },
@@ -723,12 +732,12 @@ export const ORIGINS = {
   delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and mages may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'mage' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
   new_kingdom: { label: 'A New Crown', desc: 'The realm was proclaimed by acclaim, not by conquest. +15 legitimacy and +100 Authority at the start.', legit: 15, authority: 100 },
-  forge_masters: { label: 'Forge-Masters', desc: 'Your founders were smiths. You start knowing Refined metallurgy (warriors may train from it) with +60 iron and +40 equipment.', tech: 'refined_metallurgy', stock: { iron: 60, equipment: 40 } },
+  forge_masters: { label: 'Forge-Masters', desc: 'Your founders were smiths. You start knowing Refined metallurgy (warriors may train from it) with +60 metal and +40 equipment.', tech: 'refined_metallurgy', stock: { iron: 60, equipment: 40 } },
   great_river: { label: 'Children of the River', desc: 'The realm grew on a floodplain. You start knowing Crop rotation, with +30,000 food.', tech: 'crop_rotation', stock: { food: 30000 } },
   last_library: { label: 'The Last Library', desc: 'Your founders saved the books of a fallen city. You start knowing Public archives, with +40 research in each field, and bards may join your hall from the start.', tech: 'public_archives', bank: 40, classOpen: 'bard' },
-  mountain_holds: { label: 'Mountain Holds', desc: 'Your people cut their homes from rock. You start knowing Masonry, with +120 stone and +40 iron.', tech: 'masonry', stock: { stone: 120, iron: 40 } },
-  crashed_ship: { label: 'The Fallen Star', desc: 'Your founders came down from the sky in a ship that broke on landing. You start knowing Mechanical principles with +60 research banked in each field and +80 iron; artificers may join your hall from the start. Research +1 for good, but other realms find you strange (opinion −5).', tech: 'mechanical_principles', bank: 60, stock: { iron: 80 }, adventurer: 'artificer', bonus: { research: 1, opinion: -5 } },
-  underdark: { label: 'Underdark Dwellers', desc: 'Your people came up from the caves beneath the world. +120 stone and +60 iron; mines and quarries yield 20% more, towns defend 10% better, and rogues may join your hall from the start. The sun is harsh: −1 happiness.', stock: { stone: 120, iron: 60 }, adventurer: 'rogue', bonus: { b_mine: 20, b_quarry: 20, defence: 10, happiness: -1 } },
+  mountain_holds: { label: 'Mountain Holds', desc: 'Your people cut their homes from rock. You start knowing Masonry, with +120 stone and +40 metal.', tech: 'masonry', stock: { stone: 120, iron: 40 } },
+  crashed_ship: { label: 'The Fallen Star', desc: 'Your founders came down from the sky in a ship that broke on landing. You start knowing Mechanical principles with +60 research banked in each field and +80 metal; artificers may join your hall from the start. Research +1 for good, but other realms find you strange (opinion −5).', tech: 'mechanical_principles', bank: 60, stock: { iron: 80 }, adventurer: 'artificer', bonus: { research: 1, opinion: -5 } },
+  underdark: { label: 'Underdark Dwellers', desc: 'Your people came up from the caves beneath the world. +120 stone and +60 metal; mines and quarries yield 20% more, towns defend 10% better, and rogues may join your hall from the start. The sun is harsh: −1 happiness.', stock: { stone: 120, iron: 60 }, adventurer: 'rogue', bonus: { b_mine: 20, b_quarry: 20, defence: 10, happiness: -1 } },
   mutants: { label: 'The Changed', desc: 'A blight in the old world reshaped your ancestors. They breed fast and fight hard (+8% growth, +3% combat, +100 Unity), but other realms fear them (opinion −8) and the changes ache (−1 happiness).', unity: 100, bonus: { growth: 8, combat: 3, opinion: -8, happiness: -1 } },
   exiles: { label: 'The Exiles', desc: 'A challenging start: cast out of an old kingdom, your founders came with little. A fifth fewer people in the capital, but +250 gold, +100 Unity and the sympathy of other courts (opinion +5).', popMult: 0.8, stock: { gold: 250 }, unity: 100, bonus: { opinion: 5 }, hard: true },
   bloodlust: { label: 'Cursed with Bloodlust', desc: 'A challenging start: an old curse makes your people thirst for battle. +10% combat and recruits start seasoned (+10), but other realms fear you (opinion −10), and in peace the curse gnaws at the realm: −1 Unity a month, +1 while at war.', bonus: { combat: 10, recruitExp: 10, opinion: -10 }, bloodlust: true, hard: true },

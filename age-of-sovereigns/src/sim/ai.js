@@ -8,7 +8,7 @@ import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCos
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
-  workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
+  workers, jobs, slotsUsed, slotCap, countType, whyNotMethod, marketRoom, charterSlots, has, findPath, threatStrength,
   whyNotCompanyExpedition, discoveryPrereq, ownedProvinces, housingCap,
 } from './sim.js';
 import { companiesOf, readyMembers } from './ops.js';
@@ -72,7 +72,7 @@ function act(state, civ, cmd, reason) {
   return r.ok;
 }
 
-const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
+const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'ironworking', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
   'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
   'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour'];
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
@@ -391,7 +391,7 @@ export function autoTrain(state, civ) {
 // Personalities lean toward a path; every action still passes the same validators.
 const PATH_TECHS = {
   conventional: [],
-  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories', 'water_mills', 'steel_making', 'guild_charters'],
+  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'water_mills', 'steel_making', 'guild_charters'],
   verdant: ['grove_rites', 'systematic_inquiry', 'crystal_lore', 'heartwood_pact'],
   deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding'],
   martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics'],
@@ -414,9 +414,12 @@ function pathMethods(state, civ, p, b) {
   const path = civ.path;
   const m = (id) => BUILDINGS[b.type].methods[id];
   const set = (method, why) => act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method }, why);
-  if (path === 'industrial' && b.type === 'mine' && b.method !== 'coke' && has(civ, 'blast_furnace') && civ.stock.coal > 80 && netFlow(civ, 'coal') > 5)
-    set('coke', `Fire the mine in ${p.name} with coke: more iron, no timber.`);
-  if (b.type === 'mine' && b.method === 'coke' && civ.stock.coal < 20) set('traditional', `Return the mine in ${p.name} to charcoal: coal is short.`);
+  const can = (method) => !whyNotMethod(state, civ, p, b, method);
+  if (path === 'industrial' && b.type === 'mine' && b.method !== 'coke' && has(civ, 'blast_furnace') && civ.stock.coal > 80 && netFlow(civ, 'coal') > 5 && can('coke'))
+    set('coke', `Fire the mine in ${p.name} with coke: more metal, no timber.`);
+  if (b.type === 'mine' && b.method === 'coke' && civ.stock.coal < 20) set('iron', `Return the mine in ${p.name} to charcoal: coal is short.`);
+  // iron smelting yields more and needs no tin: move a bronze mine onto a free iron seam
+  if (b.type === 'mine' && b.method === 'traditional' && can('iron')) set('iron', `Smelt iron at the mine in ${p.name}: more metal and no tin.`);
   if (b.type === 'factory' && b.method === 'traditional' && civ.stock.equipment < 40 && civ.stock.civgoods > 200) set('arms', `Turn the manufactory in ${p.name} to arms.`);
   if (b.type === 'factory' && b.method === 'arms' && civ.stock.equipment > 200) set('traditional', `Turn the manufactory in ${p.name} back to goods.`);
   if (b.type === 'ossuary' && b.method !== 'harvest' && has(civ, 'reanimation') && civ.stock.essence < 100) set('harvest', `Harvest soul essence at the ossuary of ${p.name} for the bound dead.`);

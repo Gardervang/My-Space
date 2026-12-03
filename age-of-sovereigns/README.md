@@ -633,6 +633,30 @@ border has a level 0–5: wilderness, basic, established, developed, advanced an
   around them. It runs one project at a time (two when rich), and the map shows the network.
 - **Old saves** gain the capitals' links, plus the links each town's present tier needs.
 
+## GDD v1.6 · Metal: bronze and iron
+
+The stock once called Iron is now **Metal**: usable bronze or iron, whichever made it. It keeps its
+internal key `iron`, so recipes and saves are unchanged. Mines work one seam each:
+
+| Method | Seam | Inputs | Output | Needs |
+|---|---|---|---|---|
+| Bronze smelting (start) | copper | 20 timber, and tin | 40 metal | — |
+| Iron smelting | iron ore | 20 timber, no tin | 50 metal | Ironworking (Engineering, 300) |
+| Coke smelting | iron ore | 15 coal | 65 metal | Blast furnaces (now also needs Ironworking) |
+
+- **Copper:** common in hills and mountains (rarer elsewhere). Every capital has a copper seam.
+- **Tin** is rare, about one province in twelve. A realm gets tin in one of three ways:
+  - from a surveyed deposit in its own land;
+  - through a trade contract with a realm that holds one;
+  - from merchants, who charge 4 gold a month for every working bronze mine.
+- **Seams:** a province holds as many mines of each ore as it has seams. Moving a mine onto an iron
+  seam frees its copper for a new bronze mine.
+- **AI:** courts research Ironworking early and move their mines onto iron seams.
+- **UI:** surveys report copper, tin and iron ore. The map marks them Cu, Sn and Fe, and the
+  economy panel says where your tin comes from.
+- **Old saves:** an old iron seam counts as copper too, and realms that know blast furnaces or
+  steel know Ironworking.
+
 ## GDD v1.6 · Knowledge diffusion (DIF-01)
 
 Discoverers keep a head start, but the world catches up (`src/sim/diffusion.js`). For every

@@ -3,7 +3,7 @@
 // and where it is weak. Individual character sheets are one click away, never in the way.
 // Pure rendering: reads state, returns HTML whose data-act buttons main.js routes to commands.
 
-import { ANCESTRIES, OPS, TECHS } from '../sim/data.js';
+import { ANCESTRIES, OPS, TECHS, goodName } from '../sim/data.js';
 const TECHS_LABEL = (t) => TECHS[t]?.label || t;
 import { formatDate, findPath, routeDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
 import {
@@ -19,7 +19,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
 const bar = (frac) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, frac * 100)).toFixed(1)}%"></i></div>`;
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
-const costLine = (cost) => Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : k}`).join(', ');
+const costLine = (cost) => Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(', ');
 const BAND = { None: 0, Poor: 1, Fair: 2, Good: 3, Strong: 4, Exceptional: 5 };
 
 // UI drafts (not saved)

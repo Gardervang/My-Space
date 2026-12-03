@@ -17,7 +17,7 @@ import {
   whyNotClaim, whyNotSettle, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, charterCost,
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
-  marketPrice, marketRoom, traditionCost, has, roundStrength, routeDays, findPath, surveyDays,
+  marketPrice, marketRoom, traditionCost, has, roundStrength, routeDays, findPath, surveyDays, whyNotMethod, tinAccess,
   storageCaps, lastFulfil, isConnected, buildCost, threatStrength, discoveryPrereq, whyNotExplore, whyNotCompanyExpedition,
   seaCharted,
 } from '../sim/sim.js';
@@ -27,7 +27,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
@@ -75,7 +75,7 @@ let newsDirty = true;
 const news = { tab: 'realm', folded: false, unread: { realm: 0, world: 0 }, top: { realm: null, world: null } };   // the story event on screen, and the speed to return to afterwards
 
 const me = () => state.civs[state.playerCiv];
-const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal', horses: 'Horses', mana: 'Mana', essence: 'Essence' };
+const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Metal', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal', horses: 'Horses', mana: 'Mana', essence: 'Essence' };
 // A special good shows once the realm holds some, makes some, or (coal) can use it; the HUD stays short.
 const producing = (m, g) => settledProvinces(state, m).some(p => p.settlement.buildings.some(b => (BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional).out[g]));
 const goodVisible = (m, g) => !DORMANT_GOODS[g] || m.stock[g] > 0 || (g === 'coal' && has(m, DORMANT_GOODS[g])) || (has(m, DORMANT_GOODS[g]) && producing(m, g));
@@ -526,7 +526,9 @@ function provOverview(p) {
   if (k === 2) {
     const facts = [];
     if (!p.settlement) facts.push(['🌾', `Room for ${slotCap(state, m, p, 'farm')} farm${slotCap(state, m, p, 'farm') === 1 ? '' : 's'}${slotCap(state, m, p, 'forest') ? `, ${slotCap(state, m, p, 'forest')} forest camp${slotCap(state, m, p, 'forest') > 1 ? 's' : ''}` : ''}`]);
-    if (p.deposits.iron) facts.push(['⛏', `Iron: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}`]);
+    if (p.deposits.copper) facts.push(['⛏', `Copper: room for ${p.deposits.copper} bronze mine${p.deposits.copper > 1 ? 's' : ''}${p.deposits.tin ? ', with tin' : ''}`]);
+    else if (p.deposits.tin) facts.push(['⛏', 'Tin: bronze for the whole realm']);
+    if (p.deposits.iron) facts.push(['⛏', `Iron ore: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}${has(me(), 'ironworking') ? '' : ' (needs Ironworking)'}`]);
     if (p.deposits.stone) facts.push(['🪨', 'Good building stone']);
     if (p.envActor) facts.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? 'An ancient grove' : 'A barrow field']);
     if (p.threat) facts.push(['⚔', `${THREATS[p.threat.kind].label}, about ${roundStrength(p.threat.strength)} strong <button class="linkbtn" ${act('itab', { tab: 'land' })}>deal with it</button>`]);
@@ -595,7 +597,9 @@ function surveyCta(p) {
 function surveyBlock(p) {
   const m = me();
   const facts = [];
-  if (p.deposits.iron) facts.push(`Iron deposit: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}`);
+  if (p.deposits.copper) facts.push(`Copper: room for ${p.deposits.copper} bronze mine${p.deposits.copper > 1 ? 's' : ''}`);
+  if (p.deposits.tin) facts.push('Tin: bronze without buying tin, for the whole realm (and its trade partners)');
+  if (p.deposits.iron) facts.push(`Iron ore: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}${has(m, 'ironworking') ? '' : ' (needs Ironworking)'}`);
   if (m.deepSurveyed[p.id] && p.deposits.deepIron) facts.push(`Deep iron seam: +${p.deposits.deepIron} mine${p.deposits.deepIron > 1 ? 's' : ''}`);
   if (p.deposits.stone) facts.push('Good building stone (+2 quarries)');
   if (p.deposits.coal && has(m, 'coal_prospecting')) facts.push(`Coal seam: room for ${p.deposits.coal} colliery${p.deposits.coal > 1 ? ' pits' : ''}`);
@@ -773,7 +777,7 @@ function signed(n) {
 function bar(frac, cls = '') { return `<div class="bar ${cls}"><i style="width:${Math.max(0, Math.min(100, frac * 100)).toFixed(1)}%"></i></div>`; }
 
 function costLine(cost) {
-  return Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : k}`).join(' · ');
+  return Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(' · ');
 }
 
 function resTip(res) {
@@ -839,11 +843,11 @@ function settlementBlock(p) {
     const f = lastFulfil.get(b.id);
     const staff = st.get(b.id) ?? 0;
     const m0 = def.methods[b.method];
-    const io = [Object.entries(m0.in).map(([k, v]) => `−${v} ${k === 'civgoods' ? 'goods' : k}`).join(' '), Object.entries(m0.out).map(([k, v]) => `+${v} ${k === 'civgoods' ? 'goods' : k}`).join(' ')].filter(Boolean).join(' → ');
+    const io = [Object.entries(m0.in).map(([k, v]) => `−${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(' ') + (m0.tin && !tinAccess(state, m) ? ` −${METAL.tinImportGold} gold (merchant tin)` : ''), Object.entries(m0.out).map(([k, v]) => `+${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(' ')].filter(Boolean).join(' → ');
     h += `<div class="bitem"><span class="ico">${def.icon}</span><div><div class="nm">${def.label}</div>
       <div class="sub">staffed ${Math.round(staff * 100)}%${f !== undefined && f < 0.999 ? ` · inputs ${Math.round(f * 100)}%` : ''} · ${io}</div>
       ${envOff ? `<div class="sub" style="color:var(--bad)">The land no longer supports this method; it runs as ${def.methods.traditional.label.toLowerCase()}.</div>` : ''}
-      ${methods.length > 1 ? `<select ${act('method', { prov: p.id, id: b.id })} aria-label="Production method">${methods.map(([id, mm]) => { const lock = mm.needs && !has(m, mm.needs) ? TECHS[mm.needs].label : !methodEnvOk(p, mm) ? methodEnvText(mm) + ' land' : ''; return `<option value="${id}" ${id === b.method ? 'selected' : ''} ${lock ? 'disabled' : ''}>${mm.label}${lock ? ' (needs ' + lock + ')' : ''}</option>`; }).join('')}</select>` : ''}
+      ${methods.length > 1 ? `<select ${act('method', { prov: p.id, id: b.id })} aria-label="Production method">${methods.map(([id, mm]) => { const why = whyNotMethod(state, m, p, b, id), lock = id === b.method ? '' : why ? why.replace(/^Requires |^Needs /, '').replace(/ here$/, '') : ''; return `<option value="${id}" ${id === b.method ? 'selected' : ''} ${lock ? 'disabled' : ''}>${mm.label}${lock ? ' (needs ' + lock + ')' : ''}</option>`; }).join('')}</select>` : ''}
       </div><button class="x" title="Demolish" ${act('demolish', { prov: p.id, id: b.id })}>×</button></div>`;
   }
   for (const c of s.construction) {
@@ -975,7 +979,9 @@ function economyPanel() {
 
 function marketBlock() {
   const m = me();
-  let h = `<h3>Merchants</h3><p class="small muted">Foreign merchants buy and sell at fixed prices, with limited volume each month. Full trade routes arrive in Prototype D.</p><div class="mkt">`;
+  const t = tinAccess(state, m);
+  const tin = `<p class="small muted">Metal: bronze from copper and tin, iron from iron ore with Ironworking. Tin: ${t === 'own' ? 'from your own deposit' : t === 'trade' ? 'through a trade contract with a realm that holds tin' : `none of your own, so merchants sell it for ${METAL.tinImportGold} gold a month per bronze mine`}.</p>`;
+  let h = `<h3>Merchants</h3><p class="small muted">Foreign merchants buy and sell at fixed prices, with limited volume each month. Full trade routes arrive in Prototype D.</p>${tin}<div class="mkt">`;
   for (const g of GOODS) {
     const lot = g === 'food' ? 5000 : 20;
     const room = marketRoom(m, g);

@@ -588,6 +588,8 @@ export class MapView {
         marks.push([ss && ss.sanctum === 'sealed' ? '▣' : '◈', !ss ? '#4f5f7a' : ss.sanctum === 'sealed' ? '#3a3a3a' : ss.flooded ? '#2f5f78' : ss.sanctum === 'taken' ? '#6b5a3a' : '#4f6f9a']);
       }
       if (z >= 1.3 || focus) {
+        if (k === 2 && p.deposits.copper && !p.settlement) marks.push(['Cu', '#8a5a36']);
+        if (k === 2 && p.deposits.tin && !p.settlement) marks.push(['Sn', '#6f7880']);
         if (k === 2 && p.deposits.iron && !p.settlement) marks.push(['Fe', '#5a554b']);
         if (k === 2 && p.envActor) marks.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? '#3f7a33' : '#5e4f73']);
       }
