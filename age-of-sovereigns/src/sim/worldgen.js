@@ -359,6 +359,9 @@ function generateAttempt(seed, attempt, ancestries) {
   // 8. Sea zones, from their own random stream so every land fact above is unchanged.
   const seaInfo = makeSeas(seed, attempt, cells, provinces);
 
+  // 9. Leyline crystal veins, from their own stream (the land above is unchanged).
+  placeCrystals(seed, provinces);
+
   const geo = { w: W, h: H, cells, border, seaCells: seaInfo.seaCells, seaDist: seaInfo.dist };
   return { provinces, realms: bestSet, geo, seas: seaInfo.seas };
 }
@@ -366,6 +369,16 @@ function generateAttempt(seed, attempt, ancestries) {
 const SEA_A = ['Mer', 'Gal', 'Ves', 'Tor', 'Sil', 'Cair', 'Lun', 'Ost', 'Brin', 'Hael', 'Myr', 'Sar', 'Ulth', 'Kes', 'Dov', 'Ael'];
 const SEA_B = ['wen', 'ath', 'ora', 'is', 'eld', 'ane', 'mor', 'ith', 'el', 'und'];
 const SEA_KIND = [(n) => `The ${n} Sea`, (n) => `${n} Sound`, (n) => `Bay of ${n}`, (n) => `${n} Strait`, (n) => `The ${n} Deep`, (n) => `Gulf of ${n}`];
+
+// Leyline crystal (mana): rare, mostly in mountains, hills and marsh; never at a realm's start.
+export function placeCrystals(seed, provinces) {
+  const rng = makeLocalRng(hashString('crystals:' + seed));
+  for (const p of provinces) {
+    const t = p.terrain;
+    const chance = t === 'mountains' ? 0.3 : t === 'hills' ? 0.2 : t === 'marsh' ? 0.18 : t === 'forest' ? 0.08 : 0.04;
+    p.deposits.mana = rng() < chance ? 1 + (rng() < 0.3 ? 1 : 0) : 0;
+  }
+}
 
 // Coastal waters are split into named zones (noisy Dijkstra from seeds near the coast). Each zone
 // knows the provinces on its shores and its neighbouring zones. Water enclosed by land is a lake (−1).

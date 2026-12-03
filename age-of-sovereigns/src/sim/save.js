@@ -4,6 +4,8 @@
 import { hashString } from './rng.js';
 import { attachGeo, migrate } from './sim.js';
 import { OLD_CLASS } from './sites.js';
+import { GOODS } from './data.js';
+import { placeCrystals } from './worldgen.js';
 
 export function serialize(state) {
   return JSON.stringify(state, (k, v) => (k.startsWith('_') ? undefined : v));
@@ -28,11 +30,20 @@ function migrateClasses(state) {
     for (const r of civ.rulers || []) if (r.cls) r.cls = fix(r.cls);
   }
 }
+// Saves from before the specialized resources: empty stocks and books for the new goods, crystal veins placed.
+function migrateGoods(state) {
+  for (const civ of state.civs || []) for (const g of GOODS) {
+    if (civ.stock[g] == null) civ.stock[g] = 0;
+    if (civ.ledger) { if (civ.ledger.opening[g] == null) civ.ledger.opening[g] = civ.stock[g]; civ.ledger.flows[g] ||= {}; }
+  }
+  if ((state.provinces || []).some(p => p.deposits && p.deposits.mana == null)) placeCrystals(state.seed, state.provinces);
+}
 export function deserialize(json) {
   const state = JSON.parse(json);
   if (!state || ![1, 2, 3, 4, 5].includes(state.version) || !Array.isArray(state.provinces)) throw new Error('Not an Age of Sovereigns save');
   migrate(state);
   migrateClasses(state);
+  migrateGoods(state);
   const geo = attachGeo(state);
   return { state, geo };
 }

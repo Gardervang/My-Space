@@ -416,7 +416,140 @@ export const DECISIONS = {
     text: 'Great herds of wild horses graze the open land of {prov}.',
     options: [
       { label: 'Hunt them for meat', eff: { food: 0.08 }, ai: 1, auto: true },
-      { label: 'Catch and break them', eff: { gold: -20, equipment: 15 }, ai: 2 },
+      { label: 'Catch and break them', eff: { gold: -20, horses: 40 }, ai: 2 },
+    ],
+  },
+  a_crystal_cave: {
+    title: 'A singing cave', glyph: '💎', anomaly: true, terrain: ['mountains', 'hills'],
+    text: 'Deep in a cave of {prov} the walls are crusted with crystals that hum when touched.',
+    options: [
+      { label: 'Chip out the crystals', eff: { mana: 25 }, ai: 1, auto: true },
+      { label: 'Let scholars study them in place', eff: { research: { mysticism: 30 } }, ai: 2 },
+      { label: 'Wall the cave up', eff: { unity: 5 }, ai: 1 },
+    ],
+  },
+  a_barrow: {
+    title: 'A barrow mound', glyph: '⚱', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
+    text: 'A great grassy mound rises over {prov}. Its stone door has never been opened.',
+    options: [
+      { label: 'Open the barrow', eff: { risk: { p: 0.6, good: { gold: 60, essence: 10 }, bad: { unity: -10, mod: M('happiness', -5, 6) } } }, ai: 2 },
+      { label: 'Consecrate it', eff: { gold: -20, legitimacy: 3 }, ai: 1 },
+      { label: 'Leave the dead in peace', eff: { unity: 4 }, ai: 1, auto: true },
+    ],
+  },
+  a_ore_vein: {
+    title: 'Ore at the surface', glyph: '⛏', anomaly: true, terrain: ['mountains', 'hills'],
+    text: 'A landslip in {prov} has laid bare a vein of rust-red ore.',
+    options: [
+      { label: 'Dig it properly', eff: { gold: -30, deposit: 'iron' }, ai: 2 },
+      { label: 'Gather what lies loose', eff: { iron: 30 }, ai: 1, auto: true },
+    ],
+  },
+  a_salt_pans: {
+    title: 'Salt pans', glyph: '🧂', anomaly: true, terrain: ['plains', 'marsh'],
+    text: 'White crusts of salt shine on the flats of {prov}.',
+    options: [
+      { label: 'Trade the salt', eff: { gold: 35 }, ai: 2, auto: true },
+      { label: 'Salt meat for the winter stores', eff: { food: 0.06 }, ai: 1 },
+    ],
+  },
+  a_wreck: {
+    title: 'A sunken barge', glyph: '🛶', anomaly: true, terrain: ['marsh', 'plains'],
+    text: 'The hull of an old barge lies in the reeds of {prov}, its cargo still sealed.',
+    options: [
+      { label: 'Salvage the cargo', eff: { gold: 40, timber: 20 }, ai: 2, auto: true },
+      { label: 'Search for its home port', eff: { reveal: true }, ai: 1 },
+    ],
+  },
+  a_old_road: {
+    title: 'A buried road', glyph: '🛤', anomaly: true,
+    text: 'Under the turf of {prov} lies a paved road, straight as an arrow, older than any kingdom.',
+    options: [
+      { label: 'Follow it', eff: { reveal: true, research: { society: 10 } }, ai: 2, auto: true },
+      { label: 'Lift the paving stones', eff: { stone: 35 }, ai: 1 },
+    ],
+  },
+  a_bee_trees: {
+    title: 'The bee trees', glyph: '🍯', anomaly: true, terrain: ['forest'],
+    text: 'Hollow oaks in {prov} hum with wild bees. The honey runs down the bark.',
+    options: [
+      { label: 'Gather honey and wax', eff: { civgoods: 20 }, ai: 2, auto: true },
+      { label: 'Hold a honey feast', eff: { mod: M('happiness', 5, 6, true) }, ai: 1 },
+    ],
+  },
+  a_cave_library: {
+    title: 'A cave of books', glyph: '📜', anomaly: true, terrain: ['mountains', 'hills'],
+    text: 'Hermits in a cave above {prov} have kept a library for longer than they can remember.',
+    options: [
+      { label: 'Copy their books', eff: { gold: -20, research: { society: 30, mysticism: 10 } }, ai: 2, auto: true },
+      { label: 'Invite the hermits to your towns', eff: { popAdd: 40, research: { society: 15 } }, ai: 1 },
+      { label: 'Take the books', eff: { research: { society: 40 }, unity: -6 }, ai: 1 },
+    ],
+  },
+  a_mirror_lake: {
+    title: 'The mirror lake', glyph: '🪞', anomaly: true, terrain: ['mountains', 'forest', 'hills'],
+    text: 'On still nights the lake of {prov} shows stars that are not in the sky.',
+    options: [
+      { label: 'Study the reflected sky', eff: { research: { mysticism: 35 } }, ai: 2, auto: true },
+      { label: 'Make it a place of pilgrimage', eff: { unity: 8, legitimacy: 2 }, ai: 1 },
+    ],
+  },
+  a_tar_pit: {
+    title: 'A tar pit', glyph: '⚫', anomaly: true, terrain: ['marsh', 'plains'],
+    text: 'Black tar wells up in a pool in {prov}. Bones of strange beasts float in it.',
+    options: [
+      { label: 'Tar for ropes and hulls', eff: { equipment: 10, civgoods: 10 }, ai: 2, auto: true },
+      { label: 'Raise the bones for scholars', eff: { research: { mysticism: 15, engineering: 10 } }, ai: 1 },
+    ],
+  },
+  a_wild_grain: {
+    title: 'Wild grain', glyph: '🌾', anomaly: true, terrain: ['plains', 'hills'],
+    text: 'A tall wild grain no farmer knows grows in the fields of {prov}.',
+    options: [
+      { label: 'Sow it across the realm', eff: { mod: M('growth', 5, 24, true) }, ai: 2, auto: true },
+      { label: 'Harvest it now', eff: { food: 0.05 }, ai: 1 },
+    ],
+  },
+  a_dragon_skull: {
+    title: 'A dragon\'s skull', glyph: '🐉', anomaly: true, terrain: ['mountains', 'hills'],
+    text: 'In a high valley of {prov} lies a skull as large as a house, with teeth like spears.',
+    options: [
+      { label: 'Raise it in the capital', eff: { unity: 10, legitimacy: 2 }, ai: 2, auto: true },
+      { label: 'Grind the bone for remedies', eff: { gold: 50 }, ai: 1 },
+      { label: 'Measure and study it', eff: { research: { mysticism: 20, engineering: 10 } }, ai: 1 },
+    ],
+  },
+  a_lost_village: {
+    title: 'A forgotten village', glyph: '🏚', anomaly: true, terrain: ['forest', 'hills', 'marsh'],
+    text: 'Deep in {prov} the surveyors find a village no map shows. Its people have never heard of {realm}.',
+    options: [
+      { label: 'Invite them into the realm', eff: { popAdd: 120 }, ai: 2, auto: true },
+      { label: 'Trade with them and leave them be', eff: { gold: 15, civgoods: 10 }, ai: 1 },
+    ],
+  },
+  a_haunted_mill: {
+    title: 'The turning mill', glyph: '⚙', anomaly: true, terrain: ['plains', 'forest'],
+    text: 'An abandoned mill in {prov} grinds on by itself, though its stream ran dry a century ago.',
+    options: [
+      { label: 'Take the mill apart and study it', eff: { research: { engineering: 30 } }, ai: 2, auto: true },
+      { label: 'Exorcise it', eff: { gold: -15, unity: 6 }, ai: 1 },
+      { label: 'Catch what turns it', eff: { essence: 15, unity: -5 }, ai: 1 },
+    ],
+  },
+  a_echo_canyon: {
+    title: 'The echo canyon', glyph: '🔊', anomaly: true, terrain: ['mountains', 'hills'],
+    text: 'In a canyon of {prov} a shout carries for miles and comes back changed.',
+    options: [
+      { label: 'Use it to send signals', eff: { reveal: true }, ai: 2, auto: true },
+      { label: 'Let the bards learn its songs', eff: { mod: M('happiness', 3, 12, true) }, ai: 1 },
+    ],
+  },
+  a_amber: {
+    title: 'Amber beds', glyph: '🟠', anomaly: true, terrain: ['forest', 'marsh'],
+    text: 'Lumps of amber wash out of the banks of {prov}, some with tiny creatures caught inside.',
+    options: [
+      { label: 'Sell the amber', eff: { gold: 45 }, ai: 2, auto: true },
+      { label: 'Study what is caught inside', eff: { research: { mysticism: 15, society: 10 } }, ai: 1 },
     ],
   },
   a_lair: {
@@ -493,7 +626,7 @@ export function whyNotOption(state, civ, pe, idx) {
   const p = pe.prov != null ? state.provinces[pe.prov] : null;
   if (o.need) { const w = o.need(state, civ, p); if (w) return w; }
   const e = o.eff;
-  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) if ((e[k] || 0) < 0 && civ.stock[k] < -e[k]) return `Needs ${-e[k]} ${k}`;
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment', 'horses', 'mana', 'essence']) if ((e[k] || 0) < 0 && civ.stock[k] < -e[k]) return `Needs ${-e[k]} ${k}`;
   if ((e.food || 0) < 0 && civ.stock.food < foodAmt(civ, -e.food)) return 'Not enough food in store';
   if ((e.unity || 0) < 0 && civ.unity < -e.unity) return `Needs ${-e.unity} unity`;
   if ((e.authority || 0) < 0 && civ.authority < -e.authority) return `Needs ${-e.authority} authority`;
@@ -546,7 +679,7 @@ function resolve(state, civ, pe, idx) {
 
 function apply(state, civ, e, p, d) {
   const notes = [];
-  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) {
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment', 'horses', 'mana', 'essence']) {
     if (!e[k]) continue;
     post(civ, k, e[k] < 0 ? -Math.min(-e[k], civ.stock[k]) : e[k], 'events');
   }
@@ -657,7 +790,7 @@ export function eventText(state, civ, pe) {
 export function effectText(eff, civ) {
   if (eff.risk) return `${Math.round(eff.risk.p * 100)}%: ${effectText(eff.risk.good, civ)} · otherwise: ${effectText(eff.risk.bad, civ)}`;
   const t = [], sg = (v) => (v > 0 ? '+' : '') + v;
-  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) if (eff[k]) t.push(`${sg(eff[k])} ${k === 'civgoods' ? 'goods' : k}`);
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment', 'horses', 'mana', 'essence']) if (eff[k]) t.push(`${sg(eff[k])} ${{ civgoods: 'goods', mana: 'mana crystals', essence: 'soul essence' }[k] || k}`);
   if (eff.food) t.push(`${sg(Math.round((civ.lastMonth?.foodNeed || 20000) * eff.food))} food`);
   for (const k of ['unity', 'authority', 'legitimacy']) if (eff[k]) t.push(`${sg(eff[k])} ${k}`);
   if (eff.research) for (const [f, v] of Object.entries(eff.research)) t.push(`+${v} ${f} research`);

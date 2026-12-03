@@ -280,7 +280,7 @@ console.log('The ancient site (Prototype B gates)');
     const { state } = newGame(seed, { established: true });
     const civ = state.civs[0];
     const site = state.provinces.find(p => p.site);
-    site.site.variant = variant;
+    site.site.variant = variant; site.site.route = {}; // the classic way in
     civ.knowledge[site.id] = 2;
     civ.stock.gold = 5000;
     const hero = makeCharacter(state, civ.id, civ.ancestry, profession, 'fixture', 1);
@@ -718,7 +718,7 @@ console.log('Starter talents (CHR-01, 30-node subset)');
   const r = applyCommand(state, { civ: civ.id, type: 'talent', char: warrior.id, node: 'command_a' });
   r.ok && warrior.talentPoints === pts - 1 ? pass('learning a talent spends exactly one point') : fail('talent spend');
   // talent effects act in encounters: Weapon Training adds to Physical checks
-  const site = state.provinces.find(p => p.site);
+  const site = state.provinces.find(p => p.site); site.site.route = {};
   const exp = { id: 1, civ: civ.id, members: [warrior.id], site: site.id, node: 'causeway', attempted: {}, phase: 'site' };
   const clear = NODES.causeway.approaches.find(a => a.id === 'clear');
   const v = nodeView(state, exp).options.find(o => o.ap.id === 'clear');
@@ -1715,6 +1715,104 @@ console.log('Origins and story chains: ten origins, five chains of linked events
   steps > 0 && !w.violations.length ? pass(`in 40 AI years, rival realms reached ${steps} chain steps with a clean ledger`) : fail(`ai chains ${steps} ${w.violations[0]}`);
 }
 
+console.log('Specialized resources: coal, horses, mana crystals and soul essence');
+{
+  const Dt = await import('../src/sim/data.js');
+  const U = await import('../src/sim/units.js');
+  const { SPECIAL_GOODS, DORMANT_GOODS, GOODS } = Dt;
+  const { slotCap } = await import('../src/sim/sim.js');
+  const producers = (g) => Object.entries(Dt.BUILDINGS).flatMap(([k, b]) => Object.entries(b.methods).filter(([, m]) => m.out[g]).map(([id]) => `${k}/${id}`));
+  const users = (g) => [...Object.entries(Dt.BUILDINGS).flatMap(([k, b]) => Object.entries(b.methods).filter(([, m]) => m.in[g]).map(([id]) => `${k}/${id}`)), ...Object.keys(U.UNITS).filter(k => U.UNITS[k].cost?.[g])];
+  SPECIAL_GOODS.length === 4 && SPECIAL_GOODS.every(g => GOODS.includes(g) && Dt.TECHS[DORMANT_GOODS[g]] && producers(g).length && (users(g).length || g === 'coal'))
+    ? pass(`four specialized resources, each found by a technique, made somewhere and used somewhere: ${SPECIAL_GOODS.map(g => `${g} (${producers(g).join(', ')} → ${users(g).join(', ') || 'batteries'})`).join('; ')}`) : fail('special goods');
+  const n = Object.keys(U.UNITS).length;
+  n + 2 <= 20 ? pass(`${n + 2} archetypes with battle mages and the bound dead (target 15–20)`) : fail(`${n + 2} archetypes`);
+
+  const { state } = newGame(42, { established: true, noEvents: true });
+  const [A] = state.civs;
+  const veins = state.provinces.filter(p => p.deposits.mana > 0);
+  veins.length > 0 && veins.every(p => p.deposits.mana <= 2) ? pass(`${veins.length} provinces hold leyline crystal, from their own random stream`) : fail('no crystal');
+  const again = newGame(42, { established: true, noEvents: true }).state;
+  stateHash(again) === stateHash(state) ? pass('crystal placement is deterministic') : fail('crystal hash');
+
+  // horses: a stud on open grass, through the books
+  const town = settledProvinces(state, A).find(p => p.terrain === 'plains' || p.terrain === 'hills');
+  /Horse breeding/.test(whyNotBuild(state, A, town, 'stud') || '') ? pass('horse runs need Horse breeding') : fail(`stud ${whyNotBuild(state, A, town, 'stud')}`);
+  A.known.horse_breeding = 1;
+  const free = settledProvinces(state, A).find(p => !whyNotBuild(state, A, p, 'stud'));
+  const forest = settledProvinces(state, A).find(p => p.terrain !== 'plains' && p.terrain !== 'hills');
+  if (forest) /open grass/.test(whyNotBuild(state, A, forest, 'stud') || '') ? pass(`no horse runs in ${forest.terrain}: horses need open grass`) : fail(`forest stud ${whyNotBuild(state, A, forest, 'stud')}`);
+  else pass('(every town of this realm stands on open grass)');
+  const ok = applyCommand(state, { civ: A.id, type: 'build', prov: (free || town).id, building: 'stud' });
+  advanceDays(state, 200);
+  ok.ok && A.stock.horses > 0 && !state.violations.length ? pass(`horse runs in ${(free || town).name}: ${A.stock.horses} horses after half a year, through the ledger`) : fail(`stud run ${ok.reason} ${A.stock.horses} ${state.violations[0]}`);
+  const B = state.civs[1];
+  for (const t of ['horse_breeding', 'plate_armour']) B.known[t] = 1;
+  const w1 = applyCommand(state, { civ: B.id, type: 'muster', men: 100, dead: 0, guns: 0, units: { knights: 100 } });
+  B.stock.horses === 0 && !w1.ok && /horses/i.test(w1.reason) ? pass(`knights cannot ride without horses: "${w1.reason}"`) : fail(`muster no horses ${JSON.stringify(w1)}`);
+
+  // mana: crystal lore reveals veins, delvings dig them, battle mages spend them
+  A.known.systematic_inquiry = 1; A.known.crystal_lore = 1; B.known.crystal_lore = 1;
+  const v = veins.find(p => p.owner === A.id) || veins[0];
+  const lib = Dt.BUILDINGS.library.methods.lenses;
+  lib.in.mana === 4 && lib.out.society > Dt.BUILDINGS.library.methods.traditional.out.society ? pass('crystal lenses: libraries trade 4 mana for more research') : fail('lenses');
+  if (v.owner === A.id) slotCap(state, A, v, 'crystal') === v.deposits.mana ? pass(`${v.name}: room for ${v.deposits.mana} crystal delving(s)`) : fail('crystal cap');
+  else (A.knowledge[v.id] = 2, slotCap(state, A, v, 'crystal') === v.deposits.mana ? pass(`a surveyed vein in ${v.name} has room for ${v.deposits.mana} delving(s)`) : fail('crystal cap'));
+  const mana0 = A.stock.mana;
+  const w2 = applyCommand(state, { civ: B.id, type: 'muster', men: 100, dead: 0, guns: 0, units: { battle_mages: 100 } });
+  !w2.ok && /mana/i.test(w2.reason) ? pass('battle mages need mana crystals') : fail(`mages ${JSON.stringify(w2)} ${mana0}`);
+  // essence: the ossuary's soul harvest, and the bound dead
+  const h = Dt.BUILDINGS.ossuary.methods.harvest;
+  h.out.essence > 0 && U.UNITS.bound_dead.cost.essence > 0 && U.UNITS.bound_dead.needs === 'reanimation' ? pass(`soul harvest: ${h.out.essence} essence a month from an ossuary; the bound dead cost ${U.UNITS.bound_dead.cost.essence} per 100`) : fail('essence');
+  !state.violations.length ? pass('the special goods keep the ledger clean') : fail(state.violations[0]);
+
+  // older saves gain the new stocks and crystal veins
+  const old = JSON.parse(serialize(state));
+  for (const c of old.civs) for (const g of ['horses', 'mana', 'essence']) { delete c.stock[g]; delete c.ledger.opening[g]; delete c.ledger.flows[g]; }
+  for (const p of old.provinces) delete p.deposits.mana;
+  const { state: re } = deserialize(JSON.stringify(old));
+  re.civs.every(c => c.stock.mana === 0 && c.stock.essence === 0 && c.stock.horses === 0 && c.ledger.flows.horses) && re.provinces.every((p, i) => p.deposits.mana === state.provinces[i].deposits.mana)
+    ? pass('an older save gains empty stocks for the new goods and the same crystal veins') : fail('migrate goods');
+  advanceDays(re, 60);
+  !re.violations.length ? pass('the migrated save runs on cleanly') : fail(re.violations[0]);
+
+  // rival courts breed horses and field the new formations
+  const w = newGame(5, { allAI: true, mapSize: 'vertical' }).state;
+  advanceDays(w, 365 * 40);
+  const studs = w.provinces.filter(p => p.settlement?.buildings.some(b => b.type === 'stud')).length;
+  const delv = w.provinces.filter(p => p.settlement?.buildings.some(b => b.type === 'crystal')).length;
+  const cav = w.armies.reduce((s, a) => s + ['light_horse', 'lancers', 'knights'].reduce((t, k) => t + (a.mix?.[k] || 0), 0), 0);
+  studs > 0 && !w.violations.length ? pass(`after 40 AI years: ${studs} horse runs, ${delv} crystal delvings, ${cav} riders in the field; ledger clean`) : fail(`ai special ${studs} ${delv} ${cav} ${w.violations[0]}`);
+}
+
+console.log('Encounter archetypes: every ruin its own way in');
+{
+  const Sx = await import('../src/sim/sites.js');
+  const Dx = await import('../src/sim/decisions.js');
+  Dx.ANOMALY_KINDS.length === 30 && Dx.ANOMALY_KINDS.every(k => Dx.DECISIONS[k].options.length >= 2 && Dx.DECISIONS[k].options.some(o => o.auto))
+    ? pass(`thirty discovery events for surveyors to find (${Dx.ANOMALY_KINDS.length}), each with a choice and a default`) : fail(`${Dx.ANOMALY_KINDS.length} discoveries`);
+  Sx.ENCOUNTERS.length === 20 ? pass(`twenty encounter archetypes: ${Sx.ENCOUNTERS.join(', ')}`) : fail(`${Sx.ENCOUNTERS.length} encounters`);
+  const stages = ['causeway', 'door', 'hall'];
+  const allNodes = Object.values(Sx.ROUTE_POOL).flat().map(id => Sx.NODES[id]);
+  const nexts = new Set(['door', 'hall', 'guardian', 'sanctum']);
+  allNodes.every(n => n && n.stage && n.approaches.length >= 3 && n.approaches.every(a => nexts.has(a.next) && (a.tag === 'Move' || (Sx.PROFESSIONS[a.prof] && (!a.altProf || Sx.PROFESSIONS[a.altProf]) && a.dc >= 12))))
+    ? pass('every obstacle offers three or more ways, each with a real calling and a way onward') : fail('obstacle shape');
+  Sx.ROUTE_POOL.hall.every(id => Sx.NODES[id].approaches.some(a => a.next === 'guardian') && Sx.NODES[id].approaches.some(a => a.next === 'sanctum') && Sx.NODES[id].approaches.some(a => a.evidence === 'password'))
+    ? pass('every inner hall leads to the guardian, has a way round it, and hides its old command') : fail('hall shape');
+  new Set(allNodes.flatMap(n => n.approaches.flatMap(a => [a.prof, a.altProf])).filter(Boolean)).size >= 10 ? pass('the obstacles call on many callings, not only the three basic ones') : fail('callings');
+  const { state } = newGame(1003, { allAI: true, mapSize: 'vertical' });
+  const sites = state.provinces.filter(p => p.site);
+  const kinds = new Set(sites.flatMap(p => stages.map(s => p.site.route[s])));
+  sites.every(p => stages.every(s => Sx.ROUTE_POOL[s].includes(p.site.route[s]))) && kinds.size >= 6 ? pass(`${sites.length} ruins drew ${kinds.size} different obstacles`) : fail(`routes ${kinds.size}`);
+  JSON.stringify(newGame(1003, { allAI: true, mapSize: 'vertical' }).state.provinces.filter(p => p.site).map(p => p.site.route)) === JSON.stringify(sites.map(p => p.site.route)) ? pass('routes are fixed by the seed') : fail('routes differ');
+  // AI parties make their way through varied ruins
+  advanceDays(state, 365 * 30);
+  const met = new Set(state.expeditions.filter(e => e.log).flatMap(e => [e.site]).flatMap(pid => stages.map(s => state.provinces[pid].site.route[s])));
+  const done = state.expeditions.filter(e => e.phase === 'done').length;
+  const sanct = state.provinces.filter(p => p.site && p.site.sanctum !== 'intact').length;
+  done > 0 && !state.violations.length ? pass(`30 AI years: ${done} expeditions home, ${sanct} sanctums reached, obstacles met: ${[...met].join(', ')}`) : fail(`ai expeditions ${done} ${state.violations[0]}`);
+}
+
 console.log('Unit archetypes: formations in muster, battle, siege and march (GDD ch. 16–17)');
 {
   const U = await import('../src/sim/units.js');
@@ -1724,17 +1822,16 @@ console.log('Unit archetypes: formations in muster, battle, siege and march (GDD
   const setup = () => {
     const { state } = newGame(42, { established: true });
     const [A, B] = state.civs;
-    for (const c of [A, B]) { c.stock.gold += 5000; c.stock.equipment += 3000; c.stock.timber += 1000; c.troops += 6000; for (const t of ['plate_armour', 'drill_regulations', 'mechanical_principles', 'siege_engineering', 'refined_metallurgy', 'masonry']) c.known[t] = 1; c.readiness = 1; }
+    for (const c of [A, B]) { c.stock.gold += 5000; c.stock.equipment += 3000; c.stock.timber += 1000; c.stock.horses += 2000; c.troops += 6000; for (const t of ['horse_breeding', 'plate_armour', 'drill_regulations', 'mechanical_principles', 'siege_engineering', 'refined_metallurgy', 'masonry']) c.known[t] = 1; c.readiness = 1; }
     return { state, A, B };
   };
   {
     const { state, A } = setup();
     delete A.known.plate_armour;
     /Plate/.test(U.whyNotUnit(state, A, 'knights') || '') ? pass('knights need Plate armour') : fail('knights unlocked');
-    const keep = settledProvinces(state, A).map(p => [p, p.terrain]);
-    for (const [p] of keep) p.terrain = 'forest';
-    /pasture/.test(U.whyNotUnit(state, A, 'light_horse') || '') ? pass('horse needs pasture: a town on plains or hills') : fail('horse without pasture');
-    for (const [p, t] of keep) p.terrain = t;
+    delete A.known.horse_breeding;
+    /Horse breeding/.test(U.whyNotUnit(state, A, 'light_horse') || '') && /Horse breeding/.test(U.whyNotUnit(state, A, 'lancers') || '') ? pass('cavalry needs Horse breeding') : fail('horse without breeding');
+    A.known.horse_breeding = 1;
     A.known.plate_armour = 1;
     const g0 = A.stock.gold, e0 = A.stock.equipment, t0 = A.troops;
     const r = applyCommand(state, { civ: A.id, type: 'muster', men: 1000, dead: 0, guns: 0, units: { spearmen: 700, archers: 200, knights: 100 } });

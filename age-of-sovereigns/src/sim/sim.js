@@ -17,6 +17,7 @@ import { CIVICS, AUTHORITIES } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, startClasses, refreshHall, launch, choose, whyNotExpedition,
   hireCost, discoveryAvailable, discoveryCost, VARIANTS, ATTRS,
+  pickRoute,
 } from './sites.js';
 import {
   monthlyEnvironment, payRestoration, envHabDelta, envOutputFactor, envBuildMult, envHappiness, envGrowth,
@@ -136,6 +137,7 @@ export function newGame(seed, opts = {}) {
     violations: [],
   };
   placeAnomalies(state);
+  for (const p of state.provinces) if (p.site) p.site.route = pickRoute(state.seed, p.id); // each ruin's own way in
   const geo = world.geo;
 
   world.realms.forEach((realm, i) => {
@@ -144,7 +146,7 @@ export function newGame(seed, opts = {}) {
       id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry, arms: sanitizeArms(def.arms, def.heraldry),
       ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
       capital: realm[0],
-      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0 },
+      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0, horses: 0, mana: 0, essence: 0 },
       unity: 50, authority: 100, legitimacy: ECON.legitimacyBase,
       troops: START.troops, readiness: 1, troopsAway: 0,
       research: {}, known: {},
@@ -390,6 +392,8 @@ export function slotCap(state, civ, p, type) {
       ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0);
     case 'mine': return civ.knowledge[p.id] === 2 ? p.deposits.iron + (civ.deepSurveyed[p.id] ? p.deposits.deepIron : 0) : 0;
     case 'colliery': return civ.knowledge[p.id] === 2 && has(civ, 'coal_prospecting') ? (p.deposits.coal || 0) : 0;
+    case 'crystal': return civ.knowledge[p.id] === 2 && has(civ, 'crystal_lore') ? (p.deposits.mana || 0) : 0;
+    case 'stud': return p.terrain === 'plains' || p.terrain === 'hills' ? b.max : 0;
     case 'smithy': case 'workshop': return (b.max || 99) + (hasNode(civ, 'prosperity', 'guild_halls') ? 1 : 0);
     default: return b.max || 99;
   }
@@ -488,6 +492,8 @@ export function whyNotBuild(state, civ, p, type) {
   if (countType(p, type) >= cap) {
     if (type === 'mine' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known iron deposit' : 'Province not surveyed';
     if (type === 'colliery' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known coal seam' : 'Province not surveyed';
+    if (type === 'crystal' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known crystal vein' : 'Province not surveyed';
+    if (type === 'stud' && cap === 0) return 'Horses need open grass: plains or hills';
     if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
     return `Limit of ${cap} here`;
   }
@@ -1147,6 +1153,7 @@ function completeSurvey(state, civ, p) {
     if (p.deposits.deepIron) found.push(`a deep iron seam (+${p.deposits.deepIron})`);
   }
   if (p.deposits.coal && has(civ, 'coal_prospecting') && !(civ.coalSeen ||= {})[p.id]) { civ.coalSeen[p.id] = true; found.push(`a coal seam (${p.deposits.coal} pit${p.deposits.coal > 1 ? 's' : ''})`); }
+  if (p.deposits.mana && has(civ, 'crystal_lore') && !(civ.manaSeen ||= {})[p.id]) { civ.manaSeen[p.id] = true; found.push(`a vein of leyline crystal (${p.deposits.mana} delving${p.deposits.mana > 1 ? 's' : ''})`); }
   if (first) evidenceFromSurvey(state, civ, p, found);
   if (p.threat && first) found.push(`a ${THREATS[p.threat.kind].label.toLowerCase()} (about ${roundStrength(p.threat.strength)} strong)`);
   if (p.ruin && first) {
@@ -1485,6 +1492,11 @@ function settleCiv(state, civ) {
         const seams = state.provinces.filter(q => civ.knowledge[q.id] === 2 && q.deposits.coal);
         for (const q of seams) (civ.coalSeen ||= {})[q.id] = true;
         log(state, civ.id, seams.length ? `Prospectors re-read old survey notes: coal in ${seams.map(q => q.name).join(', ')}.` : 'No coal is known in surveyed land yet. New surveys will look for it.');
+      }
+      if (r.active === 'crystal_lore') {
+        const veins = state.provinces.filter(q => civ.knowledge[q.id] === 2 && q.deposits.mana);
+        for (const q of veins) (civ.manaSeen ||= {})[q.id] = true;
+        log(state, civ.id, veins.length ? `Scholars re-read old survey notes: leyline crystal in ${veins.map(q => q.name).join(', ')}.` : 'No leyline crystal is known in surveyed land yet. New surveys will look for it.');
       }
       r.offers = r.offers.filter(x => x !== r.active);
       civ.discoveries = (civ.discoveries || []).filter(d => d.tech !== r.active);

@@ -455,6 +455,31 @@ class the realm has opened. The class lends the realm a small bonus:
 | Death Knight | +8% combat, −2 happiness, −3 opinion abroad |
 | Shaman | +1 Unity, faster marches |
 
+**Specialized resources** (`SPECIAL_GOODS` in `src/sim/data.js`, GDD ch. 9). Four goods beyond the
+six ordinary ones, each hidden until a technique gives it a use, each made somewhere and spent somewhere:
+
+| Good | Found by | Made by | Spent on |
+|---|---|---|---|
+| Coal | Coal prospecting | Collieries on known seams | coke smelting, manufactories, batteries |
+| Horses | Horse breeding | Horse runs (plains or hills towns, 15 a month for 2,500 food) | cavalry: 20 / 25 / 30 per 100 light horse, lancers, knights |
+| Mana crystals | Crystal lore | Crystal delvings on known leyline veins (12 a month) | battle mages (12 per 100), crystal lenses in libraries (+7 research per field for 4 mana) |
+| Soul essence | Death lore | an ossuary's Soul harvest (10 a month) | the bound dead (15 per 100) |
+
+Leyline veins are placed from their own random stream, so no other fact of the world changes. Older
+saves gain empty stocks and the same veins. Horses are no longer tied to pasture: a realm can buy
+them, and the horse runs need open grass. Militia were folded into spearmen, so battle mages and
+the bound dead keep the count at 20 archetypes.
+
+**Encounters** (`src/sim/sites.js`). Every ruin has its own way in, drawn from the seed: one of six
+approaches (broken causeway, drowned stair, thorn maze, squatters, sinking ground, rotten bridge),
+three entrances (sealed door, gate of faces, fallen entrance) and four inner halls (the hall, a
+corridor of plates, spider galleries, flooded vaults), before the precursors' guardian (three kinds).
+With the four kinds of lair in the open land that makes 20 encounter archetypes. Each obstacle offers
+three or more ways through, for many callings, and every inner hall hides the guardian's old command.
+
+**Discoveries.** Surveyors can now find 30 kinds of mystery, among them a singing crystal cave, a
+barrow mound, a cave of books, a dragon's skull, a forgotten village and a mill that turns by itself.
+
 **Ten origins** (`ORIGINS` in `src/sim/data.js`). The realm creator offers ten beginnings:
 
 | Origin | Start |
@@ -491,7 +516,7 @@ batteries and the raised dead, that makes 19 archetypes:
 
 | Family | Formations (unlock) | What they do |
 | --- | --- | --- |
-| Infantry | militia, spearmen, shield guards (Masonry), men-at-arms (Refined metallurgy), pikemen (Drill regulations), halberdiers (Steel making), sword regiments (Professional regiments) | the line: melee, armour; pikes and polearms stop horse |
+| Infantry | spearmen, shield guards (Masonry), men-at-arms (Refined metallurgy), pikemen (Drill regulations), halberdiers (Steel making), sword regiments (Professional regiments) | the line: melee, armour; pikes and polearms stop horse |
 | Ranged | slingers, archers, longbowmen (Longbows), crossbowmen (Mechanical principles), musketeers (Manufactories) | opening volleys (full for two days, then half); crossbows and muskets pierce armour |
 | Cavalry | light horse, lancers (Drill regulations), knights (Plate armour); all need a town on plains or hills | a first-day charge (weak in forest, marsh and mountains, broken by pikes), double pursuit, faster marches when the whole army rides |
 | Siege | engineers (Mechanical principles), siege engines (Siege engineering) | walls fall three or six times as fast; engines slow the march |

@@ -72,8 +72,10 @@ let newsDirty = true;
 const news = { tab: 'realm', folded: false, unread: { realm: 0, world: 0 }, top: { realm: null, world: null } };   // the story event on screen, and the speed to return to afterwards
 
 const me = () => state.civs[state.playerCiv];
-const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal' };
-const goodVisible = (m, g) => !DORMANT_GOODS[g] || has(m, DORMANT_GOODS[g]) || m.stock[g] > 0;
+const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal', horses: 'Horses', mana: 'Mana', essence: 'Essence' };
+// A special good shows once the realm holds some, makes some, or (coal) can use it; the HUD stays short.
+const producing = (m, g) => settledProvinces(state, m).some(p => p.settlement.buildings.some(b => (BUILDINGS[b.type].methods[b.method] || BUILDINGS[b.type].methods.traditional).out[g]));
+const goodVisible = (m, g) => !DORMANT_GOODS[g] || m.stock[g] > 0 || (g === 'coal' && has(m, DORMANT_GOODS[g])) || (has(m, DORMANT_GOODS[g]) && producing(m, g));
 function act(a, arg = {}) { return `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`; }
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const TERRAIN_GLYPH = { plains: '≈', forest: '♣', hills: '◠', mountains: '▲', marsh: '≋' };
@@ -592,6 +594,7 @@ function surveyBlock(p) {
   if (m.deepSurveyed[p.id] && p.deposits.deepIron) facts.push(`Deep iron seam: +${p.deposits.deepIron} mine${p.deposits.deepIron > 1 ? 's' : ''}`);
   if (p.deposits.stone) facts.push('Good building stone (+2 quarries)');
   if (p.deposits.coal && has(m, 'coal_prospecting')) facts.push(`Coal seam: room for ${p.deposits.coal} colliery${p.deposits.coal > 1 ? ' pits' : ''}`);
+  if (p.deposits.mana && has(m, 'crystal_lore')) facts.push(`Leyline crystal: room for ${p.deposits.mana} delving${p.deposits.mana > 1 ? 's' : ''}`);
   if (p.envActor) facts.push(p.envActor === 'grove' ? 'An ancient grove: the trees here seem to listen (a natural Verdant source)' : 'A barrow field: the dead here do not lie quiet (a natural Deathly source)');
   const caps = [['farm', 'Farms'], ['forest', 'Forest camps'], ['quarry', 'Quarries'], ['mine', 'Mines']].map(([t, n]) => `${n} ${slotCap(state, m, p, t)}`).join(' · ');
   return `<h3>Survey</h3><p class="small">District room: ${caps}</p>${facts.map(f => `<p class="small">• ${esc(f)}</p>`).join('') || '<p class="small muted">No notable deposits.</p>'}`;

@@ -7,11 +7,11 @@
 // Per archetype: m melee, r ranged (strongest in the opening volleys), s shock (the charge, first
 // day only), al anti-large (bonus per share of enemy horse), d protection (divides damage taken),
 // pen armour penetration (strips enemy protection), siege, speed, mounted, cost/upkeep per 100.
+// Specialized resources: horse needs horses, battle mages mana crystals, the bound dead soul essence.
 import { TECHS } from './data.js';
 import { has, settledProvinces } from './sim.js';
 
 export const UNITS = {
-  militia:      { label: 'Militia', family: 'Infantry', m: 0.8, d: 0.9, desc: 'Townsfolk with spears and shields. Cheap, steady enough, easily broken.' },
   spearmen:     { label: 'Spearmen', family: 'Infantry', m: 1, d: 1, al: 0.3, desc: 'The line of every army: spear and shield, some use against horse.' },
   shield_guards:{ label: 'Shield guards', family: 'Infantry', m: 0.85, d: 1.35, needs: 'masonry', cost: { equipment: 8 }, desc: 'A wall of heavy shields: they hit softly and are very hard to hurt.' },
   men_at_arms:  { label: 'Men-at-arms', family: 'Infantry', m: 1.2, d: 1.15, needs: 'refined_metallurgy', cost: { equipment: 10 }, desc: 'Armoured professionals with sword, axe and mail.' },
@@ -23,11 +23,13 @@ export const UNITS = {
   longbowmen:   { label: 'Longbowmen', family: 'Ranged', m: 0.7, r: 1.5, d: 0.85, needs: 'longbows', cost: { gold: 5, equipment: 4 }, desc: 'Years of practice behind every arrow: devastating volleys.' },
   crossbowmen:  { label: 'Crossbowmen', family: 'Ranged', m: 0.6, r: 1.2, pen: 0.5, d: 0.9, needs: 'mechanical_principles', cost: { equipment: 8 }, desc: 'Bolts that punch through armour: they strip the enemy\'s protection.' },
   musketeers:   { label: 'Musketeers', family: 'Ranged', m: 0.7, r: 1.6, pen: 0.7, d: 0.9, needs: 'manufactories', cost: { gold: 5, equipment: 20 }, upkeep: { equipment: 0.5 }, desc: 'Firearms from the manufactories: heavy volleys through any armour, at a cost in shot.' },
-  light_horse:  { label: 'Light horse', family: 'Cavalry', m: 0.9, s: 0.6, d: 0.95, mounted: true, pursuit: 2, speed: 1.3, pasture: true, cost: { gold: 10 }, upkeep: { gold: 1 }, desc: 'Scouts and raiders: fast, deadly in pursuit, poor against a steady line.' },
-  lancers:      { label: 'Lancers', family: 'Cavalry', m: 1, s: 1.2, al: 0.2, d: 1, mounted: true, pursuit: 2, speed: 1.2, needs: 'drill_regulations', pasture: true, cost: { gold: 15, equipment: 10 }, upkeep: { gold: 1.5 }, desc: 'Drilled horse with lances: a charge that breaks lines on open ground.' },
-  knights:      { label: 'Knights', family: 'Cavalry', m: 1.4, s: 1.8, d: 1.4, mounted: true, pursuit: 2, speed: 1.1, needs: 'plate_armour', pasture: true, cost: { gold: 40, equipment: 30 }, upkeep: { gold: 3 }, desc: 'Plate-armoured riders on great horses: the most terrible charge there is, and the most costly.' },
+  light_horse:  { label: 'Light horse', family: 'Cavalry', m: 0.9, s: 0.6, d: 0.95, mounted: true, pursuit: 2, speed: 1.3, needs: 'horse_breeding', cost: { gold: 10, horses: 20 }, upkeep: { gold: 1 }, desc: 'Scouts and raiders: fast, deadly in pursuit, poor against a steady line.' },
+  lancers:      { label: 'Lancers', family: 'Cavalry', m: 1, s: 1.2, al: 0.2, d: 1, mounted: true, pursuit: 2, speed: 1.2, needs: 'drill_regulations', horse: true, cost: { gold: 15, equipment: 10, horses: 25 }, upkeep: { gold: 1.5 }, desc: 'Drilled horse with lances: a charge that breaks lines on open ground.' },
+  knights:      { label: 'Knights', family: 'Cavalry', m: 1.4, s: 1.8, d: 1.4, mounted: true, pursuit: 2, speed: 1.1, needs: 'plate_armour', horse: true, cost: { gold: 40, equipment: 30, horses: 30 }, upkeep: { gold: 3 }, desc: 'Plate-armoured riders on great horses: the most terrible charge there is, and the most costly.' },
   engineers:    { label: 'Engineers', family: 'Siege', m: 0.7, d: 0.9, siege: 3, needs: 'mechanical_principles', cost: { gold: 10, equipment: 5 }, desc: 'Sappers and miners: walls come down three times as fast where they dig.' },
   siege_engines:{ label: 'Siege engines', family: 'Siege', m: 0.3, r: 0.3, d: 0.8, siege: 6, speed: 0.75, needs: 'siege_engineering', cost: { gold: 20, equipment: 10, timber: 20 }, upkeep: { gold: 1 }, desc: 'Trebuchets, rams and towers with their crews: they break cities and slow the march.' },
+  battle_mages: { label: 'Battle mages', family: 'Arcane', m: 0.6, r: 1.4, pen: 0.6, d: 0.9, needs: 'crystal_lore', cost: { gold: 10, mana: 12 }, desc: 'Scholars with crystal foci: fire and force in the opening volleys, through any armour. Each 100 cost 12 mana crystals.' },
+  bound_dead:   { label: 'Bound dead', family: 'Undead', m: 1.3, d: 1.4, needs: 'reanimation', cost: { essence: 15 }, desc: 'Armoured dead bound with soul essence: they hit hard and do not feel wounds. Each 100 cost 15 soul essence.' },
 };
 export const UNIT_ORDER = Object.keys(UNITS);
 // cavalry in close country
@@ -44,12 +46,11 @@ export function mixUpkeep(mix) {
   for (const [id, n] of Object.entries(mix || {})) for (const [k, v] of Object.entries(UNITS[id]?.upkeep || {})) out[k] = (out[k] || 0) + Math.round(v * n / 100 * 100) / 100;
   return out;
 }
-const hasPasture = (state, civ) => settledProvinces(state, civ).some(p => p.occupier == null && (p.terrain === 'plains' || p.terrain === 'hills'));
 export function whyNotUnit(state, civ, id) {
   const U = UNITS[id];
   if (!U) return 'Unknown formation';
   if (U.needs && !has(civ, U.needs)) return `Needs ${TECHS[U.needs].label}`;
-  if (U.pasture && !hasPasture(state, civ)) return 'Horses need pasture: a town of yours on plains or hills';
+  if (U.horse && !has(civ, 'horse_breeding')) return `Needs ${TECHS.horse_breeding.label}`;
   return null;
 }
 export const unitsAvailable = (state, civ) => UNIT_ORDER.filter(id => !whyNotUnit(state, civ, id));
@@ -137,7 +138,8 @@ export function aiComposition(state, civ, men, wantSiege = false) {
   const shot = pick(['musketeers', 'longbowmen', 'crossbowmen', 'archers']);
   const horse = pick(martial ? ['knights', 'lancers', 'light_horse'] : ['lancers', 'light_horse']);
   const siege = wantSiege ? pick(['siege_engines', 'engineers']) : null;
-  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1]];
+  const special = pick(['bound_dead', 'battle_mages']);
+  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1], [special, 0.1]];
   const out = {};
   let left = men;
   for (const [id, f] of plan) if (id) { const n = Math.floor(men * f / 50) * 50; if (n > 0 && n < left) { out[id] = (out[id] || 0) + n; left -= n; } }

@@ -10,7 +10,7 @@
 // No rerolling to success: each actor may try each approach once per visit;
 // partial progress persists on the site.
 
-import { rand } from './rng.js';
+import { rand, makeLocalRng, hashString } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
@@ -165,6 +165,7 @@ export const NODES = {
     approaches: [
       { id: 'clear', label: 'Clear the rubble', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 12, days: 8, coop: true, fail: 'injury', next: 'door', ok: 'The rubble is cleared and the causeway is passable again.' },
       { id: 'path', label: 'Find the old path', tag: 'Survival', attr: 'wis', prof: 'ranger', altProf: 'druid', dc: 12, days: 5, fail: 'setback', next: 'door', ok: 'A goat track along the cliff leads round the collapse.' },
+      { id: 'span', label: 'Span the ravine', tag: 'Mechanical', attr: 'int', prof: 'rogue', altProf: 'mage', dc: 12, days: 9, fail: 'setback', next: 'door', ok: 'Beams and ropes carry a walkway across the ravine.' },
     ],
   },
   door: {
@@ -206,6 +207,127 @@ export const NODES = {
     ],
   },
 };
+
+// Encounter archetypes (vertical slice: 20). Each ruin draws its own obstacle at every stage of the
+// way in: six on the approach, three at the entrance, four in the inner halls; the guardian is the
+// precursors' own (three kinds); and four kinds of lair hold the open land (threats.js). A site's
+// route is fixed when the world is made (`site.route`); older sites without one keep the classic way.
+const A = (id, label, tag, attr, prof, altProf, dc, days, fail, next, ok, more = {}) => ({ id, label, tag, attr, prof, altProf, dc, days, fail, next, ok, ...more });
+const ADVANCE = { id: 'advance', label: 'Advance on the guardian', tag: 'Move', days: 1, next: 'guardian', ok: 'The party advances.' };
+Object.assign(NODES, {
+  // ---- the approach (stage: causeway) ----
+  flooded_stair: {
+    stage: 'causeway', title: 'The drowned stair',
+    text: () => 'The only way down to the ruin is a great stair, drowned in black water a spear\'s length deep.',
+    approaches: [
+      A('dive', 'Dive and swim the stair', 'Physical', 'sta', 'warrior', 'monk', 12, 4, 'injury', 'door', 'Lungs burning, the party surfaces in a dry gallery beyond the water.'),
+      A('drain', 'Open the old sluices', 'Mechanical', 'int', 'rogue', 'mage', 12, 10, 'setback', 'door', 'A rusted sluice gives way; the water drains off into the dark.', { coop: true }),
+      A('dryway', 'Find a dry way round', 'Survival', 'wis', 'ranger', 'druid', 18, 6, 'setback', 'door', 'A fox run along the cliff leads in above the water line.'),
+    ],
+  },
+  thorn_maze: {
+    stage: 'causeway', title: 'The thorn maze',
+    text: () => 'Iron-hard thorn has grown over the approach in a maze taller than a rider. The old road is lost in it.',
+    approaches: [
+      A('hack', 'Hack a way through', 'Physical', 'str', 'warrior', 'paladin', 12, 8, 'injury', 'door', 'Bloodied but through: a lane is cut to the ruin.', { coop: true }),
+      A('wood', 'Ask the wood to part', 'Supernatural', 'wis', 'druid', 'shaman', 12, 5, 'setback', 'door', 'The thorn draws back with a long creak, as if it had been waiting to be asked.'),
+      A('gap', 'Find the deer paths', 'Survival', 'dex', 'ranger', 'rogue', 12, 6, 'setback', 'door', 'Low deer paths wind through the maze to the ruin\'s outer wall.'),
+    ],
+  },
+  squatters: {
+    stage: 'causeway', title: 'Squatters in the ruin',
+    text: () => 'Outlaws have made a camp in the outer ruin. Their leader demands a toll from anyone who would go further.',
+    approaches: [
+      A('parley', 'Talk your way past', 'Social', 'cha', 'bard', 'rogue', 12, 3, 'setback', 'door', 'A good story and a better promise: the outlaws wave the party through.'),
+      A('drive', 'Drive them out', 'Physical', 'str', 'warrior', 'paladin', 18, 4, 'injury', 'door', 'After a short, ugly fight the outlaws scatter into the hills.', { coop: true }),
+      A('night', 'Slip past at night', 'Stealth', 'dex', 'rogue', 'monk', 12, 3, 'injury', 'door', 'The party passes the sleeping camp without a sound.'),
+    ],
+  },
+  sinkhole: {
+    stage: 'causeway', title: 'The sinking ground',
+    text: () => 'The ground before the ruin is honeycombed with sinkholes. A pack mule has already vanished into one.',
+    approaches: [
+      A('probe', 'Probe a safe path', 'Survival', 'wis', 'ranger', 'monk', 12, 6, 'injury', 'door', 'Pole by pole, a safe path is marked across the ground.'),
+      A('plank', 'Lay planks and props', 'Physical', 'str', 'warrior', 'rogue', 12, 10, 'setback', 'door', 'A walkway of planks and props bridges the worst of it.', { coop: true }),
+      A('map', 'Map the hollows below', 'Intellectual', 'int', 'mage', 'rogue', 12, 8, 'setback', 'door', 'The hollows follow old drains; the solid ground lies between them.'),
+    ],
+  },
+  rope_bridge: {
+    stage: 'causeway', title: 'The rotten bridge',
+    text: () => 'The ruin stands across a gorge. The only crossing is a rope bridge, grey with age.',
+    approaches: [
+      A('cross', 'Cross with care', 'Physical', 'dex', 'ranger', 'monk', 12, 2, 'injury', 'door', 'One at a time, light-footed, the party crosses.'),
+      A('rebuild', 'Rebuild the bridge', 'Mechanical', 'int', 'rogue', 'warrior', 12, 10, 'setback', 'door', 'New ropes and planks: the bridge will carry the party, and those who come after.', { coop: true }),
+      A('climb', 'Climb down and up the gorge', 'Physical', 'sta', 'warrior', 'ranger', 18, 6, 'injury', 'door', 'A day down, a day up: the party reaches the far side.'),
+    ],
+  },
+  // ---- the entrance (stage: door) ----
+  riddle_gate: {
+    stage: 'door', title: 'The gate of faces',
+    text: (v) => `A gate of carved faces closes the way. When anyone draws near, a mouth of stone asks a question in an old tongue. ${VARIANTS[v].hint}`,
+    approaches: [
+      A('answer', 'Answer the question', 'Intellectual', 'int', 'mage', 'bard', 18, 10, 'setback', 'hall', 'The answer is spoken; the faces close their eyes and the gate swings open.', { evidence: 'script' }),
+      A('hymn', 'Sing the old hymn of the place', 'Social', 'cha', 'bard', 'priest', 18, 6, 'setback', 'hall', 'The faces listen, and the gate opens to the song.'),
+      A('force', 'Break the gate', 'Physical', 'str', 'warrior', 'paladin', 24, 6, 'injury', 'hall', 'Stone faces shatter; the noise rolls through the halls below. Something stirs.', { coop: true, alerts: true }),
+    ],
+  },
+  collapsed_shaft: {
+    stage: 'door', title: 'The fallen entrance',
+    text: (v) => `The entrance has fallen in. Only a narrow shaft leads down into the dark. ${VARIANTS[v].hint}`,
+    approaches: [
+      A('descend', 'Climb down the shaft', 'Stealth', 'dex', 'rogue', 'monk', 18, 4, 'injury', 'hall', 'Hand over hand, the party reaches the floor of the hall.'),
+      A('dig', 'Dig the entrance out', 'Physical', 'str', 'warrior', 'paladin', 18, 12, 'setback', 'hall', 'The rubble is cleared; the old entrance stands open again.', { coop: true, alerts: true }),
+      A('hoist', 'Rig ropes and pulleys', 'Mechanical', 'int', 'rogue', 'mage', 18, 6, 'injury', 'hall', 'A hoist lowers the party and its packs in safety.'),
+    ],
+  },
+  // ---- the inner halls (stage: hall) ----
+  trap_corridor: {
+    stage: 'hall', title: 'The corridor of plates',
+    text: (v, ev) => `A long corridor of ${VARIANTS[v].people}, its floor set with pressure plates and its walls with dart slots. ${ev.guardian_seen ? `Beyond waits ${VARIANTS[v].guardian}.` : 'Something waits at its end.'}`,
+    approaches: [
+      A('disarm', 'Disarm the traps', 'Stealth', 'dex', 'rogue', 'monk', 18, 8, 'injury', 'sanctum', 'Plate by plate the traps are jammed, and a side door to the sanctum is found.'),
+      A('pattern', 'Study the pattern of the plates', 'Intellectual', 'int', 'mage', 'rogue', 18, 10, 'setback', 'hall', 'The plates spell out the words that once let the keepers pass, and command their guardian.', { evidence: 'password', once: 'password' }),
+      ADVANCE,
+    ],
+  },
+  spider_nest: {
+    stage: 'hall', title: 'The spider galleries',
+    text: (v, ev) => `Giant spiders nest in the galleries of ${VARIANTS[v].people}. Older explorers hang in their webs. ${ev.guardian_seen ? `Beyond waits ${VARIANTS[v].guardian}.` : ''}`,
+    approaches: [
+      A('notes', 'Cut down the dead and read their notes', 'Intellectual', 'int', 'mage', 'bard', 18, 8, 'injury', 'hall', 'A dead explorer\'s journal holds the old command for the guardian.', { evidence: 'password', once: 'password' }),
+      A('ceiling', 'Creep along the beams', 'Stealth', 'dex', 'rogue', 'ranger', 18, 6, 'injury', 'sanctum', 'Above the webs, the party reaches the sanctum unseen.'),
+      A('burn', 'Burn the nests', 'Physical', 'str', 'warrior', 'paladin', 18, 4, 'injury', 'guardian', 'The galleries burn clean. The way to the guardian is open.', { coop: true }),
+      ADVANCE,
+    ],
+  },
+  flooded_vault: {
+    stage: 'hall', title: 'The flooded vaults',
+    text: (v, ev) => `The lower vaults of ${VARIANTS[v].people} are flooded to the chest. ${ev.guardian_seen ? `Above the water stands ${VARIANTS[v].guardian}.` : 'Something moves above the water line.'}`,
+    approaches: [
+      A('swim', 'Swim the sunken passage', 'Physical', 'sta', 'warrior', 'monk', 18, 5, 'injury', 'sanctum', 'Through a sunken door, the party comes up inside the sanctum.'),
+      A('marks', 'Read the water-marks on the walls', 'Supernatural', 'wis', 'priest', 'druid', 18, 10, 'setback', 'hall', 'Prayers cut at the water line name the guardian, and the words that bind it.', { evidence: 'password', once: 'password' }),
+      ADVANCE,
+    ],
+  },
+});
+for (const id of ['causeway', 'door', 'hall', 'guardian']) NODES[id].stage = id;
+export const ROUTE_POOL = {
+  causeway: ['causeway', 'flooded_stair', 'thorn_maze', 'squatters', 'sinkhole', 'rope_bridge'],
+  door: ['door', 'riddle_gate', 'collapsed_shaft'],
+  hall: ['hall', 'trap_corridor', 'spider_nest', 'flooded_vault'],
+};
+// the encounter archetypes: site obstacles, the three guardians and the four lairs of the open land
+export const ENCOUNTERS = [...Object.values(ROUTE_POOL).flat(), ...Object.keys(VARIANTS).map(v => `guardian:${v}`), 'lair:bandits', 'lair:wolves', 'lair:brigands', 'lair:haunting'];
+// A ruin's way in, drawn from its own stream (the world generator's draws are unchanged).
+export function pickRoute(seed, pid) {
+  const rng = makeLocalRng(hashString('route:' + seed + ':' + pid));
+  const out = {};
+  for (const [stage, pool] of Object.entries(ROUTE_POOL)) out[stage] = pool[Math.floor(rng() * pool.length)];
+  return out;
+}
+// The node an expedition faces at a stage of this site.
+export function siteNode(site, stage) { return NODES[(site && site.route && site.route[stage]) || stage]; }
+export function expNode(state, exp) { return siteNode(state.provinces[exp.site].site, exp.node); }
 
 // ------------------------------------------------------------------ party mechanics
 export function pairKey(a, b) { return a < b ? `${a}-${b}` : `${b}-${a}`; }
@@ -312,7 +434,7 @@ export function bestActor(state, exp, ap) {
 // What the party can see about the current node.
 export function nodeView(state, exp) {
   const p = state.provinces[exp.site];
-  const node = NODES[exp.node];
+  const node = siteNode(p.site, exp.node);
   const ev = state.civs[exp.civ].evidence[exp.site] || {};
   const view = { title: node.title, text: node.text(p.site.variant, ev, p.site), options: [] };
   if (node.choices) {
@@ -428,7 +550,7 @@ export function launch(state, civ, siteId, memberIds, policy) {
 export function choose(state, exp, optionId, actorId) {
   if (exp.phase !== 'site' || !exp.decision) return 'The party is not waiting for orders';
   if (optionId === 'withdraw') { startReturn(state, exp, 'The party withdraws from the ruin.'); exp.outcome = exp.outcome || 'withdrew'; return null; }
-  const node = NODES[exp.node];
+  const node = expNode(state, exp);
   if (node.choices) return sanctumChoice(state, exp, optionId);
   const ap = node.approaches.find(a => a.id === optionId);
   if (!ap) return 'Unknown approach';
@@ -493,7 +615,7 @@ function bumpAffinity(state, a, b, delta, eventId) {
 
 // Performs the d20 check for the approach in progress and applies the result.
 function resolveCheck(state, exp) {
-  const node = NODES[exp.node];
+  const node = expNode(state, exp);
   const { ap: apId, actor: actorId } = exp.acting;
   const ap = node.approaches.find(a => a.id === apId);
   const site = state.provinces[exp.site].site;

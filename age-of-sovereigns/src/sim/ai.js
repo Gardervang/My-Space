@@ -69,9 +69,9 @@ function act(state, civ, cmd, reason) {
   return r.ok;
 }
 
-const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
+const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
   'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
-  'imperial_administration', 'logistics', 'arcane_theory', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour'];
+  'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour'];
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
 // after the first two families each court leans toward its identity (vertical slice families)
 const FAMILY_LEAN = {
@@ -184,7 +184,7 @@ export function planCiv(state, civ) {
     const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
     if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
     const options = Object.keys(BUILDINGS)
-      .filter(t => idle >= 250 || BUILDINGS[t].path)
+      .filter(t => idle >= 250 || BUILDINGS[t].path || BUILDINGS[t].special)
       .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
@@ -271,6 +271,9 @@ function buildNeeds(state, civ, lm) {
   need.barracks = civ.path === 'martial' ? 1.6 : 0.5;
   need.walls = 0.45;
   need.academy = has_('arcane_theory') ? 1.0 : 0;
+  // specialized resources: horses for the cavalry, crystal for battle mages and lenses
+  need.stud = has_('horse_breeding') && civ.stock.horses < 150 && n('horses') < 10 ? (civ.path === 'martial' ? 1.7 : 0.8) : 0;
+  need.crystal = has_('crystal_lore') && civ.stock.mana < 120 ? 1.3 : 0;
   if (civ.path === 'martial') { need.smithy = Math.max(need.smithy, civ.stock.equipment < 200 ? 2.4 : 1.2); need.mine = Math.max(need.mine, 1.8); }
   return need;
 }
@@ -346,9 +349,9 @@ export function autoTrain(state, civ) {
 const PATH_TECHS = {
   conventional: [],
   industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories', 'water_mills', 'steel_making', 'guild_charters'],
-  verdant: ['grove_rites', 'systematic_inquiry', 'heartwood_pact'],
+  verdant: ['grove_rites', 'systematic_inquiry', 'crystal_lore', 'heartwood_pact'],
   deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding'],
-  martial: ['drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics'],
+  martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics'],
 };
 const AVOID = {
   conventional: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories', 'soul_binding', 'heartwood_pact'],
@@ -373,6 +376,10 @@ function pathMethods(state, civ, p, b) {
   if (b.type === 'mine' && b.method === 'coke' && civ.stock.coal < 20) set('traditional', `Return the mine in ${p.name} to charcoal: coal is short.`);
   if (b.type === 'factory' && b.method === 'traditional' && civ.stock.equipment < 40 && civ.stock.civgoods > 200) set('arms', `Turn the manufactory in ${p.name} to arms.`);
   if (b.type === 'factory' && b.method === 'arms' && civ.stock.equipment > 200) set('traditional', `Turn the manufactory in ${p.name} back to goods.`);
+  if (b.type === 'ossuary' && b.method !== 'harvest' && has(civ, 'reanimation') && civ.stock.essence < 100) set('harvest', `Harvest soul essence at the ossuary of ${p.name} for the bound dead.`);
+  if (b.type === 'ossuary' && b.method === 'harvest' && civ.stock.essence > 300) set('traditional', `The ossuary of ${p.name} returns to its rites: essence enough.`);
+  if (b.type === 'library' && b.method !== 'lenses' && has(civ, 'crystal_lore') && civ.stock.mana > 60 && netFlow(civ, 'mana') > 4) set('lenses', `Fit crystal lenses in the library of ${p.name}.`);
+  if (b.type === 'library' && b.method === 'lenses' && civ.stock.mana < 15) set('traditional', `The library of ${p.name} puts its lenses away: mana is short.`);
   if (path === 'verdant' && b.type === 'farm' && b.method !== 'arcane' && has(civ, 'grove_rites') && methodEnvOk(p, m('arcane')) && civ.stock.civgoods > 30)
     set('arcane', `Adopt arcane cultivation on the Verdant fields of ${p.name}.`);
   if (path === 'verdant' && b.type === 'forest' && b.method !== 'living' && has(civ, 'grove_rites') && methodEnvOk(p, m('living')))

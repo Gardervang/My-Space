@@ -7,7 +7,7 @@ import { ANCESTRIES, OPS, TECHS } from '../sim/data.js';
 const TECHS_LABEL = (t) => TECHS[t]?.label || t;
 import { formatDate, findPath, moveDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
 import {
-  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, CLASS_NEEDS, whyNotClass, openPeoples, POLICIES, NODES, xpForLevel, hireCost, knownSites, siteSummary,
+  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, CLASS_NEEDS, whyNotClass, openPeoples, POLICIES, NODES, expNode, xpForLevel, hireCost, knownSites, siteSummary,
   expeditionCost, chars,
 } from '../sim/sites.js';
 import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
@@ -125,7 +125,7 @@ export function expeditionCard(state, e) {
   const k = e.company != null ? state.companies.find(x => x.id === e.company) : null;
   const members = chars(state, e.members);
   const hurt = members.filter(c => c.health !== 'healthy');
-  const where = e.phase === 'out' ? `On the road: ${days(e.daysLeft)}` : e.phase === 'home' ? `Returning home: ${days(e.daysLeft)}` : e.acting ? `${NODES[e.node].title}: attempt under way (${days(e.daysLeft)})` : `${NODES[e.node].title}: awaiting orders`;
+  const where = e.phase === 'out' ? `On the road: ${days(e.daysLeft)}` : e.phase === 'home' ? `Returning home: ${days(e.daysLeft)}` : e.acting ? `${expNode(state, e).title}: attempt under way (${days(e.daysLeft)})` : `${expNode(state, e).title}: awaiting orders`;
   return `<div class="card ${e.decision ? 'offer' : ''}"><div class="row"><b>${esc(k ? k.name : 'Expedition')}</b><span class="small muted">to ${esc(site.name)}</span></div>
     <p class="small"><b>${esc(where)}</b> · supplies ${e.supplies} days${hurt.length ? ` · <span class="down">${hurt.map(c => `${esc(c.name.split(' ')[0])} ${healthLabel(c)}`).join(', ')}</span>` : ''}</p>
     <div class="elog">${e.log.slice(-3).map(l => `<div>${esc(l.text)}</div>`).join('')}</div>

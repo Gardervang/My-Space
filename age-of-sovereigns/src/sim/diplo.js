@@ -6,7 +6,7 @@
 
 import { bonus } from './bonus.js';
 import { ambitionOpinion } from './ambition.js';
-import { DIPLO, MARKET, WAR, GOODS, OPS } from './data.js';
+import { DIPLO, MARKET, WAR, GOODS, OPS, DORMANT_GOODS } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
 import {
   atWar, warsOf, hasTreaty, truceUntil, bordering, realmPower, controller, sideOf, warBetween,
@@ -90,6 +90,7 @@ export function marketBoard(state, civ) {
   const wants = [], low = [], surplus = [];
   for (const g of GOODS) {
     if (g === 'coal' && !usesCoal(state, civ)) continue;
+    if (g !== 'coal' && DORMANT_GOODS[g] && !civ.known[DORMANT_GOODS[g]] && !civ.stock[g]) continue; // no use for it yet
     const s = civ.stock[g], n = netFlow(civ, g);
     if (g === 'food') {
       const cover = s / Math.max(1, lm.foodNeed);

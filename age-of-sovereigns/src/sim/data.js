@@ -4,16 +4,19 @@
 
 export const DATA_VERSION = 'D.2';
 
-export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods', 'coal'];
+export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods', 'coal', 'horses', 'mana', 'essence'];
+// Specialized resources (vertical slice: four), one for each way of making war and wealth:
+// coal (industrial), horses (conventional and martial), mana crystals (arcane), soul essence (deathly).
+export const SPECIAL_GOODS = ['coal', 'horses', 'mana', 'essence'];
 // Goods shown only once a realm has a use for them (progressive resource discovery, ch. 9).
-export const DORMANT_GOODS = { coal: 'coal_prospecting' };
+export const DORMANT_GOODS = { coal: 'coal_prospecting', horses: 'horse_breeding', mana: 'crystal_lore', essence: 'death_lore' };
 export const ALL_STOCKS = ['gold', ...GOODS];
 export const POOLS = ['unity', 'authority'];
 export const FIELDS = ['society', 'engineering', 'mysticism'];
 
 export const LABEL = {
   gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron',
-  equipment: 'Equipment', civgoods: 'Civilian goods', coal: 'Coal', unity: 'Unity', authority: 'Authority',
+  equipment: 'Equipment', civgoods: 'Civilian goods', coal: 'Coal', horses: 'Horses', mana: 'Mana crystals', essence: 'Soul essence', unity: 'Unity', authority: 'Authority',
   society: 'Society', engineering: 'Engineering', mysticism: 'Mysticism',
 };
 
@@ -260,7 +263,21 @@ Object.assign(BUILDINGS, {
     env: { deathly: 2 }, unityCost: 30,
     desc: 'A house of bones and soul-lore (+2 Deathly a year). Under a reanimation law it raises labourers from the remains of the dead.',
   },
+  stud: {
+    label: 'Horse runs', icon: '🐎', jobs: 100, upkeep: 1, days: 150, max: 2, needs: 'horse_breeding', special: true,
+    cost: { gold: 40, timber: 20 },
+    methods: { traditional: { label: 'Breeding', in: { food: 2500 }, out: { horses: 15 } } },
+    desc: 'Paddocks and stud books on open grass (plains or hills): 15 horses a month for the cavalry.',
+  },
+  crystal: {
+    label: 'Crystal delving', icon: '💎', jobs: 150, upkeep: 2, days: 200, needs: 'crystal_lore', special: true,
+    cost: { gold: 60, stone: 20 },
+    methods: { traditional: { label: 'Delving', in: { equipment: 1 }, out: { mana: 12 } } },
+    desc: 'Cuts leyline crystals from a known vein: 12 mana a month for battle mages and crystal lenses.',
+  },
 });
+BUILDINGS.ossuary.methods.harvest = { label: 'Soul harvest', in: { civgoods: 3 }, out: { mysticism: 1, essence: 10 }, needs: 'death_lore', env: { deathly: 3 } };
+BUILDINGS.library.methods.lenses = { label: 'Crystal lenses', in: { civgoods: 6, mana: 4 }, out: { society: 7, engineering: 7, mysticism: 7 }, needs: 'crystal_lore' };
 // ---- Vertical slice institutions (20 building types in all) ----
 Object.assign(BUILDINGS, {
   market: {
@@ -320,7 +337,7 @@ BUILDINGS.smithy.methods.steel = { label: 'Steel forging', in: { iron: 18, timbe
 BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, needs: 'blast_furnace', env: { industrial: 1 } };
 BUILDINGS.farm.methods.arcane = { label: 'Arcane cultivation', in: { civgoods: 1 }, out: { food: 11000 }, needs: 'grove_rites', envNeeds: { verdant: 20 } };
 BUILDINGS.forest.methods.living = { label: 'Living timber', in: {}, out: { timber: 80 }, needs: 'grove_rites', envNeeds: { verdant: 40 } };
-export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary'];
+export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary', 'stud', 'crystal'];
 
 // ---- Economy fixtures (ch. 9, 29) ----
 export const ECON = {
@@ -340,9 +357,9 @@ export const ECON = {
 
 // External merchants (a stand-in for the ch. 13 market until Prototype D adds trade).
 export const MARKET = {
-  ref: { food: 0.004, timber: 1.0, stone: 1.2, iron: 2.0, equipment: 5.0, civgoods: 2.5, coal: 1.4 },
+  ref: { food: 0.004, timber: 1.0, stone: 1.2, iron: 2.0, equipment: 5.0, civgoods: 2.5, coal: 1.4, horses: 4.0, mana: 6.0, essence: 6.0 },
   buyMult: 1.5, sellMult: 0.6,
-  monthlyLimit: { food: 20000, timber: 80, stone: 80, iron: 60, equipment: 40, civgoods: 60, coal: 60 },
+  monthlyLimit: { food: 20000, timber: 80, stone: 80, iron: 60, equipment: 40, civgoods: 60, coal: 60, horses: 30, mana: 20, essence: 20 },
 };
 
 // ---- Frontier (ch. 7 fixtures) ----
@@ -380,6 +397,8 @@ export const TECHS = {
   blast_furnace:       { field: 'engineering', cost: 720, label: 'Blast furnaces', req: ['coal_prospecting'], path: 'industrial', effect: 'Mines may use Coke smelting: 65 iron from 15 coal, no timber. Adds Industrial pressure.' },
   manufactories:       { field: 'engineering', cost: 720, label: 'Manufactories', req: ['blast_furnace'], path: 'industrial', effect: 'Towns may build a Manufactory: 140 civilian goods (or 40 equipment) a month from coal and iron, with 600 workers.' },
   // Mysticism — Age I: no reliable magic, only folklore and inquiry
+  horse_breeding:      { field: 'society', cost: 120, label: 'Horse breeding', effect: 'Stud books: towns on plains and hills may keep Horse runs (15 horses a month). Cavalry needs horses: 20–30 for every 100 riders.' },
+  crystal_lore:        { field: 'mysticism', cost: 300, label: 'Crystal lore', req: ['systematic_inquiry'], effect: 'Leyline crystals in surveyed land are recognised: Crystal delvings (12 mana a month), Battle mages, and Crystal lenses for libraries.' },
   systematic_inquiry:  { field: 'mysticism', cost: 120, label: 'Systematic inquiry', effect: 'Surveys document anomalies instead of dismissing them as old stones.' },
   folk_remedies:       { field: 'mysticism', cost: 120, label: 'Folk remedies', effect: 'Famine deaths are halved while herbalists are funded.' },
   star_calendars:      { field: 'mysticism', cost: 300, label: 'Star calendars', req: ['systematic_inquiry'], effect: 'Harvest timing halves food spoilage.' },
@@ -592,7 +611,7 @@ export const DIPLO = {
     trade:    { label: 'Trade contract', years: 0, obligation: 2,
                 desc: 'A monthly delivery of one good at the reference price, paid on delivery. Cut by war or a blocked route.' },
   },
-  tradeMonths: 24, tradeMaxQty: { food: 20000, timber: 60, stone: 60, iron: 60, equipment: 40, civgoods: 60, coal: 60 },
+  tradeMonths: 24, tradeMaxQty: { food: 20000, timber: 60, stone: 60, iron: 60, equipment: 40, civgoods: 60, coal: 60, horses: 30, mana: 20, essence: 20 },
   missedToLapse: 3, defaultTrust: -10,
 };
 
