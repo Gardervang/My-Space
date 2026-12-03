@@ -1,7 +1,7 @@
-# Age of Sovereigns — Prototype D (War, diplomacy, trade and intelligence)
+# Age of Sovereigns — Prototype E (Campaign loop)
 
 A playable browser build of milestones **A · Foundation**, **B · First discovery**, **C · Paths
-of development** and **D · War, diplomacy and trade** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
+of development**, **D · War, diplomacy and trade** and **E · Campaign loop** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
 a seeded map, time with pause, a monthly ledger, ordinary surveys, frontier claims, settlement
 development and a basic AI. Prototype B adds a named adventuring party, persistent ancient sites,
 encounter checks with exact odds, character progression and a discovery that changes what your
@@ -11,7 +11,9 @@ transformation (the Reanimated) and the 30-node starter talent set. Prototype D 
 automatic battles, sieges and occupation, war score and validated peace treaties, diplomacy with
 visible reasons, trade contracts that move real goods, counterplay between the paths, and the first
 special operations (OPS-01): intelligence, knowledge acquisition and counterespionage carried out by
-named adventuring companies. It has no
+named adventuring companies. Prototype E closes the loop: a regional crisis with a hidden nature
+(the Weeping Forest), one contestable Grand Ambition (the Great Restoration) and campaign closure
+with victory, defeat, a closing-year review and play-on. It has no
 build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
@@ -265,10 +267,59 @@ Deferred to later milestones, as the GDD stages them: unofficial diplomacy, acqu
 rescue, sabotage, supernatural operations, assassination (F) and political interference (G);
 company doctrines; governor automation of routine intelligence; achievements.
 
+## Prototype E · Campaign loop (GDD v1.4 ch. 14, 25, 29)
+
+**The Great Restoration** (`src/sim/ambition.js`, Ambition screen, key A) is the one Grand
+Ambition, from the World Engine family. It is open to any realm, AI or player, under the same rules:
+
+| Stage | What it takes |
+| --- | --- |
+| Eligible | 2 of the 3 precursor discoveries from the ruins, Mechanical principles, and as many surveyed ruins as needed (3 on a standard world, 2 on a small one) |
+| Proclaim | 250 Authority and 300 Unity |
+| Anchors | one per ruin: 40 stone and 60 timber, then 4 gold and 4,000 food a month for 12 months, built in parallel |
+| Heart | in the capital: 80 stone, 120 timber, 100 Authority, then 8 gold and 8,000 food a month for 24 months |
+| Engine | 6 gold and 6,000 food a month; it must run 24 months |
+
+Work stalls in any month the stocks cannot pay. Rivals learn of it once an anchor is three months
+along (if they know the ruin), and every court hears when the heart is begun. A court that knows
+counts it against you in its opinion. A war may target a known anchor even without a shared border.
+An occupied or besieged anchor, or capital, pauses the Engine; an anchor whose province changes
+hands is torn down, the Engine falls silent and the hold starts again. AI courts proclaim it when
+they can, and declare war on a rival whose Engine is near or running ("Not Today"), and courts that
+fear a running Engine join wars already fought against it. In AI-only test campaigns it is
+proclaimed in most worlds, anchors are torn down in war, and some worlds end with a completed
+Restoration around year 50–60 while others never do.
+
+**The Weeping Forest** (`src/sim/crisis.js`) is the regional crisis. At world generation one wild
+forest away from every capital is chosen (an ancient grove when there is one) and its true nature
+fixed: a sapient forest, trees altered by the Sundering, or an old ward that is failing. Years in it
+wakes (warning), then spreads, a push a month along its edge and faster once it covers seven
+provinces, up to ten. Worked fields resist it. Overgrown land carries Verdant pressure through the
+environment system, its roads take 40% longer, frontier control falls, and towns lose 8 happiness, a
+quarter of their taxes and 40% of their growth. Any realm the forest touches can answer it:
+
+| Answer | Cost | What happens |
+| --- | --- | --- |
+| Study | 60 gold, 10,000 food, 5 months | you learn what it is |
+| Envoys | 50 gold, 20,000 food, 4 months | a sapient forest answers and stops ("Let the Forest Speak"); anything else does not |
+| Renew the ward | 60 stone, 100 Unity, 6 months, Ward lore | only if you know it is a ward: the forest recedes |
+| Cut it back | soldiers for 4 months | clears one province (odds rise with numbers); it cannot spread from where they work; some die |
+| Burn the heart | 1,000+ soldiers for 5 months | altered trees die back (timber); a sapient forest is killed (−5 legitimacy, remembered); a ward breaks, releasing restless spirits and Deathly influence |
+
+Cut back to its heart and held there for 24 months, it falls dormant. Contributions are counted
+once per realm and named when it ends. The crisis can be switched off when creating a world.
+
+**Closure.** The first completed Restoration decides the age; completions in the same month share
+it. The winner sees Victory, every rival Defeat. A realm whose every town is occupied for six months
+has fallen. A closing year (60, 100 or 150, or none) brings a review: the historical score
+(prosperity, stability, discovery and sovereignty, 25 points each against the best realm, weights
+frozen at setup), which never outranks a completed ambition. After any ending you can play on, hand
+the realm to the council and watch, or return to the main menu.
+
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, crisis, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -302,6 +353,15 @@ campaign, ratings never stored, a staged operation through all five stages, an e
 contains the true suspicion, counterespionage that measurably raises suspicion, exposure with its
 diplomatic record and security learning, ransom paid to the captor, knowledge that arrives as an
 opportunity whose prerequisites still apply, refusals at assignment, and a save taken mid-operation
-that replays identically.
+that replays identically. Prototype E gates: the ambition refused without precursor knowledge,
+every stage paid through the ledger, rivals who see the works and count them in their opinion, a
+war that may strike a known anchor anywhere, an occupied anchor that pauses the hold, a taken anchor
+that resets it, an uninterrupted Engine that ends the campaign in victory for its builder and defeat
+for the rest, play-on afterwards with no second victory; the crisis seeded in wild land with a
+nature fixed by the seed, its warning, spread and effects (Verdant pressure, slower roads), answers
+limited to realms it touches, study, each nature answering only the right response, burning a ward
+releasing what it held, containment after two years at its heart, and soldiers and people kept on
+the books; a closing-year review, frozen score weights and fallen realms; and AI-only campaigns in
+which the ambition is pursued and contested and every crisis that wakes is answered.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.

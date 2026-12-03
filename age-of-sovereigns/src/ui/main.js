@@ -43,6 +43,8 @@ import { initMenus, openSlots, openSettings } from './menu.js';
 import { anomaliesLeft } from '../sim/decisions.js';
 import { threatForecast } from '../sim/threats.js';
 import { biomeLabel } from './biome.js';
+import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
+import { endingFor, ackEnding } from '../sim/ambition.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -75,6 +77,7 @@ const SCREENS = {
   ops: { label: 'Operations', key: 'KeyO', fn: () => opsPanel(state) },
   war: { label: 'War', key: 'KeyW', fn: () => warPanel(state) },
   diplomacy: { label: 'Diplomacy', key: 'KeyD', fn: () => diploPanel(state) },
+  ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
 };
 
@@ -128,14 +131,38 @@ function start(s, g) {
   if (!lastT) requestAnimationFrame(frame);
 }
 
+// ------------------------------------------------------------------ campaign closure
+let endingNow = null;
+function showEnding(e) {
+  endingNow = e;
+  setSpeed(0);
+  const v = endingView(state, e);
+  $('#ending-title').textContent = v.title;
+  $('#ending').className = `modal ending ${v.cls}`;
+  $('#ending-body').innerHTML = v.html;
+  $('#ending').hidden = false;
+}
+function closeEnding(choice) {
+  ackEnding(state, state.playerCiv, endingNow);
+  endingNow = null;
+  $('#ending').hidden = true;
+  if (choice === 'observe') { cmd({ type: 'delegate', on: true }); toast('Your council governs now. Watch the world go on.'); }
+  if (choice === 'menu') { autosave(); showHome(); }
+  panelDirty = hudDirty = alertsDirty = true;
+}
+
 // ------------------------------------------------------------------ main loop
 function frame(t) {
   const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
   lastT = t;
-  if (state && speedIdx > 0 && !frontOpen() && !eventShown) {
+  if (state && speedIdx > 0 && !frontOpen() && !eventShown && $('#ending').hidden) {
     acc += dt * SPEEDS[speedIdx - 1];
     let n = 0;
     while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); if ((me().inbox || []).length || (settings.pauseEvents && (me().pending || []).some(pe => pe.id !== lookAway))) { acc = 0; break; } }
+  }
+  if (state && $('#ending').hidden && !frontOpen()) {
+    const e = endingFor(state, state.playerCiv);
+    if (e) showEnding(e);
   }
   if (state) {
     const sig = signature();
@@ -514,6 +541,9 @@ function provOverview(p) {
   if (army && army.prov !== p.id) ctas.push(`<button class="btn solid" ${act('march', { army: army.id, to: p.id })}>March the ${esc(army.name)} here</button>`);
   const sv = surveyCta(p);
   if (sv) ctas.push(sv);
+  const pa = provinceAmbitionLines(state, p);
+  if (pa.lines.length) h += `<ul class="facts">${pa.lines.map(([i, t]) => `<li><i>${i}</i><span>${t}</span></li>`).join('')}</ul>`;
+  ctas.push(...pa.ctas);
   if (ctas.length) h += `<div class="cta">${ctas.join('')}</div>`;
   return h;
 }
@@ -674,7 +704,8 @@ function renderAlerts() {
     const v = decisionView(state, pe);
     if (v) A.push({ i: '❖', t: `Decide: ${v.title.replace(/^\S+ /, '')}${pe.prov != null ? ' · ' + state.provinces[pe.prov].name : ''}`, a: 'openEvent', arg: { id: pe.id }, tone: v.kind === 'threat' ? 'bad' : 'good' });
   }
-  const dz = settings.dangerEdge ? dangers(state) : [];
+  A.push(...ambitionAlerts(state));
+  const dz = settings.dangerEdge ? [...dangers(state), ...ambitionDangers(state)] : [];
   $('#danger').hidden = !dz.length;
   $('#danger-text').textContent = dz.length ? '⚠ ' + dz.slice(0, 2).join(' · ') : '';
   const pend = myDecision();
@@ -1138,6 +1169,7 @@ function eventAck(arg) {
 
 // ------------------------------------------------------------------ input
 function closeTop() {
+  if (!$('#ending').hidden) { closeEnding('continue'); return true; }
   if (eventShown) return true; // a story event wants an answer
   if (!$('#slots').hidden) { $('#slots').hidden = true; return true; }
   if (!$('#settings').hidden) { $('#settings').hidden = true; return true; }
@@ -1152,6 +1184,7 @@ function closeTop() {
 }
 
 function bindGlobal() {
+  $('#ending').addEventListener('click', (e) => { const b = e.target.closest('[data-ending]'); if (b && state) closeEnding(b.dataset.ending); });
   $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) openScreen(b.dataset.screen); });
   $('#crest').addEventListener('click', () => { if (state) openScreen('realm'); });
   $('#menu').addEventListener('click', () => { if (state) { setSpeed(0); $('#gamemenu').hidden = false; } });
@@ -1271,6 +1304,17 @@ function handle(a, arg) {
     }
     case 'import': importFile(); break;
     case 'newgame': autosave(); setSpeed(0); showHome(); break;
+    case 'amb':
+      if (cmd({ type: 'ambition', action: arg.action, prov: arg.prov })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; if (arg.action === 'proclaim') toast('The Great Restoration is proclaimed.'); }
+      break;
+    case 'cri': {
+      const troops = parseInt($('#cri-n')?.value, 10) || 0;
+      if (cmd({ type: 'crisis', action: arg.action, prov: arg.prov, troops })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; toast(arg.action === 'prune' || arg.action === 'burn' ? 'Your soldiers set out.' : 'They set out for the forest.'); }
+      break;
+    }
+    case 'declareStop':
+      if (arg.prov != null && cmd({ type: 'declare', target: arg.target, objective: arg.prov })) { panelDirty = alertsDirty = true; toast('War is declared: the Engine must not run.'); }
+      break;
     case 'screen': openScreen(arg.id, true); break;
     case 'itab': inspTab = arg.tab; $('#insp-body').scrollTop = 0; inspDirty = true; break;
     case 'mapMode': setMode(arg.mode); toast('Green provinces can be claimed now. Click one to open a charter.'); break;

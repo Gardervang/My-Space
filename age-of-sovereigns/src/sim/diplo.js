@@ -4,6 +4,7 @@
 // scored as a visible-factor utility; it is accepted at 0 or more. Trade contracts move
 // real goods for real gold each month and are cut by war or a blocked route.
 
+import { ambitionOpinion } from './ambition.js';
 import { DIPLO, MARKET, WAR, GOODS, OPS } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
 import {
@@ -57,6 +58,9 @@ export function opinionFactors(state, civ, other) {
   const spied = civ.spied && civ.spied[b];
   if (spied) f.push([spied.count > 1 ? `Caught spying (${spied.count}×)` : 'Caught spying', Math.max(-60, OPS.exposure.opinion * Math.min(2, spied.count))]);
   if (other.borders && OPS.borders[other.borders].opinion) f.push([OPS.borders[other.borders].label, OPS.borders[other.borders].opinion]);
+  const amb = ambitionOpinion(state, civ, other);
+  if (amb) f.push(amb);
+  if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
   return f;
 }
 export function opinionOf(state, civ, other) {

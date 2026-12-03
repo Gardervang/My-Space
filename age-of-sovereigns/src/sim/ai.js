@@ -21,6 +21,8 @@ import { stageOf, envOf, methodEnvOk } from './env.js';
 import { planWar, fleetOrders } from './ai_war.js';
 import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
+import { aiAmbition, aiJoinCoalition, precursorKnown } from './ambition.js';
+import { aiCrisis } from './crisis.js';
 
 export function advance(state) {
   tick(state);
@@ -193,6 +195,9 @@ export function planCiv(state, civ) {
 
   // --- adventuring companies and special operations (OPS-01)
   planOps(state, civ);
+  aiAmbition(state, civ);
+  aiCrisis(state, civ);
+  aiJoinCoalition(state, civ);
 
   // --- solvency: sell surplus when gold is low
   if (civ.stock.gold < 120 && netFlow(civ, 'gold') < 0) {
@@ -235,6 +240,7 @@ function provinceValue(state, civ, p) {
   v += slotCap(state, civ, p, 'mine') * 1.2;
   v += Math.min(2, slotCap(state, civ, p, 'quarry')) * 0.4 + Math.min(2, slotCap(state, civ, p, 'forest')) * 0.4;
   if (p.river) v += 0.5;
+  if (p.ruin && precursorKnown(civ).length) v += 2.5; // a court that reads the old world wants its ruins
   if (civ.path === 'industrial' && has(civ, 'coal_prospecting') && civ.knowledge[p.id] === 2) v += (p.deposits.coal || 0) * 1.5;
   return v;
 }

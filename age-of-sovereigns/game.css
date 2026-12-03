@@ -652,3 +652,29 @@ svg.arms{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,
 .event__opt .why{color:#e08a7a}
 .event--threat .event__card{border-color:#a83a2e}
 @media (max-width:860px){.danger span{bottom:auto;top:58px;font-size:11px;border-radius:0 0 4px 4px}}
+
+/* ---- Prototype E: the Grand Ambition, the crisis and the end of the campaign ---- */
+.checks{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:3px;font-size:13px}
+.checks li{display:flex;gap:8px;align-items:baseline;color:var(--bone-dim)}
+.checks li i{font-style:normal;width:16px;flex:none;text-align:center;color:var(--ash)}
+.checks li.ok{color:var(--bone)}
+.checks li.ok i{color:var(--good)}
+.note.good{border-left-color:var(--good)}
+.answers{display:flex;flex-direction:column;gap:6px;margin:8px 0}
+.answers .row{align-items:baseline;gap:10px}
+.answers .row .btn{flex:none;min-width:9.5em}
+table.score{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0}
+table.score th{font-family:var(--display);font-weight:600;text-transform:uppercase;letter-spacing:.05em;font-size:11px;color:var(--ash);text-align:right;padding:3px 6px;border-bottom:1px solid var(--line)}
+table.score td{text-align:right;padding:4px 6px;font-family:var(--data);border-bottom:1px solid rgba(176,141,79,.08)}
+table.score td:first-child,table.score th:first-child{text-align:left}
+table.score tr.me td{background:rgba(176,141,79,.1)}
+.ending .modal__card{border-color:var(--brass)}
+.ending h2{font-size:clamp(30px,6vw,46px)}
+.ending.good h2{color:var(--brass-hi)}
+.ending.bad h2{color:var(--bad)}
+.ending .lore{font-size:16px}
+.ending__go{margin-top:16px;flex-wrap:wrap;gap:8px}
+.score-wrap{max-width:100%;overflow-x:auto}
+table.score .sh{display:none}
+.ending .modal__card{min-width:0;max-width:100%}
+@media (max-width:600px){.answers .row{flex-wrap:wrap}.answers .row .btn{min-width:0}table.score{font-size:12px}table.score td,table.score th{padding:3px 3px}table.score .lg{display:none}table.score .sh{display:inline}.ending .modal__card{padding:18px 16px}.ending__go .btn{flex:1 1 auto}}

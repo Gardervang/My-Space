@@ -29,6 +29,10 @@ import {
 import { fleetPower, seaClosed, blockaded, legOpen } from '../src/sim/navy.js';
 import { anomaliesLeft, fullyExplored, modSum, DECISIONS } from '../src/sim/decisions.js';
 import { monthlyThreats, GROWTH } from '../src/sim/threats.js';
+import { AMB, whyNotProclaim, ambitionOf, anchorsNeeded, monthlyAmbitions, endingFor, ackEnding, historicalScores, knownAmbitions, anchorAt } from '../src/sim/ambition.js';
+import { CRISIS, monthlyCrisis, whyNotCrisis, crisisActive } from '../src/sim/crisis.js';
+import { transferProvince } from '../src/sim/war.js';
+import { moveDays, formatDate, dateOf } from '../src/sim/sim.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
 
 const quick = process.argv.includes('--quick');
@@ -80,7 +84,7 @@ function checkInvariants(state, label) {
     if (undead !== want) errs.push(`${label}: ${c.short} reanimated ${undead} ≠ raised − crumbled − laid − slain ± ceded ${want}`);
     // soldiers in armies are exactly the realm's troops away
     const inArmies = state.armies.filter(a => a.civ === c.id).reduce((s, a) => s + a.men, 0);
-    const clearing = state.operations.filter(o => o.civ === c.id && o.type === 'clear').reduce((s, o) => s + o.people, 0);
+    const clearing = state.operations.filter(o => o.civ === c.id && ['clear', 'prune', 'burn'].includes(o.type)).reduce((s, o) => s + o.people, 0);
     const crews = (state.fleets || []).filter(f => f.civ === c.id).reduce((s, f) => s + f.crew, 0);
     if (inArmies + clearing + crews !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing} + crews ${crews}`);
   }
@@ -1087,6 +1091,193 @@ console.log('Peoples of the world');
   const kinds = new Set(mixed.civs.map(c => c.ancestry));
   kinds.size === mixed.civs.length && mixed.civs.every(c => c === mixed.civs[0] || mixed.provinces[c.capital].terrain === ANCESTRIES[c.ancestry].home.cap)
     ? pass(`mixed peoples deal every court a different people: ${mixed.civs.map(c => `${c.short} (${c.ancestry})`).join(', ')}`) : fail(`mixed ${[...kinds]}`);
+}
+
+console.log('The Great Restoration (Prototype E: one contestable Grand Ambition)');
+{
+  const months = (state, n) => { for (let i = 0; i < n; i++) advanceDays(state, 30); };
+  const { state } = newGame(6, { mapSize: 'small', noWar: true });
+  const A = state.civs[state.playerCiv], B = state.civs.find(c => c !== A);
+  /precursor/i.test(whyNotProclaim(state, A)) ? pass(`it cannot be proclaimed without precursor knowledge ("${whyNotProclaim(state, A)}")`) : fail(`proclaim: ${whyNotProclaim(state, A)}`);
+  // a realm that has read the old world and holds its ruins
+  for (const t of [...AMB.precursor.slice(0, 2), AMB.needsTech]) A.known[t] = true;
+  const n = anchorsNeeded(state);
+  const ruins = state.provinces.filter(p => p.ruin).sort((x, y) => x.id - y.id).slice(0, n);
+  for (const p of ruins) { p.owner = A.id; p.occupier = null; A.knowledge[p.id] = 2; p.control = 80; }
+  A.authority = 400; A.unity = 500; A.stock.gold = 2000; A.stock.stone = 1000; A.stock.timber = 1000; A.stock.food = 900000;
+  const u0 = A.unity, a0 = A.authority;
+  applyCommand(state, { civ: A.id, type: 'ambition', action: 'proclaim' }).ok && A.unity === u0 - AMB.proclaim.unity && A.authority === a0 - AMB.proclaim.authority
+    ? pass(`proclaimed with real costs: ${AMB.proclaim.authority} Authority and ${AMB.proclaim.unity} Unity, on the ledger`) : fail('proclaim');
+  const off = state.provinces.find(p => !p.ruin && p.owner === A.id);
+  /ruins/.test(applyCommand(state, { civ: A.id, type: 'ambition', action: 'anchor', prov: off.id }).reason || '') ? pass('anchors stand only on ancient ruins') : fail('anchor off a ruin');
+  for (const p of ruins) applyCommand(state, { civ: A.id, type: 'ambition', action: 'anchor', prov: p.id });
+  const amb = ambitionOf(state, A.id);
+  amb.anchors.length === n ? pass(`${n} anchors begun on ${ruins.map(p => p.name).join(', ')}`) : fail(`anchors ${amb.anchors.length}`);
+  /anchors/i.test(applyCommand(state, { civ: A.id, type: 'ambition', action: 'heart' }).reason || '') ? pass('the heart waits for the anchors') : fail('heart before anchors');
+  B.knowledge[ruins[0].id] = Math.max(1, B.knowledge[ruins[0].id]);
+  months(state, 6);
+  const paid = A.lastLedger.flows.food.ambition;
+  paid === -AMB.anchorCost.food * n && A.lastLedger.flows.gold.ambition === -AMB.anchorCost.gold * n ? pass(`each month the anchors' workers are paid through the ledger (${-paid} food, ${-A.lastLedger.flows.gold.ambition} gold)`) : fail(`paid ${paid}`);
+  months(state, AMB.anchorMonths - 5);
+  amb.anchors.every(x => x.done) ? pass(`after ${AMB.anchorMonths} paid months the anchors stand`) : fail(`anchors ${JSON.stringify(amb.anchors)}`);
+  amb.known.includes(B.id) ? pass(`a rival who knows the ruin sees the works (${amb.known.length - 1} courts know)`) : fail('nobody noticed');
+  if (amb.known.includes(B.id)) opinionFactors(state, B, A).some(([l]) => /remake the world/.test(l)) ? pass('a court that knows counts it against the realm in its opinion') : fail('no opinion factor');
+  applyCommand(state, { civ: A.id, type: 'ambition', action: 'heart' }).ok && amb.stage === 'heart' ? pass('the heart is begun in the capital') : fail('heart');
+  months(state, AMB.heartMonths + 1);
+  amb.stage === 'running' ? pass(`after ${AMB.heartMonths} months the World Engine runs`) : fail(`stage ${amb.stage} heart ${amb.heart}`);
+  const save = serialize(state);
+  months(state, 6);
+  const h0 = amb.hold;
+  ruins[0].occupier = B.id;
+  months(state, 3);
+  amb.hold === h0 && /occupied/.test(amb.paused) ? pass(`an occupied anchor stops the Engine: the hold stays at ${h0}/${AMB.holdMonths} ("${amb.paused}")`) : fail(`hold ${h0} → ${amb.hold}, ${amb.paused}`);
+  ruins[0].occupier = null;
+  transferProvince(state, ruins[0], B.id);
+  months(state, 1);
+  amb.stage === 'anchors' && amb.hold === 0 && amb.anchors.length === n - 1 ? pass('a taken anchor is torn down: the Engine falls silent and the hold resets') : fail(`after loss: ${amb.stage} hold ${amb.hold}`);
+  // replay from the save: uninterrupted, the Engine completes the ambition
+  const run = deserialize(save).state;
+  const rA = run.civs[run.playerCiv];
+  for (let i = 0; i < AMB.holdMonths + 1 && !run.result; i++) advanceDays(run, 30);
+  run.result && run.result.winners.includes(rA.id) ? pass(`kept running for ${AMB.holdMonths} months, it decides the age (${formatDate(run.result.day)})`) : fail('no victory');
+  const e = endingFor(run, rA.id), e2 = endingFor(run, run.civs.find(c => c !== rA).id);
+  e && e.kind === 'victory' && e2 && e2.kind === 'defeat' ? pass('the winner sees victory, every rival defeat') : fail(`endings ${e?.kind} ${e2?.kind}`);
+  ackEnding(run, rA.id, e);
+  !endingFor(run, rA.id) && /decided/.test(whyNotProclaim(run, run.civs[1]) || '') ? pass('after the ending play goes on as a sandbox, the result recorded; no second victory') : fail('after victory');
+  // war against a known anchor need not share a border
+  const s2 = deserialize(save).state, A2 = s2.civs[s2.playerCiv], amb2 = ambitionOf(s2, A2.id);
+  const far = s2.civs.find(c => c !== A2 && amb2.known.includes(c.id) && !s2.provinces[amb2.anchors[0].prov].neighbors.some(x => s2.provinces[x].owner === c.id));
+  if (far) {
+    const wn = whyNotDeclare(s2, far, A2.id, amb2.anchors[0].prov);
+    !wn || !/border/.test(wn) ? pass(`a court that knows of the Engine may strike an anchor anywhere (${far.short} → ${s2.provinces[amb2.anchors[0].prov].name})`) : fail(`declare: ${wn}`);
+  }
+}
+
+console.log('The Weeping Forest (Prototype E: regional crisis)');
+{
+  const ACTIONS_OPS = ['study', 'envoy', 'ward', 'prune', 'burn'];
+  const { state } = newGame(6, { mapSize: 'standard' });
+  const c = state.crisis, src = state.provinces[c.src];
+  const caps = state.civs.map(x => x.capital);
+  c && src.owner === null && !src.settlement && !caps.includes(src.id) && !src.neighbors.some(n => caps.includes(n)) && ['sapient', 'altered', 'ward'].includes(c.nature)
+    ? pass(`a hidden crisis is seeded in wild land away from every capital (${src.name}, ${src.terrain}; wakes in year ${Math.round(c.wake / 365)})`) : fail('crisis placement');
+  newGame(6, { mapSize: 'standard' }).state.crisis.nature === c.nature ? pass('its true nature is fixed by the seed') : fail('nature not seeded');
+  newGame(6, { crisis: false }).state.crisis === null ? pass('the crisis can be switched off') : fail('crisis off');
+  const quiet = newGame(6, { noEvents: true }).state; quiet.crisis.wake = 0; monthlyCrisis(quiet);
+  quiet.crisis.stage === 'dormant' ? pass('calibration worlds stay quiet') : fail('noEvents crisis');
+  // wake it now
+  c.wake = state.day; monthlyCrisis(state);
+  c.stage === 'warning' ? pass('it wakes with a warning: the trees weep') : fail(`stage ${c.stage}`);
+  state.day = c.warnUntil; monthlyCrisis(state);
+  c.stage === 'spreading' ? pass('after the warning it spreads') : fail(`stage ${c.stage}`);
+  let guard = 0;
+  while (c.provs.length < 4 && guard++ < 400) monthlyCrisis(state);
+  c.provs.length >= 4 ? pass(`left alone it spreads (${c.provs.length} provinces after ${guard} months)`) : fail('no spread');
+  const over = state.provinces[c.provs.find(id => id !== c.src)];
+  envSources(state, over).some(x => x.kind === 'verdant' && /Weeping/.test(x.label)) ? pass('overgrown land carries Verdant pressure through the environment system') : fail('no verdant source');
+  const slow = moveDays(state, over.id);
+  c.provs = c.provs.filter(id => id !== over.id); const fast = moveDays(state, over.id); c.provs.push(over.id);
+  slow > fast ? pass(`roots close the roads: ${fast} → ${slow} days to cross ${over.name}`) : fail(`roads ${fast} → ${slow}`);
+  // answers: who may act, and what works depends on what it is
+  const A = state.civs.find(x => c.provs.some(id => state.provinces[id].neighbors.some(n => state.provinces[n].owner === x.id) || state.provinces[id].owner === x.id)) ||
+    (() => { const x = state.civs[0]; const q = state.provinces[c.provs[0]].neighbors.map(n => state.provinces[n]).find(p => p.owner === null && !p.settlement) || state.provinces[c.provs[0]]; q.owner = x.id; return x; })();
+  A.stock.gold = 5000; A.stock.food = 900000; A.unity = 900; A.stock.stone = 500; A.troops = 4000;
+  const far = state.civs.find(x => x !== A && !c.provs.some(id => state.provinces[id].owner === x.id || state.provinces[id].neighbors.some(n => state.provinces[n].owner === x.id)));
+  if (far) /border/.test(whyNotCrisis(state, far, 'study') || '') ? pass('only realms the forest touches can answer it') : fail(`far: ${whyNotCrisis(state, far, 'study')}`);
+  const pop0 = totalPopulation(state, A), d0 = A.stats.deaths;
+  applyCommand(state, { civ: A.id, type: 'crisis', action: 'study' }).ok ? pass('scholars set out (gold and food paid)') : fail(`study: ${whyNotCrisis(state, A, 'study')}`);
+  advanceDays(state, CRISIS.study.days + 1);
+  c.known[A.id] ? pass(`the scholars learn what it is: ${CRISIS.natures[c.nature].label}`) : fail('not studied');
+  const target = c.provs.find(id => id !== c.src);
+  if (whyNotCrisis(state, A, 'prune', target, 2500)) {
+    const tp = state.provinces[target];
+    const q = tp.neighbors.map(x => state.provinces[x]).find(x => x.owner === null && !x.settlement && !c.provs.includes(x.id)) || tp;
+    q.owner = A.id; A.knowledge[q.id] = 2;
+  }
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+  const r = applyCommand(state, { civ: A.id, type: 'crisis', action: 'prune', prov: target, troops: 2500 });
+  r.ok ? pass('2,500 soldiers march to cut it back') : fail(`prune: ${r.reason}`);
+  advanceDays(state, 400);
+  const inv = checkInvariants(state, 'prune');
+  !state.operations.some(o => o.civ === A.id && o.type === 'prune') && !(inv || []).some(x => /troops away|population/.test(x) && x.includes(A.short))
+    ? pass(`the soldiers come home; troops and people stay on the books (${A.stats.deaths - d0} died cutting it back)`) : fail(`prune books: ${(inv || []).join('; ')}`);
+  void pop0;
+  // each nature, from the same moment
+  const base = serialize(state);
+  const tryAs = (nature, action, prov, troops) => {
+    const s = deserialize(base).state, cc = s.crisis, a = s.civs[A.id];
+    for (const x of s.civs) x.ai = false; // only this order is given here
+    delete s._aiQueue;
+    for (const o of s.operations.filter(o => o.civ !== a.id && ACTIONS_OPS.includes(o.type))) { const x = s.civs[o.civ]; if (o.people) { x.troops += o.people; x.troopsAway -= o.people; } }
+    s.operations = s.operations.filter(o => o.civ === a.id || !ACTIONS_OPS.includes(o.type));
+    cc.nature = nature; cc.known[a.id] = true; a.known.ward_lore = true;
+    if (!cc.provs.length || cc.stage !== 'spreading') { cc.stage = 'spreading'; cc.provs = [cc.src]; }
+    const rr = applyCommand(s, { civ: a.id, type: 'crisis', action, prov, troops });
+    advanceDays(s, 420);
+    return { s, cc, a, rr };
+  };
+  const sap = tryAs('sapient', 'envoy');
+  sap.cc.outcome === 'recognized' && (sap.a.feats || []).includes('forest_speaks') ? pass('a sapient forest answers envoys and agrees to stop: "Let the Forest Speak"') : fail(`envoy sapient: ${sap.rr.reason} ${sap.cc.outcome}`);
+  const alt = tryAs('altered', 'envoy');
+  !alt.cc.outcome && alt.cc.tried[alt.a.id]?.envoy ? pass('altered trees do not answer: the envoys come home with nothing') : fail(`envoy altered: ${alt.cc.outcome}`);
+  const wd = tryAs('ward', 'ward');
+  (wd.cc.outcome === 'sealed') && ['receding', 'ended'].includes(wd.cc.stage) ? pass('a failing ward can be renewed with ward lore: the forest recedes') : fail(`ward: ${wd.rr.reason} ${wd.cc.outcome}`);
+  const notWard = tryAs('altered', 'ward');
+  !notWard.rr.ok ? pass(`what it is not cannot be done ("${notWard.rr.reason}")`) : fail('ward on altered');
+  const broke = tryAs('ward', 'burn', c.src, 2000);
+  const bsrc = broke.s.provinces[broke.cc.src];
+  broke.cc.outcome === 'broken' && bsrc.threat && bsrc.threat.kind === 'haunting' && (bsrc.env.deathly || 0) >= 40 ? pass('burning a ward breaks it: the forest dies, and restless spirits and death are loose') : fail(`burn ward: ${broke.rr.reason} ${broke.cc.outcome}`);
+  const slain = tryAs('sapient', 'burn', c.src, 2000);
+  slain.cc.outcome === 'slain' && (slain.a.feats || []).includes('forest_slayer') ? pass('burning a thinking forest kills it, and the realm is remembered for it') : fail(`burn sapient: ${slain.cc.outcome}`);
+  // contained: cut back to its heart and held for two years
+  const s3 = deserialize(base).state, c3 = s3.crisis;
+  c3.stage = 'spreading'; c3.provs = [c3.src]; c3.cut = true; c3.quiet = 0; c3.outcome = null;
+  for (const p of s3.provinces[c3.src].neighbors.map(n => s3.provinces[n])) p.terrain = 'mountains';
+  for (let i = 0; i < CRISIS.containMonths + 1; i++) monthlyCrisis(s3);
+  c3.outcome === 'contained' ? pass(`held to its heart for ${CRISIS.containMonths} months, it falls dormant`) : fail(`contain ${c3.stage} ${c3.quiet}`);
+}
+
+console.log('Campaign closure (Prototype E)');
+{
+  const { state } = newGame(3, { mapSize: 'small', campaignYears: 2 });
+  const P = state.civs[state.playerCiv];
+  const w0 = JSON.stringify(state.closure.weights);
+  !endingFor(state, P.id) ? pass('no ending before the closing year') : fail('early ending');
+  advanceDays(state, 365 * 2 + 30);
+  const e = endingFor(state, P.id);
+  e && e.kind === 'review' ? pass('in the closing year the chronicle weighs the realms (a review, not a victory)') : fail(`review ${JSON.stringify(e)}`);
+  ackEnding(state, P.id, e);
+  !endingFor(state, P.id) ? pass('the player may play on after the review') : fail('review again');
+  const sc = historicalScores(state);
+  sc.every(r => r.total >= 0 && r.total <= 100 && r.total === Object.values(r.parts).reduce((a, b) => a + b, 0)) && sc[0].total >= sc[sc.length - 1].total && JSON.stringify(state.closure.weights) === w0
+    ? pass(`historical score 0–100 from four frozen parts: ${sc.map(r => `${state.civs[r.civ].short} ${r.total}`).join(', ')}`) : fail('scores');
+  // a realm whose every town is occupied for half a year has fallen
+  const R = state.civs.find(c => c !== P);
+  for (const p of settledProvinces(state, R)) p.occupier = P.id;
+  for (let i = 0; i < AMB.fallMonths; i++) monthlyAmbitions(state);
+  state.closure.fallen[R.id] != null ? pass(`${R.short}, every town occupied for ${AMB.fallMonths} months, has fallen`) : fail('fallen');
+  for (const p of settledProvinces(state, R)) p.occupier = null;
+}
+
+console.log('Campaigns with an ambition and a crisis (AI-run, standard map)');
+{
+  const N = quick ? 3 : 8, Y = 60;
+  const tally = { proclaimed: 0, completed: 0, anchorsLost: 0, stopWars: 0, crisisWoke: 0, answered: 0 }, outcomes = {}, years = [];
+  for (let seed = 1; seed <= N; seed++) {
+    const { state } = newGame(seed, { allAI: true, peoples: 'mixed' });
+    for (const x of state.civs) x._startPop = totalPopulation(state, x);
+    for (let y = 0; y < Y && !state.result; y++) advanceDays(state, 365);
+    for (const x of checkInvariants(state, `ambition seed ${seed}`) || []) fail(x);
+    tally.proclaimed += state.ambitions.length;
+    if (state.result) { tally.completed++; years.push(dateOf(state.result.day).year); }
+    tally.anchorsLost += state.ambitions.reduce((s, a) => s + a.history.filter(h => /Lost the anchor/.test(h.text)).length, 0);
+    tally.stopWars += state.chronicle.filter(x => /World Engine|stop the World Engine|must not run/.test(x.text) && /declares war|joins the war/.test(x.text)).length;
+    const c = state.crisis;
+    if (c && c.stage !== 'dormant') { tally.crisisWoke++; if (Object.keys(c.contrib).length) tally.answered++; outcomes[c.outcome || c.stage] = (outcomes[c.outcome || c.stage] || 0) + 1; }
+  }
+  tally.proclaimed > 0 ? pass(`AI courts pursue the ambition: ${tally.proclaimed} proclamations in ${N} worlds, ${tally.completed} completed${years.length ? ` (years ${years.join(', ')})` : ''}`) : fail('no AI ambitions');
+  tally.anchorsLost + tally.stopWars > 0 || tally.completed < N ? pass(`and it is contested: ${tally.anchorsLost} anchors torn down in war`) : fail('never contested');
+  tally.crisisWoke === 0 || tally.answered === tally.crisisWoke ? pass(`every crisis that woke was answered (${tally.answered}/${tally.crisisWoke}; outcomes ${JSON.stringify(outcomes)})`) : fail(`crises unanswered ${tally.answered}/${tally.crisisWoke}`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

@@ -37,6 +37,8 @@ import {
 import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
+import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
+import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -198,6 +200,9 @@ export function newGame(seed, opts = {}) {
     refreshHall(state, civ);
     openLedger(civ);
   }
+  // Prototype E: the hidden regional crisis and the closure rules are fixed at setup
+  initClosure(state, opts);
+  placeCrisis(state, opts.crisis !== false);
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
 }
@@ -277,6 +282,8 @@ export function migrate(state) {
     }
   }
   for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
+  initClosure(state);
+  placeCrisis(state);
   return state;
 }
 
@@ -1002,6 +1009,20 @@ export function applyCommand(state, cmd) {
       delete p.restore;
       break;
     }
+    // ---- Grand Ambition and the regional crisis (Prototype E)
+    case 'ambition': {
+      if (cmd.action === 'proclaim') { why = whyNotProclaim(state, civ); if (!why) proclaim(state, civ); }
+      else if (cmd.action === 'anchor') { why = whyNotAnchor(state, civ, p); if (!why) startAnchor(state, civ, p); }
+      else if (cmd.action === 'heart') { why = whyNotHeart(state, civ); if (!why) startHeart(state, civ); }
+      else if (cmd.action === 'abandon') why = abandon(state, civ);
+      else why = 'Unknown action';
+      break;
+    }
+    case 'crisis': {
+      why = whyNotCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0); if (why) break;
+      startCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0);
+      break;
+    }
     case 'delegate': {
       civ.ai = !!cmd.on;
       break;
@@ -1022,7 +1043,8 @@ export function termsText(state, terms) {
 // ------------------------------------------------------------------ movement
 export function moveDays(state, toId) {
   const p = state.provinces[toId];
-  return Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
+  const d = Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
+  return isOvergrown(state, p) ? Math.round(d * CRISIS.roads) : d; // roots close the roads
 }
 export function surveyDays(civ) {
   let d = EXPLORE.surveyDays;
@@ -1185,7 +1207,7 @@ export function tick(state) {
         civ.troops += op.people; civ.troopsAway -= op.people;
         state.operations.splice(i, 1);
       }
-    }
+    } else if (stepCrisisOp(state, op)) state.operations.splice(i, 1);
   }
 
   tickExpeditions(state);
@@ -1262,16 +1284,19 @@ function monthly(state) {
     const civ = state.civs[p.owner];
     let target = isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45;
     if (p.threat) target -= 30;
+    if (isOvergrown(state, p)) target -= CRISIS.control;
     const d = Math.max(-FRONTIER.maxControlStep, Math.min(FRONTIER.maxControlStep, target - p.control));
     p.control = Math.max(0, Math.min(100, p.control + d));
   }
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyThreats(state);
+  monthlyCrisis(state);
   monthlyWar(state);
   monthlyFleets(state);
   monthlyDiplomacy(state);
   monthlyOps(state);
   monthlyDecisions(state, dateOf(state.day).month);
+  monthlyAmbitions(state);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -1478,7 +1503,8 @@ export function nationalStability(state, civ) {
 }
 export function totalPopulation(state, civ) {
   const civilians = settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
-  const transit = state.operations.filter(o => o.civ === civ.id && o.type !== 'clear').reduce((s, o) => s + o.people, 0);
+  // settlers and recruits on the road; soldiers away (clearing, pruning, burning) are in troopsAway
+  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0);
   const named = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead').length;
   return civilians + transit + civ.troops + civ.troopsAway + named;
 }

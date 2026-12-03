@@ -3,6 +3,7 @@
 // executes through applyCommand. It reads only what a court could observe: armies in
 // known land, published market wants, treaties, war score and exhaustion.
 
+import { knownAmbitions, anchorsNeeded } from './ambition.js';
 import { WAR, DIPLO, MARKET } from './data.js';
 import { applyCommand, settledProvinces, has } from './sim.js';
 import { rand } from './rng.js';
@@ -193,6 +194,7 @@ export function fleetOrders(state, civ) {
 const AGGRESSION = { conventional: 1.25, industrial: 1.2, verdant: 1.35, deathly: 1.2 };
 function considerWar(state, civ) {
   if (state.rules?.noWar) return;
+  if (stopTheEngine(state, civ)) return;
   if (warsOf(state, civ.id).length || state.day < 8 * 365) return;
   if (civ.authority < WAR.declareAuthority + 10 || (civ.exhaustion || 0) > 10 || civ.stock.gold < 200) return;
   if (!armiesOf(state, civ.id).length) return;
@@ -219,6 +221,25 @@ function considerWar(state, civ) {
   const c = cands[0];
   if (!whyNotDeclare(state, civ, c.o.id, c.obj.id))
     act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id }, `Declare war on ${c.o.short} for ${c.obj.name}: our forces are ${(myPower / Math.max(1, coalitionPower(state, c.o))).toFixed(1)}× theirs and relations are poor.`);
+}
+
+// "Not Today": a known rival close to restarting the World Engine is a reason for war on its own.
+function stopTheEngine(state, civ) {
+  if (warsOf(state, civ.id).length || civ.authority < WAR.declareAuthority || civ.troops + civ.troopsAway < 400) return false;
+  for (const a of knownAmbitions(state, civ)) {
+    const done = a.anchors.filter(x => x.done);
+    if (a.stage === 'anchors' && done.length < anchorsNeeded(state) - 1) continue;
+    const o = state.civs[a.civ];
+    if (truceUntil(state, civ.id, o.id) || hasTreaty(state, 'alliance', civ.id, o.id)) continue;
+    const ratio = realmPower(state, civ) / Math.max(1, coalitionPower(state, o) * (warsOf(state, o.id).length ? 0.6 : 1));
+    if (ratio < (a.stage === 'running' ? 0.35 : 0.6)) continue;
+    const obj = [...done, ...a.anchors.filter(x => !x.done)].map(n => state.provinces[n.prov]).find(p => !whyNotDeclare(state, civ, o.id, p.id));
+    if (!obj) continue;
+    if (rand(state, 'ai:war:' + civ.id) > (a.stage === 'running' ? 0.5 : a.stage === 'heart' ? 0.25 : 0.1)) return true;
+    act(state, civ, { type: 'declare', target: o.id, objective: obj.id }, `Declare war on ${o.short} to stop the World Engine: strike the anchor at ${obj.name}.`);
+    return true;
+  }
+  return false;
 }
 
 // ------------------------------------------------------------------ peace

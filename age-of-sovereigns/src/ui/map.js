@@ -11,6 +11,7 @@ import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../
 import { seaCharted } from '../sim/sim.js';
 import { anomaliesLeft } from '../sim/decisions.js';
 import { BIOMES, biomeOf } from './biome.js';
+import { anchorAt } from '../sim/ambition.js';
 
 const TERRAIN_TONE = {
   plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66],
@@ -392,6 +393,7 @@ export class MapView {
 
     // selection / hover outline via province mask
     const selSea = this.selObj && this.selObj.kind === 'sea' ? this.selObj.id : null;
+    this.drawOvergrown(ctx, X, Y, s);
     if (this.selected !== null || this.hover !== null || selSea !== null || this.hoverSea != null) this.drawHighlight(ctx, X, Y, s);
 
     // rivers, from their springs to the sea, where your realm knows the land
@@ -580,6 +582,9 @@ export class MapView {
       }
       if (k === 1 && z >= 1.1) marks.push(['?', '#5a5442']);
       if (k === 2 && anomaliesLeft(me, p)) marks.push(['✧', '#6a4f8e']);
+      const anc = anchorAt(st, p.id);
+      if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) marks.push(['⌬', st.civs[anc.amb.civ].color]);
+      if (st.crisis && st.crisis.src === p.id && st.crisis.provs.includes(p.id) && k >= 1) marks.push(['❦', '#2f5a2a']);
       let mx = x - (marks.length - 1) * ls * 0.7;
       for (const [t, col] of marks) {
         const clickable = t === '⚔' || t === '◈' || t === '▣';
@@ -784,6 +789,33 @@ export class MapView {
     return { w, h };
   }
 
+  // The Weeping Forest: a dark, hatched green over the overgrown land the realm knows.
+  drawOvergrown(ctx, X, Y, s) {
+    const st = this.state, me = st.civs[st.playerCiv], c = st.crisis;
+    const provs = c ? c.provs.filter(id => me.knowledge[id] >= 1) : [];
+    if (!provs.length) return;
+    const key = provs.join(',');
+    if (this._ogKey !== key || !this._og) {
+      const { w, h, cells } = this.geo;
+      const set = new Set(provs);
+      const cv = this._og || (this._og = document.createElement('canvas'));
+      cv.width = w; cv.height = h;
+      const oc = cv.getContext('2d'); const img = oc.createImageData(w, h);
+      for (let i = 0; i < cells.length; i++) {
+        const p = cells[i];
+        if (p < 0 || !set.has(p)) continue;
+        const x = i % w, y = (i / w) | 0, o = i * 4;
+        const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
+        const hatch = ((x + y) % 7) < 2;
+        img.data[o] = 22; img.data[o + 1] = edge ? 70 : 52; img.data[o + 2] = 30;
+        img.data[o + 3] = edge ? 150 : hatch ? 120 : 62;
+      }
+      oc.putImageData(img, 0, 0);
+      this._ogKey = key;
+    }
+    ctx.drawImage(this._og, X(0), Y(0), this.geo.w * s, this.geo.h * s);
+  }
+
   drawHighlight(ctx, X, Y, s) {
     const selSea = this.selObj && this.selObj.kind === 'sea' ? this.selObj.id : null;
     const key = `${this.selected}|${this.hover}|${selSea}|${this.hoverSea}`;
@@ -901,6 +933,9 @@ export class MapView {
     let t = `${p.name} · ${owner} · ${this.biome ? BIOMES[this.biome[pid]].label : p.terrain}${k === 1 ? ' · not surveyed' : ''}`;
     if (k === 2 && anomaliesLeft(me, p)) t += ' · ✧ hides more: survey again';
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)}${p.threat.kind !== 'haunting' ? ', growing' : ''})`;
+    if (st.crisis && st.crisis.provs.includes(pid)) t += st.crisis.src === pid ? ' · heart of the Weeping Forest' : ' · overgrown by the Weeping Forest';
+    const anc = anchorAt(st, pid);
+    if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) t += ` · ${st.civs[anc.amb.civ].short} Restoration anchor${anc.anchor.done ? '' : ' (building)'}`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
     if (battleAt(st, pid)) t += ' · battle raging';

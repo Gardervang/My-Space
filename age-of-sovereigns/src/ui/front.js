@@ -114,7 +114,11 @@ function renderCreate() {
     <div class="fset"><h4>World</h4>
       <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div>
       <p class="sub">Rival peoples</p>
-      <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div></div>`;
+      <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
+      <p class="sub">Closing year</p>
+      <div class="presets">${[[60, 'Year 60'], [100, 'Year 100'], [150, 'Year 150'], [0, 'None']].map(([y, l]) => `<button class="${(d.years ?? 100) === y ? 'on' : ''}" data-years="${y}" type="button" title="${y ? `In year ${y} the chronicle weighs the realms if no Grand Ambition has decided the age. You may play on.` : 'Play until a Grand Ambition decides the age.'}">${l}</button>`).join('')}</div>
+      <p class="sub">Regional crisis</p>
+      <div class="presets">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="${(d.crisis ?? true) === v ? 'on' : ''}" data-crisis="${v}" type="button" title="${v ? 'Years in, a hidden danger wakes somewhere in the world.' : 'No regional crisis.'}">${l}</button>`).join('')}</div></div>`;
   renderPreview();
   void A;
 }
@@ -142,6 +146,8 @@ function onCreateClick(e) {
   const d = draft;
   if (b.id === 'create-begin') return begin();
   if (b.dataset.preset !== undefined) { const keep = d.seed; draft = presetDraft(+b.dataset.preset); draft.seed = keep; draft.origin = d.origin; return renderCreate(); }
+  if (b.dataset.years) { d.years = +b.dataset.years; return renderCreate(); }
+  if (b.dataset.crisis) { d.crisis = b.dataset.crisis === 'true'; return renderCreate(); }
   if (b.dataset.peoples) { d.peoples = b.dataset.peoples; return renderCreate(); }
   if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
   if (b.dataset.origin) { d.origin = b.dataset.origin; return renderCreate(); }
@@ -182,7 +188,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { mapSize: opts.mapSize(), peoples: d.peoples || 'mixed', playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
+  const g = newGame(seed, { mapSize: opts.mapSize(), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
   hideAll();
   opts.onNew(g);
 }
@@ -200,7 +206,7 @@ export function showIntro(state, onDone) {
   $('#intro-text').innerHTML = `
     <p class="eyebrow">Year 1 · Age of Mortals</p>
     <div class="intro__h">${armsSVG(m.color, m.arms, 64)}<div><h2 id="intro-title">${esc(m.name)}</h2>${m.arms && m.arms.motto ? `<i class="motto">“${esc(m.arms.motto)}”</i>` : ''}</div></div>
-    <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again.</p>
+    <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again. Whoever restarts the engines of the old world will own the age.</p>
     <p>${m.ruler ? `<b>${esc(m.ruler)}</b> rules` : 'You rule'} <b>${esc(cap.name)}</b>, a ${A.label.toLowerCase()} town of about ${Math.round(cap.pop.civilians / 1000)},000 people on the ${cap.terrain}${cap.river ? ' beside a river' : ''}. No map survived the dark years: beyond your walls, every valley is unknown. Somewhere out there ${rivals} other courts are rising, and the ruins of the ancients still hold their secrets.${O ? ` ${esc(O.desc.split('. ')[0].replace(/\.$/, ''))}.` : ''}</p>
     <ul class="intro__steps">
       <li><b>Explore</b>${RC} the dark land around ${esc(cap.name)} to send the Royal Surveyors.</li>

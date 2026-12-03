@@ -10,6 +10,7 @@
 // blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
 // separate and affects willingness to negotiate and happiness, never score.
 
+import { anchorAt } from './ambition.js';
 import { WAR, TERRAIN, TIERS, DIPLO } from './data.js';
 import { rand } from './rng.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
@@ -267,7 +268,10 @@ export function whyNotDeclare(state, civ, targetId, objective) {
   if (civ.authority < WAR.declareAuthority) return `Needs ${WAR.declareAuthority} Authority`;
   const p = state.provinces[objective];
   if (!p || p.owner !== targetId) return 'The objective must be their province';
-  if (!p.neighbors.some(n => state.provinces[n].owner === civ.id)) return 'The objective must border your land';
+  // a known Restoration anchor may be struck wherever it stands
+  const anc = anchorAt(state, p.id);
+  const stop = anc && anc.amb.civ === targetId && anc.amb.known.includes(civ.id);
+  if (!stop && !p.neighbors.some(n => state.provinces[n].owner === civ.id)) return 'The objective must border your land';
   return null;
 }
 // Breaking a pact is observable by every court (reputation, ch. 13).

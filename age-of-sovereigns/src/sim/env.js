@@ -29,6 +29,7 @@ export function envSources(state, p) {
     const a = ENV_ACTORS[p.envActor];
     out.push({ kind: a.kind, pressure: a.pressure, label: a.label, owner: null });
   }
+  if (state.crisis && state.crisis.provs.includes(p.id)) out.push({ kind: 'verdant', pressure: 3, label: 'The Weeping Forest', owner: null });
   if (p.settlement) {
     const st = staffing(p);
     for (const b of p.settlement.buildings) {
