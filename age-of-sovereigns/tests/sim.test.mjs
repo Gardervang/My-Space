@@ -396,7 +396,7 @@ console.log('Environmental influence (ENV-01)');
 
 console.log('Paths, magic and transformation');
 {
-  const { state } = newGame(42, { established: true });
+  const { state } = newGame(42, { established: true, mapSize: 'small' });
   const civ = state.civs[0];
   // magic is dormant without evidence
   const offersMagic = () => Object.values(civ.research).some(r => r.offers.includes('death_lore'));
@@ -467,7 +467,7 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
   };
   const run = (seed, conventional) => {
     // wars would make the pair diverge for reasons unrelated to the path
-    const { state } = newGame(seed, { allAI: true, noWar: true, established: true });
+    const { state } = newGame(seed, { allAI: true, noWar: true, established: true, mapSize: 'small' });
     if (conventional) for (const c of state.civs) c.path = 'conventional';
     const out = state.civs.map(() => ({ goods: 0, food: 0, farms: 0 }));
     for (let y = 0; y < Y; y++) {

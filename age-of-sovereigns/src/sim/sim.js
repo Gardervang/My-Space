@@ -85,9 +85,10 @@ export function newGame(seed, opts = {}) {
     // a rival wearing the player's colours gives them up for the slot's own
     for (const o of defs) if (o !== d && o.color.toLowerCase() === d.color.toLowerCase()) o.color = CIV_DEFS[playerSlot].color;
   }
-  const world = generateWorld(seed, defs.map(d => d.ancestry));
+  const mapSize = opts.mapSize === 'small' ? 'small' : 'standard';
+  const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize);
   const state = {
-    version: 5, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    version: 5, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar },
@@ -239,7 +240,7 @@ export function migrate(state) {
   state.finds ||= [];
   state.fleets ||= []; state.seaBattles ||= [];
   if (!state.seas || state.seas.some(z => z.ocean === undefined)) {
-    const w = generateWorld(state.seed);
+    const w = generateWorld(state.seed, null, state.mapSize || 'small');
     state.seas = w.seas;
     state.provinces.forEach((p, i) => { p.seas = w.provinces[i].seas; });
   }
@@ -248,7 +249,7 @@ export function migrate(state) {
 }
 
 export function attachGeo(state) {
-  return generateWorld(state.seed).geo;
+  return generateWorld(state.seed, null, state.mapSize || 'small').geo;
 }
 
 // ------------------------------------------------------------------ helpers

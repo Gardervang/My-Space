@@ -3,20 +3,31 @@
 
 import { makeLocalRng, hashString } from './rng.js';
 
-export const MAP_W = 600;
-export const MAP_H = 400;
-export const PROVINCE_COUNT = 30;
+// World sizes. 'small' is the first prototype map (old saves without a size use it, so their
+// geography regenerates exactly); 'standard' is larger with about twice the provinces.
+export const SIZES = {
+  small: { w: 600, h: 400, provinces: 30, seas: 9 },
+  standard: { w: 900, h: 600, provinces: 64, seas: 16 },
+};
+let MAP_W = 600, MAP_H = 400, PROVINCE_COUNT = 30, SEA_MAX = 9;
+function useSize(key) {
+  const z = SIZES[key] || SIZES.small;
+  MAP_W = z.w; MAP_H = z.h; PROVINCE_COUNT = z.provinces; SEA_MAX = z.seas;
+}
 export const CIV_COUNT = 4;
 
 function valueNoise(rng, gw, gh) {
   const g = new Float32Array((gw + 1) * (gh + 1));
   for (let i = 0; i < g.length; i++) g[i] = rng();
-  const at = (x, y) => g[(((y % gh) + gh) % gh) * (gw + 1) + (((x % gw) + gw) % gw)];
+  const W1 = gw + 1;
+  // same arithmetic as before, without the inner closure (coordinates are never negative here)
   return (x, y) => {
     const x0 = Math.floor(x), y0 = Math.floor(y);
     const fx = x - x0, fy = y - y0;
     const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
-    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    const xa = x0 >= 0 ? x0 % gw : ((x0 % gw) + gw) % gw, xb = x0 + 1 >= 0 ? (x0 + 1) % gw : (((x0 + 1) % gw) + gw) % gw;
+    const ya = y0 >= 0 ? y0 % gh : ((y0 % gh) + gh) % gh, yb = y0 + 1 >= 0 ? (y0 + 1) % gh : (((y0 + 1) % gh) + gh) % gh;
+    const a = g[ya * W1 + xa], b = g[ya * W1 + xb], c = g[yb * W1 + xa], d = g[yb * W1 + xb];
     return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
   };
 }
@@ -28,9 +39,10 @@ function fbm(rng, octaves) {
     layers.push({ n: valueNoise(rng, cells, Math.ceil(cells * MAP_H / MAP_W) + 1), cells, amp: 0.5 ** o });
   }
   const total = layers.reduce((s, l) => s + l.amp, 0);
+  const fn = layers.map(l => l.n), cl = layers.map(l => l.cells), am = layers.map(l => l.amp), L = layers.length, MW = MAP_W;
   return (x, y) => {
     let v = 0;
-    for (const l of layers) v += l.n((x / MAP_W) * l.cells, (y / MAP_W) * l.cells) * l.amp;
+    for (let i = 0; i < L; i++) v += fn[i]((x / MW) * cl[i], (y / MW) * cl[i]) * am[i];
     return v / total;
   };
 }
@@ -81,7 +93,8 @@ export const CIV_DEFS = [
 
 // `ancestries` (optional) overrides each starting realm's people, e.g. for a player-made faction;
 // it only shapes the starting terrain, never the province geometry.
-export function generateWorld(seed, ancestries = null) {
+export function generateWorld(seed, ancestries = null, size = 'small') {
+  useSize(size);
   for (let attempt = 0; attempt < 40; attempt++) {
     const w = generateAttempt(seed, attempt, ancestries);
     if (w) return w;
@@ -141,22 +154,24 @@ function generateAttempt(seed, attempt, ancestries) {
   // 3. Grow provinces with noisy Dijkstra so borders are organic and contiguous.
   const cells = new Int16Array(N).fill(-1);
   const rough = fbm(rng, 4);
+  const roughAt = new Float64Array(N).fill(NaN);
   const heap = new Heap();
-  seeds.forEach((s, i) => heap.push(0, s.c * 64 + i));
+  seeds.forEach((s, i) => heap.push(0, s.c * 128 + i));
   const dist = new Float32Array(N).fill(Infinity);
   seeds.forEach(s => { dist[s.c] = 0; });
   while (heap.size) {
     const packed = heap.pop(); const d = heap.lastKey;
-    const c = Math.floor(packed / 64), p = packed % 64;
+    const c = Math.floor(packed / 128), p = packed % 128;
     if (cells[c] >= 0) continue;
     cells[c] = p;
     const x = c % W, y = (c / W) | 0;
     const nb = [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, y > 0 ? c - W : -1, y < H - 1 ? c + W : -1];
     for (const n of nb) {
       if (n < 0 || !land[n] || cells[n] >= 0) continue;
-      const nx = n % W, ny = (n / W) | 0;
-      const nd = d + 0.6 + rough(nx * 2.2, ny * 2.2) * 1.6;
-      if (nd < dist[n]) { dist[n] = nd; heap.push(nd, n * 64 + p); }
+      let rv = roughAt[n];
+      if (rv !== rv) { rv = roughAt[n] = rough((n % W) * 2.2, ((n / W) | 0) * 2.2); }
+      const nd = d + 0.6 + rv * 1.6;
+      if (nd < dist[n]) { dist[n] = nd; heap.push(nd, n * 128 + p); }
     }
   }
 
@@ -286,12 +301,13 @@ function generateAttempt(seed, attempt, ancestries) {
   }
   const free = provinces.filter(p => !startSet.has(p.id));
   const shuffled = free.map(p => [rng(), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
-  const nThreats = rng.int(5, 7);
+  const scale = PROVINCE_COUNT / 30;
+  const nThreats = Math.round(rng.int(5, 7) * scale);
   shuffled.slice(0, nThreats).forEach(p => {
     const kind = p.terrain === 'forest' || p.terrain === 'mountains' ? (rng() < 0.6 ? 'wolves' : 'bandits') : (rng() < 0.3 ? 'brigands' : 'bandits');
     p.threat = { kind, strength: kind === 'brigands' ? rng.int(600, 900) : rng.int(200, 550) };
   });
-  shuffled.slice(nThreats, nThreats + rng.int(3, 4)).forEach(p => { p.ruin = true; });
+  shuffled.slice(nThreats, nThreats + Math.round(rng.int(3, 4) * scale)).forEach(p => { p.ruin = true; });
 
   // Hidden truth of each ruin (Prototype B): who built it. Drawn last so earlier
   // world facts are unchanged for existing seeds.
@@ -361,7 +377,7 @@ function makeSeas(seed, attempt, cells, provinces) {
   for (let c = 0; c < N; c++) if (sea[c] && dist[c] >= 12 && dist[c] <= 34) cand.push(c);
   const seeds = [];
   let minD = 125;
-  for (let t = 0; t < 6000 && seeds.length < 9; t++) {
+  for (let t = 0; t < 6000 && seeds.length < SEA_MAX; t++) {
     const c = cand[Math.floor(rng() * cand.length)];
     const x = c % W, y = (c / W) | 0;
     if (seeds.every(s => (s.x - x) ** 2 + (s.y - y) ** 2 >= minD * minD)) seeds.push({ x, y, c });
@@ -371,16 +387,16 @@ function makeSeas(seed, attempt, cells, provinces) {
   const zone = new Int8Array(N).fill(-1);
   const heap = new Heap();
   const dd = new Float32Array(N).fill(Infinity);
-  seeds.forEach((s, i) => { dd[s.c] = 0; heap.push(0, s.c * 16 + i); });
+  seeds.forEach((s, i) => { dd[s.c] = 0; heap.push(0, s.c * 32 + i); });
   while (heap.size) {
     const packed = heap.pop(); const d = heap.lastKey;
-    const c = Math.floor(packed / 16), z = packed % 16;
+    const c = Math.floor(packed / 32), z = packed % 32;
     if (zone[c] >= 0) continue;
     zone[c] = z;
     for (const n of nb4(c)) {
       if (n < 0 || !sea[n] || zone[n] >= 0) continue;
       const nd = d + 0.7 + rough((n % W) * 2, ((n / W) | 0) * 2) * 1.4;
-      if (nd < dd[n]) { dd[n] = nd; heap.push(nd, n * 16 + z); }
+      if (nd < dd[n]) { dd[n] = nd; heap.push(nd, n * 32 + z); }
     }
   }
   const Z = seeds.length;

@@ -106,13 +106,13 @@ export function buildRelief(geo, provinces) {
     for (const j of [x < w - 1 ? i + 1 : -1, i + w < w * h ? i + w : -1]) {
       if (j < 0) continue;
       const q = cells[j]; if (q < 0 || q === p) continue;
-      const k = p < q ? p * 64 + q : q * 64 + p;
+      const k = p < q ? p * 256 + q : q * 256 + p;
       let e = pairs.get(k); if (!e) { e = { n: 0, sx: 0, sy: 0, pts: [] }; pairs.set(k, e); }
       e.n++; e.sx += x; e.sy += (i / w) | 0; if (e.n % 3 === 1) e.pts.push([x, (i / w) | 0]);
     }
   }
   const borderPt = (a, b) => {
-    const e = pairs.get(a < b ? a * 64 + b : b * 64 + a); if (!e) return null;
+    const e = pairs.get(a < b ? a * 256 + b : b * 256 + a); if (!e) return null;
     const mx = (provinces[a].lx + provinces[b].lx) / 2, my = (provinces[a].ly + provinces[b].ly) / 2;
     let bp = e.pts[0], bd = Infinity;
     for (const pt of e.pts) { const d = (pt[0] - mx) ** 2 + (pt[1] - my) ** 2; if (d < bd) { bd = d; bp = pt; } }
