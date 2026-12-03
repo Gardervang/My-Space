@@ -781,7 +781,7 @@ export const CIVICS = {
   // religious
   monastic_society:  { family: 'Religious', label: 'Monastic society', desc: 'Monasteries copy texts and tend the sick: Unity grows and the realm studies a little more.', bonus: { unity: 1, research: 1 } },
   divine_right:      { family: 'Religious', label: 'Divine right', desc: 'The ruler is chosen by the gods: legitimacy stands high.', bonus: { legit: 10, authority: 0.5 }, auth: ['hereditary_monarchy', 'elective_monarchy', 'theocracy'] },
-  ancestral_traditions: { family: 'Religious', label: 'Ancestral traditions', desc: 'The dead are honoured at every hearth: Unity grows and successions are calm.', bonus: { unity: 2 }, calmSuccession: true },
+  ancestral_traditions: { family: 'Religious', label: 'Ancestral traditions', desc: 'The dead are honoured at every hearth: Unity grows and successions are calm.', bonus: { unity: 1 }, calmSuccession: true },
   // knowledge
   scholarly_society: { family: 'Knowledge', label: 'Scholarly society', desc: 'Learning is prized: libraries and academies produce more.', bonus: { b_library: 25, b_academy: 25, research: 1 } },
   adventurer_culture:{ family: 'Knowledge', label: 'Adventurer culture', desc: 'Young people seek fortune abroad: companies move unseen and surveyors range far.', bonus: { opsDc: -1, survey: -15 } },

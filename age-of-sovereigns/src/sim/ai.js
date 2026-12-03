@@ -76,8 +76,8 @@ const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expa
 // after the first two families each court leans toward its identity (vertical slice families)
 const FAMILY_LEAN = {
   conventional: ['diplomacy', 'harmony', 'discovery', 'martial'], martial: ['martial', 'discovery', 'harmony', 'diplomacy'],
-  industrial: ['discovery', 'martial', 'diplomacy', 'harmony'], verdant: ['harmony', 'discovery', 'diplomacy', 'martial'],
-  deathly: ['discovery', 'martial', 'harmony', 'diplomacy'],
+  industrial: ['discovery', 'diplomacy', 'harmony', 'martial'], verdant: ['harmony', 'discovery', 'diplomacy', 'martial'],
+  deathly: ['discovery', 'harmony', 'diplomacy', 'martial'],
 };
 function traditionOrder(civ) {
   const fams = FAMILY_LEAN[civ.path || 'conventional'] || FAMILY_LEAN.conventional;
@@ -128,7 +128,8 @@ export function planCiv(state, civ) {
   // (Unity is saved for a Grand Ambition unless one is under way or the pool is nearly full)
   const later = civ.unity >= 800 || (ambitionOf(state, civ.id) && civ.unity >= 150);
   for (const [fam, node] of traditionOrder(civ)) {
-    if (!later && !['expansion', 'prosperity'].includes(fam)) break;
+    // a martial court's own family is part of its core, like expansion and prosperity
+    if (!later && !['expansion', 'prosperity', ...(civ.path === 'martial' ? ['martial'] : [])].includes(fam)) break;
     if (!whyNotTradition(state, civ, fam, node)) {
       const label = node === 'adopt' ? TRADITIONS[fam].adopt.label : TRADITIONS[fam].nodes[node].label;
       act(state, civ, { type: 'tradition', family: fam, node }, `Adopt ${label} with spare Unity.`);
