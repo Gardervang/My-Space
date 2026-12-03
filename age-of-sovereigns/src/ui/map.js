@@ -4,11 +4,13 @@ import { rc, RC } from './input.js';
 
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
-import { atWar, hasTreaty, armyPower, battleAt, truceUntil } from '../sim/war.js';
+import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
+import { buildRelief, fbm, RES } from './relief.js';
+import { seaCharted } from '../sim/sim.js';
 
 const TERRAIN_TONE = {
-  plains: [96, 92, 66], forest: [62, 76, 54], hills: [104, 88, 66], mountains: [112, 106, 96], marsh: [70, 78, 68],
+  plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66],
 };
 const SEA = [17, 24, 29];
 const FOG = [24, 23, 20];
@@ -22,18 +24,106 @@ export class MapView {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
     this.geo = geo; this.state = state;
     this.base = document.createElement('canvas');
-    this.base.width = geo.w; this.base.height = geo.h;
+    this.base.width = geo.w * RES; this.base.height = geo.h * RES;
     this.mode = 'political';
     this.selected = null; this.hover = null;
     this.view = { scale: 1, ox: 0, oy: 0 };
     this.dirtyBase = true;
     this.glyphs = this.computeGlyphs();
-    this.noise = new Float32Array(geo.w * geo.h);
-    let s = 1234567;
-    for (let i = 0; i < this.noise.length; i++) { s = (s * 1103515245 + 12345) >>> 0; this.noise[i] = (s >>> 16) / 65536; }
+    this.prepare();
   }
 
-  setState(state, geo) { this.state = state; if (geo) { this.geo = geo; this.glyphs = this.computeGlyphs(); } this.dirtyBase = true; }
+  setState(state, geo) {
+    const fresh = geo && geo !== this.geo;
+    this.state = state;
+    if (geo) { this.geo = geo; this.glyphs = this.computeGlyphs(); }
+    if (fresh || !this.relief) { this.base.width = this.geo.w * RES; this.base.height = this.geo.h * RES; this.prepare(); }
+    this.dirtyBase = true; this._hlKey = null;
+  }
+
+  // Once per world: relief, the natural colour of every pixel (texture and hill shading), the sea.
+  prepare() {
+    const { w, h, cells } = this.geo, provs = this.state.provinces;
+    const R = this.relief = buildRelief(this.geo, provs);
+    const { W, H, height, shade } = R;
+    const ground = this.ground = new Uint8ClampedArray(W * H * 3);
+    const field = this.field = new Int8Array(W * H);
+    const sc = this.geo.seaCells, sd = this.geo.seaDist;
+    // a smoothed shoreline: each painted pixel is land or water by the blended raster plus a little noise
+    const pix = this.pix = new Int32Array(W * H), pz = this.pz = new Int16Array(W * H);
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const i = Y * W + X, gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx;
+      const fx = (X + 0.5) / RES - 0.5, fy = (Y + 0.5) / RES - 0.5;
+      const x0 = Math.max(0, Math.min(w - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(h - 1, Math.floor(fy)));
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
+      const S = [[y0 * w + x0, (1 - tx) * (1 - ty)], [y0 * w + x1, tx * (1 - ty)], [y1 * w + x0, (1 - tx) * ty], [y1 * w + x1, tx * ty]];
+      let land = 0, bl = -1, bw = -1, bwat = -1, bww = -1;
+      for (const [c, wt] of S) {
+        if (cells[c] >= 0) { land += wt; if (wt > bl) { bl = wt; bw = c; } } else if (wt > bww) { bww = wt; bwat = c; }
+      }
+      const isLand = land + (fbm(X / 5, Y / 5, 51, 2) - 0.5) * 0.5 > 0.5;
+      if (isLand) { pix[i] = cells[gi] >= 0 ? cells[gi] : cells[bw]; pz[i] = -1; }
+      else { pix[i] = -1; const wc = cells[gi] < 0 ? gi : bwat; pz[i] = sc && wc >= 0 ? sc[wc] : -1; }
+    }
+    const water = (X, Y) => X >= 0 && Y >= 0 && X < W && Y < H && pix[Y * W + X] < 0;
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const i = Y * W + X, o = i * 3, gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx;
+      const p = pix[i];
+      let c;
+      if (p < 0) {
+        // water: shallows by the shore, deep further out, ripples along the coast
+        const dist = cells[gi] >= 0 ? 0 : sd ? sd[gi] : 20, lake = pz[i] < 0;
+        const t = Math.min(1, dist / (lake ? 8 : 26));
+        c = lake ? mix([52, 78, 82], [30, 50, 58], t) : mix([44, 74, 80], [14, 24, 32], Math.pow(t, 0.7));
+        const n = fbm(X / 18, Y / 18, 41, 3);
+        c = mix(c, [10, 16, 22], (n - 0.5) * 0.5 * t);
+        if (dist >= 2 && dist <= 9) {
+          const wob = dist + (fbm(X / 9, Y / 9, 7, 2) - 0.5) * 2.2;
+          const ring = Math.abs(wob % 3.2 - 1.6);
+          if (ring < 0.18) c = mix(c, [120, 150, 150], 0.22 * (1 - dist / 10));
+        }
+        if (dist <= 1) c = mix(c, [150, 160, 140], 0.25);
+      } else {
+        const t = provs[p].terrain, hh = height[i], sh = shade[i];
+        c = TERRAIN_TONE[t].slice();
+        if (t === 'forest') {
+          const can = fbm(X / 3.2, Y / 3.2, 13, 2), big = fbm(X / 22, Y / 22, 17, 2);
+          c = mix(c, can > 0.52 ? [72, 96, 56] : [30, 46, 30], Math.abs(can - 0.52) * 2.4);
+          c = mix(c, [74, 82, 50], (big - 0.5) * 0.8);
+        } else if (t === 'plains') {
+          const wx = X + (fbm(X / 30, Y / 30, 3, 2) - 0.5) * 30, wy = Y + (fbm(X / 30, Y / 30, 9, 2) - 0.5) * 30;
+          const fx = Math.floor(wx / 15), fy = Math.floor(wy / 11);
+          const r = ((fx * 73856093) ^ (fy * 19349663)) >>> 0;
+          const v = (r % 1000) / 1000;
+          field[i] = Math.round((v - 0.5) * 120);
+          const meadow = fbm(X / 40, Y / 40, 29, 3);
+          c = mix(c, meadow > 0.5 ? [132, 122, 70] : [80, 100, 56], Math.min(1, Math.abs(meadow - 0.5) * 2.2));
+          c = mix(c, v > 0.5 ? [136, 120, 70] : [88, 106, 60], 0.18 + v * 0.1);
+          const grass = fbm(X / 2.5, Y / 2.5, 61, 1);
+          c = mix(c, [60, 70, 40], (grass - 0.5) * 0.3);
+        } else if (t === 'hills') {
+          const g = fbm(X / 10, Y / 10, 31, 3);
+          c = mix(c, g > 0.5 ? [116, 108, 70] : [92, 74, 54], Math.abs(g - 0.5) * 1.3);
+        } else if (t === 'mountains') {
+          const rock = fbm(X / 6, Y / 6, 37, 3);
+          c = mix(c, [86, 82, 78], (rock - 0.4) * 0.9);
+          const snow = Math.max(0, Math.min(1, (hh - 1.3) * 6 + (rock - 0.5) * 1.5));
+          c = mix(c, [222, 224, 226], snow * 0.85);
+        } else if (t === 'marsh') {
+          const pool = fbm(X / 5, Y / 5, 43, 3), reed = fbm(X / 2.2, Y / 2.2, 47, 1);
+          c = mix(c, [76, 92, 60], (reed - 0.5) * 0.8);
+          if (pool > 0.6) c = mix(c, [44, 70, 76], Math.min(1, (pool - 0.6) * 9));
+        }
+        // a beach of sand (or shingle under mountains) along the sea
+        const near1 = water(X - 1, Y) || water(X + 1, Y) || water(X, Y - 1) || water(X, Y + 1);
+        if (near1 || water(X - 2, Y) || water(X + 2, Y) || water(X, Y - 2) || water(X, Y + 2)) {
+          c = mix(c, t === 'mountains' || t === 'hills' ? [124, 118, 106] : [176, 160, 116], near1 ? 0.6 : 0.3);
+        }
+        c = [c[0] * sh, c[1] * sh, c[2] * sh];
+      }
+      ground[o] = c[0]; ground[o + 1] = c[1]; ground[o + 2] = c[2];
+    }
+  }
 
   computeGlyphs() {
     const { w, h, cells, border } = this.geo;
@@ -122,15 +212,24 @@ export class MapView {
     if (o.kind === 'site') { const p = st.provinces[o.id]; return `${p.name} · ${p.threat ? THREATS[p.threat.kind].label : ''}${p.threat && p.ruin ? ' · ' : ''}${p.ruin ? 'ancient ruin' : ''} · click for details`; }
     return '';
   }
+  // Where a province's town (and what gathers there) stands: on the shore when it faces the sea.
+  ax(p) { return p.settlement && this.relief ? this.relief.townPt[p.id].x : p.lx; }
+  ay(p) { return p.settlement && this.relief ? this.relief.townPt[p.id].y : p.ly; }
+  seaAt(clientX, clientY) {
+    const { x, y } = this.toMap(clientX, clientY);
+    const xi = Math.floor(x), yi = Math.floor(y), g = this.geo;
+    if (xi < 0 || yi < 0 || xi >= g.w || yi >= g.h || !g.seaCells) return null;
+    const i = yi * g.w + xi;
+    return g.cells[i] < 0 && g.seaCells[i] >= 0 ? g.seaCells[i] : null;
+  }
   isSel(kind, id) { return this.selObj && this.selObj.kind === kind && this.selObj.id === id; }
 
   paintBase() {
     const { w, h, cells, border } = this.geo;
+    const sc = this.geo.seaCells;
     const st = this.state;
     const me = st.civs[st.playerCiv];
     const ctx = this.base.getContext('2d');
-    const img = ctx.createImageData(w, h);
-    const d = img.data;
     const provColor = st.provinces.map(p => {
       const k = me.knowledge[p.id];
       if (k === 0) return { c: FOG, fog: true };
@@ -175,58 +274,72 @@ export class MapView {
     const known = (pid) => me.knowledge[pid] > 0;
     const explorable = st.provinces.map(p => me.knowledge[p.id] === 0 && p.neighbors.some(n => known(n)));
     const ownerOf = (pid) => st.provinces[pid].owner;
-    const N1 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    const N2 = [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1]];
     const political = this.mode === 'political' || this.mode === 'expansion';
+    // hue of each province relative to its natural colour: keeps the texture and the relief beneath
+    const ratio = provColor.map((pc, pid) => {
+      const t = TERRAIN_TONE[st.provinces[pid].terrain];
+      return pc.fog ? null : [pc.c[0] / t[0], pc.c[1] / t[1], pc.c[2] / t[2]];
+    });
+    const fieldAmt = st.provinces.map(p => p.settlement && p.terrain === 'plains' ? 0.55 + p.settlement.tier * 0.15 : p.owner !== null && p.terrain === 'plains' ? 0.25 : 0.1);
+    const charted = (st.seas || []).map(sea => seaCharted(st, me, sea.id));
+    // per raster cell: which sides carry a realm border (bits 1..8) or a province border (bits 16..128)
+    const edge = new Uint8Array(w * h), band = new Uint8Array(w * h), fogN = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x, o = i * 4;
-      const p = cells[i];
+      const i = y * w + x, p = cells[i];
+      if (p < 0 || !known(p)) continue;
+      const own = ownerOf(p);
+      const sides = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      let m = 0;
+      sides.forEach((j, b) => {
+        if (j < 0) return; const q = cells[j]; if (q < 0 || q === p) return;
+        if (!known(q)) fogN[i] = 1;
+        if (ownerOf(q) !== own && own !== null && political) m |= 1 << b; else m |= 16 << b;
+      });
+      edge[i] = m;
+      if (!m && own !== null && political) for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1]]) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        const q = cells[yy * w + xx]; if (q < 0) continue;
+        if (!known(q)) fogN[i] = 1;
+        if (q !== p && ownerOf(q) !== own) band[i] = 1;
+      }
+    }
+    const W = w * RES, H = h * RES, G = this.ground, F = this.field;
+    const img = ctx.createImageData(W, H), d = img.data;
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx, i = Y * W + X, o = i * 4, go = i * 3;
+      const p = this.pix[i];
       let c;
-      const n = this.noise[i];
       if (p < 0) {
-        // sea, slightly lighter near the coast
-        let near = false;
-        for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) {
-          const xx = x + dx, yy = y + dy;
-          if (xx >= 0 && yy >= 0 && xx < w && yy < h && cells[yy * w + xx] >= 0) { near = true; break; }
+        c = [G[go], G[go + 1], G[go + 2]];
+        const z = this.pz[i];
+        if (z >= 0) {
+          if (!charted[z]) c = mix(c, [8, 11, 14], 0.4);
+          else {
+            const sx = X % RES, sy = Y % RES;
+            const nb = sx === 0 && gx > 0 && cells[gi - 1] < 0 ? sc[gi - 1] : sy === 0 && gy > 0 && cells[gi - w] < 0 ? sc[gi - w] : z;
+            if (nb >= 0 && nb !== z && ((X + Y) >> 1) % 3) c = mix(c, [150, 176, 180], 0.3);
+          }
         }
-        c = near ? [28, 38, 44] : SEA;
-        c = [c[0] + n * 5, c[1] + n * 6, c[2] + n * 7];
       } else if (!known(p)) {
         // the unknown: dark, hatched; land you could explore next is a little lighter
-        c = explorable[p] ? [40, 38, 32] : FOG;
-        if (((x - y + 4000) % 9) === 0) c = mix(c, [70, 64, 50], explorable[p] ? 0.45 : 0.25);
-        c = [c[0] + (n - 0.5) * 6, c[1] + (n - 0.5) * 6, c[2] + (n - 0.5) * 5];
-        if (border[i]) c = mix(c, [10, 10, 8], 0.35);
+        c = explorable[p] ? [42, 40, 33] : FOG;
+        if (((X - Y + 8000) % 13) < 2) c = mix(c, [76, 68, 52], explorable[p] ? 0.45 : 0.22);
+        if (border[gi] && cells[gi] === p) c = mix(c, [10, 10, 8], 0.3);
       } else {
-        const pc = provColor[p];
-        c = pc.c;
-        if (pc.frontier && ((x + y) % 7 < 2)) c = mix(c, hexRgb(pc.owner.color), 0.55);
-        if (pc.c2 && ((x + y) % 10 < 4)) c = pc.c2;
-        if (pc.occ && ((x - y + 1000) % 8 < 3)) c = mix(c, pc.occ, 0.85);
-        c = [c[0] + (n - 0.5) * 10, c[1] + (n - 0.5) * 10, c[2] + (n - 0.5) * 8];
-        // realm borders: a bright line in the realm's colour with a soft inner band
-        const own = ownerOf(p);
-        let d1 = false, d2 = false, fogNear = false;
-        for (const [dx, dy] of N1) {
-          const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          const q = cells[yy * w + xx]; if (q < 0) continue;
-          if (!known(q)) fogNear = true;
-          if (q !== p && ownerOf(q) !== own) d1 = true;
-        }
-        if (!d1) for (const [dx, dy] of N2) {
-          const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-          const q = cells[yy * w + xx]; if (q < 0) continue;
-          if (!known(q)) fogNear = true;
-          if (q !== p && ownerOf(q) !== own) d2 = true;
-        }
-        if (own !== null && political && (d1 || d2)) {
-          const oc = hexRgb(st.civs[own].color);
-          c = d1 ? mix(oc, [250, 240, 215], 0.28) : mix(c, oc, 0.55);
-        } else if (border[i]) {
-          c = d1 ? mix(c, [225, 210, 170], 0.35) : mix(c, [10, 10, 8], 0.42);
-        }
-        if (fogNear) c = mix(c, FOG, 0.4);
+        const pc = provColor[p], r = ratio[p];
+        c = [G[go] * r[0], G[go + 1] * r[1], G[go + 2] * r[2]];
+        if (F[i]) { const f = F[i] * fieldAmt[p]; c = [c[0] + f * 0.5, c[1] + f * 0.35, c[2] + f * 0.1]; }
+        if (pc.frontier && ((X + Y) % 14 < 3)) c = mix(c, hexRgb(pc.owner.color), 0.45);
+        if (pc.c2 && ((X + Y) % 18 < 7)) c = mix(c, pc.c2, 0.75);
+        if (pc.occ && ((X - Y + 2000) % 14 < 5)) c = mix(c, pc.occ, 0.8);
+        const m = edge[gi], sx = X % RES, sy = Y % RES;
+        const side = (bits) => ((bits & 1) && sx === 0) || ((bits & 2) && sx === RES - 1) || ((bits & 4) && sy === 0) || ((bits & 8) && sy === RES - 1);
+        if (m & 15) {
+          const oc = hexRgb(st.civs[ownerOf(p)].color);
+          c = side(m & 15) ? mix(oc, [250, 240, 215], 0.3) : mix(c, oc, 0.6);
+        } else if (band[gi]) c = mix(c, hexRgb(st.civs[ownerOf(p)].color), 0.35);
+        if ((m >> 4) && side(m >> 4)) c = mix(c, [16, 14, 10], 0.5);
+        if (fogN[gi]) c = mix(c, FOG, 0.4);
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
     }
@@ -250,25 +363,48 @@ export class MapView {
     const z = s / (this.minScale / 0.8); // 1 at the fitted view
 
     // selection / hover outline via province mask
-    if (this.selected !== null || this.hover !== null) this.drawHighlight(ctx, X, Y, s);
+    const selSea = this.selObj && this.selObj.kind === 'sea' ? this.selObj.id : null;
+    if (this.selected !== null || this.hover !== null || selSea !== null || this.hoverSea != null) this.drawHighlight(ctx, X, Y, s);
 
-    // terrain glyphs (fade out when zoomed far out)
-    ctx.lineWidth = 1;
-    const gs = Math.max(2.2, Math.min(5, s * 2.2));
-    const ga = Math.max(0, Math.min(1, (z - 0.7) / 0.6));
+    // rivers, from their springs to the sea, where your realm knows the land
+    if (this.relief) {
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const rv of this.relief.rivers) {
+        const pts = rv.pts, n = pts.length;
+        for (let i = 1; i < n; i++) {
+          const a0 = pts[i - 1], a1 = pts[i];
+          if (me.knowledge[a0.p] === 0 || me.knowledge[a1.p] === 0) continue;
+          const wd = Math.max(1, s * (0.45 + 0.9 * i / n));
+          ctx.beginPath(); ctx.moveTo(X(a0.x), Y(a0.y)); ctx.lineTo(X(a1.x), Y(a1.y));
+          ctx.strokeStyle = 'rgba(20,30,34,.55)'; ctx.lineWidth = wd + 1.6; ctx.stroke();
+          ctx.strokeStyle = 'rgba(104,150,168,.95)'; ctx.lineWidth = wd; ctx.stroke();
+        }
+      }
+      ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    }
+
+    // small trees over the forests when zoomed in
+    const ga = Math.max(0, Math.min(1, (z - 1.2) / 0.5));
+    const gs = Math.max(2.2, Math.min(5, s * 2));
     if (ga > 0) for (const g of this.glyphs) {
       const p = st.provinces[g.p];
-      if (me.knowledge[p.id] === 0) continue;
+      if (p.terrain !== 'forest' || me.knowledge[p.id] === 0) continue;
       const x = X(g.x), y = Y(g.y);
-      ctx.strokeStyle = `rgba(20,18,14,${0.5 * ga})`; ctx.fillStyle = `rgba(20,18,14,${0.32 * ga})`;
-      ctx.beginPath();
-      switch (p.terrain) {
-        case 'mountains': ctx.moveTo(x - gs * 1.3, y + gs); ctx.lineTo(x, y - gs * 1.2); ctx.lineTo(x + gs * 1.3, y + gs); ctx.stroke(); break;
-        case 'hills': ctx.arc(x, y + gs * 0.6, gs, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); break;
-        case 'forest': ctx.moveTo(x, y - gs); ctx.lineTo(x - gs * 0.8, y + gs * 0.5); ctx.lineTo(x + gs * 0.8, y + gs * 0.5); ctx.closePath(); ctx.fill(); break;
-        case 'marsh': ctx.moveTo(x - gs, y); ctx.lineTo(x + gs, y); ctx.moveTo(x - gs * 0.6, y + gs * 0.6); ctx.lineTo(x + gs * 0.6, y + gs * 0.6); ctx.stroke(); break;
-        default: if (p.river && (g.x + g.y) % 3 === 0) { ctx.strokeStyle = `rgba(90,130,150,${0.6 * ga})`; ctx.moveTo(x - gs, y); ctx.quadraticCurveTo(x - gs / 2, y - gs / 2, x, y); ctx.quadraticCurveTo(x + gs / 2, y + gs / 2, x + gs, y); ctx.stroke(); }
-      }
+      ctx.fillStyle = `rgba(18,28,16,${0.45 * ga})`;
+      ctx.beginPath(); ctx.moveTo(x, y - gs); ctx.lineTo(x - gs * 0.7, y + gs * 0.5); ctx.lineTo(x + gs * 0.7, y + gs * 0.5); ctx.closePath(); ctx.fill();
+    }
+
+    // the names of the seas you have charted
+    for (const sea of st.seas || []) {
+      if (!seaCharted(st, me, sea.id)) continue;
+      const size = Math.max(10, Math.min(19, s * 6));
+      ctx.save();
+      ctx.font = `italic 500 ${size}px Spectral, serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      if ('letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(size * 0.22)}px`;
+      ctx.fillStyle = this.isSel('sea', sea.id) ? 'rgba(240,215,140,.9)' : 'rgba(168,196,200,.55)';
+      ctx.fillText(sea.name, X(sea.lx), Y(sea.ly));
+      ctx.restore();
     }
 
     // question marks over the unknown land you could explore next
@@ -277,7 +413,7 @@ export class MapView {
       if (me.knowledge[p.id] !== 0 || !p.neighbors.some(n => me.knowledge[n] > 0)) continue;
       ctx.font = `700 ${ls * 1.3}px "Saira Condensed", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillStyle = this.hover === p.id || this.selected === p.id ? 'rgba(240,215,140,.85)' : 'rgba(214,190,130,.38)';
-      ctx.fillText('?', X(p.lx), Y(p.ly));
+      ctx.fillText('?', X(this.ax(p)), Y(this.ay(p)));
     }
 
     // realm names when zoomed out: one big name per realm, over the land you know
@@ -306,13 +442,21 @@ export class MapView {
     for (const p of st.provinces) {
       const k = me.knowledge[p.id];
       if (k === 0) continue;
-      const x = X(p.lx), y = Y(p.ly);
+      const x = X(this.ax(p)), y = Y(this.ay(p));
       const owner = p.owner !== null ? st.civs[p.owner] : null;
       const isCap = owner && owner.capital === p.id;
       const focus = this.selected === p.id || this.hover === p.id;
       if (p.settlement) {
         const hovS = this.hoverObj && this.hoverObj.kind === 'settlement' && this.hoverObj.id === p.id;
         if (hovS) { ctx.beginPath(); ctx.arc(x, y - ls * 0.9, ls * 1.25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.18)'; ctx.fill(); }
+        const cp = this.relief && this.relief.coastPt[p.id];
+        if (cp && (p.seas || []).length && z >= 0.9) {
+          // a harbour: a boat moored at the waterline below the town
+          const bx = X(cp.x), by = Y(cp.y);
+          ctx.strokeStyle = 'rgba(217,201,154,.7)'; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(x, y - ls * 0.5); ctx.lineTo(bx, by); ctx.stroke();
+          this.drawBoat(ctx, bx, by, ls * 0.75, owner ? owner.color : '#999');
+        }
         this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap);
         this.hits.push({ kind: 'settlement', id: p.id, x, y: y - ls * 0.9, w: ls * 2.4, h: ls * 2 });
       }
@@ -379,15 +523,15 @@ export class MapView {
       if (ex.civ !== me.id && me.knowledge[ex.prov] === 0) continue;
       const p = st.provinces[ex.prov];
       const n = (counts[ex.prov] = (counts[ex.prov] || 0) + 1);
-      let x = X(p.lx) + ls * (1.7 + (n - 1) * 1.4), y = Y(p.ly) - ls * 0.9;
+      let x = X(this.ax(p)) + ls * (1.7 + (n - 1) * 1.4), y = Y(this.ay(p)) - ls * 0.9;
       if (ex.task && ex.path.length) {
         const next = st.provinces[ex.path[0]];
         const t = Math.max(0, Math.min(1, 1 - Math.max(1, ex.daysLeft) / 25)) * 0.5;
-        x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
+        x += (X(this.ax(next)) - X(this.ax(p))) * t; y += (Y(this.ay(next)) - Y(this.ay(p))) * t;
         if (ex.civ === me.id) {
           ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = this.isSel('explorer', ex.id) ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.5)';
           ctx.beginPath(); ctx.moveTo(x, y);
-          for (const id of ex.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly));
+          for (const id of ex.path) ctx.lineTo(X(this.ax(st.provinces[id])), Y(this.ay(st.provinces[id])));
           ctx.stroke(); ctx.setLineDash([]);
         }
       }
@@ -403,11 +547,11 @@ export class MapView {
       let t = 1;
       if (e.phase === 'out') t = 1 - e.daysLeft / Math.max(1, e.travelDays);
       else if (e.phase === 'home') t = e.daysLeft / Math.max(1, e.travelDays);
-      const x = X(home.lx) + (X(site.lx) - X(home.lx)) * t + (e.phase === 'site' ? -ls * 1.7 : 0);
-      const y = Y(home.ly) + (Y(site.ly) - Y(home.ly)) * t - ls * 0.9;
+      const x = X(this.ax(home)) + (X(this.ax(site)) - X(this.ax(home))) * t + (e.phase === 'site' ? -ls * 1.7 : 0);
+      const y = Y(this.ay(home)) + (Y(this.ay(site)) - Y(this.ay(home))) * t - ls * 0.9;
       if (e.civ === me.id && e.phase !== 'site') {
         ctx.setLineDash([2, 5]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(214,178,94,.55)';
-        ctx.beginPath(); ctx.moveTo(X(home.lx), Y(home.ly)); ctx.lineTo(X(site.lx), Y(site.ly)); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(X(this.ax(home)), Y(this.ay(home))); ctx.lineTo(X(this.ax(site)), Y(this.ay(site))); ctx.stroke(); ctx.setLineDash([]);
       }
       const need = e.civ === me.id && e.decision;
       if (need) { // pulse: orders wanted
@@ -422,13 +566,13 @@ export class MapView {
     for (const op of st.operations) {
       if (op.type !== 'clear' || op.civ !== me.id) continue;
       const p = st.provinces[op.prov];
-      this.drawShield(ctx, X(p.lx) - ls * 1.8, Y(p.ly) - ls * 0.9, ls, me.color, '⚑');
+      this.drawShield(ctx, X(this.ax(p)) - ls * 1.8, Y(this.ay(p)) - ls * 0.9, ls, me.color, '⚑');
     }
     this.drawArmies(ctx, X, Y, ls);
     for (const op of st.operations) {
       if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
       const p = st.provinces[op.prov];
-      this.badge(ctx, X(p.lx), Y(p.ly) - ls * 0.9, '⌂', st.civs[op.civ].color, ls);
+      this.badge(ctx, X(this.ax(p)), Y(this.ay(p)) - ls * 0.9, '⌂', st.civs[op.civ].color, ls);
     }
   }
 
@@ -438,7 +582,7 @@ export class MapView {
     const st = this.state, me = st.civs[st.playerCiv];
     for (const p of st.provinces) {
       if (p.siege && me.knowledge[p.id] > 0) {
-        const x = X(p.lx), y = Y(p.ly) - ls * 0.9;
+        const x = X(this.ax(p)), y = Y(this.ay(p)) - ls * 0.9;
         const frac = Math.min(1, p.siege.progress / p.siege.need);
         ctx.beginPath(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)';
         ctx.arc(x, y, ls * 1.15, 0, Math.PI * 2); ctx.stroke();
@@ -452,20 +596,24 @@ export class MapView {
       const p = st.provinces[pid];
       list.forEach((a, i) => {
         const span = ls * 2.6;
-        let x = X(p.lx) + (i - (list.length - 1) / 2) * span, y = Y(p.ly) - ls * 2.6;
+        let x = X(this.ax(p)) + (i - (list.length - 1) / 2) * span, y = Y(this.ay(p)) - ls * 2.6;
+        let afloat = false;
         if (a.path.length) {
           const next = st.provinces[a.path[0]];
-          const t = Math.max(0, Math.min(0.5, 1 - a.daysLeft / 25));
-          x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
+          afloat = isSeaLeg(st, a.prov, a.path[0]);
+          // at sea the fleet is shown along its whole crossing; on land halfway to the next province
+          const t = afloat ? Math.max(0.08, Math.min(0.92, 1 - a.daysLeft / Math.max(1, stepDays(st, a, a.path[0])))) : Math.max(0, Math.min(0.5, 1 - a.daysLeft / 25));
+          x += (X(this.ax(next)) - X(this.ax(p))) * t; y += (Y(this.ay(next)) - Y(this.ay(p))) * t;
           if (a.civ === me.id) {
             ctx.setLineDash([6, 4]); ctx.lineWidth = a.id === this.selArmy ? 2.5 : 1.5;
             ctx.strokeStyle = a.id === this.selArmy ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.45)';
             ctx.beginPath(); ctx.moveTo(x, y);
-            for (const id of a.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly) - ls * 2.6);
+            for (const id of a.path) ctx.lineTo(X(this.ax(st.provinces[id])), Y(this.ay(st.provinces[id])) - ls * 2.6);
             ctx.stroke(); ctx.setLineDash([]);
           }
         }
         const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
+        if (afloat) this.drawBoat(ctx, x, y + ls * 1.05, ls * 1.5, st.civs[a.civ].color);
         const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
         this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
       });
@@ -473,7 +621,7 @@ export class MapView {
     for (const b of st.battles) {
       if (me.knowledge[b.prov] === 0) continue;
       const p = st.provinces[b.prov];
-      this.badge(ctx, X(p.lx), Y(p.ly) - ls * 4, '⚔', '#a0302a', ls * 1.2);
+      this.badge(ctx, X(this.ax(p)), Y(this.ay(p)) - ls * 4, '⚔', '#a0302a', ls * 1.2);
     }
   }
 
@@ -496,7 +644,9 @@ export class MapView {
   }
 
   drawHighlight(ctx, X, Y, s) {
-    const key = `${this.selected}|${this.hover}`;
+    const selSea = this.selObj && this.selObj.kind === 'sea' ? this.selObj.id : null;
+    const key = `${this.selected}|${this.hover}|${selSea}|${this.hoverSea}`;
+    const sc = this.geo.seaCells;
     if (this._hlKey !== key || !this._hl) {
       const { w, h, cells } = this.geo;
       const c = this._hl || (this._hl = document.createElement('canvas'));
@@ -504,8 +654,15 @@ export class MapView {
       const hc = c.getContext('2d'); const img = hc.createImageData(w, h);
       for (let i = 0; i < cells.length; i++) {
         const p = cells[i];
-        if (p < 0) continue;
         const o = i * 4;
+        if (p < 0) {
+          const z = sc ? sc[i] : -1;
+          if (z < 0 || (z !== selSea && z !== this.hoverSea)) continue;
+          const edge = sc[i - 1] !== z || sc[i + 1] !== z || sc[i - w] !== z || sc[i + w] !== z;
+          const on = z === selSea;
+          img.data[o] = on ? 240 : 220; img.data[o + 1] = on ? 215 : 236; img.data[o + 2] = on ? 140 : 240; img.data[o + 3] = edge ? (on ? 200 : 90) : (on ? 34 : 18);
+          continue;
+        }
         if (p === this.selected) {
           const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
           img.data[o] = 240; img.data[o + 1] = 215; img.data[o + 2] = 140; img.data[o + 3] = edge ? 255 : 46;
@@ -548,6 +705,15 @@ export class MapView {
     ctx.restore();
   }
 
+  drawBoat(ctx, x, y, size, color) {
+    ctx.save(); ctx.translate(x, y);
+    ctx.fillStyle = '#2a2219'; ctx.strokeStyle = '#d9c99a'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-size * 0.7, 0); ctx.lineTo(size * 0.7, 0); ctx.lineTo(size * 0.45, size * 0.32); ctx.lineTo(-size * 0.45, size * 0.32); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -size * 0.75); ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(size * 0.06, -size * 0.7); ctx.lineTo(size * 0.48, -size * 0.12); ctx.lineTo(size * 0.06, -size * 0.12); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
   drawShield(ctx, x, y, size, color, glyph, sel = false, arms = null) {
     if (arms) {
       if (sel) { ctx.beginPath(); ctx.arc(x, y, size * 1.35, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.22)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(240,215,140,.9)'; ctx.stroke(); }
@@ -578,6 +744,12 @@ export class MapView {
     ctx.restore();
   }
 
+  seaTooltip(sid) {
+    const st = this.state, me = st.civs[st.playerCiv], sea = st.seas[sid];
+    if (!seaCharted(st, me, sid)) return 'Uncharted waters · survey a coast to chart them';
+    return `${sea.name} · ${sea.coasts.filter(c => me.knowledge[c] > 0).length} known coasts · click for sea lanes`;
+  }
+
   tooltip(pid) {
     const st = this.state, me = st.civs[st.playerCiv], p = st.provinces[pid];
     const k = me.knowledge[pid];
@@ -590,6 +762,8 @@ export class MapView {
     if (battleAt(st, pid)) t += ' · battle raging';
     const here = st.armies.filter(a => a.prov === pid && (a.civ === me.id || k > 0));
     if (here.length) t += ' · ' + here.map(a => `${st.civs[a.civ].short} ${a.men + a.dead}${a.guns ? ` +${a.guns} guns` : ''}`).join(', ');
+    const mine = here.find(a => a.civ === me.id);
+    if (mine) { const at = attritionHere(st, mine); if (at.rate > 0) t += ` · attrition −${(at.rate * 100).toFixed(1)}%/month`; }
     if (k === 2 && p.env) t += ' · ' + INFLUENCE_ORDER.filter(x => p.env[x]).map(x => `${INFLUENCES[x].label} ${Math.round(p.env[x])} (${STAGES[(p.envStage || {})[x] || 0].name.toLowerCase()})`).join(', ');
     return t;
   }

@@ -26,7 +26,8 @@ import {
   whyNotOp, launchOp, previewOp, suspicion, suspicionEstimate, companiesOf, readyMembers, companyRatings, monthlyOps,
   setGuard, refusals, opCost, legalEntry, techsOnReport, prisonersOf, whyNotRansom, willingMembers,
 } from '../src/sim/ops.js';
-import { whyNotMove } from '../src/sim/war.js';
+import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
+import { generateWorld } from '../src/sim/worldgen.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -847,6 +848,71 @@ console.log('Rarity, arms and story events');
   applyCommand(g, { civ: me.id, type: 'sellFind', id: 99999 }).ok && me.stock.gold === Math.round((gold + 80) * 100) / 100 && !g.finds.some(f => f.id === 99999) ? pass('selling a treasure pays its value into the ledger') : fail('sell');
   const h1 = stateHash(g), g2 = deserialize(serialize(g)).state;
   stateHash(g2) === h1 ? pass('events, finds and arms survive save and load') : fail('save/load hash');
+}
+
+// ---------------------------------------------------------------- seas and attrition
+console.log('Seas, sea lanes and attrition');
+{
+  let bad = 0, seaCount = 0, worlds = quick ? 5 : 20;
+  for (let seed = 1; seed <= worlds; seed++) {
+    const g = newGame(seed).state, geo = generateWorld(seed).geo;
+    seaCount += g.seas.length;
+    for (const p of g.provinces) {
+      for (const sid of p.seas || []) if (!g.seas[sid].coasts.includes(p.id)) bad++;
+      // a province touching sea water lies on some sea
+      const touches = geo.cells.some((c, i) => c === p.id && [i - 1, i + 1, i - geo.w, i + geo.w].some(j => j >= 0 && j < geo.cells.length && geo.seaCells[j] >= 0 && geo.cells[j] < 0));
+      if (touches && !(p.seas || []).length) bad++;
+    }
+    for (const sea of g.seas) if (!sea.coasts.length || !sea.name) bad++;
+  }
+  !bad ? pass(`seas are consistent in ${worlds} worlds (${seaCount} seas; every shore lies on a sea, every sea knows its coasts)`) : fail(`${bad} sea inconsistencies`);
+
+  // sea lanes: from a port, an army can reach another coast of the same sea by ship
+  let found = null;
+  for (let seed = 1; seed <= 40 && !found; seed++) {
+    const g = newGame(seed).state;
+    for (const c of g.civs) {
+      const cap = g.provinces[c.capital];
+      if (!isPort(g, c, cap)) continue;
+      for (const q of seaLinks(g, cap.id)) {
+        if (g.provinces[q].owner !== null) continue;
+        c.knowledge[q] = 2;
+        const path = armyPath(g, c, cap.id, q);
+        if (path && path.length === 2 && isSeaLeg(g, path[0], path[1])) { found = { g, c, path }; break; }
+      }
+      if (found) break;
+    }
+  }
+  if (found) {
+    const { g, c, path } = found;
+    const a = muster(g, c, { men: 300, dead: 0, guns: 0 });
+    const r = applyCommand(g, { civ: c.id, type: 'march', army: a.id, to: path[1] });
+    let d = 0; while (a.prov !== path[1] && d < 120) { tick(g); d++; }
+    r.ok && a.prov === path[1] ? pass(`an army sails from ${g.provinces[path[0]].name} to ${g.provinces[path[1]].name} in ${d} days (lane ${pathDays(g, a, path)} days)`) : fail(`sea lane march: ok=${r.ok} at ${a.prov} after ${d} days`);
+  } else fail('no port with a sea lane in 40 worlds');
+
+  // attrition: an army in enemy-held land loses men every month, more in the mountains
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  const target = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital);
+  declareWar(state, A, B.id, target.id);
+  state.treaties = [];
+  const a = muster(state, A, { men: 1000, dead: 0, guns: 0 });
+  a.prov = target.id; a.path = [];
+  target.terrain = 'plains';
+  const r1 = attritionHere(state, a);
+  target.terrain = 'mountains';
+  const r2 = attritionHere(state, a);
+  r1.rate > 0 && r2.rate > r1.rate && r1.reasons.some(x => /hostile/.test(x)) ? pass(`attrition in hostile land: plains ${(r1.rate * 100).toFixed(1)}%, mountains ${(r2.rate * 100).toFixed(1)}% a month (${r2.reasons.join(', ')})`) : fail(`attrition ${JSON.stringify([r1, r2])}`);
+  const home = muster(state, A, { men: 500, dead: 0, guns: 0 });
+  attritionHere(state, home).rate === 0 ? pass('no attrition at home') : fail(`home attrition ${JSON.stringify(attritionHere(state, home))}`);
+  state.battles = [];
+  const men0 = a.men, tot0 = A.troops + A.troopsAway;
+  state.day += 30; monthlyWar(state);
+  a.men < men0 ? pass(`the army in hostile land lost ${men0 - a.men} of ${men0} men in a month`) : fail(`no losses: ${a.men}`);
+  const h1 = stateHash(state);
+  stateHash(deserialize(serialize(state)).state) === h1 ? pass('seas and armies survive save and load') : fail('save/load hash after attrition');
+  void tot0;
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

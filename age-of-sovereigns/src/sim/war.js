@@ -85,14 +85,57 @@ export function armyPath(state, civ, from, to, homeward = false) {
       const d = best + moveDays(state, v);
       if (d < dist[v]) { dist[v] = d; prev[v] = u; }
     }
+    // sea lanes from a port you hold
+    if (isPort(state, civ, state.provinces[u])) for (const v of seaLinks(state, u)) {
+      if (done[v] || !ok(state.provinces[v])) continue;
+      const d = best + sailDays(state, u, v);
+      if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+    }
   }
   if (dist[to] === Infinity) return null;
   const path = [to];
   for (let c = prev[to]; c !== -1; c = prev[c]) path.unshift(c);
   return path;
 }
-export function stepDays(state, a, pid) { return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1)); }
-export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid) => s + stepDays(state, a, pid), 0); }
+// A sea leg is any step between provinces that do not share a land border.
+export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
+export function stepDays(state, a, pid, from = a.prov) {
+  if (isSeaLeg(state, from, pid)) return sailDays(state, from, pid);
+  return Math.round(moveDays(state, pid) * (a.guns ? 1.2 : 1));
+}
+export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid, i) => s + stepDays(state, a, pid, path[i]), 0); }
+
+// ------------------------------------------------------------------ seas
+export function seaLinks(state, pid) {
+  const out = new Set();
+  for (const sid of state.provinces[pid].seas || []) for (const q of state.seas[sid].coasts) if (q !== pid) out.add(q);
+  return [...out].filter(q => !state.provinces[pid].neighbors.includes(q));
+}
+export function isPort(state, civ, p) { return !!(p.seas && p.seas.length && p.settlement && p.owner === civ.id && p.occupier == null); }
+export function sailDays(state, from, to) {
+  const a = state.provinces[from], b = state.provinces[to];
+  return WAR.sail.embark + Math.round(Math.hypot(a.lx - b.lx, a.ly - b.ly) / WAR.sail.cellsPerDay);
+}
+
+// ------------------------------------------------------------------ attrition
+// Monthly losses an army suffers where it stands, with the reasons (shown to the player).
+export function attritionHere(state, a) {
+  const p = state.provinces[a.prov];
+  const civ = state.civs[a.civ];
+  const reasons = [];
+  let rate = 0;
+  if (!supplied(state, a)) { rate += WAR.supplyAttrition; reasons.push(`out of supply ${Math.round(WAR.supplyAttrition * 100)}%`); }
+  const ctl = controller(p);
+  const enemyLand = p.owner !== null && ctl !== null && atWar(state, ctl, civ.id);
+  const tf = WAR.terrainAttrition[p.terrain] || 1;
+  const month = Math.floor(((state.day % 365) + 365) % 365 / 30.4);
+  const winter = month === 11 || month <= 1 ? WAR.winterAttrition : 1;
+  if (enemyLand) { const r = WAR.hostileAttrition * tf * winter; rate += r; reasons.push(`hostile land ${(r * 100).toFixed(1)}%`); }
+  if (p.threat && (p.owner === null || p.owner !== civ.id)) { const r = WAR.threatAttrition * tf * winter; rate += r; reasons.push(`raids from the ${p.threat.kind} ${(r * 100).toFixed(1)}%`); }
+  if ((enemyLand || p.threat) && tf > 1) reasons.push(`${p.terrain} ×${tf}`);
+  if ((enemyLand || p.threat) && winter > 1) reasons.push('winter ×1.5');
+  return { rate, reasons };
+}
 
 export function battleAt(state, pid) { return state.battles.find(b => b.prov === pid) || null; }
 export function inBattle(state, a) { return state.battles.some(b => b.prov === a.prov && (b.armies || []).includes(a.id)); }
@@ -647,6 +690,15 @@ export function monthlyWar(state) {
       killFrom(state, a, 'men', n);
       a.morale = Math.max(0, a.morale - 10);
     } else if (!fighting) a.morale = Math.min(100, a.morale + 15);
+    // hostile places wear an army down: enemy land, lairs, rough ground and winter
+    const att = attritionHere(state, a);
+    const hostile = att.rate - (sup ? 0 : WAR.supplyAttrition);
+    if (hostile > 0 && a.men) {
+      const n = Math.max(1, Math.floor(a.men * hostile));
+      killFrom(state, a, 'men', Math.min(n, a.men));
+      a.morale = Math.max(0, a.morale - 4);
+      if (!a.attritionNoted || state.day - a.attritionNoted > 180) { a.attritionNoted = state.day; log(state, civ.id, `The ${a.name} is losing men to attrition in ${p.name} (${att.reasons.join(', ')}).`); }
+    }
     // the land itself turns on invaders of a grove realm
     if (envOf(p, 'verdant') >= WAR.verdantLand && p.owner !== null && atWar(state, p.owner, a.civ) && has(state.civs[p.owner], 'grove_rites') && !has(civ, 'grove_rites')) {
       const f = WAR.verdantAttrition * (gunsWork(a) ? 0.5 : 1);

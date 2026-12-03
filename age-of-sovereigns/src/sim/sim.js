@@ -98,6 +98,7 @@ export function newGame(seed, opts = {}) {
       pop: null, happiness: 50, stability: 50,
       site: p.ruin ? newSite(p.siteVariant) : null,
     })),
+    seas: world.seas,
     civs: [], explorers: [], operations: [], chronicle: [],
     playerCiv: opts.playerCiv ?? 0,
     violations: [],
@@ -233,8 +234,13 @@ export function migrate(state) {
     }
     state.version = 5;
   }
-  // within version 5: treasure finds and coats of arms arrived later
+  // within version 5: treasure finds, coats of arms and sea zones arrived later
   state.finds ||= [];
+  if (!state.seas) {
+    const w = generateWorld(state.seed);
+    state.seas = w.seas;
+    state.provinces.forEach((p, i) => { p.seas = w.provinces[i].seas; });
+  }
   for (const civ of state.civs) civ.arms = sanitizeArms(civ.arms, civ.heraldry);
   return state;
 }
@@ -998,12 +1004,18 @@ export function whyNotCompanyExpedition(state, civ, site, companyId, policy) {
 }
 
 // Surveyors go to land the realm knows of, or into the unknown just past its edge.
+// A sea is charted once you have surveyed or hold land on its shore; its far coasts can then be explored.
+export function seaCharted(state, civ, sid) {
+  const s = state.seas && state.seas[sid];
+  return !!s && s.coasts.some(q => civ.knowledge[q] === 2 || state.provinces[q].owner === civ.id);
+}
 export function whyNotExplore(state, civ, target) {
   const p = state.provinces[target];
   if (!p) return 'No such province';
   if (civ.knowledge[target] > 0) return null;
   if (p.neighbors.some(n => civ.knowledge[n] > 0)) return null;
-  return 'Too far into the unknown: explore the land next to what you know first';
+  if ((p.seas || []).some(sid => seaCharted(state, civ, sid))) return null;
+  return 'Too far into the unknown: explore the land next to what you know first, or a coast of a sea you have charted';
 }
 
 function discover(state, civ, pid) {

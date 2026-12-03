@@ -331,6 +331,11 @@ export const WAR = {
                   desc: 'Priests burn the dead and seek the binders: enemies cannot raise the fallen; +50% against the reanimated, −20% against the living. Needs a temple.' },
   },
   siegeDays: [0, 30, 75, 150], garrisonPerTier: 300, gunSiege: 0.15, frontierDays: 5, liberateDays: 10,
+  // Attrition in hostile places (monthly share of soldiers), scaled by terrain and winter.
+  hostileAttrition: 0.015, threatAttrition: 0.01, winterAttrition: 1.5,
+  terrainAttrition: { plains: 1, forest: 1.3, hills: 1.3, mountains: 2, marsh: 1.8 },
+  // Sea lanes: armies embark at a settled coastal province they hold and land on the same sea.
+  sail: { embark: 6, cellsPerDay: 9 },
   supplyAttrition: 0.02, verdantAttrition: 0.03, verdantDefence: 1.25, verdantLand: 40,
   gunCost: { equipment: 30, iron: 20 }, gunUpkeep: { coal: 3, equipment: 1 }, gunWeight: 100,
   recruitExp: 25, drilledExp: 45, reinforceShare: 0.15,

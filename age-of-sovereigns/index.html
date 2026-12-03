@@ -44,6 +44,15 @@
   </nav>
 
   <div class="alerts" id="alerts" aria-live="polite"></div>
+
+  <aside class="news" id="news" aria-label="News">
+    <header class="news__h">
+      <button data-ntab="realm" class="on">Your realm <b class="news__n" hidden></b></button>
+      <button data-ntab="world">The world <b class="news__n" hidden></b></button>
+      <button class="news__fold" id="news-fold" aria-label="Fold the news" title="Fold the news (N)">▾</button>
+    </header>
+    <ol class="news__list" id="news-list"></ol>
+  </aside>
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <section class="window" id="screen" hidden aria-labelledby="screen-title">
@@ -130,6 +139,9 @@
       <li><b>Events</b> pause the game with a story when something important happens: first contact, discoveries, research, treasure, war, envoys, companies coming home.</li>
       <li><b>Rarity</b>: research and treasure are graded <span style="color:#d8d3c6">common</span>, <span style="color:#5cc25a">uncommon</span>, <span style="color:#4f93e8">rare</span>, <span style="color:#b070ea">epic</span> and <span style="color:#f0902c">legendary</span>.</li>
       <li><b>Realm screens</b> (left bar, or keys R E K C O W D L) open one at a time. <kbd>Esc</kbd> closes the top window.</li>
+      <li><b>News</b> (bottom left, <kbd>N</kbd> folds it): what happens in your realm, and what the world hears of others: buildings finished, battles won and lost, wars declared and ended. Click an item to go there.</li>
+      <li><b>Seas</b>: click a sea to see its coasts. From a port (your settlement on a coast) armies sail to any shore of that sea. Surveying or holding a coast charts the sea.</li>
+      <li><b>Attrition</b>: armies lose men every month in enemy-held land, more in mountains and marshes and in winter, and in lands where monsters roam. The army card shows the rate and why.</li>
       <li><b>Alerts</b> along the top tell you what needs your attention. Click one to go there.</li>
       <li><b>Time</b> runs on its own. Pause with <kbd>Space</kbd>; speeds <kbd>1</kbd>–<kbd>4</kbd>. Orders can be given while paused.</li>
       <li><b>Explore</b>: your realm starts with its capital only. Everything else is unknown until your surveyors go there.</li>

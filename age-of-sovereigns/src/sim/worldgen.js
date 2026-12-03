@@ -330,6 +330,83 @@ function generateAttempt(seed, attempt, ancestries) {
     p.env = { deathly: v }; p.envStage = { deathly: 2 };
   }
 
-  const geo = { w: W, h: H, cells, border };
-  return { provinces, realms: bestSet, geo };
+  // 8. Sea zones, from their own random stream so every land fact above is unchanged.
+  const seaInfo = makeSeas(seed, attempt, cells, provinces);
+
+  const geo = { w: W, h: H, cells, border, seaCells: seaInfo.seaCells, seaDist: seaInfo.dist };
+  return { provinces, realms: bestSet, geo, seas: seaInfo.seas };
+}
+
+const SEA_A = ['Mer', 'Gal', 'Ves', 'Tor', 'Sil', 'Cair', 'Lun', 'Ost', 'Brin', 'Hael', 'Myr', 'Sar', 'Ulth', 'Kes', 'Dov', 'Ael'];
+const SEA_B = ['wen', 'ath', 'ora', 'is', 'eld', 'ane', 'mor', 'ith', 'el', 'und'];
+const SEA_KIND = [(n) => `The ${n} Sea`, (n) => `${n} Sound`, (n) => `Bay of ${n}`, (n) => `${n} Strait`, (n) => `The ${n} Deep`, (n) => `Gulf of ${n}`];
+
+// Coastal waters are split into named zones (noisy Dijkstra from seeds near the coast). Each zone
+// knows the provinces on its shores and its neighbouring zones. Water enclosed by land is a lake (−1).
+function makeSeas(seed, attempt, cells, provinces) {
+  const W = MAP_W, H = MAP_H, N = W * H;
+  const rng = makeLocalRng(hashString('seas:' + seed + ':' + attempt));
+  const nb4 = (c) => { const x = c % W, y = (c / W) | 0; return [x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1, y > 0 ? c - W : -1, y < H - 1 ? c + W : -1]; };
+  // water connected to the map edge is sea; distance from land in cells
+  const sea = new Uint8Array(N);
+  const q = [];
+  for (let c = 0; c < N; c++) { const x = c % W, y = (c / W) | 0; if (cells[c] < 0 && (x === 0 || y === 0 || x === W - 1 || y === H - 1)) { sea[c] = 1; q.push(c); } }
+  for (let i = 0; i < q.length; i++) for (const n of nb4(q[i])) if (n >= 0 && !sea[n] && cells[n] < 0) { sea[n] = 1; q.push(n); }
+  const dist = new Uint16Array(N).fill(65535);
+  const dq = [];
+  for (let c = 0; c < N; c++) if (sea[c] && nb4(c).some(n => n >= 0 && cells[n] >= 0)) { dist[c] = 1; dq.push(c); }
+  for (let i = 0; i < dq.length; i++) for (const n of nb4(dq[i])) if (n >= 0 && sea[n] && dist[n] > dist[dq[i]] + 1) { dist[n] = dist[dq[i]] + 1; dq.push(n); }
+  // seeds: water a little way off the coast, well apart
+  const cand = [];
+  for (let c = 0; c < N; c++) if (sea[c] && dist[c] >= 12 && dist[c] <= 34) cand.push(c);
+  const seeds = [];
+  let minD = 125;
+  for (let t = 0; t < 6000 && seeds.length < 9; t++) {
+    const c = cand[Math.floor(rng() * cand.length)];
+    const x = c % W, y = (c / W) | 0;
+    if (seeds.every(s => (s.x - x) ** 2 + (s.y - y) ** 2 >= minD * minD)) seeds.push({ x, y, c });
+    if (t % 1500 === 1499) minD *= 0.9;
+  }
+  const rough = fbm(rng, 3);
+  const zone = new Int8Array(N).fill(-1);
+  const heap = new Heap();
+  const dd = new Float32Array(N).fill(Infinity);
+  seeds.forEach((s, i) => { dd[s.c] = 0; heap.push(0, s.c * 16 + i); });
+  while (heap.size) {
+    const packed = heap.pop(); const d = heap.lastKey;
+    const c = Math.floor(packed / 16), z = packed % 16;
+    if (zone[c] >= 0) continue;
+    zone[c] = z;
+    for (const n of nb4(c)) {
+      if (n < 0 || !sea[n] || zone[n] >= 0) continue;
+      const nd = d + 0.7 + rough((n % W) * 2, ((n / W) | 0) * 2) * 1.4;
+      if (nd < dd[n]) { dd[n] = nd; heap.push(nd, n * 16 + z); }
+    }
+  }
+  const Z = seeds.length;
+  const coasts = Array.from({ length: Z }, () => new Set()), adj = Array.from({ length: Z }, () => new Set());
+  const sx = new Array(Z).fill(0), sy = new Array(Z).fill(0), sn = new Array(Z).fill(0);
+  for (let c = 0; c < N; c++) {
+    const z = zone[c]; if (z < 0) continue;
+    if (dist[c] <= 30) { sx[z] += c % W; sy[z] += (c / W) | 0; sn[z]++; }
+    for (const n of nb4(c)) {
+      if (n < 0) continue;
+      if (cells[n] >= 0) coasts[z].add(cells[n]);
+      else if (zone[n] >= 0 && zone[n] !== z) adj[z].add(zone[n]);
+    }
+  }
+  const used = new Set();
+  const seas = [];
+  for (let z = 0; z < Z; z++) {
+    // label: the zone's near-shore water closest to its centre of mass
+    const mx = sn[z] ? sx[z] / sn[z] : seeds[z].x, my = sn[z] ? sy[z] / sn[z] : seeds[z].y;
+    let best = seeds[z].c, bd = Infinity;
+    for (let c = 0; c < N; c++) if (zone[c] === z && dist[c] >= 8) { const e = (c % W - mx) ** 2 + (((c / W) | 0) - my) ** 2; if (e < bd) { bd = e; best = c; } }
+    let name;
+    for (let t = 0; t < 30; t++) { name = SEA_KIND[Math.floor(rng() * SEA_KIND.length)](SEA_A[Math.floor(rng() * SEA_A.length)] + SEA_B[Math.floor(rng() * SEA_B.length)]); if (!used.has(name)) break; }
+    used.add(name);
+    seas.push({ id: z, name, lx: best % W, ly: (best / W) | 0, coasts: [...coasts[z]].sort((a, b) => a - b), neighbors: [...adj[z]].sort((a, b) => a - b), fish: 1 + Math.floor(rng() * 3) });
+  }
+  for (const p of provinces) p.seas = seas.filter(s => s.coasts.includes(p.id)).map(s => s.id);
+  return { seas, seaCells: zone, dist };
 }

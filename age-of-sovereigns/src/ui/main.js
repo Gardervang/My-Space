@@ -19,6 +19,7 @@ import {
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
   marketPrice, marketRoom, traditionCost, has, roundStrength, moveDays, findPath, surveyDays,
   storageCaps, lastFulfil, isConnected, buildCost, threatStrength, discoveryPrereq, whyNotExplore, whyNotCompanyExpedition,
+  seaCharted,
 } from '../sim/sim.js';
 import {
   ATTR_LABEL, PROFESSIONS, VARIANTS, NODES, nodeView, chars, knownSites, siteSummary, discoveryAvailable, discoveryCost,
@@ -30,7 +31,7 @@ import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } 
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
@@ -48,7 +49,9 @@ let inspTab = 'overview';
 let panelDirty = true, hudDirty = true, inspDirty = true, alertsDirty = true;
 let lastSig = '', seenChron = null, lastPanelDay = -1, lastInspDay = -1;
 let decisionKey = '', decisionHidden = false, decisionDirty = true;
-let eventShown = null, eventResume = 0;   // the story event on screen, and the speed to return to afterwards
+let eventShown = null, eventResume = 0;
+let newsDirty = true;
+const news = { tab: 'realm', folded: false, unread: { realm: 0, world: 0 }, top: { realm: null, world: null } };   // the story event on screen, and the speed to return to afterwards
 
 const me = () => state.civs[state.playerCiv];
 const SHORT = { food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Iron', equipment: 'Equip.', civgoods: 'Goods', coal: 'Coal' };
@@ -80,12 +83,14 @@ function boot() {
     onLoad: () => importFile(),
   });
   bindGlobal();
+  bindNews();
   showHome();
 }
 
 function start(s, g) {
   state = s; geo = g;
   seenChron = state.chronicle[state.chronicle.length - 1];
+  news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
   if (!map) { map = new MapView($('#map'), geo, state); bindMap(); }
   else map.setState(state, geo);
   map.resize();
@@ -118,6 +123,7 @@ function frame(t) {
     if (screen && (panelDirty || (state.day - lastPanelDay >= 5 && speedIdx > 0))) renderScreen();
     if (inspDirty || (sel && state.day - lastInspDay >= 3 && speedIdx > 0)) renderInspector();
     if (alertsDirty) renderAlerts();
+    if (newsDirty) renderNews();
     if (decisionDirty) renderDecision();
     renderEvent();
     map.draw(t);
@@ -132,12 +138,15 @@ function afterDay() {
   if (last !== seenChron) {
     const idx = state.chronicle.lastIndexOf(seenChron);
     for (const e of state.chronicle.slice(idx + 1)) {
-      if (e.civ !== state.playerCiv) continue;
+      const mine = e.civ === state.playerCiv;
+      if (!mine && (!e.pub || (e.civ !== null && !state.provinces.some(p => p.owner === e.civ && me().knowledge[p.id] > 0)))) continue;
+      news.unread[mine ? 'realm' : 'world']++;
+      if (!mine) continue;
       const grave = /declares war on |proposes|fell to .* occupied|Battle at /.test(e.text) && !e.text.startsWith(me().short + ' declares');
-      toast(e.text, /failed|lapsed|died|turned back|declares war|fell to|surrender|Defeat|imprisoned|exposed|captured/.test(e.text));
       if (grave) setSpeed(0);
     }
     seenChron = last;
+    newsDirty = true;
     panelDirty = inspDirty = alertsDirty = true;
   }
   const pending = myDecision();
@@ -147,6 +156,74 @@ function afterDay() {
     if (pending) { decisionHidden = false; setSpeed(0); }
   }
   if (state.day % 365 === 0) autosave();
+}
+
+// ------------------------------------------------------------------ the news box (bottom left)
+const NEWS_TONE = [
+  [/won|completed|finished|founded|signed|free of|retook|charted|discover|treasure|accept|grows to|complete/i, 'good'],
+  [/lost|fell|defeat|surrender|died|failed|declares war|occupied|attrition|trapped|broke|exposed|arrested|captured|imprisoned|crumbl|silent|starv|refus|haunt/i, 'bad'],
+];
+const NEWS_ICON = [
+  [/Battle/, '⚔'], [/declares war|joins .* against/, '⚑'], [/peace|treaty|signed|pact|alliance|truce/i, '✉'], [/completed|built|upgraded/i, '⌂'],
+  [/Survey|surveyors|charted/i, '✦'], [/ruin|relic|treasure|company|expedition/i, '◈'], [/attrition|starv|famine/i, '☠'], [/occupied|fell to|retook|besieg/i, '♜'],
+];
+function newsItems(tab) {
+  const pid = state.playerCiv, m = me();
+  // word reaches you only from the realms you have met
+  const met = new Set(state.provinces.filter(p => p.owner !== null && m.knowledge[p.id] > 0).map(p => p.owner));
+  const out = [];
+  for (let i = state.chronicle.length - 1; i >= 0 && out.length < 40; i--) {
+    const e = state.chronicle[i];
+    if (tab === 'realm' ? e.civ === pid : (e.pub && e.civ !== pid && (e.civ === null || met.has(e.civ)))) out.push(e);
+  }
+  return out;
+}
+function newsPlace(text) {
+  let best = null;
+  for (const p of state.provinces) {
+    if (me().knowledge[p.id] === 0) continue;
+    const at = text.indexOf(p.name);
+    if (at >= 0 && (!best || at < best.at)) best = { at, id: p.id };
+  }
+  return best ? best.id : null;
+}
+function renderNews() {
+  newsDirty = false;
+  const el = $('#news');
+  if (!el) return;
+  el.classList.toggle('folded', news.folded);
+  if (!news.folded) news.unread[news.tab] = 0;
+  el.querySelectorAll('[data-ntab]').forEach(b => {
+    b.classList.toggle('on', b.dataset.ntab === news.tab);
+    const n = b.querySelector('.news__n'), u = news.unread[b.dataset.ntab];
+    n.hidden = !u; n.textContent = u > 99 ? '99+' : u;
+  });
+  $('#news-fold').textContent = news.folded ? '▴' : '▾';
+  if (news.folded) return;
+  const items = newsItems(news.tab);
+  const fresh = news.top[news.tab];
+  news.top[news.tab] = items[0] || null;
+  let seenFresh = !fresh;
+  $('#news-list').innerHTML = items.map((e, i) => {
+    if (e === fresh) seenFresh = true;
+    const won = /^Battle of [^:]+: (.+?) won/.exec(e.text);
+    const tone = won && news.tab === 'realm' ? (won[1].includes(me().short) ? 'good' : 'bad') : (NEWS_TONE.find(([r]) => r.test(e.text)) || [null, ''])[1];
+    const icon = (NEWS_ICON.find(([r]) => r.test(e.text)) || [null, '·'])[1];
+    const at = newsPlace(e.text);
+    return `<li class="${tone} ${!seenFresh && fresh !== undefined ? 'new' : ''}" ${at !== null ? `data-goto="${at}" title="Go to ${esc(state.provinces[at].name)}"` : ''}><i>${icon}</i><span>${esc(e.text)}</span><time>${esc(formatDate(e.day))}</time></li>`;
+  }).join('') || `<li class="muted"><span>${news.tab === 'realm' ? 'Nothing yet. What happens in your realm is written here.' : 'No word from abroad yet. Meet other realms to hear of them.'}</span></li>`;
+}
+function bindNews() {
+  const el = $('#news');
+  if (!el) return;
+  if (window.matchMedia('(max-width: 860px)').matches) news.folded = true;
+  el.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-ntab]');
+    if (t) { if (news.folded || news.tab !== t.dataset.ntab) { news.tab = t.dataset.ntab; news.folded = false; } newsDirty = true; return; }
+    if (e.target.closest('#news-fold')) { news.folded = !news.folded; newsDirty = true; return; }
+    const li = e.target.closest('[data-goto]');
+    if (li) { const pid = +li.dataset.goto; select({ kind: 'prov', id: pid }); map.centerOn(pid); }
+  });
 }
 
 function myDecision() {
@@ -295,7 +372,8 @@ function renderInspector() {
     : sel.kind === 'army' ? armyInspector(sel.id)
     : sel.kind === 'explorer' ? explorerInspector(sel.id)
     : sel.kind === 'company' ? companyInspector(sel.id)
-    : sel.kind === 'garrison' ? garrisonInspector(sel.id) : null;
+    : sel.kind === 'garrison' ? garrisonInspector(sel.id)
+    : sel.kind === 'sea' ? seaInspector(sel.id) : null;
   if (!view) { sel = null; map.selected = null; map.selObj = null; el.hidden = true; return; }
   const tabs = view.tabs.filter(Boolean);
   if (!tabs.some(t => t.id === inspTab)) inspTab = tabs[0].id;
@@ -468,6 +546,33 @@ function armyInspector(id) {
 }
 
 // The soldiers kept at home: shown on the map as a banner over the capital.
+// A sea zone: its coasts, its neighbours and the lanes your armies can sail from your ports.
+function seaInspector(sid) {
+  const m = me(), sea = state.seas && state.seas[sid];
+  if (!sea) return null;
+  const charted = seaCharted(state, m, sid);
+  const chips = `<span class="chip">Sea</span>${charted ? '<span class="chip">Charted</span>' : '<span class="chip warn">Uncharted</span>'}`;
+  const html = () => {
+    if (!charted) return `<p class="small">Grey water beyond the maps. Survey a province on its shore, or hold one, and your pilots will chart these waters.</p>`;
+    const known = sea.coasts.filter(c => m.knowledge[c] > 0).map(c => state.provinces[c]);
+    const ports = known.filter(p => isPort(state, m, p));
+    let h = `<p class="small">${known.length} of its coasts are known to you. Armies can cross it between any two of its shores: they embark at a port you hold (one of your settlements on this sea) and land on any coast.</p>`;
+    h += '<h3>Known coasts</h3><ul class="list">' + known.map(p => `<li><button class="linkbtn" ${act('goto', { prov: p.id })}>${esc(p.name)}</button> <span class="muted small">${p.owner !== null ? esc(state.civs[p.owner].short) : 'unclaimed'}${p.settlement ? ' · ' + TIERS[p.settlement.tier].name.toLowerCase() : ''}</span></li>`).join('') + '</ul>';
+    if (ports.length) {
+      h += '<h3>Your ports</h3>';
+      for (const p of ports) {
+        const lanes = seaLinks(state, p.id).filter(q => sea.coasts.includes(q) && m.knowledge[q] > 0).map(q => ({ q, d: sailDays(state, p.id, q) })).sort((a, b) => a.d - b.d).slice(0, 4);
+        h += `<p class="small"><b>${esc(p.name)}</b>${lanes.length ? ': ' + lanes.map(l => `${esc(state.provinces[l.q].name)} ${days(l.d)}`).join(' · ') : ': no other known shore to sail to'}</p>`;
+      }
+    } else h += '<p class="small muted">You hold no port on this sea. Settle a coastal province on it to open sea lanes.</p>';
+    const nb = sea.neighbors.filter(z => seaCharted(state, m, z)).map(z => state.seas[z].name);
+    if (nb.length) h += `<p class="small muted">Opens onto ${esc(nb.join(', '))}.</p>`;
+    h += `<p class="small muted">Fishing grounds: ${'◆'.repeat(sea.fish)}${'◇'.repeat(3 - sea.fish)}</p>`;
+    return h;
+  };
+  return { title: charted ? sea.name : 'Uncharted waters', glyph: '≈', color: '#1f3a44', chips, tabs: [{ id: 'overview', label: 'Overview', html }] };
+}
+
 function garrisonInspector(civId) {
   const m = me();
   if (civId !== m.id) return null;
@@ -1050,6 +1155,7 @@ function bindGlobal() {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'Space') { e.preventDefault(); if (!eventShown) setSpeed(speedIdx ? 0 : lastSpeed); return; }
     if (/^Digit[1-4]$/.test(e.code)) { setSpeed(+e.code.slice(5)); return; }
+    if (e.code === 'KeyN') { news.folded = !news.folded; newsDirty = true; return; }
     const s = Object.entries(SCREENS).find(([, v]) => v.key === e.code);
     if (s) openScreen(s[0]);
   });
@@ -1216,12 +1322,14 @@ function bindMap() {
     }
     const hit = map.hitAt(e.clientX, e.clientY);
     const pid = map.provinceAt(e.clientX, e.clientY);
+    const sea = hit || pid !== null ? null : map.seaAt(e.clientX, e.clientY);
     map.hover = hit ? null : pid;
     map.hoverObj = hit;
-    c.style.cursor = hit ? 'pointer' : 'crosshair';
-    if (pid === null && !hit) { tipEl.hidden = true; return; }
+    map.hoverSea = sea;
+    c.style.cursor = hit || sea !== null ? 'pointer' : 'crosshair';
+    if (pid === null && !hit && sea === null) { tipEl.hidden = true; return; }
     const r = map.canvas.getBoundingClientRect();
-    tipEl.textContent = hit ? map.objTooltip(hit) : map.tooltip(pid);
+    tipEl.textContent = hit ? map.objTooltip(hit) : sea !== null ? map.seaTooltip(sea) : map.tooltip(pid);
     tipEl.hidden = false;
     const x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
     tipEl.style.left = Math.min(x, r.width - tipEl.offsetWidth - 6) + 'px'; tipEl.style.top = Math.min(y, r.height - tipEl.offsetHeight - 6) + 'px';
@@ -1236,7 +1344,9 @@ function bindMap() {
         if (hit) select(hit);
         else {
           const pid = map.provinceAt(e.clientX, e.clientY);
+          const sea = pid === null ? map.seaAt(e.clientX, e.clientY) : null;
           if (pid !== null) select({ kind: 'prov', id: pid });
+          else if (sea !== null) select({ kind: 'sea', id: sea });
           else select(null);
         }
       }
@@ -1245,7 +1355,7 @@ function bindMap() {
   };
   c.addEventListener('pointerup', up);
   c.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; clearTimeout(longT); });
-  c.addEventListener('pointerleave', () => { map.hover = null; map.hoverObj = null; $('#maptip').hidden = true; });
+  c.addEventListener('pointerleave', () => { map.hover = null; map.hoverObj = null; map.hoverSea = null; $('#maptip').hidden = true; });
   c.addEventListener('wheel', (e) => { e.preventDefault(); map.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
 }
 

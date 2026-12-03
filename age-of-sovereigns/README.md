@@ -79,6 +79,24 @@ The same arms appear in the creation screen, the top bar, the inspector, on the 
 **Companies rest.** After every expedition or operation a company comes home on its own and rests
 for about a month before it can be sent again.
 
+**The map.** Land is painted with relief (hill shading from terrain height), forest canopy,
+fields and meadows on the plains (farmland grows around settlements), rocky and snow-capped
+mountains, marsh pools, beaches, and rivers that run from their springs to the sea. Water deepens
+away from the shore. A town in a province on the sea stands on the shore, with its harbour.
+
+**Seas.** The water is divided into named sea zones (bays, straits, sounds, deeps). Surveying or
+holding a coast charts its sea; uncharted water stays dark. Click a sea to see its known coasts,
+your ports and the lanes from them. An army in a port you hold (one of your settlements on that
+sea) can sail to any shore of the same sea: a few days to embark, then about a day per nine leagues.
+
+**Attrition.** Armies lose men every month in enemy-held land (×1.3 in forest and hills, ×1.8 in
+marsh, ×2 in mountains, ×1.5 in winter), where monsters roam outside your borders, and when out of
+supply. The army card shows the rate and the reasons; the realm hears of it in the news.
+
+**News.** A box at the bottom left (N folds it) lists what happens in your realm (a building
+finished, a battle won or lost, a survey, a charter) and what the world hears of the realms you
+have met (wars declared and ended, treaties, broken pacts). Click an item to go there.
+
 ## Prototype B · First discovery
 
 | GDD scope (Prototype B)               | Here                                                                                           |

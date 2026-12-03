@@ -11,6 +11,7 @@ import {
   whyNotDisband, whyNotPlan, armyPath, pathDays, warsOf, sideOf, other, warScore, scoreFor, cedable, demandCost,
   whyNotPeace, peaceUtility, opponentLeader, whyNotDeclare, warObjectives, atWar, hasTreaty, truceUntil,
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
+  attritionHere, isSeaLeg,
 } from '../sim/war.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard,
@@ -115,13 +116,15 @@ export function armyCard(state, m, a) {
   const sup = armySupply(state, a);
   const fighting = inBattle(state, a);
   const why = whyNotDisband(state, m, a);
-  h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + a.path.slice(1).reduce((t, x) => t + stepDays(state, a, x), 0)} days)` : ''}</span></div>
+  h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + pathDays(state, a, a.path)} days)` : ''}</span></div>
     <dl class="kv"><dt>Soldiers</dt><dd>${n0(a.men)}${a.target > a.men ? ` <span class="muted">/ ${n0(a.target)}</span>` : ''}</dd>
     ${a.dead ? `<dt>Raised dead</dt><dd>${n0(a.dead)} ${sustainedHere(state, a) ? '<span class="muted">sustained here</span>' : '<span class="down">crumbling (5%/month away from deathly land or an ossuary)</span>'}</dd>` : ''}
     ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
     <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
     <dt>Morale</dt><dd>${Math.round(a.morale)}</dd><dt>Experience</dt><dd>${Math.round(a.exp)} <span class="muted">· quality ×${menQuality(m, a.exp).toFixed(2)}</span></dd>
-    <dt>Supply</dt><dd>${sup ? 'Supplied' : '<span class="down">Out of supply: −2% a month</span>'}</dd></dl>
+    <dt>Supply</dt><dd>${sup ? 'Supplied' : '<span class="down">Out of supply</span>'}</dd>
+    ${(() => { const at = attritionHere(state, a); return `<dt>Attrition</dt><dd>${at.rate > 0 ? `<span class="down">−${(at.rate * 100).toFixed(1)}% a month</span> <span class="muted">· ${esc(at.reasons.join(', '))}</span>` : '<span class="muted">None here</span>'}</dd>`; })()}</dl>
+    ${a.path.length && isSeaLeg(state, a.prov, a.path[0]) ? `<p class="small">⛵ At sea, bound for ${esc(state.provinces[a.path[0]].name)}: ${a.daysLeft} days to landfall.</p>` : ''}
     ${a.rest ? `<p class="small down">Regrouping after a retreat: ${a.rest} days.</p>` : ''}${fighting ? '<p class="small down">Engaged in battle.</p>' : ''}
     <div class="row"><label class="small">Plan <select data-act="armyPlan" data-arg='${esc(JSON.stringify({ army: a.id }))}'>${Object.entries(WAR.plans).map(([k, P]) => `<option value="${k}" ${a.plan === k ? 'selected' : ''} ${whyNotPlan(state, m, a, k) ? 'disabled' : ''}>${P.label}</option>`).join('')}</select></label>
     <button class="btn ${ui.selArmy === a.id ? 'solid' : ''}" ${act('selArmy', { id: a.id })}>${ui.selArmy === a.id ? `Selected: ${rc} a province` : 'Select to march'}</button>
