@@ -35,8 +35,8 @@ export function frontOpen() {
 export function initFront(o) {
   opts = o;
   $('#home-new').onclick = () => openCreate();
-  $('#home-continue').onclick = () => { hideAll(); opts.onContinue(); };
   $('#home-load').onclick = () => { opts.onLoad(); };
+  $('#home-settings').onclick = () => { opts.onSettings(); };
   $('#home-help').onclick = () => { $('#help').hidden = false; };
   $('#create-back').onclick = () => showHome();
   $('#create').addEventListener('click', onCreateClick);
@@ -46,7 +46,12 @@ export function initFront(o) {
     if (!$('#intro').hidden && lastIntro) paintScene($('#intro-art'), lastIntro);
   });
   window.addEventListener('keydown', (e) => {
+    const overlay = !$('#help').hidden || !$('#slots').hidden || !$('#settings').hidden;
+    if (!$('#home').hidden && !overlay && /^Digit[1-4]$/.test(e.code)) {
+      $(['#home-new', '#home-load', '#home-settings', '#home-help'][+e.code.slice(5) - 1]).click(); return;
+    }
     if (e.code !== 'Escape') return;
+    if (!$('#slots').hidden || !$('#settings').hidden) { $('#slots').hidden = true; $('#settings').hidden = true; return; }
     if (!$('#help').hidden && frontOpen()) { $('#help').hidden = true; return; }
     if (!$('#create').hidden) showHome();
   });
@@ -57,7 +62,9 @@ function hideAll() { $('#home').hidden = true; $('#create').hidden = true; $('#i
 export function showHome() {
   hideAll();
   $('#home').hidden = false;
-  $('#home-continue').hidden = !opts.hasSave();
+  const last = opts.lastSave();
+  $('#home-last').hidden = !last;
+  if (last) $('#home-last').textContent = `Last saved: ${last.title || 'a realm'}${last.sub ? ', ' + last.sub : ''}. Load Game to continue.`;
   paintScene($('#home-art'), { seed: 7, wide: true });
 }
 
@@ -178,7 +185,7 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
+  const g = newGame(seed, { mapSize: opts.mapSize(), playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin } });
   hideAll();
   opts.onNew(g);
 }

@@ -6,9 +6,11 @@ import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
-import { buildRelief, fbm, RES } from './relief.js';
+import { buildRelief, fbm, RES, lowField, sampler } from './relief.js';
 import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../sim/navy.js';
 import { seaCharted } from '../sim/sim.js';
+import { anomaliesLeft } from '../sim/decisions.js';
+import { BIOMES, biomeOf } from './biome.js';
 
 const TERRAIN_TONE = {
   plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66],
@@ -50,6 +52,14 @@ export class MapView {
     const ground = this.ground = new Uint8ClampedArray(W * H * 3);
     const field = this.field = new Int8Array(W * H);
     const sc = this.geo.seaCells, sd = this.geo.seaDist;
+    const biome = this.biome = provs.map(p => biomeOf(p, h, this.state.seed));
+    const tint = biome.map((b, i) => { const t = TERRAIN_TONE[provs[i].terrain], o = BIOMES[b].tone; return [o[0] / t[0], o[1] / t[1], o[2] / t[2]]; });
+    // drifting cloud for the unknown, at raster resolution
+    const cloud = this.cloud = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cloud[y * w + x] = fbm(x / 22, y / 22, 77, 3) * 255;
+    const up = sampler();
+    const N = { wave: lowField(w, h, 18, 41, 3), wx: lowField(w, h, 30, 3, 2), wy: lowField(w, h, 30, 9, 2), meadow: lowField(w, h, 40, 29, 3),
+      big: lowField(w, h, 22, 17, 2), dry: lowField(w, h, 14, 87, 2), hill: lowField(w, h, 10, 31, 3) };
     // a smoothed shoreline: each painted pixel is land or water by the blended raster plus a little noise
     const pix = this.pix = new Int32Array(W * H), pz = this.pz = new Int16Array(W * H);
     for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
@@ -57,12 +67,13 @@ export class MapView {
       const fx = (X + 0.5) / RES - 0.5, fy = (Y + 0.5) / RES - 0.5;
       const x0 = Math.max(0, Math.min(w - 1, Math.floor(fx))), y0 = Math.max(0, Math.min(h - 1, Math.floor(fy)));
       const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), tx = Math.max(0, Math.min(1, fx - x0)), ty = Math.max(0, Math.min(1, fy - y0));
-      const S = [[y0 * w + x0, (1 - tx) * (1 - ty)], [y0 * w + x1, tx * (1 - ty)], [y1 * w + x0, (1 - tx) * ty], [y1 * w + x1, tx * ty]];
       let land = 0, bl = -1, bw = -1, bwat = -1, bww = -1;
-      for (const [c, wt] of S) {
+      for (let k = 0; k < 4; k++) {
+        const c = k === 0 ? y0 * w + x0 : k === 1 ? y0 * w + x1 : k === 2 ? y1 * w + x0 : y1 * w + x1;
+        const wt = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
         if (cells[c] >= 0) { land += wt; if (wt > bl) { bl = wt; bw = c; } } else if (wt > bww) { bww = wt; bwat = c; }
       }
-      const isLand = land + (fbm(X / 5, Y / 5, 51, 2) - 0.5) * 0.5 > 0.5;
+      const isLand = land >= 1 ? true : land <= 0 ? false : land + (fbm(X / 5, Y / 5, 51, 2) - 0.5) * 0.5 > 0.5;
       if (isLand) { pix[i] = cells[gi] >= 0 ? cells[gi] : cells[bw]; pz[i] = -1; }
       else { pix[i] = -1; const wc = cells[gi] < 0 ? gi : bwat; pz[i] = sc && wc >= 0 ? sc[wc] : -1; }
     }
@@ -76,7 +87,7 @@ export class MapView {
         const dist = cells[gi] >= 0 ? 0 : sd ? sd[gi] : 20, lake = pz[i] < 0;
         const t = Math.min(1, dist / (lake ? 8 : 26));
         c = lake ? mix([52, 78, 82], [30, 50, 58], t) : mix([44, 74, 80], [14, 24, 32], Math.pow(t, 0.7));
-        const n = fbm(X / 18, Y / 18, 41, 3);
+        const n = up(N.wave, X, Y);
         c = mix(c, [10, 16, 22], (n - 0.5) * 0.5 * t);
         if (dist >= 2 && dist <= 9) {
           const wob = dist + (fbm(X / 9, Y / 9, 7, 2) - 0.5) * 2.2;
@@ -88,32 +99,45 @@ export class MapView {
         const t = provs[p].terrain, hh = height[i], sh = shade[i];
         c = TERRAIN_TONE[t].slice();
         if (t === 'forest') {
-          const can = fbm(X / 3.2, Y / 3.2, 13, 2), big = fbm(X / 22, Y / 22, 17, 2);
+          const can = fbm(X / 3.2, Y / 3.2, 13, 2), big = up(N.big, X, Y);
           c = mix(c, can > 0.52 ? [72, 96, 56] : [30, 46, 30], Math.abs(can - 0.52) * 2.4);
           c = mix(c, [74, 82, 50], (big - 0.5) * 0.8);
         } else if (t === 'plains') {
-          const wx = X + (fbm(X / 30, Y / 30, 3, 2) - 0.5) * 30, wy = Y + (fbm(X / 30, Y / 30, 9, 2) - 0.5) * 30;
+          const wx = X + (up(N.wx, X, Y) - 0.5) * 30, wy = Y + (up(N.wy, X, Y) - 0.5) * 30;
           const fx = Math.floor(wx / 15), fy = Math.floor(wy / 11);
           const r = ((fx * 73856093) ^ (fy * 19349663)) >>> 0;
           const v = (r % 1000) / 1000;
           field[i] = Math.round((v - 0.5) * 120);
-          const meadow = fbm(X / 40, Y / 40, 29, 3);
+          const meadow = up(N.meadow, X, Y);
           c = mix(c, meadow > 0.5 ? [132, 122, 70] : [80, 100, 56], Math.min(1, Math.abs(meadow - 0.5) * 2.2));
           c = mix(c, v > 0.5 ? [136, 120, 70] : [88, 106, 60], 0.18 + v * 0.1);
           const grass = fbm(X / 2.5, Y / 2.5, 61, 1);
           c = mix(c, [60, 70, 40], (grass - 0.5) * 0.3);
         } else if (t === 'hills') {
-          const g = fbm(X / 10, Y / 10, 31, 3);
+          const g = up(N.hill, X, Y);
           c = mix(c, g > 0.5 ? [116, 108, 70] : [92, 74, 54], Math.abs(g - 0.5) * 1.3);
         } else if (t === 'mountains') {
           const rock = fbm(X / 6, Y / 6, 37, 3);
           c = mix(c, [86, 82, 78], (rock - 0.4) * 0.9);
-          const snow = Math.max(0, Math.min(1, (hh - 1.3) * 6 + (rock - 0.5) * 1.5));
+          const b = biome[p], line = b === 'snowpeaks' ? 1.08 : b === 'redrock' ? 9 : 1.3;
+          const snow = Math.max(0, Math.min(1, (hh - line) * 6 + (rock - 0.5) * 1.5));
+          if (b === 'redrock') c = mix(c, rock > 0.5 ? [150, 92, 62] : [96, 70, 58], Math.abs(rock - 0.5) * 1.4);
           c = mix(c, [222, 224, 226], snow * 0.85);
         } else if (t === 'marsh') {
           const pool = fbm(X / 5, Y / 5, 43, 3), reed = fbm(X / 2.2, Y / 2.2, 47, 1);
           c = mix(c, [76, 92, 60], (reed - 0.5) * 0.8);
           if (pool > 0.6) c = mix(c, [44, 70, 76], Math.min(1, (pool - 0.6) * 9));
+        }
+        // the climate: the same terrain looks different in the cold north and the dry south
+        const bt = tint[p];
+        c = [c[0] * bt[0], c[1] * bt[1], c[2] * bt[2]];
+        const b = biome[p];
+        if (b === 'tundra' || b === 'heath' || b === 'bog') {
+          const fr = fbm(X / 3, Y / 3, 83, 1);
+          if (fr > 0.62) c = mix(c, b === 'heath' ? [132, 88, 120] : [196, 200, 194], Math.min(0.5, (fr - 0.62) * 3));
+        } else if (b === 'steppe' || b === 'dryhills') {
+          const dr = up(N.dry, X, Y);
+          c = mix(c, [168, 146, 98], Math.max(0, dr - 0.45) * 0.8);
         }
         // a beach of sand (or shingle under mountains) along the sea
         const near1 = water(X - 1, Y) || water(X + 1, Y) || water(X, Y - 1) || water(X, Y + 1);
@@ -324,8 +348,10 @@ export class MapView {
         }
       } else if (!known(p)) {
         // the unknown: dark, hatched; land you could explore next is a little lighter
+        const cl = this.cloud[gi] / 255;
         c = explorable[p] ? [42, 40, 33] : FOG;
-        if (((X - Y + 8000) % 13) < 2) c = mix(c, [76, 68, 52], explorable[p] ? 0.45 : 0.22);
+        c = mix(c, [74, 66, 50], Math.max(0, cl - 0.42) * (explorable[p] ? 1.3 : 0.9));
+        if (((X - Y + 8000) % 13) < 2) c = mix(c, [76, 68, 52], explorable[p] ? 0.4 : 0.18);
         if (border[gi] && cells[gi] === p) c = mix(c, [10, 10, 8], 0.3);
       } else {
         const pc = provColor[p], r = ratio[p];
@@ -341,7 +367,7 @@ export class MapView {
           c = side(m & 15) ? mix(oc, [250, 240, 215], 0.3) : mix(c, oc, 0.6);
         } else if (band[gi]) c = mix(c, hexRgb(st.civs[ownerOf(p)].color), 0.35);
         if ((m >> 4) && side(m >> 4)) c = mix(c, [16, 14, 10], 0.5);
-        if (fogN[gi]) c = mix(c, FOG, 0.4);
+        if (fogN[gi]) c = mix(c, FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
     }
@@ -385,15 +411,68 @@ export class MapView {
       ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
     }
 
-    // small trees over the forests when zoomed in
-    const ga = Math.max(0, Math.min(1, (z - 1.2) / 0.5));
-    const gs = Math.max(2.2, Math.min(5, s * 2));
-    if (ga > 0) for (const g of this.glyphs) {
-      const p = st.provinces[g.p];
-      if (p.terrain !== 'forest' || me.knowledge[p.id] === 0) continue;
-      const x = X(g.x), y = Y(g.y);
-      ctx.fillStyle = `rgba(18,28,16,${0.45 * ga})`;
-      ctx.beginPath(); ctx.moveTo(x, y - gs); ctx.lineTo(x - gs * 0.7, y + gs * 0.5); ctx.lineTo(x + gs * 0.7, y + gs * 0.5); ctx.closePath(); ctx.fill();
+    // roads between the settlements of one realm that touch: towns trade and soldiers march along them
+    if (this.relief && z >= 0.85) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const p of st.provinces) {
+        if (!p.settlement || p.owner === null || me.knowledge[p.id] === 0) continue;
+        for (const n of p.neighbors) {
+          const q = st.provinces[n];
+          if (n < p.id || !q.settlement || q.owner !== p.owner || me.knowledge[n] === 0) continue;
+          const b = this.relief.border(p.id, n); if (!b) continue;
+          const path = () => { ctx.beginPath(); ctx.moveTo(X(this.ax(p)), Y(this.ay(p))); ctx.quadraticCurveTo(X(b.x), Y(b.y), X(this.ax(q)), Y(this.ay(q))); };
+          ctx.setLineDash([]); ctx.strokeStyle = 'rgba(20,16,10,.45)'; ctx.lineWidth = Math.max(1.6, s * 0.75); path(); ctx.stroke();
+          ctx.setLineDash([Math.max(3, s * 1.4), Math.max(2, s * 0.8)]); ctx.strokeStyle = p.owner === me.id ? 'rgba(226,200,146,.8)' : 'rgba(200,184,150,.55)'; ctx.lineWidth = Math.max(1, s * 0.4); path(); ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // the land in detail when zoomed in: pines and broadleaf trees, peaks, hills, reeds
+    const ga = Math.max(0, Math.min(1, (z - 1.15) / 0.45));
+    const gs = Math.max(2.4, Math.min(8, s * 2.3));
+    if (ga > 0 && this.detail !== 'low' && this.biome) {
+      const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
+      ctx.save();
+      ctx.globalAlpha = ga;
+      for (const g of this.glyphs) {
+        const p = st.provinces[g.p];
+        if (me.knowledge[p.id] === 0 || p.terrain === 'plains') continue;
+        const x = X(g.x), y = Y(g.y);
+        if (x < -40 || y < -40 || x > cw + 40 || y > ch + 40) continue;
+        const b = this.biome[p.id];
+        if (p.terrain === 'forest') {
+          for (const [dx, dy, k] of [[-0.95, 0.35, 0.9], [0.9, 0.5, 1], [0, -0.45, 1.1], [1.9, -0.6, 0.8], [-1.8, -0.5, 0.85]]) {
+            const tx = x + dx * gs * 1.5, ty = y + dy * gs * 1.5, r = gs * k;
+            if (b === 'taiga') {
+              ctx.fillStyle = 'rgba(10,22,18,.75)';
+              ctx.beginPath(); ctx.moveTo(tx, ty - r * 1.6); ctx.lineTo(tx - r * 0.55, ty + r * 0.5); ctx.lineTo(tx + r * 0.55, ty + r * 0.5); ctx.closePath(); ctx.fill();
+              ctx.fillStyle = 'rgba(60,90,70,.5)';
+              ctx.beginPath(); ctx.moveTo(tx, ty - r * 1.6); ctx.lineTo(tx - r * 0.55, ty + r * 0.5); ctx.lineTo(tx - r * 0.1, ty + r * 0.5); ctx.closePath(); ctx.fill();
+            } else {
+              ctx.fillStyle = 'rgba(40,28,16,.7)'; ctx.fillRect(tx - r * 0.1, ty, r * 0.2, r * 0.6);
+              ctx.fillStyle = 'rgba(22,36,16,.72)'; ctx.beginPath(); ctx.arc(tx, ty - r * 0.15, r * 0.62, 0, Math.PI * 2); ctx.fill();
+              ctx.fillStyle = 'rgba(110,140,70,.45)'; ctx.beginPath(); ctx.arc(tx - r * 0.2, ty - r * 0.35, r * 0.3, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        } else if (p.terrain === 'mountains') {
+          const r = gs * 1.5;
+          const dark = b === 'redrock' ? 'rgba(70,36,24,.8)' : 'rgba(34,32,30,.78)', lit = b === 'redrock' ? 'rgba(196,128,92,.75)' : 'rgba(176,170,160,.7)';
+          ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x + r, y + r * 0.5); ctx.lineTo(x - r, y + r * 0.5); ctx.closePath(); ctx.fill();
+          ctx.fillStyle = lit; ctx.beginPath(); ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x - r, y + r * 0.5); ctx.lineTo(x - r * 0.15, y + r * 0.5); ctx.closePath(); ctx.fill();
+          if (b !== 'redrock') { ctx.fillStyle = 'rgba(240,242,244,.9)'; ctx.beginPath(); ctx.moveTo(x, y - r * 1.25); ctx.lineTo(x + r * (b === 'snowpeaks' ? 0.5 : 0.3), y - r * (b === 'snowpeaks' ? 0.4 : 0.75)); ctx.lineTo(x - r * (b === 'snowpeaks' ? 0.5 : 0.3), y - r * (b === 'snowpeaks' ? 0.4 : 0.75)); ctx.closePath(); ctx.fill(); }
+          ctx.fillStyle = dark; ctx.beginPath(); ctx.moveTo(x + r * 1.1, y - r * 0.5); ctx.lineTo(x + r * 1.8, y + r * 0.5); ctx.lineTo(x + r * 0.5, y + r * 0.5); ctx.closePath(); ctx.fill();
+        } else if (p.terrain === 'hills') {
+          ctx.strokeStyle = b === 'dryhills' ? 'rgba(80,56,32,.7)' : b === 'heath' ? 'rgba(70,44,64,.7)' : 'rgba(40,46,24,.7)';
+          ctx.lineWidth = Math.max(1, gs * 0.35);
+          for (const [dx, dy] of [[-0.8, 0.2], [0.8, -0.3]]) { ctx.beginPath(); ctx.arc(x + dx * gs * 1.5, y + dy * gs * 1.5 + gs, gs * 1.1, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); }
+        } else if (p.terrain === 'marsh') {
+          ctx.strokeStyle = b === 'bog' ? 'rgba(54,48,30,.75)' : 'rgba(40,62,36,.75)'; ctx.lineWidth = Math.max(1, gs * 0.22);
+          for (const dx of [-1.2, 0, 1.2]) for (const a of [-0.35, 0, 0.35]) { ctx.beginPath(); ctx.moveTo(x + dx * gs, y + gs * 0.6); ctx.lineTo(x + dx * gs + a * gs, y - gs * 0.7); ctx.stroke(); }
+        }
+      }
+      ctx.restore();
     }
 
     // the names of the seas you have charted
@@ -500,6 +579,7 @@ export class MapView {
         if (k === 2 && p.envActor) marks.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? '#3f7a33' : '#5e4f73']);
       }
       if (k === 1 && z >= 1.1) marks.push(['?', '#5a5442']);
+      if (k === 2 && anomaliesLeft(me, p)) marks.push(['✧', '#6a4f8e']);
       let mx = x - (marks.length - 1) * ls * 0.7;
       for (const [t, col] of marks) {
         const clickable = t === '⚔' || t === '◈' || t === '▣';
@@ -818,7 +898,8 @@ export class MapView {
     const k = me.knowledge[pid];
     if (k === 0) return p.neighbors.some(n => me.knowledge[n] > 0) ? `Unknown land · ${rc} to send surveyors` : 'Unknown land';
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
-    let t = `${p.name} · ${owner}${k === 1 ? ' · not surveyed' : ''}`;
+    let t = `${p.name} · ${owner} · ${this.biome ? BIOMES[this.biome[pid]].label : p.terrain}${k === 1 ? ' · not surveyed' : ''}`;
+    if (k === 2 && anomaliesLeft(me, p)) t += ' · ✧ hides more: survey again';
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)})`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;

@@ -36,6 +36,7 @@ import {
 } from './ops.js';
 import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
+import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -91,7 +92,7 @@ export function newGame(seed, opts = {}) {
     version: 5, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
-    rules: { noWar: !!opts.noWar },
+    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents },
     characters: [], expeditions: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
@@ -105,6 +106,7 @@ export function newGame(seed, opts = {}) {
     playerCiv: opts.playerCiv ?? 0,
     violations: [],
   };
+  placeAnomalies(state);
   const geo = world.geo;
 
   world.realms.forEach((realm, i) => {
@@ -129,7 +131,7 @@ export function newGame(seed, opts = {}) {
       aiLog: [], lastAiMonth: -1, ruler: def.ruler || null, origin: def.origin || null,
       evidence: {}, discoveries: [], hall: null,
       intel: {}, security: {}, spied: {}, opProgress: {}, opCount: {}, borders: 'restricted',
-      autoTrain: true,
+      autoTrain: true, pending: [], mods: [], anomFound: {}, evDone: {},
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
     state.civs.push(civ);
@@ -245,6 +247,15 @@ export function migrate(state) {
     state.provinces.forEach((p, i) => { p.seas = w.provinces[i].seas; });
   }
   for (const civ of state.civs) civ.arms = sanitizeArms(civ.arms, civ.heraldry);
+  if (state.provinces.some(p => !p.anomalies)) {
+    placeAnomalies(state);
+    // land already surveyed counts its first find as made
+    for (const civ of state.civs) {
+      civ.anomFound ||= {};
+      state.provinces.forEach(p => { if (civ.knowledge[p.id] === 2 && p.anomalies.length) civ.anomFound[p.id] = 1; });
+    }
+  }
+  for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
   return state;
 }
 
@@ -734,7 +745,7 @@ export function applyCommand(state, cmd) {
     case 'research': {
       why = whyNotResearch(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
-      r.active = cmd.tech; r.progress = 0; r.cost = TECHS[cmd.tech].cost;
+      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = TECHS[cmd.tech].cost;
       break;
     }
     case 'tradition': {
@@ -810,6 +821,7 @@ export function applyCommand(state, cmd) {
     }
     case 'autoTrain': civ.autoTrain = !!cmd.on; break;
     case 'ackEvent': why = ackEvent(civ, cmd.id); break;
+    case 'chooseEvent': why = chooseEvent(state, civ, cmd.id, cmd.option); break;
     case 'sellFind': {
       const i = (state.finds || []).findIndex(f => f.id === cmd.id && f.holder === civ.id);
       if (i < 0) { why = 'Not in your treasury'; break; }
@@ -1059,7 +1071,10 @@ function completeSurvey(state, civ, p) {
     if (has(civ, 'systematic_inquiry')) { found.push(`an ancient site. ${VARIANTS[p.site.variant].hint}`); (civ.evidence[p.id] ||= {}).hint = true; }
     else found.push('an ancient ruin the locals avoid');
   }
-  log(state, civ.id, `Survey of ${p.name} complete${found.length ? ': ' + found.join(', ') : '. Nothing remarkable found'}.`);
+  const anom = surveyAnomaly(state, civ, p);
+  if (anom) found.push(`something strange: ${DECISIONS[anom].title.toLowerCase()}`);
+  const left = anomaliesLeft(civ, p);
+  log(state, civ.id, `Survey of ${p.name} complete${found.length ? ': ' + found.join(', ') : '. Nothing remarkable found'}.${left ? ` The surveyors believe ${p.name} hides more: survey it again.` : ''}`);
 }
 export function roundStrength(s) { return Math.round(s / 50) * 50; }
 
@@ -1219,7 +1234,7 @@ export function researchRate(state, civ, field) {
 
 // ------------------------------------------------------------------ monthly settlement
 function monthly(state) {
-  for (const civ of state.civs) settleCiv(state, civ);
+  for (const civ of state.civs) { expireMods(state, civ); settleCiv(state, civ); }
   // frontier control & ownership hygiene
   for (const p of state.provinces) {
     if (p.owner === null || p.settlement) continue;
@@ -1234,6 +1249,7 @@ function monthly(state) {
   monthlyFleets(state);
   monthlyDiplomacy(state);
   monthlyOps(state);
+  monthlyDecisions(state, dateOf(state.day).month);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -1252,6 +1268,7 @@ function settleCiv(state, civ) {
   civ.budgetReview = home.some(c => hasTalent(c, 'governance_b'));
   const fieldsGain = { society: ECON.baseResearch, engineering: ECON.baseResearch, mysticism: ECON.baseResearch };
   let unityGain = ECON.baseUnity;
+  for (const f of Object.keys(fieldsGain)) fieldsGain[f] += modSum(civ, 'research');
 
   // 1. Production pass: inputs are limited by stock at the start of the pass.
   const runs = [];
@@ -1324,7 +1341,7 @@ function settleCiv(state, civ) {
 
   // 3. Treasury: taxes, then expenses paid in priority order; unpaid becomes arrears.
   let tax = 0;
-  for (const p of provs) if (p.occupier == null) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p);
+  for (const p of provs) if (p.occupier == null) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
   post(civ, 'gold', tax, 'taxes');
   const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
   const expenses = [
@@ -1385,7 +1402,7 @@ function settleCiv(state, civ) {
     const n = p.pop.civilians;
     let delta;
     if (foodFulfil < 0.999) delta = -n * (1 - foodFulfil) * ECON.starvation * famineFactor;
-    else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil) * envGrowth(p);
+    else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil) * envGrowth(p) * Math.max(0, 1 + modSum(civ, 'growth', p.id) / 100);
     else delta = -(n - K) * 0.02;
     const exact = delta + p.pop.frac;
     const whole = exact >= 0 ? Math.floor(exact) : -Math.floor(-exact);
@@ -1403,7 +1420,7 @@ function settleCiv(state, civ) {
     const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
     const threatNear = !warded && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0);
+      envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));

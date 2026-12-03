@@ -91,13 +91,14 @@
     <p class="eyebrow">A fantasy grand strategy prototype</p>
     <h1>Age of Sovereigns</h1>
     <p class="lede">The old world fell in the Sundering. From one town, raise a realm: explore the unknown, settle the frontier, delve the ruins of the ancients and outlast three rival courts.</p>
-    <div class="home__menu">
-      <button class="solid" id="home-new">New realm</button>
-      <button class="ghost" id="home-continue" hidden>Continue</button>
-      <button class="ghost" id="home-load">Load a file</button>
-      <button class="ghost" id="home-help">How to play</button>
-    </div>
-    <p class="small muted home__foot">Prototype D · war, diplomacy, trade and intelligence</p>
+    <nav class="mainmenu" aria-label="Main menu">
+      <button id="home-new"><kbd>1</kbd><span>New Game</span></button>
+      <button id="home-load"><kbd>2</kbd><span>Load Game</span></button>
+      <button id="home-settings"><kbd>3</kbd><span>Settings</span></button>
+      <button id="home-help"><kbd>4</kbd><span>How to Play</span></button>
+    </nav>
+    <p class="small muted home__last" id="home-last" hidden></p>
+    <p class="small muted home__foot">Prototype D · war on land and sea, diplomacy, trade, intelligence and the life of your realm</p>
   </div>
 </section>
 
@@ -137,6 +138,9 @@
       <li><b>Right-click</b> (or long-press) a province to act on it with what you have selected: march an army, send surveyors. With nothing selected, it sends your nearest idle surveyors.</li>
       <li><b>Everything on the map is clickable</b>: the garrison banner beside your capital (recruit, muster an army), armies, settlements, ruins ◈ and lairs ⚔.</li>
       <li><b>Events</b> pause the game with a story when something important happens: first contact, discoveries, research, treasure, war, envoys, companies coming home.</li>
+      <li><b>Your society</b> has a life of its own: festivals, plagues, guild quarrels, fires, comets, strangers at the gates. Such events ask for a decision. Each choice shows what it costs and what it brings. Unanswered, the court decides after two months.</li>
+      <li><b>Mysteries</b>: a province can hide several strange things (standing stones, hot springs, giant bones, a hidden valley…). Each survey uncovers one. The inspector shows ✧ while a province still hides more: survey it again until it is fully explored.</li>
+      <li><b>Red edges</b>: when the screen's edges glow red, something bad is happening to your realm: invasion, siege, battle, blockade, famine or a disaster. The line at the top says what. It can be turned off in Settings.</li>
       <li><b>Rarity</b>: research and treasure are graded <span style="color:#d8d3c6">common</span>, <span style="color:#5cc25a">uncommon</span>, <span style="color:#4f93e8">rare</span>, <span style="color:#b070ea">epic</span> and <span style="color:#f0902c">legendary</span>.</li>
       <li><b>Realm screens</b> (left bar, or keys R E K C O W D L) open one at a time. <kbd>Esc</kbd> closes the top window.</li>
       <li><b>News</b> (bottom left, <kbd>N</kbd> folds it): what happens in your realm, and what the world hears of others: buildings finished, battles won and lost, wars declared and ended. Click an item to go there.</li>
@@ -156,16 +160,32 @@
 <section class="modal" id="gamemenu" hidden>
   <div class="modal__card modal__card--narrow">
     <header class="create__h"><h2>Menu</h2><button class="window__x" data-close="gamemenu" aria-label="Close">×</button></header>
-    <div class="home__menu home__menu--col">
-      <button class="solid" data-menu="resume">Resume</button>
-      <button class="ghost" data-menu="save">Save</button>
-      <button class="ghost" data-menu="export">Export save file</button>
-      <button class="ghost" data-menu="import">Load a file</button>
-      <button class="ghost" data-menu="help">How to play</button>
-      <button class="ghost" data-menu="title">Title screen</button>
-    </div>
+    <nav class="mainmenu mainmenu--small" aria-label="Game menu">
+      <button data-menu="resume"><span>Resume</span></button>
+      <button data-menu="save"><span>Save Game</span></button>
+      <button data-menu="load"><span>Load Game</span></button>
+      <button data-menu="settings"><span>Settings</span></button>
+      <button data-menu="help"><span>How to Play</span></button>
+      <button data-menu="title"><span>Exit to Main Menu</span></button>
+    </nav>
   </div>
 </section>
+
+<section class="modal" id="slots" hidden>
+  <div class="modal__card">
+    <header class="create__h"><h2 id="slots-title">Load game</h2><button class="window__x" data-close="slots" aria-label="Close">×</button></header>
+    <div id="slots-body"></div>
+  </div>
+</section>
+
+<section class="modal" id="settings" hidden>
+  <div class="modal__card">
+    <header class="create__h"><h2>Settings</h2><button class="window__x" data-close="settings" aria-label="Close">×</button></header>
+    <div id="settings-body"></div>
+  </div>
+</section>
+
+<div class="danger" id="danger" hidden aria-live="polite"><span id="danger-text"></span></div>
 
 <script type="module" src="src/ui/main.js"></script>
 </body>

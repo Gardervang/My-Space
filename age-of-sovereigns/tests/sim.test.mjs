@@ -27,6 +27,7 @@ import {
   setGuard, refusals, opCost, legalEntry, techsOnReport, prisonersOf, whyNotRansom, willingMembers,
 } from '../src/sim/ops.js';
 import { fleetPower, seaClosed, blockaded, legOpen } from '../src/sim/navy.js';
+import { anomaliesLeft, fullyExplored, modSum, DECISIONS } from '../src/sim/decisions.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
 
 const quick = process.argv.includes('--quick');
@@ -168,7 +169,7 @@ console.log('Save / load');
 console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-run`);
 {
   const t0 = Date.now();
-  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0, finds: {}, events: {}, fleetsBuilt: 0, seaBattles: 0, blockades: 0, intercepts: 0 };
+  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0, finds: {}, events: {}, fleetsBuilt: 0, seaBattles: 0, blockades: 0, intercepts: 0, decided: 0, anomFound: 0, anomTotal: 0, explored: 0 };
   let invariantErrors = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state;
@@ -202,6 +203,8 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
       for (const f of state.finds) summary.finds[f.rarity] = (summary.finds[f.rarity] || 0) + 1;
       for (const e of state.civs[state.playerCiv].inbox || []) summary.events[e.kind] = (summary.events[e.kind] || 0) + 1;
       for (const c of state.civs) {
+        summary.decided += c.decided || 0;
+        for (const p of state.provinces) if (c.knowledge[p.id] === 2) { summary.anomTotal += p.anomalies.length; summary.anomFound += (c.anomFound || {})[p.id] || 0; if (((c.anomFound || {})[p.id] || 0) >= p.anomalies.length) summary.explored++; }
         summary.provinces.push(state.provinces.filter(p => p.owner === c.id).length);
         summary.settled.push(settledProvinces(state, c).length);
         summary.pop.push(totalPopulation(state, c));
@@ -225,6 +228,7 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
   console.log(`    wars: ${summary.wars} in ${summary.warCampaigns} of ${SEEDS} campaigns · ${summary.battles} battles · ${summary.cessions} ended in concessions, ${summary.white} in white peace · ${summary.contracts} trade contracts running at the end`);
   console.log(`    at sea: ${summary.fleetsBuilt} fleets built · ${summary.seaBattles} sea battles · ${summary.blockades} ports blockaded · ${summary.intercepts} armies caught crossing`);
+  console.log(`    society and mysteries: ${summary.decided} decisions taken (${(summary.decided / SEEDS / 4 / YEARS).toFixed(1)} per realm-year) · ${summary.anomFound} of ${summary.anomTotal} mysteries in surveyed land found · ${summary.explored} surveyed provinces fully explored`);
   console.log(`    special operations: ${summary.ops} completed (${summary.knowledgeOps} knowledge acquisition, ${summary.acquired} research opportunities taken home) · ${summary.exposed} companies exposed · ${summary.captured} agents imprisoned · ${summary.guards} companies on home duty at the end`);
   console.log(`    treasure found in ruins: ${RARITY_ORDER.map(r => `${summary.finds[r] || 0} ${r}`).join(', ')} · story events waiting in the last inbox: ${Object.entries(summary.events).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
   console.log(`    declared by path: ${Object.entries(summary.byPath).map(([k, v]) => `${k} ${v.declared} (gained terms ${v.won})`).join(', ')}`);
@@ -467,7 +471,7 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
   };
   const run = (seed, conventional) => {
     // wars would make the pair diverge for reasons unrelated to the path
-    const { state } = newGame(seed, { allAI: true, noWar: true, established: true, mapSize: 'small' });
+    const { state } = newGame(seed, { allAI: true, noWar: true, established: true, mapSize: 'small', noEvents: true });
     if (conventional) for (const c of state.civs) c.path = 'conventional';
     const out = state.civs.map(() => ({ goods: 0, food: 0, farms: 0 }));
     for (let y = 0; y < Y; y++) {
@@ -966,6 +970,57 @@ console.log('Fleets and war at sea');
   } else pass('(no enemy port on the battle sea in this world)');
   const h1 = stateHash(state);
   stateHash(deserialize(serialize(state)).state) === h1 ? pass('fleets and sea battles survive save and load') : fail('save/load with fleets');
+}
+
+console.log('Society events and mysteries');
+{
+  const { state } = newGame(11, { established: true });
+  const A = state.civs[state.playerCiv];
+  // mysteries are placed apart from the land: the same world with and without them
+  const twin = newGame(11, { established: true }).state;
+  state.provinces.every((p, i) => p.terrain === twin.provinces[i].terrain && p.deposits.iron === twin.provinces[i].deposits.iron) ? pass('mysteries leave the generated land unchanged') : fail('land changed');
+  const counts = state.provinces.map(p => p.anomalies.length);
+  counts.every(n => n >= 0 && n <= 3) && counts.some(n => n >= 2) ? pass(`each province hides 0–3 mysteries (${counts.reduce((a, b) => a + b, 0)} in ${counts.length} provinces)`) : fail(`anomaly counts ${counts}`);
+  // a survey finds one; the next survey the next; then the province is fully explored
+  const p = state.provinces.find(q => q.anomalies.length >= 2 && q.owner === A.id) || state.provinces.find(q => q.anomalies.length >= 2);
+  A.anomFound[p.id] = 0;
+  const ex = state.explorers.find(e => e.civ === A.id);
+  const survey = () => { ex.prov = p.id; ex.path = []; ex.task = { type: 'survey', target: p.id, surveying: true }; ex.daysLeft = 1; tick(state); };
+  survey();
+  const first = A.pending.filter(e => e.prov === p.id).length;
+  first === 1 && anomaliesLeft(A, p) === p.anomalies.length - 1 ? pass(`a survey of ${p.name} uncovers one mystery (${DECISIONS[A.pending[A.pending.length - 1].ev].title}); ${anomaliesLeft(A, p)} remain`) : fail(`first survey: ${first} pending, ${anomaliesLeft(A, p)} left`);
+  while (anomaliesLeft(A, p)) survey();
+  fullyExplored(A, p) && A.pending.filter(e => e.prov === p.id).length === p.anomalies.length ? pass(`surveying again uncovers the rest: ${p.name} is fully explored`) : fail('not fully explored');
+  survey();
+  A.pending.filter(e => e.prov === p.id).length === p.anomalies.length ? pass('a fully explored province yields nothing more') : fail('extra anomaly');
+  // choosing: costs through the ledger, refused when unaffordable
+  A.pending = [];
+  const pe = { id: 9001, ev: 'harvest_festival', prov: A.capital, day: state.day, due: state.day + 60 };
+  A.pending.push(pe);
+  const gold = A.stock.gold;
+  A.stock.gold = 10;
+  applyCommand(state, { civ: A.id, type: 'chooseEvent', id: 9001, option: 0 }).ok ? fail('an unaffordable choice was taken') : pass('a choice the treasury cannot pay is refused');
+  A.stock.gold = gold;
+  const hap0 = modSum(A, 'happiness', A.capital);
+  applyCommand(state, { civ: A.id, type: 'chooseEvent', id: 9001, option: 0 }).ok && A.stock.gold === gold - 40 && modSum(A, 'happiness', A.capital) === hap0 + 8 && !A.pending.length
+    ? pass('a festival: −40 gold through the ledger, +8 happiness across the realm for six months') : fail(`festival: gold ${A.stock.gold}, mods ${JSON.stringify(A.mods)}`);
+  // the modifier reaches the monthly formula, and expires
+  for (let d = 0; d < 32; d++) tick(state);
+  const happyWith = state.provinces[A.capital].happiness;
+  A.mods = A.mods.map(m => ({ ...m, until: state.day + 1 }));
+  for (let d = 0; d < 31; d++) tick(state);
+  !A.mods.length ? pass(`modifiers expire (happiness with the festival ${happyWith.toFixed(1)}, after ${state.provinces[A.capital].happiness.toFixed(1)})`) : fail('mods did not expire');
+  // an unanswered event resolves itself with the quiet option
+  A.pending.push({ id: 9002, ev: 'plague', prov: A.capital, day: state.day, due: state.day + 1 });
+  const pop0 = state.provinces[A.capital].pop.civilians;
+  for (let d = 0; d < 31 && A.pending.length; d++) tick(state);
+  !A.pending.some(e => e.id === 9002) && /Sickness in the streets/.test(state.chronicle.filter(e => e.civ === A.id).map(e => e.text).join('|')) ? pass(`an unanswered plague resolves itself (${pop0} → ${state.provinces[A.capital].pop.civilians} people, the deaths on the books)`) : fail('plague not resolved');
+  // rivals decide at once; the event stream is deterministic
+  const run = () => { const g = newGame(5, { allAI: true, established: true }).state; advanceDays(g, 365 * 4); return [g.civs.map(c => c.decided || 0).join(','), stateHash(g)]; };
+  const [r1, h1] = run(), [, h2] = run();
+  r1.split(',').some(n => +n > 0) && h1 === h2 ? pass(`realms meet and decide events on their own (${r1} decisions in four years), deterministically`) : fail(`AI decisions ${r1}, hashes ${h1 === h2}`);
+  const h3 = stateHash(state);
+  stateHash(deserialize(serialize(state)).state) === h3 ? pass('pending events, modifiers and mysteries survive save and load') : fail('save/load with events');
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

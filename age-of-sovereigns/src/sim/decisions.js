@@ -1,0 +1,518 @@
+// Decision events: things happening in a realm's society, and the anomalies its surveyors find.
+// Each event offers choices with effects. Rival realms choose at once by weight; the player's
+// realm keeps the event pending (civ.pending) until it is answered with the `chooseEvent`
+// command, or it resolves itself after a while with the quietest option.
+//
+// Determinism: events roll on their own stream ('decisions'); anomalies are placed per province
+// from 'anomalies:'+seed, so the land the world generator makes is unchanged.
+
+import { rand, makeLocalRng, hashString } from './rng.js';
+import { post, settledProvinces, log } from './sim.js';
+import { FIELDS, CAPS } from './data.js';
+
+export const DECIDE = {
+  monthlyChance: 0.12,  // a realm meets a society event about once or twice a year
+  cooldown: 360 * 3,    // the same event does not come back for three years
+  waitDays: 60,         // an unanswered event resolves itself after two months
+  maxPending: 6,
+  anomalyMax: 3,
+};
+
+// Effect keys: gold, food (months of the realm's food need), timber, stone, iron, civgoods, equipment,
+// unity, authority, legitimacy, research {field: points}, mod {key, amt, months, realm?},
+// pop (share of the province's people, + or −), troops (+ joins from the people / − lost),
+// deposit ('iron' | 'stone'), reveal (neighbouring land becomes known), threat (a camp appears nearby),
+// risk {p, good, bad}: one of two outcomes.
+const M = (key, amt, months, realm = false) => ({ key, amt, months, realm });
+
+export const DECISIONS = {
+  // ---- society ----
+  harvest_festival: {
+    title: 'The harvest is in', glyph: '🌾', scope: 'settled',
+    text: 'The barns of {prov} are full and the people want to celebrate. The reeves ask whether the crown will pay for a festival.',
+    weight: (s, c, p, mon) => (mon >= 7 && mon <= 9 && (c.lastMonth?.foodFulfil ?? 1) >= 0.99) ? 3 : 0,
+    options: [
+      { label: 'Hold a great festival', eff: { gold: -40, unity: 12, mod: M('happiness', 8, 6, true) }, ai: 2 },
+      { label: 'Store the surplus', eff: { food: 0.25 }, ai: 2 },
+      { label: 'Let the villages celebrate as they will', eff: { mod: M('happiness', 3, 3) }, ai: 1 },
+    ],
+  },
+  guild_dispute: {
+    title: 'A guild dispute', glyph: '⚒', scope: 'settled',
+    text: 'The masters and journeymen of {prov} are at each other\'s throats over wages. Work has slowed. Both sides petition the crown.',
+    weight: (s, c, p) => p.settlement.buildings.some(b => b.type === 'smithy' || b.type === 'workshop') ? 2 : 0,
+    options: [
+      { label: 'Side with the masters', eff: { gold: 35, mod: M('happiness', -6, 6) }, ai: 2 },
+      { label: 'Side with the journeymen', eff: { mod: M('happiness', 6, 6), mod2: M('tax', -10, 6) }, ai: 1 },
+      { label: 'Send an arbiter', eff: { authority: -15 }, ai: 1 },
+    ],
+  },
+  plague: {
+    title: 'Sickness in the streets', glyph: '☠', scope: 'settled', danger: true,
+    text: 'A fever spreads through {prov}. The physicians are afraid; the wealthy are leaving.',
+    weight: (s, c, p) => p.pop.civilians > 3000 ? 1 : 0,
+    options: [
+      { label: 'Close the gates: quarantine', eff: { pop: -0.01, mod: M('tax', -25, 6) }, ai: 3 },
+      { label: 'Pray in the temples', eff: { unity: -8, pop: -0.03 }, ai: 1 },
+      { label: 'Carry on as usual', eff: { pop: -0.05, mod: M('happiness', -10, 6) }, ai: 1, auto: true },
+    ],
+  },
+  bandits: {
+    title: 'Robbers on the roads', glyph: '🗡', scope: 'settled',
+    text: 'Merchants coming to {prov} are being robbed. Trade suffers and the guilds demand protection.',
+    weight: () => 2,
+    options: [
+      { label: 'Buy off the robber chiefs', eff: { gold: -60 }, ai: 1 },
+      { label: 'Send soldiers to hunt them', eff: { troops: -40, legitimacy: 3 }, need: (s, c) => c.troops >= 300 ? null : 'Needs 300 troops at home', ai: 3 },
+      { label: 'Let the merchants fend for themselves', eff: { mod: M('tax', -15, 6, true) }, ai: 1, auto: true },
+    ],
+  },
+  intrigue: {
+    title: 'Whispers at court', glyph: '👁', scope: 'capital',
+    text: 'Your agents report that several nobles meet in secret. Some say they plot against {ruler}.',
+    weight: (s, c) => c.legitimacy < 60 ? 3 : 1,
+    options: [
+      { label: 'Arrest the plotters', eff: { legitimacy: -5, authority: 30 }, ai: 2 },
+      { label: 'Buy their loyalty with titles and gold', eff: { gold: -80, legitimacy: 5 }, ai: 2 },
+      { label: 'Ignore the rumours', eff: { legitimacy: -8 }, ai: 1, auto: true },
+    ],
+  },
+  comet: {
+    title: 'A comet in the sky', glyph: '☄', scope: 'capital',
+    text: 'A great comet burns over {realm} night after night. The people ask what it means.',
+    weight: () => 1,
+    options: [
+      { label: 'Proclaim it an omen of glory', eff: { authority: -10, unity: 15, mod: M('happiness', 5, 4, true) }, ai: 2 },
+      { label: 'Let the astronomers study it', eff: { research: { mysticism: 30 } }, ai: 2 },
+      { label: 'It is only a star', eff: {}, ai: 1, auto: true },
+    ],
+  },
+  migrants: {
+    title: 'Strangers at the gates', glyph: '🚶', scope: 'settled',
+    text: 'Families fleeing hard times elsewhere have come to {prov}, asking for land and shelter.',
+    weight: (s, c, p) => (c.lastMonth?.foodFulfil ?? 1) >= 0.99 ? 2 : 0,
+    options: [
+      { label: 'Welcome them', eff: { popAdd: 500, mod: M('happiness', -4, 6) }, ai: 3 },
+      { label: 'Give them land and tools', eff: { gold: -40, timber: -20, popAdd: 500 }, ai: 1 },
+      { label: 'Turn them away', eff: {}, ai: 1, auto: true },
+    ],
+  },
+  heresy: {
+    title: 'A new preacher', glyph: '🕯', scope: 'settled',
+    text: 'A wandering preacher draws crowds in {prov}, teaching that the old rites are empty. The priests demand action.',
+    weight: () => 1,
+    options: [
+      { label: 'Silence the preacher', eff: { authority: -20, mod: M('happiness', -5, 6) }, ai: 2 },
+      { label: 'Tolerate the new teaching', eff: { unity: -15 }, ai: 1, auto: true },
+      { label: 'Hold a public disputation', eff: { legitimacy: -3, research: { society: 25 } }, ai: 1 },
+    ],
+  },
+  inventor: {
+    title: 'An ingenious tinkerer', glyph: '⚙', scope: 'settled',
+    text: 'A craftsman in {prov} has built a machine nobody understands, and asks the crown for a patron.',
+    weight: () => 1,
+    options: [
+      { label: 'Fund the work', eff: { gold: -50, research: { engineering: 40 } }, ai: 2 },
+      { label: 'Grant a patent and a workshop', eff: { gold: -20, mod: M('research', 2, 12, true) }, ai: 1 },
+      { label: 'Send him away', eff: {}, ai: 1, auto: true },
+    ],
+  },
+  great_fire: {
+    title: 'Fire!', glyph: '🔥', scope: 'settled', danger: true,
+    text: 'A fire has torn through the wooden quarters of {prov}. Hundreds are homeless.',
+    weight: (s, c, p) => p.settlement.tier >= 2 ? 2 : 1,
+    options: [
+      { label: 'Rebuild at the crown\'s expense', eff: { gold: -40, timber: -60, legitimacy: 2 }, ai: 2 },
+      { label: 'Let the townsfolk rebuild', eff: { pop: -0.005, mod: M('happiness', -10, 6) }, ai: 1, auto: true },
+    ],
+  },
+  drought: {
+    title: 'Drought', glyph: '☀', scope: 'realm', danger: true,
+    text: 'No rain has fallen for weeks. The wells of {realm} run low and the fields wither.',
+    weight: (s, c, p, mon) => mon >= 5 && mon <= 8 ? 2 : 0,
+    options: [
+      { label: 'Open the granaries', eff: { food: -0.3, mod: M('happiness', 4, 4, true) }, ai: 2 },
+      { label: 'Ration the water', eff: { mod: M('happiness', -6, 4, true), mod2: M('growth', -50, 4, true) }, ai: 1, auto: true },
+    ],
+  },
+  scholar: {
+    title: 'A scholar seeks a chair', glyph: '📜', scope: 'capital',
+    text: 'A learned exile from a fallen city has come to {prov} and offers to teach, for a salary.',
+    weight: () => 1,
+    options: [
+      { label: 'Give her a chair at court', eff: { gold: -30, mod: M('research', 3, 12, true) }, ai: 2 },
+      { label: 'Buy her books', eff: { gold: -15, research: { society: 20 } }, ai: 1 },
+      { label: 'Decline', eff: {}, ai: 1, auto: true },
+    ],
+  },
+  veterans: {
+    title: 'The veterans want their due', glyph: '🛡', scope: 'capital',
+    text: 'Soldiers home from the wars crowd the squares of {prov}, asking for the pensions they were promised.',
+    weight: (s, c) => (c.exhaustion || 0) > 15 ? 3 : 0,
+    options: [
+      { label: 'Pay the pensions', eff: { gold: -70, legitimacy: 4 }, ai: 2 },
+      { label: 'Give them land on the frontier', eff: { authority: -15, mod: M('happiness', 3, 6, true) }, ai: 1 },
+      { label: 'Disperse them', eff: { mod: M('happiness', -5, 6, true), legitimacy: -3 }, ai: 1, auto: true },
+    ],
+  },
+  wedding: {
+    title: 'A royal wedding', glyph: '💍', scope: 'capital',
+    text: 'A match has been arranged at the court of {realm}. How grand should the celebration be?',
+    weight: () => 1,
+    options: [
+      { label: 'A feast for the whole realm', eff: { gold: -60, legitimacy: 6, mod: M('happiness', 4, 3, true) }, ai: 2 },
+      { label: 'A modest ceremony', eff: { legitimacy: 2 }, ai: 2, auto: true },
+    ],
+  },
+  mine_collapse: {
+    title: 'A mine collapses', glyph: '⛏', scope: 'settled', danger: true,
+    text: 'A gallery has fallen in at a mine in {prov}. Miners are trapped below.',
+    weight: (s, c, p) => p.settlement.buildings.some(b => b.type === 'mine' || b.type === 'colliery') ? 2 : 0,
+    options: [
+      { label: 'Dig them out, whatever it costs', eff: { gold: -30, timber: -30, mod: M('happiness', 4, 6) }, ai: 2 },
+      { label: 'Seal the gallery', eff: { pop: -0.003, iron: 10, mod: M('happiness', -8, 6) }, ai: 1, auto: true },
+    ],
+  },
+  good_year: {
+    title: 'A fat year', glyph: '🪙', scope: 'realm',
+    text: 'Trade is brisk and the markets of {realm} are crowded. The treasurer suggests the crown take its share.',
+    weight: (s, c) => (c.lastMonth?.cgFulfil ?? 0) > 0.9 ? 2 : 0,
+    options: [
+      { label: 'Raise a special levy', eff: { gold: 80, mod: M('happiness', -4, 4, true) }, ai: 2 },
+      { label: 'Let the merchants prosper', eff: { mod: M('tax', 10, 6, true) }, ai: 2, auto: true },
+    ],
+  },
+
+  // ---- anomalies (fired by surveys) ----
+  a_stones: {
+    title: 'Standing stones', glyph: '🗿', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
+    text: 'Your surveyors in {prov} found a ring of tall stones, carved with signs no one can read.',
+    options: [
+      { label: 'Study the carvings', eff: { research: { mysticism: 25 } }, ai: 2, auto: true },
+      { label: 'Break them for building stone', eff: { stone: 40, unity: -5 }, ai: 1 },
+      { label: 'Leave them in peace', eff: { unity: 6 }, ai: 1 },
+    ],
+  },
+  a_springs: {
+    title: 'Hot springs', glyph: '♨', anomaly: true, terrain: ['hills', 'mountains', 'forest'],
+    text: 'Steaming pools bubble up among the rocks of {prov}. The locals swear they heal the sick.',
+    options: [
+      { label: 'Build a bathhouse', eff: { gold: -40, stone: -20, mod: M('happiness', 6, 24) }, need: owned, ai: 2 },
+      { label: 'Bottle the water and sell it', eff: { gold: 25 }, ai: 1, auto: true },
+    ],
+  },
+  a_bones: {
+    title: 'Giant bones', glyph: '🦴', anomaly: true,
+    text: 'In a washed-out bank in {prov} lie bones of a creature larger than any living beast.',
+    options: [
+      { label: 'Send them to the scholars', eff: { research: { society: 15, mysticism: 15 } }, ai: 2, auto: true },
+      { label: 'Grind them for apothecaries', eff: { gold: 35 }, ai: 1 },
+      { label: 'Bury them again', eff: { unity: 6 }, ai: 1 },
+    ],
+  },
+  a_valley: {
+    title: 'A hidden valley', glyph: '⛰', anomaly: true, terrain: ['hills', 'mountains'],
+    text: 'Beyond a narrow pass in {prov} your surveyors found a sheltered valley, with veins of ore showing in the cliffs.',
+    options: [
+      { label: 'Map the veins', eff: { deposit: 'iron' }, ai: 2, auto: true },
+      { label: 'Follow the pass onward', eff: { reveal: true }, ai: 1 },
+    ],
+  },
+  a_battlefield: {
+    title: 'An old battlefield', glyph: '⚔', anomaly: true,
+    text: 'Rusted blades and broken shields lie thick in the grass of {prov}, where some forgotten war was fought.',
+    options: [
+      { label: 'Scavenge the iron', eff: { iron: 20, equipment: 10 }, ai: 2, auto: true },
+      { label: 'Honour the fallen', eff: { unity: 8, legitimacy: 2 }, ai: 1 },
+    ],
+  },
+  a_lights: {
+    title: 'Strange lights', glyph: '✨', anomaly: true, terrain: ['marsh', 'forest'],
+    text: 'At night, pale lights drift over {prov}. The guides refuse to go further.',
+    options: [
+      { label: 'Follow the lights', eff: { risk: { p: 0.5, good: { research: { mysticism: 40 } }, bad: { troops: -15, unity: -5 } } }, ai: 1 },
+      { label: 'Mark the place and move on', eff: {}, ai: 2, auto: true },
+    ],
+  },
+  a_hermit: {
+    title: 'A hermit', glyph: '🧙', anomaly: true,
+    text: 'An old hermit lives alone in {prov}. He speaks of the world before the Sundering as if he saw it.',
+    options: [
+      { label: 'Invite him to court', eff: { research: { society: 15, mysticism: 15 } }, ai: 2, auto: true },
+      { label: 'Ask for his blessing', eff: { mod: M('happiness', 3, 6, true) }, ai: 1 },
+      { label: 'Leave him be', eff: { unity: 4 }, ai: 1 },
+    ],
+  },
+  a_shrine: {
+    title: 'A sunken shrine', glyph: '⛩', anomaly: true, terrain: ['marsh'],
+    text: 'Half drowned in the reeds of {prov} stands a shrine of an older faith, offerings still on its altar.',
+    options: [
+      { label: 'Take the offerings', eff: { gold: 60, unity: -6 }, ai: 1 },
+      { label: 'Consecrate it anew', eff: { unity: 12 }, ai: 2, auto: true },
+    ],
+  },
+  a_crater: {
+    title: 'A fallen star', glyph: '☄', anomaly: true, terrain: ['plains', 'hills', 'forest'],
+    text: 'A deep crater scars {prov}. At its heart lies black metal that rings like a bell.',
+    options: [
+      { label: 'Mine the sky-iron', eff: { iron: 45 }, ai: 2, auto: true },
+      { label: 'Let the engineers study it', eff: { research: { engineering: 30 } }, ai: 1 },
+    ],
+  },
+  a_cave: {
+    title: 'A smugglers\' cave', glyph: '🕳', anomaly: true,
+    text: 'A cave in {prov} is stacked with crates and casks. Someone has been hiding goods here.',
+    options: [
+      { label: 'Seize the cache', eff: { gold: 45, civgoods: 15 }, ai: 2, auto: true },
+      { label: 'Recruit the smugglers', eff: { troops: 40 }, ai: 1 },
+      { label: 'Hand them to the law', eff: { legitimacy: 3 }, ai: 1 },
+    ],
+  },
+  a_grove: {
+    title: 'A whispering grove', glyph: '🌳', anomaly: true, terrain: ['forest'],
+    text: 'In {prov} stands a grove of ancient trees. The wind in their leaves sounds almost like voices.',
+    options: [
+      { label: 'Fell the great trees', eff: { timber: 90, unity: -8 }, ai: 1 },
+      { label: 'Declare it sacred', eff: { unity: 10 }, ai: 2, auto: true },
+    ],
+  },
+  a_camp: {
+    title: 'An abandoned camp', glyph: '⛺', anomaly: true,
+    text: 'Your surveyors found a camp in {prov}, left in haste. Tools, supplies and a journal remain.',
+    options: [
+      { label: 'Salvage the supplies', eff: { timber: 25, equipment: 8 }, ai: 2, auto: true },
+      { label: 'Read the journal', eff: { reveal: true }, ai: 1 },
+    ],
+  },
+  a_herd: {
+    title: 'A wild herd', glyph: '🐎', anomaly: true, terrain: ['plains'],
+    text: 'Great herds of wild horses graze the open land of {prov}.',
+    options: [
+      { label: 'Hunt them for meat', eff: { food: 0.08 }, ai: 1, auto: true },
+      { label: 'Catch and break them', eff: { gold: -20, equipment: 15 }, ai: 2 },
+    ],
+  },
+  a_lair: {
+    title: 'Tracks of a beast pack', glyph: '🐺', anomaly: true, danger: true, terrain: ['forest', 'hills', 'mountains'],
+    text: 'Huge tracks and gnawed bones in {prov}: a pack of dire wolves hunts here.',
+    options: [
+      { label: 'Hunt the pack down', eff: { risk: { p: 0.6, good: { legitimacy: 3, gold: 15 }, bad: { troops: -30 } } }, need: (s, c) => c.troops >= 200 ? null : 'Needs 200 troops at home', ai: 1 },
+      { label: 'Warn the settlers and stay away', eff: { threat: 'wolves' }, ai: 1, auto: true },
+    ],
+  },
+};
+
+function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
+
+export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly);
+
+// ---- placement: per province, from its own stream ----
+export function placeAnomalies(state) {
+  const rng = makeLocalRng(hashString('anomalies:' + state.seed));
+  for (const p of state.provinces) {
+    const roll = rng();
+    const n = roll < 0.3 ? 0 : roll < 0.7 ? 1 : roll < 0.92 ? 2 : 3;
+    const pool = ANOMALY_KINDS.filter(k => !DECISIONS[k].terrain || DECISIONS[k].terrain.includes(p.terrain));
+    const list = [];
+    for (let i = 0; i < n && pool.length; i++) list.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
+    p.anomalies = list;
+  }
+}
+
+export function anomaliesLeft(civ, p) {
+  return Math.max(0, (p.anomalies || []).length - ((civ.anomFound || {})[p.id] || 0));
+}
+export function fullyExplored(civ, p) {
+  return civ.knowledge[p.id] === 2 && anomaliesLeft(civ, p) === 0;
+}
+
+// A survey reveals one anomaly of the province; returns the kind found, or null.
+export function surveyAnomaly(state, civ, p) {
+  if (state.rules && state.rules.noEvents) return null;
+  const found = ((civ.anomFound ||= {})[p.id] || 0);
+  const kind = (p.anomalies || [])[found];
+  if (!kind) return null;
+  civ.anomFound[p.id] = found + 1;
+  raise(state, civ, kind, p.id);
+  return kind;
+}
+
+// ---- modifiers ----
+export function modSum(civ, key, pid = null) {
+  let s = 0;
+  for (const m of civ.mods || []) if (m.key === key && (m.prov == null || m.prov === pid)) s += m.amt;
+  return s;
+}
+export function expireMods(state, civ) {
+  if (civ.mods) civ.mods = civ.mods.filter(m => m.until > state.day);
+}
+
+// ---- raising and answering ----
+function raise(state, civ, ev, prov) {
+  if (civ.ai || civ.id !== state.playerCiv) { resolve(state, civ, { ev, prov }, aiChoice(state, civ, ev, prov)); return; }
+  civ.pending ||= [];
+  civ.eventSeq = (civ.eventSeq || 0) + 1;
+  civ.pending.push({ id: civ.eventSeq, ev, prov, day: state.day, due: state.day + DECIDE.waitDays });
+  while (civ.pending.length > DECIDE.maxPending) {
+    const old = civ.pending[0];
+    resolve(state, civ, old, autoChoice(state, civ, old));
+  }
+}
+
+export function whyNotOption(state, civ, pe, idx) {
+  const d = DECISIONS[pe.ev], o = d && d.options[idx];
+  if (!o) return 'No such choice';
+  const p = pe.prov != null ? state.provinces[pe.prov] : null;
+  if (o.need) { const w = o.need(state, civ, p); if (w) return w; }
+  const e = o.eff;
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) if ((e[k] || 0) < 0 && civ.stock[k] < -e[k]) return `Needs ${-e[k]} ${k}`;
+  if ((e.food || 0) < 0 && civ.stock.food < foodAmt(civ, -e.food)) return 'Not enough food in store';
+  if ((e.unity || 0) < 0 && civ.unity < -e.unity) return `Needs ${-e.unity} unity`;
+  if ((e.authority || 0) < 0 && civ.authority < -e.authority) return `Needs ${-e.authority} authority`;
+  if ((e.troops || 0) < 0 && civ.troops < -e.troops) return `Needs ${-e.troops} troops at home`;
+  return null;
+}
+
+function autoChoice(state, civ, pe) {
+  const opts = DECISIONS[pe.ev].options;
+  const a = opts.findIndex((o, i) => o.auto && !whyNotOption(state, civ, pe, i));
+  if (a >= 0) return a;
+  for (let i = opts.length - 1; i >= 0; i--) if (!whyNotOption(state, civ, pe, i)) return i;
+  return -1;
+}
+function aiChoice(state, civ, ev, prov) {
+  const pe = { ev, prov }, opts = DECISIONS[ev].options;
+  const ok = opts.map((o, i) => whyNotOption(state, civ, pe, i) ? 0 : (o.ai || 1));
+  const tot = ok.reduce((a, b) => a + b, 0);
+  if (!tot) return -1;
+  let r = rand(state, 'decisions') * tot;
+  for (let i = 0; i < ok.length; i++) { r -= ok[i]; if (r < 0 && ok[i]) return i; }
+  return ok.findIndex(x => x > 0);
+}
+
+export function chooseEvent(state, civ, id, idx) {
+  const i = (civ.pending || []).findIndex(e => e.id === id);
+  if (i < 0) return 'No such event';
+  const why = whyNotOption(state, civ, civ.pending[i], idx);
+  if (why) return why;
+  const [pe] = civ.pending.splice(i, 1);
+  resolve(state, civ, pe, idx);
+  return null;
+}
+
+function foodAmt(civ, months) { return Math.round((civ.lastMonth?.foodNeed || 20000) * months); }
+
+function resolve(state, civ, pe, idx) {
+  const i = civ.pending ? civ.pending.findIndex(e => e === pe) : -1;
+  if (i >= 0) civ.pending.splice(i, 1);
+  (civ.evDone ||= {})[pe.ev] = state.day;
+  if (idx < 0) return;
+  const d = DECISIONS[pe.ev], o = d.options[idx];
+  const p = pe.prov != null ? state.provinces[pe.prov] : null;
+  let eff = o.eff;
+  if (eff.risk) eff = rand(state, 'decisions') < eff.risk.p ? eff.risk.good : eff.risk.bad;
+  const note = apply(state, civ, eff, p, d);
+  civ.decided = (civ.decided || 0) + 1;
+  log(state, civ.id, `${d.title}${p ? ` (${p.name})` : ''}: ${o.label.toLowerCase()}${note ? '. ' + note : ''}.`);
+}
+
+function apply(state, civ, e, p, d) {
+  const notes = [];
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) {
+    if (!e[k]) continue;
+    post(civ, k, e[k] < 0 ? -Math.min(-e[k], civ.stock[k]) : e[k], 'events');
+  }
+  if (e.food) post(civ, 'food', e.food < 0 ? -Math.min(foodAmt(civ, -e.food), civ.stock.food) : foodAmt(civ, e.food), 'events');
+  for (const k of ['unity', 'authority']) if (e[k]) post(civ, k, e[k] < 0 ? -Math.min(-e[k], civ[k]) : Math.max(0, Math.min(e[k], CAPS[k] - civ[k])), 'events');
+  if (e.legitimacy) civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + e.legitimacy));
+  if (e.research) for (const [f, v] of Object.entries(e.research)) {
+    if (!FIELDS.includes(f)) continue;
+    const r = civ.research[f];
+    if (r.active) r.progress = Math.round((r.progress + v) * 100) / 100; else r.bank = (r.bank || 0) + v;
+  }
+  for (const m of [e.mod, e.mod2]) if (m) {
+    const target = m.realm || !p || p.owner !== civ.id || !p.settlement ? null : p.id;
+    if (!m.realm && target == null) continue; // a local effect on land that is not yours
+    (civ.mods ||= []).push({ key: m.key, amt: m.amt, until: state.day + m.months * 30, prov: m.realm ? null : target, src: d.title });
+  }
+  const home = p && p.owner === civ.id && p.settlement ? p : state.provinces[civ.capital];
+  if (e.pop && home && home.pop) {
+    const n = Math.round(home.pop.civilians * Math.abs(e.pop));
+    if (e.pop < 0) { home.pop.civilians -= n; civ.stats.deaths += n; notes.push(`${n.toLocaleString('en')} died`); }
+    else { home.pop.civilians += n; civ.stats.popIn = (civ.stats.popIn || 0) + n; }
+  }
+  if (e.popAdd && home && home.pop) {
+    home.pop.civilians += e.popAdd; civ.stats.popIn = (civ.stats.popIn || 0) + e.popAdd;
+    notes.push(`${e.popAdd} new people settle in ${home.name}`);
+  }
+  if (e.troops) {
+    if (e.troops < 0) { const n = Math.min(civ.troops, -e.troops); civ.troops -= n; civ.stats.deaths += n; notes.push(`${n} soldiers lost`); }
+    else { civ.troops += e.troops; civ.stats.popIn = (civ.stats.popIn || 0) + e.troops; }
+  }
+  if (e.deposit && p) {
+    if (e.deposit === 'iron') p.deposits.iron = Math.min(4, (p.deposits.iron || 0) + 1);
+    else p.deposits.stone = true;
+    notes.push(`${e.deposit} found in ${p.name}`);
+  }
+  if (e.reveal && p) {
+    let n = 0;
+    for (const q of p.neighbors) for (const r of [q, ...state.provinces[q].neighbors]) if (civ.knowledge[r] === 0) { civ.knowledge[r] = 1; n++; }
+    notes.push(n ? `${n} unknown lands come into view` : 'nothing new beyond');
+  }
+  if (e.threat && p && !p.threat && !p.settlement) {
+    p.threat = { kind: e.threat, strength: 250 };
+    notes.push(`the pack keeps ${p.name}`);
+  }
+  return notes.join('; ');
+}
+
+// ---- monthly: society events, and pending events that have waited too long ----
+export function monthlyDecisions(state, month) {
+  if (state.rules && state.rules.noEvents) return;
+  for (const civ of state.civs) {
+    for (const pe of [...(civ.pending || [])]) if (pe.due <= state.day) resolve(state, civ, pe, autoChoice(state, civ, pe));
+    const provs = settledProvinces(state, civ);
+    if (!provs.length) continue;
+    if (rand(state, 'decisions') >= DECIDE.monthlyChance) continue;
+    const cands = [];
+    for (const [id, d] of Object.entries(DECISIONS)) {
+      if (d.anomaly) continue;
+      if ((civ.evDone || {})[id] != null && state.day - civ.evDone[id] < DECIDE.cooldown) continue;
+      if ((civ.pending || []).some(e => e.ev === id)) continue;
+      const p = d.scope === 'capital' ? state.provinces[civ.capital] : d.scope === 'settled' ? provs[Math.floor(rand(state, 'decisions') * provs.length)] : null;
+      if (d.scope === 'capital' && !(p && p.owner === civ.id && p.settlement)) continue;
+      const w = d.weight(state, civ, p || provs[0], month);
+      if (w > 0) cands.push([id, p, w]);
+    }
+    const tot = cands.reduce((a, c) => a + c[2], 0);
+    if (!tot) continue;
+    let r = rand(state, 'decisions') * tot;
+    const [id, p] = cands.find(c => (r -= c[2]) < 0) || cands[cands.length - 1];
+    raise(state, civ, id, p ? p.id : null);
+  }
+}
+
+// For the interface: the text with names filled in.
+export function eventText(state, civ, pe) {
+  const d = DECISIONS[pe.ev], p = pe.prov != null ? state.provinces[pe.prov] : null;
+  return d.text.replace(/\{prov\}/g, p ? p.name : civ.short).replace(/\{realm\}/g, civ.short).replace(/\{ruler\}/g, civ.ruler || 'the crown');
+}
+export function effectText(eff, civ) {
+  if (eff.risk) return `${Math.round(eff.risk.p * 100)}%: ${effectText(eff.risk.good, civ)} · otherwise: ${effectText(eff.risk.bad, civ)}`;
+  const t = [], sg = (v) => (v > 0 ? '+' : '') + v;
+  for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment']) if (eff[k]) t.push(`${sg(eff[k])} ${k === 'civgoods' ? 'goods' : k}`);
+  if (eff.food) t.push(`${sg(Math.round((civ.lastMonth?.foodNeed || 20000) * eff.food))} food`);
+  for (const k of ['unity', 'authority', 'legitimacy']) if (eff[k]) t.push(`${sg(eff[k])} ${k}`);
+  if (eff.research) for (const [f, v] of Object.entries(eff.research)) t.push(`+${v} ${f} research`);
+  for (const m of [eff.mod, eff.mod2]) if (m) {
+    const what = { happiness: 'happiness', tax: '% taxes', research: 'research a month', growth: '% growth' }[m.key];
+    t.push(`${sg(m.amt)}${m.key === 'tax' || m.key === 'growth' ? '' : ' '}${what} ${m.realm ? 'across the realm' : 'here'} for ${m.months} months`);
+  }
+  if (eff.pop) t.push(eff.pop < 0 ? `${Math.round(-eff.pop * 1000) / 10}% of the people die` : `+${eff.pop * 100}% people`);
+  if (eff.popAdd) t.push(`+${eff.popAdd} people`);
+  if (eff.troops) t.push(`${sg(eff.troops)} troops`);
+  if (eff.deposit) t.push(`a new ${eff.deposit} deposit`);
+  if (eff.reveal) t.push('reveals the land beyond');
+  if (eff.threat) t.push('a beast pack makes its lair here');
+  return t.length ? t.join(', ') : 'no effect';
+}

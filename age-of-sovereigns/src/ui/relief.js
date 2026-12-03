@@ -20,6 +20,29 @@ export function fbm(x, y, s, oct = 4) {
   return v / tot;
 }
 
+// Broad noise (features wider than a few pixels) is sampled on a coarse grid and interpolated:
+// the painting has millions of pixels, so this saves most of the work. Grids are in painting pixels.
+export function lowField(w, h, scale, seed, oct) {
+  const c = Math.max(2, Math.floor(scale / 4)), W = w * RES, H = h * RES;
+  const gw = Math.ceil(W / c) + 2, gh = Math.ceil(H / c) + 2;
+  const F = new Float32Array(gw * gh);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) F[y * gw + x] = fbm(x * c / scale, y * c / scale, seed, oct);
+  return { F, gw, c };
+}
+export function sampler() {
+  return (L, X, Y) => {
+    const gx = X / L.c, gy = Y / L.c, x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0, i = y0 * L.gw + x0, F = L.F;
+    return (F[i] * (1 - fx) + F[i + 1] * fx) * (1 - fy) + (F[i + L.gw] * (1 - fx) + F[i + L.gw + 1] * fx) * fy;
+  };
+}
+function rasterUp(w, h) {
+  return (F, X, Y) => {
+    const gx = Math.min(w - 1.001, X / RES), gy = Math.min(h - 1.001, Y / RES);
+    const x0 = gx | 0, y0 = gy | 0, fx = gx - x0, fy = gy - y0, i = y0 * w + x0;
+    return (F[i] * (1 - fx) + F[i + 1] * fx) * (1 - fy) + (F[i + w] * (1 - fx) + F[i + w + 1] * fx) * fy;
+  };
+}
+
 const BASE_H = { plains: 0.18, marsh: 0.08, forest: 0.28, hills: 0.5, mountains: 0.82 };
 const ROUGH = { plains: 0.06, marsh: 0.03, forest: 0.1, hills: 0.28, mountains: 0.55 };
 
@@ -58,14 +81,11 @@ export function buildRelief(geo, provinces) {
   const sh = blur(blur(bh, w, h, 5), w, h, 4), sr = blur(br, w, h, 4);
   // height at painting resolution: smooth base + ridged detail scaled by roughness
   const height = new Float32Array(W * H);
+  const up = rasterUp(w, h), lo = sampler(), RG = lowField(w, h, 34, 11, 3), RL = lowField(w, h, 60, 23, 3);
   for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
-    const gx = Math.min(w - 1, X / RES), gy = Math.min(h - 1, Y / RES);
-    const x0 = gx | 0, y0 = gy | 0, x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1), fx = gx - x0, fy = gy - y0;
-    const bil = (a) => (a[y0 * w + x0] * (1 - fx) + a[y0 * w + x1] * fx) * (1 - fy) + (a[y1 * w + x0] * (1 - fx) + a[y1 * w + x1] * fx) * fy;
-    const r = bil(sr);
-    const ridge = 1 - Math.abs(fbm(X / 34, Y / 34, 11, 3) * 2 - 1);
-    const roll = fbm(X / 60, Y / 60, 23, 3);
-    height[Y * W + X] = bil(sh) + r * (ridge * ridge * (0.25 + r * 1.3) + roll * 0.5) + fbm(X / 9, Y / 9, 5, 2) * 0.012;
+    const r = up(sr, X, Y);
+    const rg = 1 - Math.abs(lo(RG, X, Y) * 2 - 1);
+    height[Y * W + X] = up(sh, X, Y) + r * (rg * rg * (0.25 + r * 1.3) + lo(RL, X, Y) * 0.5) + (r > 0.02 ? fbm(X / 9, Y / 9, 5, 2) * 0.012 : 0.006);
   }
   // hill shading: light from the north-west
   const shade = new Float32Array(W * H);
@@ -152,5 +172,5 @@ export function buildRelief(geo, provinces) {
     }
     rivers.push({ from: q.id, pts: out, provs: chain });
   }
-  return { W, H, height, shade, coastPt, townPt, rivers };
+  return { W, H, height, shade, coastPt, townPt, rivers, border: borderPt };
 }

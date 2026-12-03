@@ -20,7 +20,7 @@ Play it at `age-of-sovereigns/index.html` on the site.
 
 | GDD scope (Prototype A)                         | Here                                                                                       |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 30 provinces, seeded map                        | `src/sim/worldgen.js` — noisy-Dijkstra provinces on one landmass; hidden deposits, threats, ruins |
+| 30 provinces, seeded map                        | `src/sim/worldgen.js` — noisy-Dijkstra provinces on one landmass; hidden deposits, threats, ruins. Standard worlds now have 64 provinces and 16 seas; the 30-province small world remains (Settings) |
 | 4 civilizations, 2 ancestries                   | Two human and two dwarven realms; habitability is terrain × ancestry, never a flat bonus   |
 | 6 goods + Gold, Unity, Authority                | One ledger per realm: opening + flows = closing, checked every month                       |
 | 3 research flows                                | Society / Engineering / Mysticism; 3 offers per field, drawn only on completion (RES-01)   |
@@ -35,7 +35,15 @@ refined forging), storage limits, and an autopilot that hands your realm to the 
 
 ## Playing it
 
-A new game starts on a title screen. **New game** opens faction creation: pick one of the four
+The title screen has a traditional main menu: **1 New Game**, **2 Load Game**, **3 Settings**, **4 How
+to Play** (the number keys work too). Load Game lists the save slots kept in this browser (an
+autosave and three slots, each with the realm, its date and when it was saved) and loads from a
+file; in a running game, Esc opens the game menu with Save Game, Load Game and Settings. Settings
+are remembered: whether society events pause the game, autosave (every season, every year or off),
+the size of new worlds (standard: 64 provinces and 16 seas; small: 30 and 9), the red danger edge,
+the news box, text size and map detail.
+
+**New Game** opens faction creation: pick one of the four
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
@@ -99,6 +107,34 @@ war score). Fleets of realms at war that share a sea fight a sea battle in daily
 line breaks: ships sink, part of their crews drown, and the beaten fleet runs for home waters or,
 with nowhere to go, scatters. Fleets refit in home waters. The AI builds and sails fleets through
 the same commands, defending its waters, hunting weaker fleets and blockading enemy ports.
+
+**The life of your realm.** About once or twice a year something happens in your society, in the
+manner of EU4's events: a harvest festival, a guild dispute, plague, fire, robbers on the roads,
+whispers at court, a comet, migrants at the gates, a new preacher, a tinkerer, drought, a royal
+wedding, a mine collapse, veterans asking for their pensions. Each event shows its choices with
+exactly what they cost and bring (gold and goods through the ledger, unity, authority, legitimacy,
+research, people, or a modifier on happiness, taxes, growth or research for some months, here or
+across the realm). Unaffordable choices are greyed out with the reason. Unanswered, the court
+decides after two months with the quietest option. Rival realms meet the same events and choose by
+weight. Events roll on their own random stream (`src/sim/decisions.js`).
+
+**Mysteries.** Each province hides up to three strange things: standing stones, hot springs, giant
+bones, a hidden valley, an old battlefield, strange lights, a hermit, a sunken shrine, a fallen
+star, a smugglers' cave, a whispering grove, an abandoned camp, wild herds, a beast pack's tracks.
+Each survey uncovers one and asks what to do with it; a ✧ on the map and in the inspector marks
+land that still hides more, until it is fully explored. Mysteries are placed from their own seed,
+so the land itself is unchanged.
+
+**Danger.** When the realm is in trouble (enemy armies on your land, a siege, a battle, an
+occupied province, a blockaded port, enemy ships in your waters, famine, a disaster awaiting your
+decision) the edges of the screen glow red and a line says why.
+
+**The map.** The standard world is 64 provinces and 16 seas. The land has a climate: the same
+terrain looks different north and south (tundra meadow, grassland and dry steppe; pine taiga and
+broadleaf woods; heath, green and dry hills; snowy peaks, grey crags and red rock; peat bog and reed
+fen), shown in the inspector. Zoomed in, forests show their trees, mountains their peaks, hills and
+reeds their shapes, and roads join the neighbouring towns of each realm. The unknown is drawn as
+drifting cloud.
 
 **Attrition.** Armies lose men every month in enemy-held land (×1.3 in forest and hills, ×1.8 in
 marsh, ×2 in mountains, ×1.5 in winter), where monsters roam outside your borders, and when out of
@@ -178,7 +214,7 @@ Measured across the 100 seeded 50-year campaigns (all realms AI-run): 357 wars i
 running per campaign at the end. Every path declares wars and every path both wins and loses
 them. All invariants hold throughout: no negative stock, every ledger reconciles, people and the
 raised are conserved through battles, surrenders and cessions, and no province is occupied
-outside a war. Known gaps: no fleets (blockade always 0), defensive alliances only, no subjects
+outside a war. Known gaps: defensive alliances only, no subjects
 or federations, and the paths' military counters are first calibration values.
 
 ## Prototype D · Special operations (OPS-01, GDD v1.4 ch. 14)
@@ -209,7 +245,7 @@ company doctrines; governor automation of routine intelligence; achievements.
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, diplo, ops, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```

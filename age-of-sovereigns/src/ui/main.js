@@ -37,8 +37,12 @@ import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen } from './front.js';
+import { decisionView, mysteryLine, dangers } from './decide_ui.js';
+import { settings, loadSettings, writeSlot, latestSlot } from './prefs.js';
+import { initMenus, openSlots, openSettings } from './menu.js';
+import { anomaliesLeft } from '../sim/decisions.js';
+import { biomeLabel } from './biome.js';
 
-const SAVE_KEY = 'aos-proto-a-save';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -51,6 +55,7 @@ let panelDirty = true, hudDirty = true, inspDirty = true, alertsDirty = true;
 let lastSig = '', seenChron = null, lastPanelDay = -1, lastInspDay = -1;
 let decisionKey = '', decisionHidden = false, decisionDirty = true;
 let eventShown = null, eventResume = 0;
+let decisionOpen = null, lookAway = null; // a decision opened from the alerts; one set aside to look at the map
 let newsDirty = true;
 const news = { tab: 'realm', folded: false, unread: { realm: 0, world: 0 }, top: { realm: null, world: null } };   // the story event on screen, and the speed to return to afterwards
 
@@ -74,14 +79,27 @@ const SCREENS = {
 
 // ------------------------------------------------------------------ boot
 function boot() {
+  loadSettings();
+  news.folded = !!settings.newsFolded;
   initFront({
-    hasSave: () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } },
+    lastSave: () => latestSlot(),
+    mapSize: () => settings.mapSize,
     onNew: (g) => { start(g.state, g.geo); showIntro(state, () => { setSpeed(0); alertsDirty = true; }); },
-    onContinue: () => {
-      try { const g = deserialize(localStorage.getItem(SAVE_KEY)); start(g.state, g.geo); }
-      catch (e) { toast('That save could not be read: ' + e.message, true); showHome(); }
+    onLoad: () => openSlots('load'),
+    onSettings: () => openSettings(),
+  });
+  initMenus({
+    saveText: () => serialize(state),
+    saveInfo: () => saveInfo(),
+    load: (text) => loadText(text),
+    importFile: () => importFile(),
+    exportFile: () => handle('export', {}),
+    toast: (t, bad) => toast(t, bad),
+    changed: (k) => {
+      if (k === 'newsFolded') { news.folded = settings.newsFolded; newsDirty = true; }
+      if (k === 'mapDetail' && map) map.detail = settings.mapDetail;
+      alertsDirty = true;
     },
-    onLoad: () => importFile(),
   });
   bindGlobal();
   bindNews();
@@ -94,6 +112,7 @@ function start(s, g) {
   news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
   if (!map) { map = new MapView($('#map'), geo, state); bindMap(); }
   else map.setState(state, geo);
+  map.detail = settings.mapDetail;
   map.resize();
   map.selected = null; map._hlKey = null; ui.selArmy = null; map.selArmy = null;
   map.fit();
@@ -102,7 +121,7 @@ function start(s, g) {
   screen = null; sel = null; inspTab = 'overview';
   cui.member = null; cui.exp = { company: null, policy: 'balanced', site: null }; cui.form = [];
   decisionKey = ''; decisionHidden = false; decisionDirty = true;
-  eventShown = null; eventResume = 0; $('#event').hidden = true;
+  eventShown = null; eventResume = 0; $('#event').hidden = true; decisionOpen = null; lookAway = null;
   select({ kind: 'prov', id: me().capital });
   panelDirty = hudDirty = inspDirty = alertsDirty = true;
   if (!lastT) requestAnimationFrame(frame);
@@ -115,7 +134,7 @@ function frame(t) {
   if (state && speedIdx > 0 && !frontOpen() && !eventShown) {
     acc += dt * SPEEDS[speedIdx - 1];
     let n = 0;
-    while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); if ((me().inbox || []).length) { acc = 0; break; } }
+    while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); if ((me().inbox || []).length || (settings.pauseEvents && (me().pending || []).some(pe => pe.id !== lookAway))) { acc = 0; break; } }
   }
   if (state) {
     const sig = signature();
@@ -156,7 +175,7 @@ function afterDay() {
     decisionKey = key; decisionDirty = true; alertsDirty = true;
     if (pending) { decisionHidden = false; setSpeed(0); }
   }
-  if (state.day % 365 === 0) autosave();
+  if ((settings.autosave === 'year' && state.day % 365 === 0) || (settings.autosave === 'season' && state.day % 91 === 0)) autosave();
 }
 
 // ------------------------------------------------------------------ the news box (bottom left)
@@ -263,16 +282,25 @@ function toast(text, bad = false) {
   setTimeout(() => el.remove(), 5200);
 }
 
+function saveInfo() {
+  const m = me();
+  return { title: m.name, sub: `${formatDate(state.day)} · ${settledProvinces(state, m).length} settlement${settledProvinces(state, m).length === 1 ? '' : 's'}` };
+}
 function autosave() {
-  try { localStorage.setItem(SAVE_KEY, serialize(state)); } catch (e) { /* storage unavailable; ignore */ }
+  if (!state || settings.autosave === 'off') return;
+  writeSlot('auto', serialize(state), saveInfo());
+}
+function loadText(text) {
+  try {
+    const g = deserialize(text);
+    $('#home').hidden = true; $('#create').hidden = true; $('#gamemenu').hidden = true;
+    start(g.state, g.geo); toast('Game loaded.');
+  } catch (e) { toast('That save could not be read: ' + e.message, true); }
 }
 
 function importFile() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-  inp.onchange = async () => {
-    try { const g = deserialize(await inp.files[0].text()); start(g.state, g.geo); toast('Save loaded.'); }
-    catch (e) { toast('Could not load that file: ' + e.message, true); }
-  };
+  inp.onchange = async () => { if (inp.files[0]) loadText(await inp.files[0].text()); };
   inp.click();
 }
 
@@ -402,7 +430,7 @@ function provInspector(p) {
   if (k === 0) {
     return { title: 'Unknown land', glyph: '?', color: '#2a2925', chips: '<span class="chip">Unexplored</span>', tabs: [{ id: 'overview', label: 'Overview', html: () => unknownOverview(p) }] };
   }
-  const chips = `${owner ? ownerChip(owner) : '<span class="chip">Unclaimed</span>'}<span class="chip">${TERRAIN[p.terrain].label}</span>${p.river ? '<span class="chip">River</span>' : ''}${p.coastal ? '<span class="chip">Coast</span>' : ''}${p.settlement ? `<span class="chip">${TIERS[p.settlement.tier].name}${owner && owner.capital === p.id ? ' · capital' : ''}</span>` : (owner ? '<span class="chip">Frontier</span>' : '')}${k === 1 ? '<span class="chip warn">Not surveyed</span>' : ''}`;
+  const chips = `${owner ? ownerChip(owner) : '<span class="chip">Unclaimed</span>'}<span class="chip" title="${esc(TERRAIN[p.terrain].label)} terrain">${TERRAIN[p.terrain].label} · ${esc(biomeLabel(state, p, geo))}</span>${p.river ? '<span class="chip">River</span>' : ''}${p.coastal ? '<span class="chip">Coast</span>' : ''}${p.settlement ? `<span class="chip">${TIERS[p.settlement.tier].name}${owner && owner.capital === p.id ? ' · capital' : ''}</span>` : (owner ? '<span class="chip">Frontier</span>' : '')}${k === 1 ? '<span class="chip warn">Not surveyed</span>' : ''}${k === 2 && anomaliesLeft(m, p) ? `<span class="chip good" title="This land hides more: survey it again">✧ ${anomaliesLeft(m, p)} to explore</span>` : ''}${k === 2 && !anomaliesLeft(m, p) ? '<span class="chip">Fully explored</span>' : ''}`;
   const mil = state.armies.some(a => a.prov === p.id) || p.siege || p.occupier != null || (owner && owner !== m);
   const mine = p.owner === m.id && p.settlement;
   return {
@@ -462,7 +490,8 @@ function provOverview(p) {
       const mineExp = state.expeditions.find(e => e.civ === m.id && e.site === p.id && e.phase !== 'done');
       facts.push(['◈', `Ancient ruin${p.site.sanctum === 'sealed' ? ' (sealed)' : p.site.flooded ? ' (flooded)' : p.site.sanctum === 'taken' ? ' (emptied)' : ''} ${mineExp ? '· your company is there' : `<button class="linkbtn" ${act('itab', { tab: 'land' })}>send a company</button>`}`]);
     }
-    if (facts.length) h += `<h3>Survey</h3><ul class="facts">${facts.map(([i, t]) => `<li><i>${i}</i><span>${t}</span></li>`).join('')}</ul>`;
+    const ml = mysteryLine(state, m, p);
+    if (facts.length || ml) h += `<h3>Survey</h3><ul class="facts">${facts.map(([i, t]) => `<li><i>${i}</i><span>${t}</span></li>`).join('')}${ml}</ul>`;
   } else if (k === 1) {
     h += '<p class="small muted">You know its terrain, but not its resources, dangers or ruins. Survey it to find out.</p>';
   }
@@ -504,14 +533,16 @@ function bestExplorer(pid) {
 }
 function surveyCta(p) {
   const m = me(), k = m.knowledge[p.id];
-  const resurvey = k === 2 && has(m, 'deep_excavation') && !m.deepSurveyed[p.id] && (p.terrain === 'hills' || p.terrain === 'mountains');
+  const deep = k === 2 && has(m, 'deep_excavation') && !m.deepSurveyed[p.id] && (p.terrain === 'hills' || p.terrain === 'mountains');
+  const more = k === 2 && anomaliesLeft(m, p) > 0;
+  const resurvey = deep || more;
   if (k === 2 && !resurvey) return '';
   if (whyNotExplore(state, m, p.id)) return '';
   const b = bestExplorer(p.id);
   if (!b) return '';
   if (b.ex.task && b.ex.task.target === p.id) return `<p class="small muted">${esc(b.ex.name)} ${b.ex.task.surveying ? `are surveying here: ${days(b.ex.daysLeft)} left` : 'are on their way here'}.</p>`;
   const busy = b.ex.task ? ` (now ${b.ex.task.surveying ? 'surveying' : 'bound for'} ${esc(state.provinces[b.ex.task.target].name)})` : '';
-  return `<button class="btn ${b.idle ? 'solid' : ''}" ${act('explore', { explorer: b.ex.id, target: p.id })}>${resurvey ? 'Deep survey' : 'Survey'} with ${esc(b.ex.name)}${busy} · ${b.d + surveyDays(m)} days</button>`;
+  return `<button class="btn ${b.idle ? 'solid' : ''}" ${act('explore', { explorer: b.ex.id, target: p.id })}>${deep ? 'Deep survey' : more ? 'Explore further' : 'Survey'} with ${esc(b.ex.name)}${busy} · ${b.d + surveyDays(m)} days</button>`;
 }
 
 function surveyBlock(p) {
@@ -638,6 +669,13 @@ function companyInspector(id) {
 function renderAlerts() {
   alertsDirty = false;
   const m = me(), A = [];
+  for (const pe of m.pending || []) {
+    const v = decisionView(state, pe);
+    if (v) A.push({ i: '❖', t: `Decide: ${v.title.replace(/^\S+ /, '')}${pe.prov != null ? ' · ' + state.provinces[pe.prov].name : ''}`, a: 'openEvent', arg: { id: pe.id }, tone: v.kind === 'threat' ? 'bad' : 'good' });
+  }
+  const dz = settings.dangerEdge ? dangers(state) : [];
+  $('#danger').hidden = !dz.length;
+  $('#danger-text').textContent = dz.length ? '⚠ ' + dz.slice(0, 2).join(' · ') : '';
   const pend = myDecision();
   if (pend) A.push({ i: '!', t: `Your company awaits orders at ${state.provinces[pend.site].name}`, a: 'openDecision', tone: 'bad' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'peace')) A.push({ i: '✉', t: `${state.civs[o.from].short} offers peace`, a: 'screen', arg: { id: 'war' }, tone: 'good' });
@@ -1053,6 +1091,12 @@ function renderEvent() {
   const inbox = state && !frontOpen() ? me().inbox || [] : [];
   let ev = inbox[0], view = null;
   while (ev && !(view = eventView(state, ev))) { applyCommand(state, { civ: state.playerCiv, type: 'ackEvent', id: ev.id }); ev = inbox[0]; }
+  // then the decisions of your society, unless they wait in the alerts
+  const pend = state && !frontOpen() ? me().pending || [] : [];
+  if (!ev) {
+    const pe = pend.find(x => x.id === decisionOpen) || (settings.pauseEvents ? pend.find(x => x.id !== lookAway) : null);
+    if (pe) { ev = pe; view = decisionView(state, pe); }
+  }
   if (!ev) {
     if (eventShown) { el.hidden = true; eventShown = null; if (eventResume) setSpeed(eventResume); eventResume = 0; }
     return;
@@ -1061,15 +1105,18 @@ function renderEvent() {
   if (!eventShown && speedIdx > 0) eventResume = speedIdx;
   eventShown = ev.id;
   setSpeed(0);
-  const left = inbox.length - 1;
+  const left = inbox.length + (settings.pauseEvents ? pend.length : 0) - 1;
   el.className = `event event--${ev.kind}${view.rarity ? ' event--' + view.rarity : ''}`;
   el.style.setProperty('--rar', view.rarity ? RARITY[view.rarity].color : 'var(--brass)');
   $('#event-body').innerHTML = `<p class="eyebrow"><span>${esc(view.eyebrow)}</span>${left ? `<span>${left} more waiting</span>` : ''}</p>
     <h2 id="event-title">${esc(view.title)}</h2><div class="story">${view.html}</div>
-    <div class="event__btns">${view.buttons.map(b => `<button class="btn ${b.primary ? 'solid' : ''}" ${act(b.act, b.arg)}>${esc(b.label)}</button>`).join('')}</div>`;
+    ${view.decision
+      ? `<div class="event__opts">${view.options.map(o => `<button class="event__opt" ${act('chooseEvent', { id: ev.id, option: o.i })} ${o.why ? 'disabled' : ''}><b>${esc(o.label)}</b><small>${esc(o.effect)}${o.why ? ` · <span class="why">${esc(o.why)}</span>` : ''}</small></button>`).join('')}</div>
+        ${view.prov != null ? `<div class="event__btns"><button class="btn" ${act('evLook', { prov: view.prov })}>Show on the map</button></div>` : ''}`
+      : `<div class="event__btns">${view.buttons.map(b => `<button class="btn ${b.primary ? 'solid' : ''}" ${act(b.act, b.arg)}>${esc(b.label)}</button>`).join('')}</div>`}`;
   el.hidden = false;
   paintEvent($('#event-art'), view.art.kind, view.art);
-  el.querySelector('.event__btns .solid')?.focus();
+  (el.querySelector('.event__btns .solid') || el.querySelector('.event__opt:not(:disabled)'))?.focus();
 }
 
 function eventAck(arg) {
@@ -1089,6 +1136,8 @@ function eventAck(arg) {
 // ------------------------------------------------------------------ input
 function closeTop() {
   if (eventShown) return true; // a story event wants an answer
+  if (!$('#slots').hidden) { $('#slots').hidden = true; return true; }
+  if (!$('#settings').hidden) { $('#settings').hidden = true; return true; }
   if (!$('#gamemenu').hidden) { $('#gamemenu').hidden = true; return true; }
   if (!$('#help').hidden) { $('#help').hidden = true; return true; }
   if (!$('#decision').hidden) { decisionHidden = true; decisionDirty = true; return true; }
@@ -1114,9 +1163,9 @@ function bindGlobal() {
     const b = e.target.closest('[data-menu]'); if (!b) return;
     $('#gamemenu').hidden = true;
     const k = b.dataset.menu;
-    if (k === 'save') { autosave(); toast('Saved in this browser.'); }
-    else if (k === 'export') handle('export', {});
-    else if (k === 'import') importFile();
+    if (k === 'save') openSlots('save');
+    else if (k === 'load') openSlots('load');
+    else if (k === 'settings') openSettings();
     else if (k === 'help') $('#help').hidden = false;
     else if (k === 'title') { autosave(); setSpeed(0); showHome(); }
   });
@@ -1208,7 +1257,7 @@ function handle(a, arg) {
   switch (a) {
     case 'clear': cmd({ type: 'clear', prov: arg.prov, troops: parseInt($('#clear-n')?.value, 10) || 0 }); break;
     case 'method': cmd({ type: 'setMethod', prov: arg.prov, id: arg.id, method: arg.method }); break;
-    case 'save': autosave(); toast('Saved in this browser.'); break;
+    case 'save': setSpeed(0); openSlots('save'); break;
     case 'export': {
       const blob = new Blob([serialize(state)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -1225,6 +1274,16 @@ function handle(a, arg) {
     case 'armyHome': { const a = state.armies.find(x => x.id === arg.army); if (a && cmd({ type: 'march', army: a.id, to: me().capital })) toast(`The ${a.name} turns for home.`); break; }
     case 'sellFind': cmd({ type: 'sellFind', id: arg.id }); break;
     case 'evAck': eventAck(arg); break;
+    case 'chooseEvent':
+      if (cmd({ type: 'chooseEvent', id: arg.id, option: arg.option })) { decisionOpen = null; hudDirty = panelDirty = inspDirty = alertsDirty = true; renderEvent(); }
+      break;
+    case 'openEvent': decisionOpen = arg.id; lookAway = null; break;
+    case 'evLook': {
+      // peek at the place: the pop-up steps aside until the alert is clicked again
+      decisionOpen = null; $('#event').hidden = true; eventShown = null; eventResume = 0;
+      lookAway = (me().pending || [])[0]?.id ?? null;
+      select({ kind: 'prov', id: arg.prov }); map.centerOn(arg.prov); break;
+    }
     case 'goto': select({ kind: 'prov', id: arg.prov }, arg.tab || null); map.centerOn(arg.prov); break;
     case 'selExplorer': { const ex = state.explorers.find(x => x.id === arg.id); select({ kind: 'explorer', id: arg.id }); if (ex) map.centerOn(ex.prov); break; }
     case 'member': cui.member = cui.member === arg.id ? null : arg.id; panelDirty = inspDirty = true; break;

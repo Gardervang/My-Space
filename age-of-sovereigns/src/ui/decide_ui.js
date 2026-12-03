@@ -1,0 +1,60 @@
+// Decision events in the interface: the pop-up with its choices, the mysteries of a province,
+// and the red edge of the screen when something bad is happening to the realm.
+
+import { DECISIONS, eventText, effectText, whyNotOption, anomaliesLeft } from '../sim/decisions.js';
+import { formatDate } from '../sim/sim.js';
+import { atWar, warsOf } from '../sim/war.js';
+import { blockaded, homeSeas } from '../sim/navy.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// A pending decision as an event view (the same frame as the story events).
+export function decisionView(state, pe) {
+  const m = state.civs[state.playerCiv], d = DECISIONS[pe.ev];
+  if (!d) return null;
+  const p = pe.prov != null ? state.provinces[pe.prov] : null;
+  const kind = d.anomaly ? 'ruin' : d.danger ? 'threat' : 'settled';
+  const left = pe.due - state.day;
+  return {
+    kind, rarity: null, decision: true,
+    art: { kind, seed: pe.id * 31 + state.seed, color: m.color, arms: m.arms },
+    eyebrow: `${formatDate(pe.day)} · ${d.anomaly ? 'Something strange' : 'Your realm'}${p ? ' · ' + p.name : ''}`,
+    title: `${d.glyph} ${d.title}`,
+    html: `<p>${esc(eventText(state, m, pe))}</p>${d.anomaly && p ? `<p class="muted">${anomaliesLeft(m, p) ? `Your surveyors believe ${esc(p.name)} hides more. Survey it again.` : `${esc(p.name)} is now fully explored.`}</p>` : ''}
+      <p class="muted small">If no choice is made within ${left} days, the court decides for you.</p>`,
+    options: d.options.map((o, i) => ({ i, label: o.label, effect: effectText(o.eff, m), why: whyNotOption(state, m, pe, i) })),
+    prov: pe.prov,
+  };
+}
+
+// The mysteries line in the province inspector.
+export function mysteryLine(state, m, p) {
+  if (m.knowledge[p.id] < 2) return '';
+  const total = (p.anomalies || []).length, left = anomaliesLeft(m, p);
+  if (!total) return '<li><i>✓</i><span>Fully explored: nothing more to find</span></li>';
+  if (!left) return `<li><i>✓</i><span>Fully explored: ${total} ${total > 1 ? 'mysteries' : 'mystery'} found</span></li>`;
+  return `<li><i>✧</i><span>${total - left ? `${total - left} found; ` : ''}the land hides more (${left}). Survey it again to explore further.</span></li>`;
+}
+
+// Why the edge of the screen glows red: a list of grave things happening to the realm right now.
+export function dangers(state) {
+  const m = state.civs[state.playerCiv], out = [];
+  const foes = new Set();
+  for (const w of warsOf(state, m.id)) for (const id of (w.att.includes(m.id) ? w.def : w.att)) foes.add(id);
+  const mine = state.provinces.filter(p => p.owner === m.id);
+  const inv = state.armies.filter(a => foes.has(a.civ) && state.provinces[a.prov] && state.provinces[a.prov].owner === m.id);
+  if (inv.length) out.push(`Enemy armies in ${[...new Set(inv.map(a => state.provinces[a.prov].name))].slice(0, 2).join(', ')}`);
+  const sieges = mine.filter(p => p.siege);
+  if (sieges.length) out.push(`${sieges[0].name} is under siege`);
+  const occ = mine.filter(p => p.occupier != null);
+  if (occ.length) out.push(`${occ.length} province${occ.length > 1 ? 's' : ''} occupied`);
+  if (state.battles.some(b => [...(b.start.att?.civs || []), ...(b.start.def?.civs || [])].includes(m.id) || (state.provinces[b.prov] && state.provinces[b.prov].owner === m.id))) out.push('A battle is being fought');
+  const ports = mine.filter(p => p.settlement && blockaded(state, p));
+  if (ports.length) out.push(`${ports[0].name} is blockaded`);
+  const home = homeSeas(state, m);
+  if ((state.fleets || []).some(f => foes.has(f.civ) && home.includes(f.sea))) out.push('Enemy ships in your waters');
+  if (m.lastMonth && m.lastMonth.foodFulfil < 0.999) out.push('Famine');
+  if ((m.pending || []).some(pe => DECISIONS[pe.ev] && DECISIONS[pe.ev].danger)) out.push('A disaster needs your decision');
+  void atWar;
+  return out;
+}
