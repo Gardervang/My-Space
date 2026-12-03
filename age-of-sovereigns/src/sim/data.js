@@ -2,7 +2,7 @@
 // taken from the GDD (ch. 0, 7, 9, 10, 11, 29) or derived from them where the
 // document leaves a value open. Every civilization reads the same definitions.
 
-export const DATA_VERSION = 'D.1';
+export const DATA_VERSION = 'D.2';
 
 export const GOODS = ['food', 'timber', 'stone', 'iron', 'equipment', 'civgoods', 'coal'];
 // Goods shown only once a realm has a use for them (progressive resource discovery, ch. 9).
@@ -355,4 +355,54 @@ export const DIPLO = {
   },
   tradeMonths: 24, tradeMaxQty: { food: 20000, timber: 60, stone: 60, iron: 60, equipment: 40, civgoods: 60, coal: 60 },
   missedToLapse: 3, defaultTrust: -10,
+};
+
+// Special operations (ch. 14, OPS-01). Prototype D stages: intelligence, knowledge
+// acquisition and counterespionage. All rates and thresholds are provisional tuning.
+export const OPS = {
+  maxMembers: 6,
+  costFloorMonths: 6,          // a major operation costs at least six months of company upkeep
+  guardUpkeep: 3,              // gold per stationed member per month
+  kinds: {
+    intel: {
+      label: 'Intelligence', short: 'Intelligence',
+      desc: 'Investigate a realm: its soldiers, treasury, research and the knowledge it holds. Produces a dated report.',
+      prepDays: 20, investigateDays: 30, operateDays: 20, gold: 30, equipment: 2, dc: 18, xp: 200, suspicion: 6,
+      operate: { label: 'Compile the report', attr: 'int', prof: 'scholar', alt: 'rogue' },
+      methods: {
+        informants: { label: 'Cultivate informants', attr: 'cha', prof: 'priest', alt: 'scholar', dc: 12, days: 15, suspicion: 3, note: 'Slower and quieter' },
+        watch: { label: 'Watch and count', attr: 'wis', prof: 'ranger', alt: 'rogue', dc: 12, days: 0, suspicion: 8, note: 'Faster, more conspicuous' },
+      },
+    },
+    knowledge: {
+      label: 'Knowledge acquisition', short: 'Knowledge',
+      desc: 'Obtain research documents for a technique another realm has mastered. It becomes a research opportunity, never a building, resource or access.',
+      prepDays: 30, investigateDays: 40, operateDays: 30, gold: 50, equipment: 3, dc: 18, deepDc: 24, xp: 300, suspicion: 10,
+      operate: { label: 'Copy the work', attr: 'int', prof: 'scholar', alt: 'engineer' },
+      methods: {
+        scholars: { label: 'Pose as visiting scholars', attr: 'int', prof: 'scholar', alt: 'priest', dc: 12, days: 10, suspicion: 4, legalOnly: true, note: 'Needs legal cover' },
+        archives: { label: 'Break into the archives', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 18, days: 0, suspicion: 14, note: 'Faster, risky' },
+      },
+    },
+  },
+  covers: {
+    legal: { label: 'Legal visitors', attr: 'cha', prof: 'scholar', alt: 'priest', dc: 12, suspicion: 0 },
+    covert: { label: 'Covert entry', attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 12, closedDc: 18, suspicion: 6 },
+  },
+  extract: { attr: 'dex', prof: 'rogue', alt: 'ranger', dc: 12 },
+  borders: {
+    open: { label: 'Open borders', desc: 'Foreign companies travel legally as visitors. Other courts think better of you (+5 opinion).', opinion: 5 },
+    restricted: { label: 'Restricted borders', desc: 'Entry needs authorisation: a treaty with you. Unauthorised presence raises suspicion.', opinion: 0 },
+    closed: { label: 'Closed borders', desc: 'Only realms with military access may enter legally. Covert entry is harder. Other courts resent it (−5 opinion).', opinion: -5 },
+  },
+  thresholds: { observed: 25, investigated: 50, hunted: 75, exposed: 100 },
+  decay: 5,                    // monthly, while a company is absent from a realm
+  failSuspicion: { partial: 3, major: 10, disaster: 20 },
+  sweepSuspicion: 15,
+  wartime: 5,                  // extra suspicion per stage in a realm at war with you
+  exposure: { opinion: -30, trust: -15, months: 60, security: 1 },
+  securityMax: 3, securityDecay: 1 / 24,
+  ransomPerLevel: 60, releaseMonths: 36,
+  reportFresh: 365,
+  estimateWidth: { fresh: 5, stale: 15 },
 };

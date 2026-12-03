@@ -289,3 +289,22 @@ ul.notes{margin:4px 0 4px 16px;padding:0;color:var(--bone-dim)}
 .panel a:hover{color:var(--brass-hi)}
 .legend[hidden]{display:none}
 @media (max-width:860px){.modes{overflow-x:auto;scrollbar-width:none}.modes button{flex:1 0 auto;padding:6px 6px;font-size:11px;letter-spacing:0}}
+
+/* Prototype D · special operations (OPS-01) */
+.stages{display:flex;gap:2px;margin:6px 0;flex-wrap:wrap}
+.stages span{flex:1 1 auto;text-align:center;font-family:var(--display);font-size:11px;letter-spacing:.03em;text-transform:uppercase;padding:3px 4px;background:var(--slate-3);color:var(--ash,#77736b);white-space:nowrap}
+.stages span.done{color:var(--bone-dim)}
+.stages span.on{background:var(--brass);color:var(--ink);font-weight:700}
+.ratings{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:4px;margin:6px 0}
+.ratings div{background:var(--slate-2);border:1px solid var(--line);border-radius:3px;padding:3px 5px;display:flex;flex-direction:column;min-width:0}
+.ratings small{font-family:var(--display);font-size:10px;letter-spacing:.05em;text-transform:uppercase;color:var(--bone-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ratings b{font-family:var(--display);font-size:13px;font-weight:600}
+.band-poor,.band-none{color:var(--bad)} .band-fair{color:var(--bone-dim)} .band-good{color:var(--bone)} .band-strong,.band-exceptional{color:var(--good)}
+.odds-table{width:100%;border-collapse:collapse;margin:8px 0}
+.odds-table th{font-family:var(--display);font-weight:600;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--bone-dim);text-align:left;border-bottom:1px solid var(--line);padding:3px 4px}
+.odds-table td{vertical-align:top;padding:4px;border-bottom:1px solid var(--line)}
+.odds-table td.odds{font-family:var(--data);font-size:13px;font-weight:700;text-align:right}
+.odds-table td.odds.hi{color:var(--good)} .odds-table td.odds.mid{color:var(--brass-hi)} .odds-table td.odds.lo{color:var(--bad)}
+.pm .x{background:none;border:0;color:var(--bone-dim);padding:0 0 0 4px;font-size:14px;line-height:1;cursor:pointer}
+.pm .x:hover{color:var(--bad)}
+.seg button:disabled{opacity:.45;cursor:not-allowed}

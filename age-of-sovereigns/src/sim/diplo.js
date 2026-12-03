@@ -4,7 +4,7 @@
 // scored as a visible-factor utility; it is accepted at 0 or more. Trade contracts move
 // real goods for real gold each month and are cut by war or a blocked route.
 
-import { DIPLO, MARKET, WAR, GOODS } from './data.js';
+import { DIPLO, MARKET, WAR, GOODS, OPS } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
 import {
   atWar, warsOf, hasTreaty, truceUntil, bordering, realmPower, controller, sideOf, warBetween,
@@ -54,6 +54,9 @@ export function opinionFactors(state, civ, other) {
   const t = trustOf(civ, b);
   if (t) f.push(['Trust', Math.round(t / 2)]);
   if (other.breaches) f.push(['Broke its word', -10 * Math.min(3, other.breaches)]);
+  const spied = civ.spied && civ.spied[b];
+  if (spied) f.push([spied.count > 1 ? `Caught spying (${spied.count}×)` : 'Caught spying', Math.max(-60, OPS.exposure.opinion * Math.min(2, spied.count))]);
+  if (other.borders && OPS.borders[other.borders].opinion) f.push([OPS.borders[other.borders].label, OPS.borders[other.borders].opinion]);
   return f;
 }
 export function opinionOf(state, civ, other) {

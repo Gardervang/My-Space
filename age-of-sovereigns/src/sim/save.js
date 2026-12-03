@@ -14,7 +14,7 @@ export function stateHash(state) {
 
 export function deserialize(json) {
   const state = JSON.parse(json);
-  if (!state || ![1, 2, 3, 4].includes(state.version) || !Array.isArray(state.provinces)) throw new Error('Not an Age of Sovereigns save');
+  if (!state || ![1, 2, 3, 4, 5].includes(state.version) || !Array.isArray(state.provinces)) throw new Error('Not an Age of Sovereigns save');
   migrate(state);
   const geo = attachGeo(state);
   return { state, geo };

@@ -1,7 +1,7 @@
-# Age of Sovereigns — Prototype D (War, diplomacy and trade)
+# Age of Sovereigns — Prototype D (War, diplomacy, trade and intelligence)
 
 A playable browser build of milestones **A · Foundation**, **B · First discovery**, **C · Paths
-of development** and **D · War, diplomacy and trade** from the *Age of Sovereigns Game Design Document v1.3* (ch. 29). Prototype A gives
+of development** and **D · War, diplomacy and trade** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
 a seeded map, time with pause, a monthly ledger, ordinary surveys, frontier claims, settlement
 development and a basic AI. Prototype B adds a named adventuring party, persistent ancient sites,
 encounter checks with exact odds, character progression and a discovery that changes what your
@@ -9,7 +9,9 @@ realm can build. Prototype C adds conventional, industrial and magical developme
 costs, environmental influence (Verdant, Deathly, Industrial) with its own map mode, one population
 transformation (the Reanimated) and the 30-node starter talent set. Prototype D adds armies,
 automatic battles, sieges and occupation, war score and validated peace treaties, diplomacy with
-visible reasons, trade contracts that move real goods, and counterplay between the paths. It has no
+visible reasons, trade contracts that move real goods, counterplay between the paths, and the first
+special operations (OPS-01): intelligence, knowledge acquisition and counterespionage carried out by
+named adventuring companies. It has no
 build step: plain ES modules, served as static files (GitHub Pages).
 
 Play it at `age-of-sovereigns/index.html` on the site.
@@ -102,12 +104,32 @@ running per campaign at the end. Every path declares wars and every path both wi
 them. All invariants hold throughout: no negative stock, every ledger reconciles, people and the
 raised are conserved through battles, surrenders and cessions, and no province is occupied
 outside a war. Known gaps: no fleets (blockade always 0), defensive alliances only, no subjects
-or federations, no espionage, and the paths' military counters are first calibration values.
+or federations, and the paths' military counters are first calibration values.
+
+## Prototype D · Special operations (OPS-01, GDD v1.4 ch. 14)
+
+| GDD scope (milestone D)                  | Here                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Adventuring companies                    | `src/sim/ops.js`: each realm starts with one named company (its three adventurers); form more, move members, keep a dated record. Up to six named members |
+| Derived capability display               | Combat, Infiltration, Intelligence, Diplomacy and Special operations shown as bands (Poor … Exceptional) computed from current members' attributes, proficiencies, health and cohesion; never stored, never a 0–100 score |
+| Staged, persistent operations            | Assignment → preparation → entry → investigation → operation → extraction → consequences, saved with the state and its RNG streams. Each stage is an EXP-01 d20 check by the best member (attribute + ⌊proficiency/2⌋ + situational capped ±6); the plan shows the exact odds per stage. No rerolling; success and survival are separate |
+| Intelligence                             | A dated report on a realm: soldiers, field armies, raised dead, strength, treasury, research under way and the knowledge it holds. Exact, approximate or partial by result; a bad failure can produce false intelligence that looks ordinary until a later report exposes it |
+| Knowledge acquisition                    | Needs a report showing the target holds the knowledge. Exceptional success: a research opportunity at 60% cost; success: an opportunity; partial: fragments (+2 to a later attempt); failure: papers that prove incomplete halfway through the research. Never a building, resource, access or prerequisite: those still apply |
+| Counterespionage                         | Station a company at home (3 gold per member a month). Each month it checks for foreign agents at work; hits raise their suspicion and, once a covert company is hunted, arrest them. Towns and security memory give a little protection without one |
+| Movement and border policy               | Legal visitors or covert entry. Open borders admit companies; restricted borders need a treaty; closed borders need military access and make covert entry harder; war forbids legal entry. Border policy never grants military access |
+| Suspicion and exposure                   | Per host and company, 0–100 (25 observed, 50 investigated −2, 75 hunted −4, 100 exposed), decaying 5 a month while absent. The operator sees only an estimated range (±5 with a fresh report, otherwise ±15). Exposure: expulsion or imprisonment, "Caught spying" opinion (−30, five years), trust −15, and host security that makes later operations harder |
+| Prisoners                                | Captured members are held by the host; a ransom (60 gold per level) frees them, or they are expelled after three years |
+| Refusal                                  | Shown at assignment with its reason: the proud will not enter covertly, priests will not carry necromancy home, the cautious will not go where the company is hunted. Refusers stay home; the others go |
+| AI (AI-01)                               | `src/sim/ai_ops.js`: same commands, its own reports and estimates only; investigates enemies and neighbours, acquires knowledge it can use, stations counterespionage when threatened, closes borders in war, ransoms its people |
+
+Deferred to later milestones, as the GDD stages them: unofficial diplomacy, acquisition of relics,
+rescue, sabotage, supernatural operations, assassination (F) and political interference (G);
+company doctrines; governor automation of routine intelligence; achievements.
 
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, diplo, ai, ai_war, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, diplo, ops, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```
@@ -135,6 +157,12 @@ each path's counter (consecration against the raised, coal and terrain against g
 living woods), weighted experience replacement, bounded war-score categories with no double counting,
 exhaustion that changes acceptance but never score, validated demands, actual transfer with people
 recorded on both books, truces, allies answering the call, breach penalties, conserved trade, a
-mid-war save that replays identically, and no occupation outside a war in any campaign.
+mid-war save that replays identically, and no occupation outside a war in any campaign. Special
+operations: one assignment per character at a time and consistent company membership in every
+campaign, ratings never stored, a staged operation through all five stages, an estimate that always
+contains the true suspicion, counterespionage that measurably raises suspicion, exposure with its
+diplomatic record and security learning, ransom paid to the captor, knowledge that arrives as an
+opportunity whose prerequisites still apply, refusals at assignment, and a save taken mid-operation
+that replays identically.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.

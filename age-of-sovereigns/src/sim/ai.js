@@ -17,6 +17,7 @@ import { aiPickTalent } from './talents.js';
 import { whyNotLaw, permits } from './paths.js';
 import { stageOf, envOf, methodEnvOk } from './env.js';
 import { planWar } from './ai_war.js';
+import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 
 export function advance(state) {
@@ -177,6 +178,9 @@ export function planCiv(state, civ) {
 
   // --- war, peace and diplomacy (Prototype D)
   planWar(state, civ);
+
+  // --- adventuring companies and special operations (OPS-01)
+  planOps(state, civ);
 
   // --- solvency: sell surplus when gold is low
   if (civ.stock.gold < 120 && netFlow(civ, 'gold') < 0) {

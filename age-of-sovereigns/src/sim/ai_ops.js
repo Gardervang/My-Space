@@ -1,0 +1,97 @@
+// Sovereign AI for adventuring companies and special operations (OPS-01, AI-01).
+// Same validators and commands as the player, and only the AI's own information:
+// its reports, its estimates of suspicion, the agents its own counterespionage has found.
+
+import { OPS } from './data.js';
+import { applyCommand, discoveryPrereq } from './sim.js';
+import { rand } from './rng.js';
+import { atWar, warsOf, bordering } from './war.js';
+import {
+  companiesOf, activeMembers, readyMembers, whyNotOp, opCost, legalEntry, techsOnReport, suspicionEstimate,
+  knownAgents, guardsOf, prisonersOf, ransomCost, ratingValue, previewOp,
+} from './ops.js';
+
+function act(state, civ, cmd, reason) {
+  const r = applyCommand(state, { civ: civ.id, ...cmd });
+  if (r.ok) {
+    civ.aiLog.push({ day: state.day, text: reason });
+    if (civ.aiLog.length > 30) civ.aiLog.shift();
+  }
+  return r;
+}
+
+export function planOps(state, civ) {
+  // free imprisoned adventurers when the treasury allows
+  for (const c of prisonersOf(state, civ.id)) {
+    if (civ.stock.gold > ransomCost(c) + 300) act(state, civ, { type: 'ransom', char: c.id }, `Ransom ${c.name}.`);
+  }
+
+  // keep everyone in a company
+  const loose = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead' && c.status === 'home' && c.company == null);
+  for (const c of loose) {
+    const k = companiesOf(state, civ.id).filter(x => !x.assignment && activeMembers(state, x).length < OPS.maxMembers)
+      .sort((a, b) => activeMembers(state, a).length - activeMembers(state, b).length)[0];
+    if (k) act(state, civ, { type: 'joinCompany', char: c.id, company: k.id }, `${c.name} joins ${k.name}.`);
+    else act(state, civ, { type: 'formCompany', members: [c.id] }, `Found a new company around ${c.name}.`);
+  }
+  // a realm with one large company splits off a second for home duty
+  const comps = companiesOf(state, civ.id).filter(k => activeMembers(state, k).length);
+  if (comps.length === 1 && !comps[0].assignment) {
+    const ready = readyMembers(state, comps[0]);
+    if (ready.length >= 4) {
+      const guard = ready.slice().sort((a, b) => (b.attrs.wis + (b.prof.ranger || 0) + (b.prof.priest || 0)) - (a.attrs.wis + (a.prof.ranger || 0) + (a.prof.priest || 0))).slice(0, 2);
+      act(state, civ, { type: 'formCompany', members: guard.map(c => c.id) }, 'Form a second company for home duty.');
+    }
+  }
+
+  // borders: closed in war or after being spied on, otherwise restricted
+  const threatened = warsOf(state, civ.id).length > 0 || Object.keys(civ.spied).length > 0 || knownAgents(state, civ).length > 0;
+  const policy = threatened ? 'closed' : 'restricted';
+  if (civ.borders !== policy && (threatened || state.day - (civ.bordersSince || 0) > 365)) {
+    if (act(state, civ, { type: 'borders', value: policy }, `Set ${policy} borders.`).ok) civ.bordersSince = state.day;
+  }
+
+  // counterespionage: station a company when threatened, stand down after a quiet year
+  if (threatened) civ.lastThreat = state.day;
+  const guards = guardsOf(state, civ.id);
+  if (threatened && !guards.length && civ.stock.gold > 200) {
+    const idle = companiesOf(state, civ.id).filter(k => !k.assignment && activeMembers(state, k).some(c => c.status === 'home'));
+    const best = idle.sort((a, b) => ratingValue(state, activeMembers(state, b), 'intelligence') - ratingValue(state, activeMembers(state, a), 'intelligence'))[0];
+    if (best && (idle.length > 1 || companiesOf(state, civ.id).length === 1)) act(state, civ, { type: 'guard', company: best.id, on: true }, `Station ${best.name} against foreign agents.`);
+  } else if (guards.length && !threatened && state.day - (civ.lastThreat || 0) > 365) {
+    for (const k of guards) act(state, civ, { type: 'guard', company: k.id, on: false }, `Stand ${k.name} down.`);
+  }
+
+  // operations: occasionally, when solvent
+  if (rand(state, `aiops:${civ.id}`) > 0.2) return;
+  const idle = companiesOf(state, civ.id).filter(k => !k.assignment && readyMembers(state, k).length);
+  if (!idle.length) return;
+  const others = state.civs.filter(c => c !== civ && state.provinces.some(p => p.owner === c.id && civ.knowledge[p.id] > 0));
+  const tryOp = (k, target, kind, tech) => {
+    const legal = legalEntry(state, civ, target.id).ok;
+    const plan = {
+      company: k.id, kind, target: target.id, tech: tech || null,
+      cover: legal ? 'legal' : 'covert',
+      method: kind === 'intel' ? (legal ? 'informants' : 'watch') : (legal ? 'scholars' : 'archives'),
+    };
+    if (suspicionEstimate(state, civ, target.id, k.id).lo >= OPS.thresholds.investigated) return false;
+    if (whyNotOp(state, civ, plan)) return false;
+    if (previewOp(state, civ, plan).some(st => st.chance < 0.35)) return false; // the same odds the player is shown
+    const cost = opCost(state, k, kind, readyMembers(state, k).length); // upper bound: refusers stay home
+    if (civ.stock.gold < cost.gold + 300) return false;
+    return act(state, civ, { type: 'operation', ...plan }, `${kind === 'intel' ? 'Investigate' : `Acquire ${tech} from`} ${target.short}.`).ok;
+  };
+  for (const k of idle) {
+    // knowledge first: a known secret whose prerequisites this realm meets
+    let done = false;
+    for (const t of others) {
+      const techs = techsOnReport(state, civ, t.id).filter(id => !discoveryPrereq(civ, { tech: id }));
+      if (techs.length && tryOp(k, t, 'knowledge', techs[0])) { done = true; break; }
+    }
+    if (done) continue;
+    // then intelligence: enemies first, then neighbours with no or stale reports
+    const stale = (t) => !civ.intel[t.id] || state.day - civ.intel[t.id].day > 2 * 365;
+    const order = others.filter(stale).sort((a, b) => (atWar(state, civ.id, b.id) - atWar(state, civ.id, a.id)) || (bordering(state, civ.id, b.id) - bordering(state, civ.id, a.id)));
+    for (const t of order) if (tryOp(k, t, 'intel')) break;
+  }
+}

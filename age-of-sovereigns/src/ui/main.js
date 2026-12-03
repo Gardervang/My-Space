@@ -11,7 +11,7 @@ import {
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
   marketPrice, marketRoom, traditionCost, has, hasNode, roundStrength, moveDays, findPath, surveyDays,
-  storageCaps, lastFulfil, isConnected, buildCost, threatStrength,
+  storageCaps, lastFulfil, isConnected, buildCost, threatStrength, discoveryPrereq,
 } from '../sim/sim.js';
 import { CIV_DEFS } from '../sim/worldgen.js';
 import {
@@ -28,6 +28,7 @@ import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock } from './war_ui.js';
 import { warsOf } from '../sim/war.js';
+import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 
 const SAVE_KEY = 'aos-proto-a-save';
 const $ = (s) => document.querySelector(s);
@@ -145,7 +146,7 @@ function afterDay() {
     for (const e of state.chronicle.slice(idx + 1)) {
       if (e.civ !== state.playerCiv) continue;
       const grave = /declares war on |proposes|fell to .* occupied|Battle at /.test(e.text) && !e.text.startsWith(me().short + ' declares');
-      toast(e.text, /failed|lapsed|died|turned back|declares war|fell to|surrender|Defeat/.test(e.text));
+      toast(e.text, /failed|lapsed|died|turned back|declares war|fell to|surrender|Defeat|imprisoned|exposed|captured/.test(e.text));
       if (grave) setSpeed(0);
     }
     seenChron = last;
@@ -225,6 +226,8 @@ function renderHud() {
   if (wt) wt.classList.toggle('alert', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
   const dt = document.querySelector('#tabs [data-tab=diplomacy]');
   if (dt) dt.classList.toggle('alert', state.offers.some(o => o.to === m.id && o.kind === 'treaty'));
+  const ot = document.querySelector('#tabs [data-tab=ops]');
+  if (ot) ot.classList.toggle('alert', opsAlert(state));
   $('#age').textContent = ageOf(state.day).name;
   void caps;
 }
@@ -262,7 +265,7 @@ function renderPanel() {
   const scroll = el.scrollTop;
   const active = document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' ? document.activeElement.id : null;
   if (active) return; // don't clobber a field being typed in
-  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, expeditions: expeditionsPanel, chronicle: chroniclePanel, war: () => warPanel(state), diplomacy: () => diploPanel(state) })[tab]();
+  el.innerHTML = ({ province: provincePanel, realm: realmPanel, economy: economyPanel, knowledge: knowledgePanel, expeditions: expeditionsPanel, chronicle: chroniclePanel, war: () => warPanel(state), diplomacy: () => diploPanel(state), ops: () => opsPanel(state) })[tab]();
   el.scrollTop = scroll;
 }
 
@@ -522,7 +525,8 @@ function knowledgePanel() {
     } else if (discs.length) {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
-        return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok ? '' : 'disabled'}><b>${TECHS[d.tech].label}<span class="badge">Discovered</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}</span></button>`;
+        const pre = discoveryPrereq(m, d);
+        return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${TECHS[d.tech].label}<span class="badge">${d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
       }).join('') + r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}</b><span>${TECHS[id].cost} work</span></button>`).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${TECHS[id].label}${TECHS[id].path ? `<span class="badge">${TECHS[id].path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${TECHS[id].cost} work · ~${Math.ceil(TECHS[id].cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[id].effect)}</span></button>`).join('');
@@ -658,7 +662,7 @@ function heroCard(c, opts = {}) {
     ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
     <div class="small">${esc(profs)}</div>
-    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${c.status === 'away' ? 'on expedition' : c.status} · ${healthLabel(c)} · ` : ''}${c.civ !== null ? `${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
+    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${{ away: state.ops.some(o => o.stage !== 'done' && o.members.includes(c.id)) ? 'on an operation' : 'on expedition', guard: 'on home duty', prisoner: 'imprisoned abroad' }[c.status] || c.status} · ${healthLabel(c)} · ` : ''}${c.civ !== null ? `${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
     ${opts.train ? talentBlock(c) : ''}
     ${opts.extra || ''}</div>`;
@@ -801,6 +805,8 @@ function bindGlobal() {
     const s = e.target.closest('select[data-act]');
     if (!s) return;
     if (s.dataset.act === 'planSite') { plan.site = s.value === '' ? null : +s.value; panelDirty = true; return; }
+    if (s.dataset.act === 'opsDraft') { const f = s.dataset.field; opsDraft[f] = f === 'tech' ? s.value : +s.value; panelDirty = true; return; }
+    if (s.dataset.act === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
     if (s.dataset.act === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
     if (s.dataset.act === 'tradeDraft') {
       const f = s.dataset.field;
@@ -898,6 +904,21 @@ function handle(a, arg) {
       panelDirty = true; map.dirtyBase = true;
       break;
     }
+    case 'opsCmd': {
+      const ok = cmd(arg);
+      if (ok && arg.type === 'ransom') toast('The ransom is paid. They are on their way home.');
+      if (ok && arg.type === 'guard') toast(arg.on ? 'The company is stationed at home.' : 'The company stands down.');
+      break;
+    }
+    case 'opsSet': Object.assign(opsDraft, arg); panelDirty = true; break;
+    case 'opsLaunch': {
+      const { company, kind, target, tech, cover, method } = opsDraft;
+      if (cmd({ type: 'operation', company, kind, target, tech, cover, method })) toast('The company begins its preparations.');
+      break;
+    }
+    case 'opsAcquire': Object.assign(opsDraft, { kind: 'knowledge', target: arg.target, tech: arg.tech }); panelDirty = true; $('#panel').scrollTop = 0; break;
+    case 'formToggle': { const f = opsDraft.form; const i = f.indexOf(arg.id); i >= 0 ? f.splice(i, 1) : f.push(arg.id); panelDirty = true; break; }
+    case 'formCompany': if (cmd({ type: 'formCompany', members: [...opsDraft.form] })) { opsDraft.form = []; toast('A new company is founded.'); } break;
     case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective })) { toast('War is declared.', true); setTab('war'); } break;
     case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option, actor: actorPick[`${arg.exp}:${arg.option}`] || null }); break;
     default: cmd({ type: a, ...arg });

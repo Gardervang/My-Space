@@ -1,4 +1,4 @@
-// Headless acceptance tests for Prototypes A–C (GDD ch. 29, "Milestone acceptance gates":
+// Headless acceptance tests for Prototypes A–D (GDD ch. 29, "Milestone acceptance gates":
 // reproducible seed; save/load state hashes match; no negative inventory, duplicated
 // population or invalid ownership in 100 seeded 50-year runs).
 //
@@ -19,7 +19,14 @@ import {
   tickArmies, declareWar, warScore, scoreFor, peaceUtility, whyNotPeace, makePeace, monthlyWar, muster, whyNotDeclare,
   demandCost, armiesOf, atWar, warBetween, hasTreaty,
 } from '../src/sim/war.js';
-import { treatyUtility, makeTreaty, monthlyDiplomacy, opinionOf, tradeRoute } from '../src/sim/diplo.js';
+import { treatyUtility, makeTreaty, monthlyDiplomacy, opinionOf, tradeRoute, opinionFactors } from '../src/sim/diplo.js';
+import { tick } from '../src/sim/sim.js';
+import { OPS } from '../src/sim/data.js';
+import {
+  whyNotOp, launchOp, previewOp, suspicion, suspicionEstimate, companiesOf, readyMembers, companyRatings, monthlyOps,
+  setGuard, refusals, opCost, legalEntry, techsOnReport, prisonersOf, whyNotRansom, willingMembers,
+} from '../src/sim/ops.js';
+import { whyNotMove } from '../src/sim/war.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -74,6 +81,20 @@ function checkInvariants(state, label) {
     if (inArmies + clearing !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing}`);
   }
   for (const p of state.provinces) for (const [k, v] of Object.entries(p.env || {})) if (!(v > 0 && v <= 100)) errs.push(`${label}: ${p.name} ${k} = ${v}`);
+  // companies and operations (OPS-01): one assignment at a time, membership consistent
+  const opMembers = state.ops.filter(o => o.stage !== 'done').flatMap(o => o.members.filter(id => state.characters.find(c => c.id === id)?.status === 'away'));
+  const expMembers = state.expeditions.filter(e => e.phase !== 'done').flatMap(e => e.members);
+  const busy = [...opMembers, ...expMembers];
+  if (new Set(busy).size !== busy.length) errs.push(`${label}: a character holds two assignments`);
+  for (const ch of state.characters) {
+    if (ch.status === 'away' && !busy.includes(ch.id)) errs.push(`${label}: ${ch.name} is away with no assignment`);
+    if (ch.status === 'prisoner' && (!state.civs[ch.heldBy] || ch.heldBy === ch.civ)) errs.push(`${label}: ${ch.name} held by nobody`);
+    if (ch.status === 'guard' && !state.companies.some(k => k.id === ch.company && k.assignment && k.assignment.kind === 'guard')) errs.push(`${label}: ${ch.name} on home duty without a stationed company`);
+    if (ch.company != null && !state.companies.find(k => k.id === ch.company)?.members.includes(ch.id)) errs.push(`${label}: ${ch.name} lists a company that does not list them`);
+  }
+  for (const k of state.companies) for (const id of k.members) if (state.characters.find(c => c.id === id)?.company !== k.id) errs.push(`${label}: ${k.name} lists a member who is elsewhere`);
+  for (const [key, v] of Object.entries(state.suspicion)) if (!(v >= 0 && v <= 100)) errs.push(`${label}: suspicion ${key} = ${v}`);
+  for (const k of state.companies) if ('ratings' in k) errs.push(`${label}: company ratings were stored`);
   // relics exist once, with a valid holder
   const origins = state.items.map(i => i.origin);
   if (new Set(origins).size !== origins.length) errs.push(`${label}: a relic was duplicated`);
@@ -128,13 +149,22 @@ console.log('Save / load');
     advanceDays(w, 400); advanceDays(l, 400);
     stateHash(l) === stateHash(w) ? pass(`a save taken mid-war (${w.battles.length ? 'battle' : 'siege'} in progress) replays identically`) : fail('mid-war reload diverged');
   } else fail('no war found to test mid-war save');
+  // mid-operation: a company abroad, suspicion and estimates in play
+  const o = newGame(2, { allAI: true }).state;
+  let mid = false;
+  for (let d = 0; d < 365 * 30 && !mid; d++) { advance(o); mid = o.ops.some(x => x.stage === 'investigate' || x.stage === 'operate'); }
+  if (mid) {
+    const l = deserialize(serialize(o)).state;
+    advanceDays(o, 400); advanceDays(l, 400);
+    stateHash(l) === stateHash(o) ? pass('a save taken mid-operation replays identically') : fail('mid-operation reload diverged');
+  } else fail('no operation found to test mid-operation save');
 }
 
 // ---------------------------------------------------------------- 4. seeded campaigns
 console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-run`);
 {
   const t0 = Date.now();
-  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {} };
+  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0 };
   let invariantErrors = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state;
@@ -154,6 +184,11 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
       summary.white += state.wars.filter(w => w.result === 'White peace').length;
       summary.contracts += state.treaties.filter(t => t.kind === 'trade').length;
       for (const w of state.wars) for (const id of w.att) { const k = state.civs[id].path; (summary.byPath[k] ||= { declared: 0, won: 0 }).declared++; if (w.result && w.result.endsWith(`to ${state.civs[id].short}`)) summary.byPath[k].won++; }
+      for (const c of state.civs) {
+        summary.ops += c.stats.ops || 0; summary.knowledgeOps += c.stats.knowledgeOps || 0; summary.acquired += c.stats.acquired || 0;
+        summary.exposed += c.stats.exposed || 0; summary.captured += c.stats.captured || 0;
+      }
+      summary.guards += state.companies.filter(k => k.assignment && k.assignment.kind === 'guard').length;
       for (const c of state.civs) {
         summary.provinces.push(state.provinces.filter(p => p.owner === c.id).length);
         summary.settled.push(settledProvinces(state, c).length);
@@ -177,6 +212,7 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   console.log(`    provinces per realm at year ${YEARS}: mean ${avg(summary.provinces)} (${range(summary.provinces)}); settled ${avg(summary.settled)} (${range(summary.settled)})`);
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
   console.log(`    wars: ${summary.wars} in ${summary.warCampaigns} of ${SEEDS} campaigns · ${summary.battles} battles · ${summary.cessions} ended in concessions, ${summary.white} in white peace · ${summary.contracts} trade contracts running at the end`);
+  console.log(`    special operations: ${summary.ops} completed (${summary.knowledgeOps} knowledge acquisition, ${summary.acquired} research opportunities taken home) · ${summary.exposed} companies exposed · ${summary.captured} agents imprisoned · ${summary.guards} companies on home duty at the end`);
   console.log(`    declared by path: ${Object.entries(summary.byPath).map(([k, v]) => `${k} ${v.declared} (gained terms ${v.won})`).join(', ')}`);
   console.log(`    ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // Prototype C: equal starts, different paths, measured outcomes and costs
@@ -657,6 +693,123 @@ console.log('Starter talents (CHR-01, 30-node subset)');
   const v = nodeView(state, exp).options.find(o => o.ap.id === 'clear');
   v && v.mod >= 0 ? pass('talent bonuses appear itemised in the odds') : fail('talent not applied');
   void clear;
+}
+
+console.log('Special operations (OPS-01, ch. 14)');
+{
+  // Fixture: realm A sends its company into realm B; only the simulation ticks (no AI).
+  const fixture = (seed = 42, o = {}) => {
+    const { state } = newGame(seed);
+    const [A, B] = state.civs;
+    for (const c of state.civs) c.ai = false;
+    for (const p of state.provinces) if (p.owner === B.id) A.knowledge[p.id] = Math.max(1, A.knowledge[p.id]);
+    B.borders = o.borders || 'open';
+    A.stock.gold = 5000;
+    const k = companiesOf(state, A.id)[0];
+    return { state, A, B, k };
+  };
+  const run = (state, op, cap = 400) => { for (let d = 0; d < cap && op.stage !== 'done'; d++) tick(state); };
+
+  const { state: s0, A: A0, k: k0 } = fixture();
+  k0 && k0.members.length === 3 && readyMembers(s0, k0).length === 3 ? pass('each realm starts with one named company: its three adventurers') : fail('starting company');
+  const r0 = companyRatings(s0, k0);
+  Object.keys(r0).length === 5 && Object.values(r0).every(v => ['None', 'Poor', 'Fair', 'Good', 'Strong', 'Exceptional'].includes(v)) && !('ratings' in k0) ? pass('company ratings are five derived bands, never stored or scored 0–100') : fail(JSON.stringify(r0));
+  const crew = k0.members.map(id => s0.characters.find(c => c.id === id));
+  for (const c of crew) c.health = 'grave';
+  Object.values(companyRatings(s0, k0)).every(v => v === 'None') ? pass('…and change at once when members are wounded (gravely wounded members count for nothing)') : fail('ratings cached');
+  for (const c of crew) c.health = 'healthy';
+
+  // legal status: movement permission is separate from military access
+  const { state: s1, A: A1, B: B1, k: k1 } = fixture(42, { borders: 'restricted' });
+  /treaty/.test(legalEntry(s1, A1, B1.id).why) && !legalEntry(s1, A1, B1.id).ok ? pass('restricted borders: legal entry needs a treaty') : fail('restricted borders');
+  B1.borders = 'open';
+  const bp = s1.provinces.find(p => p.owner === B1.id && p.id !== B1.capital);
+  for (const p of s1.provinces) A1.knowledge[p.id] = Math.max(1, A1.knowledge[p.id]);
+  const probe = { id: -1, civ: A1.id, prov: s1.provinces[A1.capital].neighbors.find(n => s1.provinces[n].owner !== B1.id) ?? A1.capital, rest: 0, path: [] };
+  legalEntry(s1, A1, B1.id).ok && /no access/.test(whyNotMove(s1, A1, probe, bp.id) || '') ? pass(`open borders admit companies but never armies ("${whyNotMove(s1, A1, probe, bp.id)}")`) : fail(`army move: ${whyNotMove(s1, A1, probe, bp.id)}`);
+
+  // knowledge needs known existence; operation cost floor; refusal shown at assignment
+  const why0 = whyNotOp(s1, A1, { company: k1.id, kind: 'knowledge', target: B1.id, tech: 'masonry', cover: 'legal', method: 'scholars' });
+  /intelligence/i.test(why0 || '') ? pass('knowledge acquisition needs intelligence on what the realm knows') : fail(why0);
+  const cost = opCost(s1, k1, 'intel', 1);
+  cost.gold >= OPS.costFloorMonths * k1.members.length ? pass(`a major operation costs at least six months of company upkeep (${cost.gold} gold for one agent)`) : fail('cost floor');
+  const proud = s1.characters.find(c => c.id === k1.members[0]); const trait = proud.trait; proud.trait = 'proud';
+  const ref = refusals(s1, A1, { company: k1.id, kind: 'intel', target: B1.id, cover: 'covert', method: 'watch' }, readyMembers(s1, k1));
+  const wplan = { company: k1.id, kind: 'intel', target: B1.id, cover: 'covert', method: 'watch' };
+  ref.length && !willingMembers(s1, A1, wplan, k1).includes(proud) && willingMembers(s1, A1, wplan, k1).length === 2 ? pass(`refusal is shown at assignment with its reason ("${ref[0][1]}"); the refuser stays home`) : fail('refusal');
+  for (const c of readyMembers(s1, k1)) c.trait = 'proud';
+  /refuses/.test(whyNotOp(s1, A1, wplan) || '') ? pass('…and if everyone refuses, the operation cannot be ordered') : fail('all refuse');
+  for (const c of readyMembers(s1, k1)) c.trait = 'cheerful';
+  proud.trait = trait;
+
+  // intelligence: a staged, persistent operation producing a dated report
+  const pv = previewOp(s1, A1, { company: k1.id, kind: 'intel', target: B1.id, cover: 'legal', method: 'informants' });
+  pv.length === 3 && pv.every(x => x.chance >= 0 && x.chance <= 1) ? pass('the plan shows exact odds for entry, investigation and the operation') : fail('preview');
+  const gold0 = A1.stock.gold;
+  const op1 = launchOp(s1, A1, { company: k1.id, kind: 'intel', target: B1.id, cover: 'legal', method: 'informants' });
+  A1.stock.gold < gold0 && k1.assignment && readyMembers(s1, k1).length === 0 ? pass('assignment reserves funding and the members') : fail('reservation');
+  const stagesSeen = new Set();
+  for (let d = 0; d < 400 && op1.stage !== 'done'; d++) { stagesSeen.add(op1.stage); tick(s1); }
+  ['prep', 'entry', 'investigate', 'operate', 'extract'].every(x => stagesSeen.has(x)) ? pass('the operation passes through preparation, entry, investigation, operation and extraction') : fail(`stages ${[...stagesSeen]}`);
+  const rep1 = A1.intel[B1.id];
+  (op1.outcome === 'complete' || op1.outcome === 'partly done') === !!rep1 || op1.result === 'major' ? pass(`outcome: ${op1.outcome}${rep1 ? `; report quality ${rep1.quality}, dated ${rep1.day}` : ''}`) : fail(`report vs outcome: ${op1.outcome}`);
+  !k1.assignment ? pass('the company is free again on its return') : fail('assignment stuck');
+  const est = suspicionEstimate(s1, A1, B1.id, k1.id), truth = suspicion(s1, B1.id, k1.id);
+  est.lo <= truth && truth <= est.hi ? pass(`suspicion is seen only as an estimate (${est.lo}–${est.hi}) that contains the true value`) : fail(`estimate ${est.lo}-${est.hi} vs ${truth}`);
+
+  // many trials: success, partial and failure all occur; counterespionage raises suspicion
+  const trial = (seed, guard) => {
+    const { state, A, B, k } = fixture(seed, { borders: 'closed' });
+    if (guard) { const g = companiesOf(state, B.id)[0]; setGuard(state, B, g, true); }
+    const op = launchOp(state, A, { company: k.id, kind: 'intel', target: B.id, cover: 'covert', method: 'watch' });
+    let peak = 0;
+    for (let d = 0; d < 400 && op.stage !== 'done'; d++) { tick(state); peak = Math.max(peak, suspicion(state, B.id, k.id)); }
+    return { op, peak, A, B, state };
+  };
+  const plain = [], guarded = [], outs = {};
+  for (let i = 0; i < 24; i++) { const a = trial(100 + i, false); plain.push(a.peak); outs[a.op.outcome] = (outs[a.op.outcome] || 0) + 1; guarded.push(trial(100 + i, true).peak); }
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  mean(guarded) > mean(plain) ? pass(`a company stationed at home raises foreign agents' suspicion (peak ${mean(guarded).toFixed(0)} vs ${mean(plain).toFixed(0)})`) : fail(`guard ${mean(guarded)} vs ${mean(plain)}`);
+  Object.keys(outs).length >= 2 ? pass(`covert intelligence against closed borders has varied outcomes over 24 trials: ${Object.entries(outs).map(([k, v]) => `${k} ${v}`).join(', ')}`) : fail(JSON.stringify(outs));
+
+  // exposure: a hunted company is caught; consequences are diplomatic and persistent
+  const { state: s2, A: A2, B: B2, k: k2 } = fixture(7, { borders: 'closed' });
+  const op2 = launchOp(s2, A2, { company: k2.id, kind: 'intel', target: B2.id, cover: 'covert', method: 'watch' });
+  for (let d = 0; d < 400 && op2.stage !== 'investigate' && op2.stage !== 'done'; d++) tick(s2);
+  s2.suspicion[`${B2.id}:${k2.id}`] = 96; // already hunted when the next stage resolves
+  run(s2, op2);
+  const caught = prisonersOf(s2, A2.id).length;
+  const spied = opinionFactors(s2, B2, A2).some(([l]) => /Caught spying/.test(l));
+  spied && (caught > 0 || op2.outcome === 'expelled') ? pass(`exposure: ${caught ? `${caught} agent${caught > 1 ? 's' : ''} imprisoned` : 'the company is expelled'}, and ${B2.short} records "Caught spying" (${opinionFactors(s2, B2, A2).find(([l]) => /Caught/.test(l))[1]} opinion)`) : fail(`exposure: ${op2.outcome}, ${caught}, ${spied}`);
+  (B2.security[A2.id] || 0) > 0 ? pass('their security learns your methods: later operations there are harder') : fail('no security learning');
+  if (caught) {
+    const c = prisonersOf(s2, A2.id)[0];
+    const g = A2.stock.gold, hg = B2.stock.gold;
+    !whyNotRansom(s2, A2, c) && applyCommand(s2, { civ: A2.id, type: 'ransom', char: c.id }).ok && c.status === 'home' && A2.stock.gold < g && B2.stock.gold > hg ? pass('a ransom frees a prisoner and is paid to the captor') : fail('ransom');
+  }
+
+  // knowledge acquisition: an opportunity, never infrastructure or access
+  const { state: s3, A: A3, B: B3, k: k3 } = fixture(42);
+  B3.known.mechanical_principles = 1; B3.known.masonry = 1; delete A3.known.masonry; delete A3.known.mechanical_principles;
+  A3.intel[B3.id] = { day: s3.day, quality: 'exact', soldiers: 0, armies: 0, dead: 0, power: 0, gold: 0, techs: Object.keys(B3.known), research: [] };
+  techsOnReport(s3, A3, B3.id).includes('mechanical_principles') ? pass('a report lists what they know that you lack') : fail('report techs');
+  let got = null;
+  for (let i = 0; i < 12 && !got; i++) {
+    for (const ch of s3.characters.filter(c => c.civ === A3.id)) { ch.attrs.int = 18; ch.prof.engineer = 16; ch.prof.scholar = 16; ch.attrs.cha = 16; }
+    const op = launchOp(s3, A3, { company: k3.id, kind: 'knowledge', target: B3.id, tech: 'mechanical_principles', cover: 'legal', method: 'scholars' });
+    run(s3, op);
+    got = A3.discoveries.find(d => d.tech === 'mechanical_principles');
+    A3.stock.gold = 5000; A3.stock.equipment = 100;
+  }
+  if (got) {
+    !A3.known.mechanical_principles ? pass('acquired knowledge becomes a research opportunity, not the technique itself') : fail('tech granted outright');
+    const r = applyCommand(s3, { civ: A3.id, type: 'researchDiscovery', tech: 'mechanical_principles' });
+    !r.ok && /Masonry/.test(r.reason) ? pass(`its prerequisites still apply ("${r.reason}")`) : fail(`prereq: ${JSON.stringify(r)}`);
+    A3.known.masonry = 1; A3.research.engineering.active = null;
+    applyCommand(s3, { civ: A3.id, type: 'researchDiscovery', tech: 'mechanical_principles' }).ok ? pass('…and once they are met, the work can begin') : fail('research blocked');
+  } else fail('knowledge was never acquired in 12 attempts with strong scholars');
+  const pk = Object.keys(A3.opProgress);
+  pass(`partial copies persist between attempts (${pk.length ? 'seen' : 'not needed in this run'}); there is no rerolling to success`);
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

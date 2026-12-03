@@ -1,4 +1,4 @@
-// Age of Sovereigns — simulation core (Prototypes A–D).
+// Age of Sovereigns — simulation core (Prototypes A–D, with OPS-01 special operations).
 // No DOM here: the browser UI and the headless test harness both drive this module.
 //
 // Day order (ch. 28): validate queued commands → advance movement/arrivals →
@@ -29,6 +29,11 @@ import {
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader,
 } from './war.js';
 import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
+import {
+  tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
+  whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom,
+} from './ops.js';
+import { OPS } from './data.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -60,8 +65,9 @@ export function ageOf(day) {
 export function newGame(seed, opts = {}) {
   const world = generateWorld(seed);
   const state = {
-    version: 4, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
+    version: 5, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [],
+    companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar },
     characters: [], expeditions: [], items: [], pairs: {},
     rng: {},
@@ -98,6 +104,7 @@ export function newGame(seed, opts = {}) {
       laws: { reanimation: 'forbidden' }, magic: {}, path: def.path,
       aiLog: [], lastAiMonth: -1,
       evidence: {}, discoveries: [], hall: null,
+      intel: {}, security: {}, spied: {}, opProgress: {}, opCount: {}, borders: 'restricted',
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
     state.civs.push(civ);
@@ -133,6 +140,7 @@ export function newGame(seed, opts = {}) {
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
     const party = startingParty(state, civ);
     state.provinces[civ.capital].pop.civilians -= party.length;
+    formCompany(state, civ, null, party.map(c => c.id));
     refreshHall(state, civ);
     openLedger(civ);
   }
@@ -183,6 +191,19 @@ export function migrate(state) {
       Object.assign(civ, { trust: {}, exhaustion: 0, monthLosses: 0, armyCount: 0, breaches: 0, ...civ });
     }
     state.version = 4;
+  }
+  if (state.version === 4) {
+    Object.assign(state, { companies: [], ops: [], suspicion: {}, suspEst: {} });
+    for (const c of state.characters) c.company = null;
+    for (const civ of state.civs) {
+      Object.assign(civ, { intel: {}, security: {}, spied: {}, opProgress: {}, opCount: {}, borders: 'restricted' });
+      const living = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead').slice(0, OPS.maxMembers);
+      if (living.length) {
+        const k = formCompany(state, civ, null, []);
+        for (const c of living) { k.members.push(c.id); c.company = k.id; }
+      }
+    }
+    state.version = 5;
   }
   return state;
 }
@@ -747,6 +768,7 @@ export function applyCommand(state, cmd) {
       post(civ, 'gold', -cost, 'adventurers');
       cand.id = state.nextId++; cand.civ = civ.id;
       capP.pop.civilians -= 1;
+      cand.company = null;
       state.characters.push(cand);
       civ.hall.splice(cmd.index, 1);
       log(state, civ.id, `${cand.name}, ${cand.profession}, joined your service.`);
@@ -755,6 +777,8 @@ export function applyCommand(state, cmd) {
     case 'dismiss': {
       const c = state.characters.find(x => x.id === cmd.char && x.civ === civ.id);
       if (!c || c.health === 'dead' || c.status !== 'home') { why = 'Cannot dismiss now'; break; }
+      if (companyOf(state, c)?.assignment) { why = 'Their company is on assignment'; break; }
+      if (companyOf(state, c)) leaveCompany(state, companyOf(state, c), c, 'was dismissed');
       state.characters.splice(state.characters.indexOf(c), 1);
       state.provinces[civ.capital].pop.civilians += 1; // returns to ordinary life
       break;
@@ -773,7 +797,70 @@ export function applyCommand(state, cmd) {
       const t = TECHS[d.tech]; const r = civ.research[t.field];
       if (r.active) { why = 'A project is already running in this field'; break; }
       if (!discoveryAvailable(state, civ, d)) { why = 'The relic this study depends on is not in your custody'; break; }
-      r.active = d.tech; r.progress = 0; r.cost = discoveryCost(d);
+      why = discoveryPrereq(civ, d); if (why) break;
+      r.active = d.tech; r.progress = 0; r.cost = discoveryCost(d); r.falseLead = !!d.falseLead;
+      break;
+    }
+    // ---- companies and special operations (OPS-01)
+    case 'formCompany': {
+      why = whyNotForm(state, civ, cmd.name, cmd.members); if (why) break;
+      detail = { company: formCompany(state, civ, cmd.name, cmd.members).id };
+      break;
+    }
+    case 'joinCompany': {
+      const c = state.characters.find(x => x.id === cmd.char);
+      const k = state.companies.find(x => x.id === cmd.company);
+      if (!k) { why = 'No such company'; break; }
+      why = whyNotJoin(state, civ, c, k); if (why) break;
+      joinCompany(state, k, c);
+      break;
+    }
+    case 'leaveCompany': {
+      const c = state.characters.find(x => x.id === cmd.char && x.civ === civ.id);
+      const k = c && companyOf(state, c);
+      if (!k) { why = 'Not in a company'; break; }
+      if (k.assignment) { why = `${k.name} is on assignment`; break; }
+      leaveCompany(state, k, c);
+      break;
+    }
+    case 'renameCompany': {
+      const k = state.companies.find(x => x.id === cmd.company && x.civ === civ.id);
+      const name = String(cmd.name || '').trim().slice(0, 40);
+      if (!k || !name) { why = 'Give the company a name'; break; }
+      k.history.push({ day: state.day, text: `Renamed from ${k.name}.` });
+      k.name = name;
+      break;
+    }
+    case 'operation': {
+      const plan = { company: cmd.company, kind: cmd.kind, target: cmd.target, tech: cmd.tech || null, cover: cmd.cover, method: cmd.method };
+      why = whyNotOp(state, civ, plan); if (why) break;
+      detail = { op: launchOp(state, civ, plan).id };
+      break;
+    }
+    case 'recallOp': {
+      const op = state.ops.find(o => o.id === cmd.op && o.civ === civ.id && o.stage !== 'done');
+      if (!op) { why = 'No such operation'; break; }
+      if (op.stage === 'extract') { why = 'Already on the way home'; break; }
+      recallOp(state, op);
+      break;
+    }
+    case 'guard': {
+      const k = state.companies.find(x => x.id === cmd.company);
+      why = whyNotGuard(state, civ, k, !!cmd.on); if (why) break;
+      setGuard(state, civ, k, !!cmd.on);
+      break;
+    }
+    case 'ransom': {
+      const c = state.characters.find(x => x.id === cmd.char);
+      why = whyNotRansom(state, civ, c); if (why) break;
+      payRansom(state, civ, c);
+      break;
+    }
+    case 'borders': {
+      if (!OPS.borders[cmd.value]) { why = 'Unknown policy'; break; }
+      if (civ.borders === cmd.value) { why = 'Already the policy'; break; }
+      civ.borders = cmd.value;
+      log(state, civ.id, `${civ.short} adopts ${OPS.borders[cmd.value].label.toLowerCase()}.`, true);
       break;
     }
     case 'talent': {
@@ -963,6 +1050,7 @@ export function tick(state) {
 
   tickExpeditions(state);
   tickArmies(state);
+  tickOps(state);
 
   if (isMonthEnd(state.day)) monthly(state);
   state.day++;
@@ -987,6 +1075,14 @@ function resolveClear(state, civ, op, p) {
 }
 
 // ------------------------------------------------------------------ research (RES-01)
+// Acquired foreign knowledge is an opportunity, never a capability: prerequisites still apply.
+export function discoveryPrereq(civ, d) {
+  const t = TECHS[d.tech];
+  const miss = (t.req || []).filter(r => !civ.known[r]);
+  if (miss.length) return `Needs ${miss.map(r => TECHS[r].label).join(', ')} first`;
+  if (t.evidence && !civ.magic?.[t.evidence]) return `Needs ${t.evidence} evidence in your own lands`;
+  return null;
+}
 export function techAvailable(civ, id) {
   const t = TECHS[id];
   return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && (!t.evidence || !!civ.magic?.[t.evidence]);
@@ -1018,6 +1114,7 @@ function monthly(state) {
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyWar(state);
   monthlyDiplomacy(state);
+  monthlyOps(state);
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
@@ -1137,6 +1234,12 @@ function settleCiv(state, civ) {
     if (!r.active) continue;
     r.progress = r2(r.progress + fieldsGain[f]);
     const t = TECHS[r.active];
+    // false intelligence (OPS-01): revealed only when the work is half done
+    if (r.falseLead && r.progress >= (r.cost || t.cost) / 2) {
+      r.falseLead = false;
+      r.progress = r2(r.progress / 2);
+      log(state, civ.id, `Your scholars find that the foreign papers on ${t.label} were incomplete and partly wrong. Half the work is lost.`);
+    }
     if (r.progress >= (r.cost || t.cost)) {
       civ.known[r.active] = state.day;
       log(state, civ.id, `${civ.short} mastered ${t.label}. ${t.effect}`);
@@ -1148,7 +1251,7 @@ function settleCiv(state, civ) {
       r.offers = r.offers.filter(x => x !== r.active);
       civ.discoveries = (civ.discoveries || []).filter(d => d.tech !== r.active);
       r.offerHistory.push(r.active);
-      r.active = null; r.progress = 0; r.cost = null;
+      r.active = null; r.progress = 0; r.cost = null; r.falseLead = false;
       drawOffers(state, civ, f);
     }
   }
