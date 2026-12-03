@@ -26,13 +26,6 @@ export const CAPS = { unity: 1000, authority: 500 };
 export const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 export const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const SPEEDS = [1, 3, 8, 20]; // game days per real second
-export const AGES = [
-  { from: 0, name: 'I · Age of Mortals' },
-  { from: 50, name: 'II · Age of Discovery' },
-  { from: 120, name: 'III · Age of Wonders' },
-  { from: 200, name: 'IV · Age of Ascendancy' },
-  { from: 275, name: 'V · Age of Reckoning' },
-];
 
 // ---- Ancestries (ch. 4) — habitability derives from traits x terrain, never a flat race bonus ----
 export const ANCESTRIES = {
@@ -749,17 +742,10 @@ export const RARITY = {
   legendary: { label: 'Legendary', color: '#f0902c', tier: 4 },
 };
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
-// Research pacing (RES-02): the catalogue must last a 150-year campaign. The first tier keeps its
-// listed cost, so the first useful upgrade comes as early as before; deeper work takes longer.
-// Path techniques and knowledge recovered from the ruins keep their listed cost: a path's first
-// representative capability, or a discovery, is not delayed.
-export const RESEARCH_PACE = { 120: 1, 300: 1.8, 720: 3.5 };
-export function techCost(id) {
-  const c = TECHS[id].cost;
-  if (TECHS[id].path || TECHS[id].discovered) return c;
-  const m = c >= 720 ? RESEARCH_PACE[720] : c >= 300 ? RESEARCH_PACE[300] : RESEARCH_PACE[120];
-  return Math.round(c * m);
-}
+// Research bands (PRG-01): a technique costs its listed band (120 / 300 / 720 work). Discounts from
+// rediscovery, foreign acquisition and insight never take a project below 40% of its band.
+export const WORK_FLOOR = 0.4;
+export const techCost = (id) => TECHS[id].cost;
 // A technology's rarity follows its depth: cost, a development path, or knowledge recovered from the precursors.
 export function techRarity(id) {
   const t = TECHS[id];

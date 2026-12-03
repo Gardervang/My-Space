@@ -11,7 +11,7 @@
 // partial progress persists on the site.
 
 import { rand, makeLocalRng, hashString } from './rng.js';
-import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost } from './data.js';
+import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 
@@ -720,7 +720,7 @@ function sanctumChoice(state, exp, choiceId) {
     const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, variant: site.variant, evidence: discoveryId };
     state.items.push(item);
     ev.documented = true; ev.relic = item.id;
-    addDiscovery(state, civ, v.tech, discoveryId, 1);
+    addDiscovery(state, civ, v.tech, discoveryId, 0.5); // rediscovery: half the band (ANO-01)
     for (const m of members) grantXp(m, 500, discoveryId);
     for (const m of members) m.deeds.push(`Recovered the ${v.relic} from ${p.name}`);
     exp.outcome = 'recovered';
@@ -744,7 +744,7 @@ function sanctumChoice(state, exp, choiceId) {
   } else if (choiceId === 'document') {
     if (ev.documented) return 'Already documented';
     ev.documented = true;
-    addDiscovery(state, civ, v.tech, discoveryId, site.sanctum === 'intact' ? 1.5 : 2);
+    addDiscovery(state, civ, v.tech, discoveryId, site.sanctum === 'intact' ? 0.75 : 1);
     for (const m of members) grantXp(m, site.sanctum === 'intact' ? 400 : 200, discoveryId);
     exp.outcome = 'documented';
     log(state, civ.id, `${civ.short}'s scholars documented the sanctum of ${p.name}.`, site.sanctum === 'intact');
@@ -777,7 +777,7 @@ export function discoveryAvailable(state, civ, d) {
   const item = state.items.find(i => i.evidence === d.evidence);
   return !item || item.holder === civ.id;
 }
-export function discoveryCost(d) { return Math.round(techCost(d.tech) * d.costMult); }
+export function discoveryCost(d) { return Math.round(techCost(d.tech) * Math.max(WORK_FLOOR, d.costMult)); }
 
 // ------------------------------------------------------------------ daily / monthly
 export function tickExpeditions(state) {

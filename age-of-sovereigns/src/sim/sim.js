@@ -5,7 +5,7 @@
 // advance projects/charters/operations → at month end settle the ledger.
 
 import {
-  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, AGES, ANCESTRIES, ANCESTRY_ORDER,
+  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
   TRADITIONS, TRADITION_COSTS, THREATS,
 } from './data.js';
@@ -41,6 +41,7 @@ import {
 import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
+import { monthlyAges, guaranteeNearCapitals, investigate, ageAt } from './ages.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
@@ -63,12 +64,6 @@ export function formatDate(day) {
 export function isMonthEnd(day) {
   const a = dateOf(day), b = dateOf(day + 1);
   return a.month !== b.month;
-}
-export function ageOf(day) {
-  const y = Math.floor(day / 365);
-  let age = AGES[0];
-  for (const a of AGES) if (y >= a.from) age = a;
-  return age;
 }
 
 // ------------------------------------------------------------------ new game
@@ -222,6 +217,8 @@ export function newGame(seed, opts = {}) {
   // Prototype E: the hidden regional crisis and the closure rules are fixed at setup
   initClosure(state, opts);
   placeCrisis(state, opts.crisis !== false);
+  guaranteeNearCapitals(state);
+  state.age = 1;
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
 }
@@ -302,6 +299,7 @@ export function migrate(state) {
   }
   for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
   initClosure(state);
+  state.age ||= ageAt(state); // older saves: the age is read from the calendar, with no retroactive wave
   placeCrisis(state);
   return state;
 }
@@ -1342,6 +1340,7 @@ function monthly(state) {
   }
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyThreats(state);
+  monthlyAges(state);
   monthlyCrisis(state);
   monthlyWar(state);
   monthlyFleets(state);
@@ -1476,6 +1475,11 @@ function settleCiv(state, civ) {
   // 5. Research: one active project per field.
   for (const f of FIELDS) {
     const r = civ.research[f];
+    // an exhausted field (no offers, no discoveries waiting) turns to targeted investigation (RES-02)
+    if (!r.active && !r.offers.length && !(civ.discoveries || []).some(d => TECHS[d.tech].field === f)) {
+      if (!(state.rules && state.rules.noEvents)) investigate(state, civ, f, fieldsGain[f]);
+      continue;
+    }
     if (!r.active) continue;
     r.progress = r2(r.progress + fieldsGain[f]);
     const t = TECHS[r.active];

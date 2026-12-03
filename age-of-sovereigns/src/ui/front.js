@@ -3,6 +3,7 @@ import { rc, RC } from './input.js';
 // a canvas (no image files): a dusk landscape with the ruins of the old world and, in the opening
 // scene, the player's own banner over their capital.
 
+import { ageStarts } from '../sim/ages.js';
 import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms, AUTHORITIES, CIVICS, GOV } from '../sim/data.js';
 import { sanitizeGovernment } from '../sim/government.js';
 import { effectText } from './gov_ui.js';
@@ -131,7 +132,7 @@ function renderCreate() {
       <p class="sub">Rival peoples</p>
       <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, gnomes, goblins, centaurs, minotaurs, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="sub">Closing year</p>
-      <div class="presets">${[[60, 'Year 60'], [100, 'Year 100'], [150, 'Year 150'], [0, 'None']].map(([y, l]) => `<button class="${(d.years ?? 100) === y ? 'on' : ''}" data-years="${y}" type="button" title="${y ? `In year ${y} the chronicle weighs the realms if no Grand Ambition has decided the age. You may play on.` : 'Play until a Grand Ambition decides the age.'}">${l}</button>`).join('')}</div>
+      <div class="presets">${[[60, 'Year 60'], [100, 'Year 100'], [150, 'Year 150'], [300, 'Year 300'], [0, 'None']].map(([y, l]) => `<button class="${(d.years ?? 100) === y ? 'on' : ''}" data-years="${y}" type="button" title="${y ? `In year ${y} the chronicle weighs the realms if no Grand Ambition has decided the age. You may play on. The five world ages begin in years ${ageStarts({ closure: { targetYear: y } }).slice(1).join(', ')}.` : 'Play until a Grand Ambition decides the age. The five world ages follow the Standard 300-year calendar.'}">${l}</button>`).join('')}</div>
       <p class="sub">Regional crisis</p>
       <div class="presets">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="${(d.crisis ?? true) === v ? 'on' : ''}" data-crisis="${v}" type="button" title="${v ? 'Years in, a hidden danger wakes somewhere in the world.' : 'No regional crisis.'}">${l}</button>`).join('')}</div></div>`;
   renderPreview();

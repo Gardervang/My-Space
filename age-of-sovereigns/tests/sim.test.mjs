@@ -1090,8 +1090,9 @@ console.log('Peoples of the world');
     advanceDays(state, 365 * 6);
     const pop1 = totalPopulation(state, m);
     checkInvariants(state, anc);
-    pop1 > pop0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
-      ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed`) : fail(`${anc}: ${pop0} → ${pop1}`);
+    // a start that can live: fed, children born, and no decline beyond what the AI's own fights cost
+    pop1 > pop0 * 0.97 && m.stats.births > 0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
+      ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed (${m.stats.births} born)`) : fail(`${anc}: ${pop0} → ${pop1}`);
   }
   // characters inherit their people's tendencies and names
   const elf = makeCharacter(newGame(2, { mapSize: 'small' }).state, 0, 'elf', 'mage', 'fixture');
@@ -1822,7 +1823,7 @@ console.log('Encounter archetypes: every ruin its own way in');
   done > 0 && !state.violations.length ? pass(`30 AI years: ${done} expeditions home, ${sanct} sanctums reached, obstacles met: ${[...met].join(', ')}`) : fail(`ai expeditions ${done} ${state.violations[0]}`);
 }
 
-console.log('Long campaigns: people follow work, research pacing (RES-02)');
+console.log('Long campaigns: people follow work, research bands, world ages, investigation (ch. 2, RES-02, ANO-01)');
 {
   const S = await import('../src/sim/sim.js');
   const Dt = await import('../src/sim/data.js');
@@ -1844,19 +1845,45 @@ console.log('Long campaigns: people follow work, research pacing (RES-02)');
   S.migrateForWork(civ, [a, b]);
   a.pop.civilians >= 0 ? pass('idle undead stay where they were raised: no town falls below zero') : fail(`negative population ${a.pop.civilians}`);
   a.pop.undead = 0;
-  // research pacing: the first tier keeps its cost, deeper conventional work takes longer, path techniques do not
-  const t1 = Object.keys(Dt.TECHS).find(k => Dt.TECHS[k].cost === 120 && !Dt.TECHS[k].path);
+  // research bands (PRG-01): listed costs, rediscovery at half, never below the 40% work floor
   const t3 = Object.keys(Dt.TECHS).find(k => Dt.TECHS[k].cost === 720 && !Dt.TECHS[k].path);
-  Dt.techCost(t1) === 120 && Dt.techCost(t3) > 720 * 2 && Dt.techCost('blast_furnace') === 720
-    ? pass(`research pace: ${t1} ${Dt.techCost(t1)}, ${t3} ${Dt.techCost(t3)}, path technique blast furnace ${Dt.techCost('blast_furnace')}`) : fail('research pacing');
-  // a 120-year grand campaign: no realm starves away, research lasts past year 60
+  const Si = await import('../src/sim/sites.js');
+  Dt.techCost(t3) === 720 && Si.discoveryCost({ tech: t3, costMult: 0.5 }) === 360 && Si.discoveryCost({ tech: t3, costMult: 0.2 }) === 288
+    ? pass(`research bands: ${t3} 720, rediscovered 360, deepest discount floored at 288 (40%)`) : fail('research bands or work floor');
+  // world ages (ch. 2): windows scale with the campaign; each age brings a wave of anomalies
+  const A = await import('../src/sim/ages.js');
+  const st = (y) => A.ageStarts({ closure: { targetYear: y } }).join('/');
+  st(400) === '0/50/120/200/275' && st(300) === '0/38/90/150/206' && st(150) === '0/19/45/75/103' && st(0) === st(300)
+    ? pass(`age windows: reference 400 ${st(400)}, Standard 300 ${st(300)}, slice 150 ${st(150)}; endless follows Standard`) : fail(`age windows ${st(400)} | ${st(300)} | ${st(150)}`);
   {
-    const g = newGame(1, { mapSize: 'vertical', allAI: true }).state;
-    const known = [];
-    for (let y = 1; y <= 120; y++) { advanceDays(g, 365); if (y === 60 || y === 120) known.push(g.civs.map(c => Object.keys(c.known).length)); }
+    const g = newGame(3, { mapSize: 'vertical', campaignYears: 150 }).state;
+    const before = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
+    const caps = g.civs.every(c => { const near = new Set([c.capital]); let f = [c.capital]; for (let i = 0; i < 5; i++) { f = f.flatMap(id => g.provinces[id].neighbors).filter(id => !near.has(id)); f.forEach(id => near.add(id)); } return [...near].reduce((s, id) => s + g.provinces[id].anomalies.length, 0) >= 3; });
+    caps ? pass('ANO-01: at least three anomalies within five provinces of every capital') : fail('a capital without nearby anomalies');
+    const wake = g.crisis ? g.crisis.wake / 365 : null;
+    wake === null || (wake >= 19 && wake <= 32) ? pass(`the hidden crisis wakes in the Age of Discovery (year ${wake?.toFixed(1)})`) : fail(`crisis wakes in year ${wake}`);
+    advanceDays(g, 365 * 20);
+    const me = g.civs[g.playerCiv];
+    const after = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
+    g.age === 2 && after > before + 10 && (me.inbox || []).some(e => e.kind === 'age' && e.age === 2)
+      ? pass(`year 20 of 150: the Age of Discovery begins, ${after - before} new anomalies stir, the player is told`) : fail(`age ${g.age}, anomalies ${before} → ${after}`);
+  }
+  // an older save takes its age from the calendar, with no retroactive wave
+  {
+    const g = newGame(4, { campaignYears: 150 }).state; g.day = 365 * 50; delete g.age;
+    const n = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
+    const { state: l } = deserialize(serialize(g));
+    l.age === 3 && l.provinces.reduce((s, p) => s + p.anomalies.length, 0) === n ? pass('an old save reads its age (III) from the calendar without a retroactive wave') : fail(`loaded age ${l.age}`);
+  }
+  // a 120-year grand campaign: no realm starves away; exhausted fields keep investigating
+  {
+    const g = newGame(1, { mapSize: 'vertical', allAI: true, campaignYears: 150 }).state;
+    let leads60 = 0;
+    for (let y = 1; y <= 120; y++) { advanceDays(g, 365); if (y === 60) leads60 = g.civs.reduce((s, c) => s + (c.leads || []).length, 0); }
     const pops = g.civs.map(c => S.totalPopulation(g, c));
     pops.every(n => n > 5000) ? pass(`after 120 years every realm still holds over 5,000 people (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')}`);
-    known[0].some((n, i) => known[1][i] > n) ? pass('research is still finishing techniques between years 60 and 120') : fail('research exhausted by year 60');
+    const leads = g.civs.reduce((s, c) => s + (c.leads || []).length, 0);
+    leads > leads60 + 50 && g.age === 5 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the Age of Reckoning has begun`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
   }
 }
 

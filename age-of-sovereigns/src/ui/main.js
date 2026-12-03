@@ -13,7 +13,7 @@ import { armsSVG, armsOf } from './heraldry.js';
 import { eventView, rarityTag, rarityName } from './events_ui.js';
 import { paintEvent } from './scenes.js';
 import {
-  applyCommand, formatDate, ageOf, settledProvinces, ownedProvinces, whyNotBuild, whyNotUpgrade,
+  applyCommand, formatDate, settledProvinces, ownedProvinces, whyNotBuild, whyNotUpgrade,
   whyNotClaim, whyNotSettle, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, charterCost,
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
@@ -44,6 +44,7 @@ import { decisionView, mysteryLine, dangers } from './decide_ui.js';
 import { settings, loadSettings, writeSlot, latestSlot } from './prefs.js';
 import { initMenus, openSlots, openSettings } from './menu.js';
 import { anomaliesLeft } from '../sim/decisions.js';
+import { AGES, currentAge, INVESTIGATION, ageStarts } from '../sim/ages.js';
 import { threatForecast } from '../sim/threats.js';
 import { biomeLabel } from './biome.js';
 import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
@@ -323,7 +324,7 @@ function toast(text, bad = false) {
 
 function saveInfo() {
   const m = me();
-  return { title: m.name, sub: `${formatDate(state.day)} · ${settledProvinces(state, m).length} settlement${settledProvinces(state, m).length === 1 ? '' : 's'}` };
+  return { title: m.name, sub: `${formatDate(state.day)} · ${AGES[currentAge(state)].name} · ${settledProvinces(state, m).length} settlement${settledProvinces(state, m).length === 1 ? '' : 's'}` };
 }
 function autosave() {
   if (!state || settings.autosave === 'off') return;
@@ -360,6 +361,7 @@ function renderHud() {
   items.push(`<div class="res" data-tipres="stability"><span class="res__k">Stability</span><span class="res__v">${Math.round(nationalStability(state, m))}</span><span class="res__d muted">national</span></div>`);
   $('#hud-res').innerHTML = items.join('');
   $('#hud-date').textContent = formatDate(state.day);
+  $('#hud-date').title = `${AGES[currentAge(state)].name}: ${AGES[currentAge(state)].text}`;
   const crest = $('#crest');
   const sig = `${m.name}|${m.color}|${JSON.stringify(m.arms)}|${m.ruler}`;
   if (crest.dataset.sig !== sig) {
@@ -372,7 +374,8 @@ function renderHud() {
   dot('ops', opsAlert(state));
   dot('companies', !!myDecision());
   dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
-  $('#age').textContent = ageOf(state.day).name;
+  $('#age').textContent = `${AGES[currentAge(state)].short.split(' · ')[0]} · ${AGES[currentAge(state)].name}`;
+  $('#age').title = `${AGES[currentAge(state)].text} The ages follow this campaign's calendar: ${ageStarts(state).slice(1).map((y, i) => `${AGES[i + 2].name} from year ${y}`).join(', ')}.`;
 }
 
 // ------------------------------------------------------------------ realm screens (one at a time)
@@ -1004,7 +1007,7 @@ function knowledgePanel() {
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
-    } else h += '<p class="small muted">This field has nothing more to offer from ordinary study. Further knowledge will come from discoveries, contact and investigation (Prototype B).</p>';
+    } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>`;
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
     if (known.length) h += `<p class="small muted">Known: ${known.map(id => rarityName(TECHS[id].label, techRarity(id))).join(', ')}</p>`;
     h += '</div>';

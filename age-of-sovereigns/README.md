@@ -553,16 +553,40 @@ starving farmers made even less food. Now *people follow work*: each month 10% o
 workers move with their families to settlements of the same realm that have unfilled jobs and
 housing (farms staff first; idle undead stay put), and the AI waits to found villages while food
 is falling and short. Population per realm now grows from about 16k to 22–24k around year 100
-(about 20k at year 150, as late wars take their toll) and no realm starves away. *Research ran out by year 45:* the catalogue of 43 techniques was exhausted
-a century early. Research pacing (RES-02) keeps first-tier costs, multiplies second-tier costs by
-1.8 and third-tier by 3.5, and leaves the eight path techniques and knowledge recovered from the
-ruins at their listed cost; the AI
-weighs a study's length against its priority. Techniques now finish until about year 90–100.
+(about 20k at year 150, as late wars take their toll) and no realm starves away. *Research ran out by year 45:* at the reference output (8–13
+work a month per field) a 43-technique catalogue is exhausted early, as GDD v1.6 (RES-02) expects.
+The answer is the v1.6 one, below: fixed bands, world ages and targeted investigation, not dearer
+research. The AI weighs a study's length against its priority.
 Industrial realms also turn a cold workshop or a watchtower over a known seam into a colliery
 once a manufactory needs coal, and count market coal as a supply.
 Measured player workload on the Grand map (an attentive player): about 8 society decisions, 9
 inbox events and 3 expedition choices a year in the first decade, falling to 2–4 interruptions a
-year after year 50.
+year after year 50, before the world ages were added; with them, leads and new anomalies keep
+the late game supplied.
+
+## GDD v1.6 · World ages, research bands and investigation
+
+**Five world ages** (ch. 2): Mortals, Discovery, Wonders, Ascendancy and Reckoning. The calendar
+drives them (`src/sim/ages.js`): in the 400-year reference ages II–V begin in years 50, 120, 200
+and 275, and the windows scale with the campaign length you choose (Standard 300 years: 38, 90,
+150, 206; the Grand 150-year campaign: 19, 45, 75, 103; an endless game follows Standard). A
+new campaign length, Year 300, sits in World options. An age is a label and a pacing mechanism,
+never a gate: each new age is announced and brings a wave of anomalies to about 15% of provinces,
+weighted towards the kinds of that age (barrows and dragon bones in Discovery, crystal caves and
+mirror lakes in Wonders, craters and standing stones in Ascendancy), at most four unfound in a
+province. Land you thought fully explored may hide more; the AI's explorers go back for them. The
+hidden crisis now wakes in the first half of the Age of Discovery. Every capital has at least
+three anomalies within five provinces (ANO-01). Older saves read their age from the calendar with
+no retroactive wave.
+
+**Research bands** (PRG-01): every technique costs its listed band (120 / 300 / 720 work).
+Rediscovered knowledge from the ruins costs half its band (three quarters, or the full band, when
+the sanctum is damaged), and no discount takes a project below 40% of its band (48 / 120 / 288).
+
+**Targeted investigation** (RES-02): a field that has exhausted ordinary study keeps working.
+Every 300 work its scholars trace old records to something hidden in land the realm knows: a new
+anomaly, weighted by the age, announced as a lead to survey. In a 150-year Grand campaign each
+realm finds about one to one and a half leads a year from year 40 on.
 
 ## Layout
 

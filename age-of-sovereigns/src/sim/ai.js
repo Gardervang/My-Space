@@ -3,6 +3,7 @@
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
 import { aiGovernment } from './government.js';
+import { anomaliesLeft } from './decisions.js';
 import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCost } from './data.js';
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
@@ -329,11 +330,13 @@ function nearestUnsurveyed(state, civ, from) {
   const seen = new Set([from]); const q = [from];
   if (civ.knowledge[from] < 2) return from;
   const deep = has(civ, 'deep_excavation');
+  const quiet = state.rules && state.rules.noEvents; // a world without events reveals no anomalies
   for (let i = 0; i < q.length; i++) {
     for (const n of state.provinces[q[i]].neighbors) {
       if (seen.has(n)) continue; seen.add(n); q.push(n);
       const p = state.provinces[n];
       if (civ.knowledge[n] < 2) return n;
+      if (!quiet && (p.owner === civ.id || p.owner === null) && anomaliesLeft(civ, p) > 0) return n; // something new stirs in known land
       if (deep && !civ.deepSurveyed[n] && (p.terrain === 'hills' || p.terrain === 'mountains') && (p.owner === civ.id || p.owner === null)) return n;
     }
   }

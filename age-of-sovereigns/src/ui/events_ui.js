@@ -1,5 +1,6 @@
 // Story events: what happened, told as a story, with the choices it calls for.
 // The simulation records ids (see sim/events.js); this file turns them into a scene and words.
+import { AGES, ageStarts } from '../sim/ages.js';
 import { TECHS, THREATS, ANCESTRIES, RARITY, techRarity, TERRAIN } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { VARIANTS } from '../sim/sites.js';
@@ -74,6 +75,22 @@ export function eventView(state, ev) {
         html: `<p>${esc(lines[p.threat.kind] || 'Something dangerous has made this land its own.')}</p>
           <p>Your surveyors judge them about <b>${Math.round(p.threat.strength / 50) * 50}</b> strong. Until they are driven out, nobody can lawfully claim ${esc(p.name)}, and the land around it suffers.</p>`,
         buttons: [go('Plan an attack', { prov: p.id, tab: 'land' }), ok('Leave them for now')] };
+    }
+    case 'age': {
+      const A = AGES[ev.age], s = ageStarts(state);
+      const next = AGES[ev.age + 1] ? `The ${AGES[ev.age + 1].name} is reckoned to begin around year ${s[ev.age]}.` : 'It is the last age of this world.';
+      return { ...base, eyebrow: `${when} · A new age`, title: `The ${A.name}`,
+        html: `<p>The chroniclers of ${esc(m.name)} agree: the world has changed. ${esc(A.text[0].toUpperCase() + A.text.slice(1))}</p>
+          <p>New wonders stir in the wild. Surveyors will find things where there was nothing before; land your realm thought fully explored may hide more.</p>
+          <p class="muted">${next} An age is a name for what the world has become, not a gate: anything can still be found at any time.</p>`,
+        buttons: [ok('Let it begin')] };
+    }
+    case 'lead': {
+      const p = P(ev.prov);
+      return { ...base, eyebrow: `${when} · Investigation`, title: `A lead in ${p.name}`,
+        html: `<p>Your ${esc(ev.field)} scholars have exhausted ordinary study and turned to old records, travellers' tales and half-burned maps. Their trail ends in <b>${esc(p.name)}</b>: something there has not been seen.</p>
+          <p class="muted">Send surveyors to learn what it is.</p>`,
+        buttons: [go('Show me', { prov: p.id }), ok('Later')] };
     }
     case 'tech': {
       const t = TECHS[ev.tech];

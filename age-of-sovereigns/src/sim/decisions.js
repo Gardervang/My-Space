@@ -310,7 +310,7 @@ export const DECISIONS = {
   },
 
   // ---- anomalies (fired by surveys) ----
-  a_stones: {
+  a_stones: { age: 4,
     title: 'Standing stones', glyph: '🗿', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
     text: 'Your surveyors in {prov} found a ring of tall stones, carved with signs no one can read.',
     options: [
@@ -328,7 +328,7 @@ export const DECISIONS = {
       { label: 'Bottle the water and sell it', eff: { gold: 25 }, ai: 1, auto: true },
     ],
   },
-  a_bones: {
+  a_bones: { age: 2,
     title: 'Giant bones', glyph: '🦴', anomaly: true,
     text: 'In a washed-out bank in {prov} lie bones of a creature larger than any living beast.',
     options: [
@@ -353,7 +353,7 @@ export const DECISIONS = {
       { label: 'Honour the fallen', eff: { unity: 8, legitimacy: 2 }, ai: 1 },
     ],
   },
-  a_lights: {
+  a_lights: { age: 3,
     title: 'Strange lights', glyph: '✨', anomaly: true, terrain: ['marsh', 'forest'],
     text: 'At night, pale lights drift over {prov}. The guides refuse to go further.',
     options: [
@@ -370,7 +370,7 @@ export const DECISIONS = {
       { label: 'Leave him be', eff: { unity: 4 }, ai: 1 },
     ],
   },
-  a_shrine: {
+  a_shrine: { age: 4,
     title: 'A sunken shrine', glyph: '⛩', anomaly: true, terrain: ['marsh'],
     text: 'Half drowned in the reeds of {prov} stands a shrine of an older faith, offerings still on its altar.',
     options: [
@@ -378,7 +378,7 @@ export const DECISIONS = {
       { label: 'Consecrate it anew', eff: { unity: 12 }, ai: 2, auto: true },
     ],
   },
-  a_crater: {
+  a_crater: { age: 4,
     title: 'A fallen star', glyph: '☄', anomaly: true, terrain: ['plains', 'hills', 'forest'],
     text: 'A deep crater scars {prov}. At its heart lies black metal that rings like a bell.',
     options: [
@@ -419,7 +419,7 @@ export const DECISIONS = {
       { label: 'Catch and break them', eff: { gold: -20, horses: 40 }, ai: 2 },
     ],
   },
-  a_crystal_cave: {
+  a_crystal_cave: { age: 3,
     title: 'A singing cave', glyph: '💎', anomaly: true, terrain: ['mountains', 'hills'],
     text: 'Deep in a cave of {prov} the walls are crusted with crystals that hum when touched.',
     options: [
@@ -428,7 +428,7 @@ export const DECISIONS = {
       { label: 'Wall the cave up', eff: { unity: 5 }, ai: 1 },
     ],
   },
-  a_barrow: {
+  a_barrow: { age: 2,
     title: 'A barrow mound', glyph: '⚱', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
     text: 'A great grassy mound rises over {prov}. Its stone door has never been opened.',
     options: [
@@ -477,7 +477,7 @@ export const DECISIONS = {
       { label: 'Hold a honey feast', eff: { mod: M('happiness', 5, 6, true) }, ai: 1 },
     ],
   },
-  a_cave_library: {
+  a_cave_library: { age: 3,
     title: 'A cave of books', glyph: '📜', anomaly: true, terrain: ['mountains', 'hills'],
     text: 'Hermits in a cave above {prov} have kept a library for longer than they can remember.',
     options: [
@@ -486,7 +486,7 @@ export const DECISIONS = {
       { label: 'Take the books', eff: { research: { society: 40 }, unity: -6 }, ai: 1 },
     ],
   },
-  a_mirror_lake: {
+  a_mirror_lake: { age: 3,
     title: 'The mirror lake', glyph: '🪞', anomaly: true, terrain: ['mountains', 'forest', 'hills'],
     text: 'On still nights the lake of {prov} shows stars that are not in the sky.',
     options: [
@@ -510,7 +510,7 @@ export const DECISIONS = {
       { label: 'Harvest it now', eff: { food: 0.05 }, ai: 1 },
     ],
   },
-  a_dragon_skull: {
+  a_dragon_skull: { age: 2,
     title: 'A dragon\'s skull', glyph: '🐉', anomaly: true, terrain: ['mountains', 'hills'],
     text: 'In a high valley of {prov} lies a skull as large as a house, with teeth like spears.',
     options: [
@@ -519,7 +519,7 @@ export const DECISIONS = {
       { label: 'Measure and study it', eff: { research: { mysticism: 20, engineering: 10 } }, ai: 1 },
     ],
   },
-  a_lost_village: {
+  a_lost_village: { age: 2,
     title: 'A forgotten village', glyph: '🏚', anomaly: true, terrain: ['forest', 'hills', 'marsh'],
     text: 'Deep in {prov} the surveyors find a village no map shows. Its people have never heard of {realm}.',
     options: [
@@ -527,7 +527,7 @@ export const DECISIONS = {
       { label: 'Trade with them and leave them be', eff: { gold: 15, civgoods: 10 }, ai: 1 },
     ],
   },
-  a_haunted_mill: {
+  a_haunted_mill: { age: 2,
     title: 'The turning mill', glyph: '⚙', anomaly: true, terrain: ['plains', 'forest'],
     text: 'An abandoned mill in {prov} grinds on by itself, though its stream ran dry a century ago.',
     options: [
@@ -536,7 +536,7 @@ export const DECISIONS = {
       { label: 'Catch what turns it', eff: { essence: 15, unity: -5 }, ai: 1 },
     ],
   },
-  a_echo_canyon: {
+  a_echo_canyon: { age: 3,
     title: 'The echo canyon', glyph: '🔊', anomaly: true, terrain: ['mountains', 'hills'],
     text: 'In a canyon of {prov} a shout carries for miles and comes back changed.',
     options: [
@@ -544,7 +544,7 @@ export const DECISIONS = {
       { label: 'Let the bards learn its songs', eff: { mod: M('happiness', 3, 12, true) }, ai: 1 },
     ],
   },
-  a_amber: {
+  a_amber: { age: 2,
     title: 'Amber beds', glyph: '🟠', anomaly: true, terrain: ['forest', 'marsh'],
     text: 'Lumps of amber wash out of the banks of {prov}, some with tiny creatures caught inside.',
     options: [

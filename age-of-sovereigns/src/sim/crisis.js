@@ -17,12 +17,12 @@
 // Pruned back to its heart and held there for two years, it falls dormant (contained).
 // Contributions are recorded once per realm. Own random stream: 'crisis'.
 
+import { ageStarts } from './ages.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, log, findPath, moveDays, has } from './sim.js';
 
 export const CRISIS = {
   label: 'The Weeping Forest',
-  wakeYears: { standard: [9, 18], small: [7, 14] },
   warnMonths: 6,
   spread: 0.13, deepSpread: 0.18, heartOnly: 0.3, farmed: 0.5,
   region: 7, max: 10,
@@ -67,8 +67,9 @@ export function placeCrisis(state, enabled = true) {
   const grove = src.envActor === 'grove';
   const x = r();
   const nature = grove ? (x < 0.5 ? 'sapient' : x < 0.75 ? 'ward' : 'altered') : (x < 0.34 ? 'sapient' : x < 0.67 ? 'ward' : 'altered');
-  const [lo, hi] = CRISIS.wakeYears[state.mapSize === 'small' ? 'small' : 'standard'];
-  const wake = Math.round((lo + r() * (hi - lo)) * 365);
+  // it wakes in the first half of the Age of Discovery (age windows weight crisis opportunities)
+  const s = ageStarts(state);
+  const wake = Math.round((s[1] + r() * (s[2] - s[1]) / 2) * 365);
   state.crisis = { kind: 'weeping', src: src.id, nature, wake, stage: 'dormant', provs: [], known: {}, tried: {}, contrib: {},
     quiet: 0, outcome: null, by: null, ended: null, history: [], deep: false, wardBroken: false };
 }

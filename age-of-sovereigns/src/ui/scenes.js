@@ -24,7 +24,7 @@ export function paintEvent(canvas, kind, o = {}) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const R = rng(o.seed || 7);
-  const mood = { contact: 'dawn', ruin: 'night', threat: 'sick', tech: 'study', find: 'night', relic: 'night', war: 'blood', offer: 'dusk', settled: 'day', home: 'dusk' }[kind] || 'dusk';
+  const mood = { contact: 'dawn', ruin: 'night', threat: 'sick', tech: 'study', find: 'night', relic: 'night', war: 'blood', offer: 'dusk', settled: 'day', home: 'dusk', age: 'dawn', lead: 'study' }[kind] || 'dusk';
   const sky = SKIES[mood];
   const g = ctx.createLinearGradient(0, 0, 0, H);
   sky.forEach((c, i) => g.addColorStop(i / (sky.length - 1), c));
