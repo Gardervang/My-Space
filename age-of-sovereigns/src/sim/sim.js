@@ -12,7 +12,7 @@ import {
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { bonus, pct } from './bonus.js';
-import { sanitizeGovernment, startReign, successorName, lifespan, monthlyGovernment, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
+import { sanitizeGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, startClasses, refreshHall, launch, choose, whyNotExpedition,
@@ -199,6 +199,7 @@ export function newGame(seed, opts = {}) {
       if (O.authority) civ.authority = Math.min(CAPS.authority, civ.authority + O.authority);
       if (O.unity) civ.unity = Math.min(CAPS.unity, civ.unity + O.unity);
       if (O.foodMult) civ.stock.food = Math.round(civ.stock.food * O.foodMult);
+      if (O.popMult) { const c = state.provinces[civ.capital]; c.pop.civilians = Math.round(c.pop.civilians * O.popMult); }
       if (O.bank) for (const f of FIELDS) civ.research[f].bank = (civ.research[f].bank || 0) + O.bank;
       if (O.classOpen) civ.classesOpen = [...new Set([...(civ.classesOpen || []), O.classOpen])];
     }
@@ -1491,7 +1492,7 @@ function settleCiv(state, civ) {
   const authGain = 1 + civ.legitimacy / 35 + bonus(civ, 'authority') + authExtra;
   addPool(civ, 'unity', unityGain);
   addPool(civ, 'authority', authGain);
-  civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + (unpaid > 0 ? -2 : (Math.max(0, Math.min(100, ECON.legitimacyBase + bonus(civ, 'legit'))) - civ.legitimacy) * 0.1)));
+  civ.legitimacy = Math.max(0, Math.min(100, civ.legitimacy + (unpaid > 0 ? -2 : (Math.max(0, Math.min(100, ECON.legitimacyBase + bonus(civ, 'legit') + govLegit(state, civ))) - civ.legitimacy) * 0.1)));
   civ.lastGains = { unity: r2(unityGain), authority: r2(authGain), ...Object.fromEntries(Object.entries(fieldsGain).map(([k, v]) => [k, r2(v)])) };
 
   // 5. Research: one active project per field.

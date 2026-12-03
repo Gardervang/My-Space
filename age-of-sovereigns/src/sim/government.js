@@ -3,7 +3,8 @@
 // mechanics through the standing-bonus keys (bonus.js). Rulers age and die; what follows depends on
 // the authority. Every cost goes through the ledger; every choice is validated here for player and
 // AI alike.
-import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS } from './data.js';
+import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS, ORIGINS, CAPS } from './data.js';
+import { warsOf } from './war.js';
 import { openClasses } from './sites.js';
 import { rand } from './rng.js';
 import { post, log, has, settledProvinces } from './sim.js';
@@ -159,6 +160,19 @@ export function succeed(state, civ, why) {
     case 'council':
       note = 'The councils choose a successor without strife.';
       break;
+    case 'challenge': // warchief: the strongest warrior wins the ring; in war the horde closes ranks
+      if (atWarNow(state, civ) || calm) { civ.legitimacy = Math.max(0, civ.legitimacy - 3); note = 'A champion wins the challenge and is raised on the shields.'; }
+      else { civ.legitimacy = Math.max(0, civ.legitimacy - 12); post(civ, 'unity', -Math.min(civ.unity, 20), 'government'); note = 'Challengers fight for the horde: blood is spilt before a new warchief stands.'; }
+      break;
+    case 'buyout': { // cartel: the families buy the seat
+      const price = 120;
+      if (civ.stock.gold >= price) { post(civ, 'gold', -price, 'government'); civ.legitimacy = Math.max(0, civ.legitimacy - 2); note = `The families buy the seat (${price} gold changes hands).`; }
+      else { civ.legitimacy = Math.max(0, civ.legitimacy - 15); post(civ, 'authority', -Math.min(civ.authority, 30), 'government'); note = 'No family can pay for the seat: a war of the families before a new kingpin rises.'; }
+      break;
+    }
+    case 'hive': // hivemind: a new mind wakes without a pause
+      note = 'A new mind wakes in the hive; nothing falters.';
+      break;
     case 'generals':
       if (strongArmy(civ) || calm) { civ.legitimacy = Math.max(0, civ.legitimacy - 5); note = 'The strongest general takes command.'; }
       else { civ.legitimacy = Math.max(0, civ.legitimacy - 20); note = 'A coup: the army is too weak to keep order, and the officers fight over the baton.'; }
@@ -174,6 +188,8 @@ export function monthlyGovernment(state) {
   for (const civ of state.civs) {
     if (!civ.reign) startReign(state, civ, Math.round((30 + Math.floor(rand(state, `reign:${civ.id}`) * 15)) * lifespan(civ))); // older saves
     if (civ.fallen) continue;
+    if (atWarNow(state, civ)) civ.lastWar = state.day;
+    monthlyOrigin(state, civ);
     const A = AUTHORITIES[authorityOf(civ)];
     if (A.succession === 'term' && civ.reign.termEnd != null && state.day >= civ.reign.termEnd) {
       const old = civ.ruler, note = succeed(state, civ, 'term');
@@ -186,6 +202,25 @@ export function monthlyGovernment(state) {
       log(state, civ.id, `${old || 'The ruler'} has died, aged ${age}. ${note} ${civ.ruler}, ${clsWord(civ)}, now rules.`, true);
     }
   }
+}
+
+// Legitimacy that depends on how the realm stands (added to its target each month).
+const atWarNow = (state, civ) => warsOf(state, civ.id).length > 0;
+export function govLegit(state, civ) {
+  const A = AUTHORITIES[authorityOf(civ)];
+  if (A.succession === 'challenge') {
+    if (atWarNow(state, civ)) return A.legitWar;
+    return state.day - (civ.lastWar ?? 0) > 5 * YEAR ? A.legitPeace : 0;
+  }
+  if (A.succession === 'buyout') return civ.stock.gold >= 1000 ? A.legitRich : civ.stock.gold < 200 ? A.legitPoor : 0;
+  return 0;
+}
+// Cursed with Bloodlust: the curse gnaws in peace and is fed by war.
+function monthlyOrigin(state, civ) {
+  const O = civ.origin && ORIGINS[civ.origin];
+  if (!O || !O.bloodlust) return;
+  if (atWarNow(state, civ)) { if (civ.unity < CAPS.unity) post(civ, 'unity', Math.min(1, CAPS.unity - civ.unity), 'government'); }
+  else post(civ, 'unity', -Math.min(civ.unity, 1), 'government');
 }
 
 // ------------------------------------------------------------------ AI

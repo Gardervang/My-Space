@@ -727,6 +727,11 @@ export const ORIGINS = {
   great_river: { label: 'Children of the River', desc: 'The realm grew on a floodplain. You start knowing Crop rotation, with +30,000 food.', tech: 'crop_rotation', stock: { food: 30000 } },
   last_library: { label: 'The Last Library', desc: 'Your founders saved the books of a fallen city. You start knowing Public archives, with +40 research in each field, and bards may join your hall from the start.', tech: 'public_archives', bank: 40, classOpen: 'bard' },
   mountain_holds: { label: 'Mountain Holds', desc: 'Your people cut their homes from rock. You start knowing Masonry, with +120 stone and +40 iron.', tech: 'masonry', stock: { stone: 120, iron: 40 } },
+  crashed_ship: { label: 'The Fallen Star', desc: 'Your founders came down from the sky in a ship that broke on landing. You start knowing Mechanical principles with +60 research banked in each field and +80 iron; artificers may join your hall from the start. Research +1 for good, but other realms find you strange (opinion −5).', tech: 'mechanical_principles', bank: 60, stock: { iron: 80 }, adventurer: 'artificer', bonus: { research: 1, opinion: -5 } },
+  underdark: { label: 'Underdark Dwellers', desc: 'Your people came up from the caves beneath the world. +120 stone and +60 iron; mines and quarries yield 20% more, towns defend 10% better, and rogues may join your hall from the start. The sun is harsh: −1 happiness.', stock: { stone: 120, iron: 60 }, adventurer: 'rogue', bonus: { b_mine: 20, b_quarry: 20, defence: 10, happiness: -1 } },
+  mutants: { label: 'The Changed', desc: 'A blight in the old world reshaped your ancestors. They breed fast and fight hard (+8% growth, +3% combat, +100 Unity), but other realms fear them (opinion −8) and the changes ache (−1 happiness).', unity: 100, bonus: { growth: 8, combat: 3, opinion: -8, happiness: -1 } },
+  exiles: { label: 'The Exiles', desc: 'A challenging start: cast out of an old kingdom, your founders came with little. A fifth fewer people in the capital, but +250 gold, +100 Unity and the sympathy of other courts (opinion +5).', popMult: 0.8, stock: { gold: 250 }, unity: 100, bonus: { opinion: 5 }, hard: true },
+  bloodlust: { label: 'Cursed with Bloodlust', desc: 'A challenging start: an old curse makes your people thirst for battle. +10% combat and recruits start seasoned (+10), but other realms fear you (opinion −10), and in peace the curse gnaws at the realm: −1 Unity a month, +1 while at war.', bonus: { combat: 10, recruitExp: 10, opinion: -10 }, bloodlust: true, hard: true },
   great_famine: { label: 'Survivors of the Hunger', desc: 'A challenging start: the realm was born from a famine. Half the usual food, but the shared hardship binds the people: +150 Unity.', foodMult: 0.5, unity: 150, hard: true },
 };
 // Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
@@ -853,6 +858,21 @@ export const AUTHORITIES = {
     label: 'Military autocracy', title: 'Marshal', heir: [35, 55], needs: 'drill_regulations',
     desc: 'The army rules. Soldiers are cheap to keep and fight hard, but a marshal\'s death is settled by the strongest general, and a weak army means a coup.',
     bonus: { authority: 1, combat: 5, upkeep: -10, happiness: -2 }, succession: 'generals',
+  },
+  warchief: {
+    label: 'Warchief', title: 'Warchief', heir: [20, 40],
+    desc: 'The strongest warrior leads the horde. War makes a warchief: at war the throne is secure, after five years of peace the warriors grow restless, and every death is settled by challenge.',
+    bonus: { combat: 8, recruitExp: 5, tax: -10 }, succession: 'challenge', legitWar: 15, legitPeace: -10,
+  },
+  cartel: {
+    label: 'Cartel', title: 'Kingpin', heir: [35, 55],
+    desc: 'The families run the realm as a business. Coin and agents come easily and a full treasury buys loyalty, an empty one loses it; the seat passes to whoever can pay for it.',
+    bonus: { tax: 15, opsDc: -2, b_market: 15, happiness: -2, opinion: -5 }, succession: 'buyout', legitRich: 10, legitPoor: -15,
+  },
+  hivemind: {
+    label: 'Hivemind', title: 'Overmind', heir: [20, 30],
+    desc: 'One mind in many bodies. The realm never quarrels and a new mind wakes without a pause, but other realms find it alien and treaties come hard.',
+    bonus: { unity: 2, happiness: 3, legit: 15, research: 1, opinion: -10, diploCap: -1 }, succession: 'hive',
   },
 };
 // The ruler's class (the same classes as the realm's adventurers): every realm is founded by a

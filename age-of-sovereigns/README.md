@@ -360,7 +360,7 @@ bound are counted against it on the books (each one a death and a raising), the 
 crumble, and the Long Night casts Deathly pressure over its reach. AI courts pursue whichever
 ambition they can, fear each by how close it is, sabotage its works and go to war to stop it.
 
-**Government** (`src/sim/government.js`, Realm screen; GDD ch. 5). Every realm has one of six
+**Government** (`src/sim/government.js`, Realm screen; GDD ch. 5). Every realm has one of nine
 forms of rule and two civics (a third slot opens with Civil service), chosen when the realm is
 founded:
 
@@ -372,6 +372,9 @@ founded:
 | Merchant republic (Guild charters) | +10% taxes, +1 envoy, markets +25% | a doge serves six years, then the guilds vote (60 gold, +8 legitimacy) |
 | Theocracy (a temple) | +2 Unity, +2 happiness, −1 research | the councils choose without strife |
 | Military autocracy (Drill regulations) | +1 Authority, +5% combat, cheaper armies, −2 happiness | the strongest general takes over; with under 1,000 soldiers it is a coup (−20) |
+| Warchief | +8% combat, seasoned recruits, −10% taxes; legitimacy target +15 at war, −10 after five years of peace | challenge: in war a champion is raised (−3); in peace challengers fight (−12 legitimacy, −20 Unity) |
+| Cartel | +15% taxes, easier operations, markets +15%, −2 happiness, opinion −5; legitimacy +10 with 1,000+ gold, −15 under 200 | the families buy the seat for 120 gold; if none can pay, a war of the families (−15 legitimacy, −30 Authority) |
+| Hivemind | +2 Unity, +3 happiness, +15 legitimacy, +1 research; opinion −10, one treaty fewer | a new mind wakes: no loss at all |
 
 Rulers age and die (long-lived peoples age slowly: elves ×2.5, dwarves ×1.6); successors are
 named and recorded. The 20 civics come from the GDD's catalogue (military, economic, political,
@@ -483,7 +486,8 @@ three or more ways through, for many callings, and every inner hall hides the gu
 **Discoveries.** Surveyors can now find 30 kinds of mystery, among them a singing crystal cave, a
 barrow mound, a cave of books, a dragon's skull, a forgotten village and a mill that turns by itself.
 
-**Ten origins** (`ORIGINS` in `src/sim/data.js`). The realm creator offers ten beginnings:
+**Fifteen origins** (`ORIGINS` in `src/sim/data.js`). The realm creator offers fifteen beginnings.
+The newer ones also leave a lasting mark (an origin `bonus`, counted with the standing bonuses):
 
 | Origin | Start |
 |---|---|
@@ -497,6 +501,11 @@ barrow mound, a cave of books, a dragon's skull, a forgotten village and a mill 
 | The Last Library | Public archives, +40 research per field, bards open |
 | Mountain Holds | Masonry, +120 stone, +40 iron |
 | Survivors of the Hunger (challenging) | half the food, +150 Unity |
+| The Fallen Star | a crashed sky-ship: Mechanical principles, +60 research per field, +80 iron, artificers open; research +1, opinion −5 for good |
+| Underdark Dwellers | +120 stone, +60 iron, rogues open; mines and quarries +20%, defence +10%, −1 happiness for good |
+| The Changed | +100 Unity; +8% growth, +3% combat, opinion −8, −1 happiness for good |
+| The Exiles (challenging) | a fifth fewer people in the capital, +250 gold, +100 Unity; opinion +5 for good |
+| Cursed with Bloodlust (challenging) | +10% combat, recruits +10 experience, opinion −10; −1 Unity a month in peace, +1 at war |
 
 **Story chains** (`src/sim/decisions.js`). Some choices lead on: an effect `next` queues the next
 event of the story some months later (`civ.chainQ`). Chain steps never come from the common pool,
@@ -677,7 +686,7 @@ is won (the Eternal Empire held, mortality ended) and counterplay fixtures that 
 rebellion, wards, a taken sanctum); people are conserved through binding and rest; sabotage, rescue
 and secret talks work and run to their end with every invariant intact; and 20 seeded Grand
 campaigns, all realms AI-run (40 years each in quick mode, 150 in full), finish without a crash
-or an invalid state. Government gates: six authorities and 20 civics; starting choices sanitised;
+or an invalid state. Government gates: nine authorities and 20 civics; starting choices sanitised;
 slots, costs on the books, cooldowns and exclusions; each tested civic changing the rule it names
 (training time, recruit cost, wall cost, charter cost, operation DCs, farm output, port gold);
 reform requirements, lapsing civics and the ten-year wait; succession by heir (contested under a

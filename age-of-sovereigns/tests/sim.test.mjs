@@ -1512,7 +1512,7 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   const G = await import('../src/sim/government.js');
   const { charterCost, recruitCost, recruitDays, buildCost } = await import('../src/sim/sim.js');
   const { stageDc } = await import('../src/sim/ops.js');
-  Object.keys(AUTHORITIES).length === 6 && Object.keys(CIVICS).length === 20 ? pass('six authorities and 20 civics (vertical-slice targets)') : fail('counts');
+  Object.keys(AUTHORITIES).length === 9 && Object.keys(CIVICS).length === 20 ? pass('nine authorities (with warchief, cartel and hivemind) and 20 civics') : fail('counts');
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, noWar: true });
   state.civs.every(c => AUTHORITIES[c.authorityType] && c.civics.length === GOV.slots && c.ruler && c.reign) ? pass(`every court starts with a form of rule, two civics and a named ruler (${state.civs.slice(0, 3).map(c => `${c.short}: ${AUTHORITIES[c.authorityType].label}, ${c.ruler}`).join('; ')})`) : fail('starting governments');
   const g = G.sanitizeGovernment('merchant_republic', ['noble_houses', 'standing_army', 'citizen_militia', 'rule_of_law']);
@@ -1657,12 +1657,12 @@ console.log('Classes and peoples: every people begins with two of the three basi
 }
 
 // ---------------------------------------------------------------- unit archetypes
-console.log('Origins and story chains: ten origins, five chains of linked events');
+console.log('Origins and story chains: fifteen origins, five chains of linked events');
 {
   const { ORIGINS, ECON, TECHS } = await import('../src/sim/data.js');
   const Dx = await import('../src/sim/decisions.js');
   const Sx = await import('../src/sim/sites.js');
-  Object.keys(ORIGINS).length === 10 ? pass(`ten origins: ${Object.values(ORIGINS).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
+  Object.keys(ORIGINS).length === 15 ? pass(`fifteen origins: ${Object.values(ORIGINS).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
   const start = (origin, seed = 4) => newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'human', color: '#335577', origin }, playerCiv: 0, noEvents: true }).state;
   const base = start(null), b0 = base.civs[0];
   const res = {};
@@ -1884,6 +1884,69 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
     pops.every(n => n > 5000) ? pass(`after 120 years every realm still holds over 5,000 people (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')}`);
     const leads = g.civs.reduce((s, c) => s + (c.leads || []).length, 0);
     leads > leads60 + 50 && g.age === 5 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the Age of Reckoning has begun`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
+  }
+}
+
+console.log('New forms of rule (warchief, cartel, hivemind) and origins (fallen star, underdark, changed, exiles, bloodlust)');
+{
+  const G = await import('../src/sim/government.js');
+  const { AUTHORITIES, ORIGINS, ECON } = await import('../src/sim/data.js');
+  const Bx = await import('../src/sim/bonus.js');
+  const Sx = await import('../src/sim/sites.js');
+  const start = (origin, authority = 'hereditary_monarchy', seed = 4) => newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'human', color: '#335577', origin, authority, civics: [] }, playerCiv: 0, noEvents: true }).state;
+  // warchief: war secures the throne, long peace unsettles it
+  {
+    const st = start(null, 'warchief'), m = st.civs[0];
+    const peace = G.govLegit(st, m);
+    st.day = 7 * 365; m.lastWar = st.day - 6 * 365;
+    const restless = G.govLegit(st, m);
+    const enemy = st.civs[1];
+    st.wars.push({ id: 99801, att: [m.id], def: [enemy.id], ended: false, start: st.day });
+    const war = G.govLegit(st, m);
+    const l0 = m.legitimacy; G.succeed(st, m, 'death'); const lw = l0 - m.legitimacy;
+    st.wars.pop();
+    const l1 = m.legitimacy, u1 = m.unity; G.succeed(st, m, 'death'); const lp = l1 - m.legitimacy;
+    m.authorityType === 'warchief' && peace === 0 && restless === AUTHORITIES.warchief.legitPeace && war === AUTHORITIES.warchief.legitWar && lw < lp && m.ruler.startsWith('Warchief')
+      ? pass(`Warchief: legitimacy target +${war} at war, ${restless} after five years of peace; a challenge in war costs ${lw}, in peace ${lp} and Unity`) : fail(`warchief ${peace} ${restless} ${war} ${lw} ${lp}`);
+  }
+  // cartel: a full treasury buys loyalty, the seat is bought
+  {
+    const st = start(null, 'cartel'), m = st.civs[0];
+    m.stock.gold = 1500; const rich = G.govLegit(st, m);
+    m.stock.gold = 100; const poor = G.govLegit(st, m);
+    m.stock.gold = 500; const g0 = m.stock.gold; G.succeed(st, m, 'death'); const paid = g0 - m.stock.gold;
+    m.stock.gold = 50; const l0 = m.legitimacy; G.succeed(st, m, 'death');
+    rich > 0 && poor < 0 && paid === 120 && l0 - m.legitimacy >= 15 && Bx.bonus(m, 'opsDc') === -2
+      ? pass(`Cartel: legitimacy ${rich > 0 ? '+' : ''}${rich} when rich, ${poor} when poor; the seat costs ${paid} gold, or a war of the families`) : fail(`cartel ${rich} ${poor} ${paid}`);
+  }
+  // hivemind: seamless succession, alien to others
+  {
+    const st = start(null, 'hivemind'), m = st.civs[0];
+    const l0 = m.legitimacy, u0 = m.unity; G.succeed(st, m, 'death');
+    m.legitimacy === l0 && m.unity === u0 && Bx.bonus(m, 'opinion') <= -10 && Bx.bonus(m, 'diploCap') === -1 && m.ruler.startsWith('Overmind')
+      ? pass('Hivemind: a new mind wakes with no loss of legitimacy or Unity; other realms find it alien (opinion −10, one treaty fewer)') : fail('hivemind');
+  }
+  // origins
+  {
+    const base = start(null).civs[0], bst = start(null);
+    const fs = start('crashed_ship').civs[0], ud = start('underdark').civs[0], mu = start('mutants').civs[0];
+    const exS = start('exiles'), ex = exS.civs[0], bl = start('bloodlust');
+    fs.known.mechanical_principles && fs.research.society.bank === 60 && !Sx.whyNotClass(fs, 'artificer') && Bx.bonus(fs, 'research') >= Bx.bonus(base, 'research') + 1
+      ? pass('The Fallen Star: Mechanical principles, 60 research banked, artificers open, research +1 for good') : fail('fallen star');
+    Bx.bonus(ud, 'b_mine') === 20 && Bx.bonus(ud, 'b_quarry') === 20 && ud.stock.stone > base.stock.stone && !Sx.whyNotClass(ud, 'rogue')
+      ? pass('Underdark Dwellers: +20% mines and quarries, stone and iron, rogues open') : fail('underdark');
+    Bx.bonus(mu, 'growth') >= 8 && mu.unity === base.unity + 100 ? pass('The Changed: +8% growth, +100 Unity, feared abroad') : fail('changed');
+    const capPop = (st, c) => st.provinces[c.capital].pop.civilians;
+    Math.abs(capPop(exS, ex) / capPop(bst, base) - 0.8) < 0.002 && ex.stock.gold === base.stock.gold + 250 ? pass(`The Exiles: capital ${capPop(bst, base)} → ${capPop(exS, ex)} people, +250 gold`) : fail(`exiles ${capPop(exS, ex)}`);
+    const bm = bl.civs[0];
+    const ref = start(null), rm = ref.civs[0];
+    bm.unity = 300; rm.unity = 300; advanceDays(bl, 62); advanceDays(ref, 62);
+    const peaceDrop = rm.unity - bm.unity;
+    bl.wars.push({ id: 99802, att: [bm.id], def: [bl.civs[1].id], ended: false, start: bl.day });
+    const u1 = bm.unity; G.monthlyGovernment(bl);
+    Bx.bonus(bm, 'combat') >= 10 && peaceDrop >= 1.5 && bm.unity >= u1 + 1 - 1e-9
+      ? pass(`Cursed with Bloodlust: +10% combat; the curse gnaws in peace (${peaceDrop} Unity less in two months) and is fed by war`) : fail(`bloodlust ${peaceDrop} ${u1}→${bm.unity}`);
+    bl.wars.pop();
   }
 }
 
