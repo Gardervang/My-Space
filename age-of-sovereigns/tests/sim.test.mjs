@@ -1641,7 +1641,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
   {
-    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`thirteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
+    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman,artificer' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`fourteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
     const old = JSON.parse(serialize(state));
     const ch = old.characters.find(c => c.civ === 0);
     ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };
@@ -1799,6 +1799,11 @@ console.log('Encounter archetypes: every ruin its own way in');
     ? pass('every obstacle offers three or more ways, each with a real calling and a way onward') : fail('obstacle shape');
   Sx.ROUTE_POOL.hall.every(id => Sx.NODES[id].approaches.some(a => a.next === 'guardian') && Sx.NODES[id].approaches.some(a => a.next === 'sanctum') && Sx.NODES[id].approaches.some(a => a.evidence === 'password'))
     ? pass('every inner hall leads to the guardian, has a way round it, and hides its old command') : fail('hall shape');
+  {
+    const art = { prof: { artificer: 9 } }, mech = allNodes.flatMap(n => n.approaches).filter(a => a.tag === 'Mechanical');
+    mech.length >= 5 && mech.every(a => Sx.profFor(art, a) === 9) && Sx.profFor(art, Sx.NODES.door.approaches.find(a => a.id === 'translate')) === 0
+      ? pass(`artificers bring their full skill to all ${mech.length} mechanical ways (and only those)`) : fail('artificer prof');
+  }
   new Set(allNodes.flatMap(n => n.approaches.flatMap(a => [a.prof, a.altProf])).filter(Boolean)).size >= 10 ? pass('the obstacles call on many callings, not only the three basic ones') : fail('callings');
   const { state } = newGame(1003, { allAI: true, mapSize: 'vertical' });
   const sites = state.provinces.filter(p => p.site);

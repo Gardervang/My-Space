@@ -386,7 +386,7 @@ Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a 
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
 
-**Classes and peoples.** Every named character has one of thirteen fantasy classes and a people. The
+**Classes and peoples.** Every named character has one of fourteen fantasy classes and a people. The
 class sets the character's main attributes and skill, and which talent branches, ruin approaches and
 operations suit them:
 
@@ -405,6 +405,7 @@ operations suit them:
 | Monk | DEX, WIS | slipping past guardians, combat, infiltration, healing talents |
 | Death Knight | STR, INT | a warrior bound to death: combat, command, dark utility |
 | Shaman | WIS, CHA | spirits and elements: field healing, special operations, protection |
+| Artificer | INT, DEX | devices and infusions: full skill at every mechanical obstacle, infiltration, special operations |
 
 Each people begins with two of the three basic callings (warrior, ranger, rogue), and its first
 adventurers and first hall follow only those two:
@@ -430,7 +431,8 @@ The other classes open with research:
 - necromancers: Death lore;
 - monks: Poor relief;
 - shamans: Astronomy;
-- death knights: Reanimation.
+- death knights: Reanimation;
+- artificers: Mechanical principles.
 
 An origin's calling opens its class from the start, for example mages for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
@@ -454,6 +456,7 @@ class the realm has opened. The class lends the realm a small bonus:
 | Monk | +10 recruit experience, +1 happiness |
 | Death Knight | +8% combat, −2 happiness, −3 opinion abroad |
 | Shaman | +1 Unity, faster marches |
+| Artificer | +15% workshop output, +10% siege progress |
 
 **Specialized resources** (`SPECIAL_GOODS` in `src/sim/data.js`, GDD ch. 9). Four goods beyond the
 six ordinary ones, each hidden until a technique gives it a use, each made somewhere and spent somewhere:

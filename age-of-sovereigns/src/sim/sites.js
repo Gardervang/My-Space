@@ -33,6 +33,7 @@ export const PROFESSIONS = {
   monk:        { label: 'Monk',        attrs: ['dex', 'wis'], desc: 'Discipline of body and mind: unarmed, swift and silent, calm under any strain.' },
   death_knight:{ label: 'Death Knight', attrs: ['str', 'int'], desc: 'A warrior bound to death: rune-blade and dark will, feared on any field.' },
   shaman:      { label: 'Shaman',      attrs: ['wis', 'cha'], desc: 'Speaker for the spirits and the elements: guidance, healing and storm.' },
+  artificer:   { label: 'Artificer',   attrs: ['int', 'dex'], desc: 'Maker of devices and infusions: any mechanism, trap, lock, hoist or bridge is their trade.' },
 };
 // Saves from before the fantasy classes: the old callings map onto the new ones.
 export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
@@ -45,7 +46,7 @@ export const CLASS_NEEDS = {
   warrior: 'refined_metallurgy', ranger: 'surveying_tools', rogue: 'frontier_law', // the basic callings a people lacks
   mage: 'systematic_inquiry', priest: 'folk_remedies', bard: 'public_archives', paladin: 'star_calendars',
   druid: 'grove_rites', warlock: 'ruin_lore', necromancer: 'death_lore',
-  monk: 'poor_relief', shaman: 'astronomy', death_knight: 'reanimation',
+  monk: 'poor_relief', shaman: 'astronomy', death_knight: 'reanimation', artificer: 'mechanical_principles',
 };
 export function whyNotClass(civ, id) {
   if (!PROFESSIONS[id]) return 'Unknown class';
@@ -400,7 +401,8 @@ export function situational(state, exp, actor, ap) {
 export function profFor(actor, ap) {
   const a = actor.prof[ap.prof] || 0;
   const b = ap.altProf ? actor.prof[ap.altProf] || 0 : 0;
-  return Math.max(a, b);
+  const c = ap.tag === 'Mechanical' ? actor.prof.artificer || 0 : 0; // artificers know every mechanism
+  return Math.max(a, b, c);
 }
 
 export function checkModifier(state, exp, actor, ap) {
