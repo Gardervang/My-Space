@@ -5,7 +5,7 @@
 // Run:  node tests/sim.test.mjs            (100 seeds × 50 years)
 //       node tests/sim.test.mjs --quick    (10 seeds × 20 years)
 
-import { newGame, totalPopulation, whyNotBuild, settledProvinces, workers, jobs } from '../src/sim/sim.js';
+import { newGame, totalPopulation, whyNotBuild, settledProvinces, workers, jobs, ownedProvinces } from '../src/sim/sim.js';
 import { advance, advanceDays } from '../src/sim/ai.js';
 import { serialize, deserialize, stateHash } from '../src/sim/save.js';
 import { BUILDING_ORDER } from '../src/sim/data.js';
@@ -110,13 +110,15 @@ console.log('Start economy (ch. 29 fixture)');
   for (const c of state.civs) {
     const ps = settledProvinces(state, c);
     const pop = totalPopulation(state, c);
-    if (ps.length !== 3) { ok = false; fail(`${c.short} has ${ps.length} settled provinces`); }
-    if (pop < 23000 || pop > 26000) { ok = false; fail(`${c.short} starts with ${pop} people`); }
+    if (ps.length !== 1 || ownedProvinces(state, c).length !== 1) { ok = false; fail(`${c.short} has ${ps.length} settled provinces`); }
+    if (pop < 14000 || pop > 15500) { ok = false; fail(`${c.short} starts with ${pop} people`); }
+    const known = state.provinces.filter(p => c.knowledge[p.id] > 0);
+    if (known.length !== 1) { ok = false; fail(`${c.short} starts knowing ${known.length} provinces`); }
     if (ps.some(p => jobs(p) === 0 || workers(p) === 0)) { ok = false; fail(`${c.short} has an unstaffed province`); }
     const choices = ps.flatMap(p => BUILDING_ORDER.filter(t => !whyNotBuild(state, c, p, t)));
     if (!choices.length) { ok = false; fail(`${c.short} has no development choice at start`); }
   }
-  if (ok) pass('every realm: 3 staffed settlements, ~25,000 people, at least one build choice');
+  if (ok) pass('every realm: one staffed capital, ~14,500 people, all other land unknown, at least one build choice');
 }
 
 // ---------------------------------------------------------------- 2. determinism
@@ -141,7 +143,7 @@ console.log('Save / load');
   advanceDays(state, 365 * 8); advanceDays(loaded, 365 * 8);
   stateHash(loaded) === stateHash(state) ? pass('8 further years after reload stay identical') : fail('state diverged after reload');
   // mid-war: armies marching, sieges and battles in progress
-  const w = newGame(1, { allAI: true }).state;
+  const w = newGame(1, { allAI: true, established: true }).state;
   let found = false;
   for (let d = 0; d < 365 * 45 && !found; d++) { advance(w); found = w.battles.length > 0 || w.provinces.some(p => p.siege); }
   if (found) {
@@ -150,7 +152,7 @@ console.log('Save / load');
     stateHash(l) === stateHash(w) ? pass(`a save taken mid-war (${w.battles.length ? 'battle' : 'siege'} in progress) replays identically`) : fail('mid-war reload diverged');
   } else fail('no war found to test mid-war save');
   // mid-operation: a company abroad, suspicion and estimates in play
-  const o = newGame(2, { allAI: true }).state;
+  const o = newGame(2, { allAI: true, established: true }).state;
   let mid = false;
   for (let d = 0; d < 365 * 30 && !mid; d++) { advance(o); mid = o.ops.some(x => x.stage === 'investigate' || x.stage === 'operate'); }
   if (mid) {
@@ -236,7 +238,7 @@ console.log('Encounters and characters (EXP-01, CHR-01)');
   // XP curve, points and idempotence
   const xpOk = xpForLevel(1) === 0 && xpForLevel(2) === 100 && xpForLevel(3) === Math.round(100 * 2 ** 1.8);
   xpOk ? pass('XP(L) = round(100 × (L − 1)^1.8)') : fail('XP curve wrong');
-  const { state } = newGame(3);
+  const { state } = newGame(3, { established: true });
   const c = makeCharacter(state, 0, 'human', 'scholar', 't', 1);
   grantXp(c, 400, 'deed-1'); grantXp(c, 400, 'deed-1');
   (c.xp === 400) ? pass('the same accomplishment ID grants XP once') : fail(`XP duplicated: ${c.xp}`);
@@ -248,7 +250,7 @@ console.log('The ancient site (Prototype B gates)');
   // Run a scripted expedition with a single specialist whose checks always pass,
   // choosing the given approach at each node. Returns the node sequence reached.
   function runRoute(variant, profession, plan, seed = 21) {
-    const { state } = newGame(seed);
+    const { state } = newGame(seed, { established: true });
     const civ = state.civs[0];
     const site = state.provinces.find(p => p.site);
     site.site.variant = variant;
@@ -323,7 +325,7 @@ console.log('The ancient site (Prototype B gates)');
   }
   // information parity: the password option is hidden without evidence
   {
-    const { state } = newGame(21);
+    const { state } = newGame(21, { established: true });
     const civ = state.civs[0]; const site = state.provinces.find(p => p.site);
     civ.knowledge[site.id] = 2;
     const exp = { id: 999, civ: civ.id, members: state.characters.filter(c => c.civ === civ.id).map(c => c.id), site: site.id, node: 'guardian', attempted: {}, phase: 'site' };
@@ -335,7 +337,7 @@ console.log('The ancient site (Prototype B gates)');
 // ---------------------------------------------------------------- Prototype C gates
 console.log('Environmental influence (ENV-01)');
 {
-  const { state } = newGame(42);
+  const { state } = newGame(42, { established: true });
   const wild = state.provinces.find(p => !p.owner && !p.envActor && !p.settlement && p.neighbors.every(n => !state.provinces[n].env));
   // no source: decay at the type's rate, and a lone province never gains influence from nothing
   wild.env = { industrial: 30 }; wild.envStage = { industrial: 1 };
@@ -361,7 +363,7 @@ console.log('Environmental influence (ENV-01)');
   for (const q of nb) { delete q.env; delete q.envStage; }
   // clamp: annual change stays within −6…+4
   const cap = state.provinces[state.civs[0].capital];
-  for (const b of cap.settlement.buildings) if (b.type !== 'farm') { b.type = 'factory'; b.method = 'traditional'; }
+  cap.settlement.buildings.forEach((b, i) => { if (i > 0) { b.type = 'factory'; b.method = 'traditional'; } });
   state.civs[0].stock.coal = 9999;
   for (let i = 0; i < 31; i++) advance(state);
   f = envForecast(state, cap);
@@ -382,7 +384,7 @@ console.log('Environmental influence (ENV-01)');
 
 console.log('Paths, magic and transformation');
 {
-  const { state } = newGame(42);
+  const { state } = newGame(42, { established: true });
   const civ = state.civs[0];
   // magic is dormant without evidence
   const offersMagic = () => Object.values(civ.research).some(r => r.offers.includes('death_lore'));
@@ -403,7 +405,7 @@ console.log('Paths, magic and transformation');
   const law = applyCommand(state, { civ: civ.id, type: 'law', value: 'permitted' });
   stages.push(transformStage(state, civ));
   const cap = state.provinces[civ.capital];
-  const lib = cap.settlement.buildings.find(b => b.type === 'library'); lib.type = 'ossuary';
+  const lib = cap.settlement.buildings.find(b => b.type === 'workshop'); lib.type = 'ossuary';
   stages.push(transformStage(state, civ));
   const foodBefore = civ.lastMonth;
   for (let i = 0; i < 365 * 3; i++) advance(state);
@@ -453,7 +455,7 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
   };
   const run = (seed, conventional) => {
     // wars would make the pair diverge for reasons unrelated to the path
-    const { state } = newGame(seed, { allAI: true, noWar: true });
+    const { state } = newGame(seed, { allAI: true, noWar: true, established: true });
     if (conventional) for (const c of state.civs) c.path = 'conventional';
     const out = state.civs.map(() => ({ goods: 0, food: 0, farms: 0 }));
     for (let y = 0; y < Y; y++) {
@@ -498,7 +500,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
 {
   // Fixture: two realms at war meet on neutral ground of a chosen terrain.
   const fixture = (o) => {
-    const { state } = newGame(42);
+    const { state } = newGame(42, { established: true });
     const [A, B] = state.civs;
     const ground = state.provinces.find(p => p.owner === null && !p.settlement);
     ground.terrain = o.terrain || 'plains';
@@ -578,7 +580,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
 
   // Weighted experience replacement (ch. 19)
   {
-    const { state } = newGame(42);
+    const { state } = newGame(42, { established: true });
     const civ = state.civs[0];
     const a = muster(state, civ, { men: 400, dead: 0, guns: 0 });
     a.exp = 80;
@@ -588,7 +590,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
 
   // War score: bounded categories, no double counting, exhaustion never changes it.
   {
-    const { state } = newGame(42);
+    const { state } = newGame(42, { established: true });
     const [A, B] = state.civs;
     const obj = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital);
     const war = declareWar(state, A, B.id, obj.id);
@@ -627,7 +629,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
 
   // Alliances answer the call; breaking a pact costs trust everywhere.
   {
-    const { state } = newGame(42);
+    const { state } = newGame(42, { established: true });
     const [A, B, C, D] = state.civs;
     makeTreaty(state, B, C, { kind: 'alliance', to: C.id });
     makeTreaty(state, A, B, { kind: 'nap', to: B.id });
@@ -641,7 +643,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
 
   // Diplomacy shows its reasons; trade moves real goods and money, and war cuts it.
   {
-    const { state } = newGame(42);
+    const { state } = newGame(42, { established: true });
     const [A, B] = state.civs;
     const ev = treatyUtility(state, A, B, { kind: 'nap', to: B.id });
     ev.factors.length >= 2 && typeof ev.accept === 'boolean' ? pass(`an offer is judged on visible factors (${ev.factors.map(f => f[0]).join(', ')})`) : fail('no factors');
@@ -669,7 +671,7 @@ console.log('Starter talents (CHR-01, 30-node subset)');
   const full = ['command', 'offence', 'protection'].every(b => branches[b].join('') === 'ABCDEF');
   const partial = ['governance', 'logistics', 'defence', 'precision', 'restoration', 'utility'].every(b => branches[b].join('') === 'AB');
   (TALENTS.length === 30 && full && partial) ? pass('30 nodes: Command, Offence and Protection complete; six branches A/B') : fail(`talent catalogue: ${TALENTS.length}`);
-  const { state } = newGame(42);
+  const { state } = newGame(42, { established: true });
   const civ = state.civs[0];
   const warrior = state.characters.find(c => c.civ === civ.id && c.profession === 'warrior');
   const scholar = state.characters.find(c => c.civ === civ.id && c.profession === 'scholar');
@@ -699,7 +701,7 @@ console.log('Special operations (OPS-01, ch. 14)');
 {
   // Fixture: realm A sends its company into realm B; only the simulation ticks (no AI).
   const fixture = (seed = 42, o = {}) => {
-    const { state } = newGame(seed);
+    const { state } = newGame(seed, { established: true });
     const [A, B] = state.civs;
     for (const c of state.civs) c.ai = false;
     for (const p of state.provinces) if (p.owner === B.id) A.knowledge[p.id] = Math.max(1, A.knowledge[p.id]);

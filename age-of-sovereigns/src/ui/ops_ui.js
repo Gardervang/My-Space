@@ -7,10 +7,11 @@ import { OPS, TECHS, LABEL } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { PROFESSIONS } from '../sim/sites.js';
 import { realmPower, atWar } from '../sim/war.js';
+import { profileCard } from './company_ui.js';
 import {
-  companiesOf, activeMembers, readyMembers, companyRatings, RATINGS, whyNotOp, previewOp, opCost, refusals,
+  companiesOf, activeMembers, readyMembers, whyNotOp, previewOp, opCost, refusals,
   legalEntry, techsOnReport, suspicionEstimate, suspicionLabel, knownAgents, guardsOf, prisonersOf, heldBy,
-  ransomCost, whyNotRansom, whyNotForm, companyOf, suspicion, willingMembers,
+  ransomCost, whyNotRansom, suspicion, willingMembers, companyProfile,
 } from '../sim/ops.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -23,7 +24,7 @@ const ATTR = { str: 'STR', dex: 'DEX', sta: 'STA', int: 'INT', wis: 'WIS', cha: 
 const STAGES = [['prep', 'Preparation'], ['entry', 'Entry'], ['investigate', 'Investigation'], ['operate', 'Operation'], ['extract', 'Extraction']];
 
 // UI draft (not saved)
-export const opsDraft = { company: null, kind: 'intel', target: null, tech: null, cover: 'legal', method: 'informants', form: [] };
+export const opsDraft = { company: null, kind: 'intel', target: null, tech: null, cover: 'legal', method: 'informants' };
 
 export function opsAlert(state) {
   const m = state.civs[state.playerCiv];
@@ -38,7 +39,7 @@ export function opsPanel(state) {
   h += prisonersBlock(state, m);
   h += activeBlock(state, m);
   h += planBlock(state, m);
-  h += companiesBlock(state, m);
+  h += companiesSummary(state, m);
   h += reportsBlock(state, m);
   h += securityBlock(state, m);
   const past = state.ops.filter(o => o.civ === m.id && o.stage === 'done').slice(-5).reverse();
@@ -113,7 +114,7 @@ function planBlock(state, m) {
   if (!idle.length) return h + '<p class="small muted">No company is free with a member at home and fit. Form a company below, or wait for one to return.</p>';
   h += `<div class="seg">${Object.entries(OPS.kinds).map(([k, v]) => `<button class="${D.kind === k ? 'on' : ''}" ${act('opsSet', { kind: k })}>${v.label}</button>`).join('')}</div>
     <p class="small muted">${esc(OPS.kinds[D.kind].desc)}</p>
-    <div class="row"><label class="small muted" for="ops-company">Company</label><select id="ops-company" data-act="opsDraft" data-field="company">${idle.map(k => `<option value="${k.id}" ${k.id === D.company ? 'selected' : ''}>${esc(k.name)} (${readyMembers(state, k).length} ready)</option>`).join('')}</select></div>
+    <div class="row"><label class="small muted" for="ops-company">Company</label><select id="ops-company" data-act="opsDraft" data-field="company">${idle.map(k => `<option value="${k.id}" ${k.id === D.company ? 'selected' : ''}>${esc(k.name)} · ${esc(companyProfile(state, k).title)} (${readyMembers(state, k).length} ready)</option>`).join('')}</select></div>
     <div class="row"><label class="small muted" for="ops-target">Realm</label><select id="ops-target" data-act="opsDraft" data-field="target">${targets.map(c => `<option value="${c.id}" ${c.id === D.target ? 'selected' : ''}>${esc(c.name)}${atWar(state, m.id, c.id) ? ' (at war)' : ''}</option>`).join('')}</select></div>`;
   if (D.kind === 'knowledge') {
     const techs = techsOnReport(state, m, D.target);
@@ -130,7 +131,7 @@ function planBlock(state, m) {
   const ready = willingMembers(state, m, plan, k);
   const pv = previewOp(state, m, plan);
   if (pv.length) {
-    h += `<table class="odds-table small"><thead><tr><th>Stage</th><th>Best member</th><th>Check</th><th>Odds</th></tr></thead><tbody>${pv.map(s => `<tr><td>${esc(STAGES.find(([x]) => x === s.stage)[1])}<br><span class="muted">${esc(s.label)}</span></td><td>${esc(s.actor.name.split(' ')[0])}</td><td>${ATTR[s.attr]} + ${PROFESSIONS[s.prof].label}${s.alt ? '/' + PROFESSIONS[s.alt].label : ''} vs DC ${s.dc}${s.sit.length ? `<br><span class="muted">${s.sit.map(([l, v]) => `${esc(l)} ${v > 0 ? '+' : ''}${v}`).join(', ')}</span>` : ''}</td><td class="odds ${oddsClass(s.chance)}">${pct(s.chance)}</td></tr>`).join('')}</tbody></table>
+    h += `<table class="odds-table small"><thead><tr><th>Stage</th><th>Led by</th><th>Check</th><th>Odds</th></tr></thead><tbody>${pv.map(s => `<tr><td>${esc(STAGES.find(([x]) => x === s.stage)[1])}<br><span class="muted">${esc(s.label)}</span></td><td>${esc(s.actor.name.split(' ')[0])}</td><td>${ATTR[s.attr]} + ${PROFESSIONS[s.prof].label}${s.alt ? '/' + PROFESSIONS[s.alt].label : ''} vs DC ${s.dc}${s.sit.length ? `<br><span class="muted">${s.sit.map(([l, v]) => `${esc(l)} ${v > 0 ? '+' : ''}${v}`).join(', ')}</span>` : ''}</td><td class="odds ${oddsClass(s.chance)}">${pct(s.chance)}</td></tr>`).join('')}</tbody></table>
       <p class="small muted">A check that fails by 1–4 still makes partial progress. Larger failures raise suspicion; once a company is hunted, a bad failure means arrest. Getting home is checked only if suspicion is high by then.</p>`;
   }
   const ref = refusals(state, m, plan, readyMembers(state, k));
@@ -142,41 +143,10 @@ function planBlock(state, m) {
   return h;
 }
 
-function companiesBlock(state, m) {
-  let h = '<h3>Companies</h3>';
+function companiesSummary(state, m) {
   const comps = companiesOf(state, m.id).filter(k => activeMembers(state, k).length || k.assignment);
-  for (const k of comps) {
-    const members = activeMembers(state, k);
-    const r = companyRatings(state, k);
-    const assign = k.assignment ? (k.assignment.kind === 'guard' ? 'Stationed at home against foreign agents' : 'On an operation') : 'Available';
-    const susp = Object.keys(state.suspicion).map(key => key.split(':').map(Number)).filter(([, c]) => c === k.id).map(([host]) => {
-      const e = suspicionEstimate(state, m, host, k.id);
-      return `${esc(state.civs[host].short)} ${e.lo}–${e.hi}`;
-    });
-    h += `<div class="card"><div class="row"><b>${esc(k.name)}</b><span class="chip ${k.assignment ? 'warn' : ''}">${esc(assign)}</span></div>
-      <div class="ratings">${Object.keys(RATINGS).map(a => `<div title="${esc(RATINGS[a].full || RATINGS[a].label)}: derived from current members"><small>${RATINGS[a].label}</small><b class="band-${r[a].toLowerCase()}">${r[a]}</b></div>`).join('')}</div>
-      <div class="party">${members.map(c => `<span class="pm ${c.health}">${esc(c.name)} · L${c.level} ${PROFESSIONS[c.profession].label}${c.status === 'home' || c.status === 'guard' ? '' : ` · ${c.status === 'away' ? 'abroad' : c.status === 'prisoner' ? 'imprisoned' : c.status}`}${!k.assignment && c.status === 'home' ? ` <button class="x" ${act('opsCmd', { type: 'leaveCompany', char: c.id })} aria-label="Remove ${esc(c.name)} from the company">×</button>` : ''}</span>`).join('')}</div>
-      ${susp.length ? `<p class="small muted">Estimated suspicion abroad: ${susp.join(' · ')}</p>` : ''}`;
-    const row = [];
-    if (!k.assignment) {
-      row.push(`<button class="btn" ${act('opsCmd', { type: 'guard', company: k.id, on: true })} ${members.some(c => c.status === 'home') ? '' : 'disabled'}>Station at home</button>`);
-      const joinable = state.characters.filter(c => c.civ === m.id && c.health !== 'dead' && c.status === 'home' && c.company !== k.id && !companyOf(state, c)?.assignment);
-      if (joinable.length && members.length < OPS.maxMembers) row.push(`<select data-act="joinCompany" data-arg='${esc(JSON.stringify({ company: k.id }))}' aria-label="Add a member to ${esc(k.name)}"><option value="">Add a member…</option>${joinable.map(c => `<option value="${c.id}">${esc(c.name)} (${PROFESSIONS[c.profession].label}${companyOf(state, c) ? ', from ' + esc(companyOf(state, c).name) : ''})</option>`).join('')}</select>`);
-    } else if (k.assignment.kind === 'guard') row.push(`<button class="btn" ${act('opsCmd', { type: 'guard', company: k.id, on: false })}>Stand down</button><span class="small muted">${OPS.guardUpkeep} gold a month per member</span>`);
-    if (row.length) h += `<div class="row">${row.join('')}</div>`;
-    if (k.history.length) h += `<details class="small"><summary>Record</summary><div class="elog">${k.history.slice(-8).map(e => `<div>${formatDate(e.day)}: ${esc(e.text)}</div>`).join('')}</div></details>`;
-    h += '</div>';
-  }
-  // form a new company
-  const free = state.characters.filter(c => c.civ === m.id && c.health !== 'dead' && c.status === 'home' && !companyOf(state, c)?.assignment);
-  opsDraft.form = opsDraft.form.filter(id => free.some(c => c.id === id));
-  if (free.length) {
-    const why = whyNotForm(state, m, null, opsDraft.form);
-    h += `<details class="small" ${opsDraft.form.length ? 'open' : ''}><summary>Form a new company</summary>
-      ${free.map(c => `<div class="pick ${opsDraft.form.includes(c.id) ? 'on' : ''}" ${act('formToggle', { id: c.id })}><input type="checkbox" ${opsDraft.form.includes(c.id) ? 'checked' : ''} tabindex="-1" aria-hidden="true"><span><b>${esc(c.name)}</b> <span class="muted small">L${c.level} ${PROFESSIONS[c.profession].label}${companyOf(state, c) ? ' · now in ' + esc(companyOf(state, c).name) : ''}</span></span></div>`).join('')}
-      <div class="row"><button class="btn solid" ${act('formCompany')} ${why ? 'disabled' : ''}>Form company</button></div>${why && opsDraft.form.length ? `<div class="why">${esc(why)}</div>` : ''}</details>`;
-  }
-  return h;
+  if (!comps.length) return '';
+  return '<h3>Companies</h3>' + comps.map(k => profileCard(state, k, { members: false })).join('') + `<p class="small"><button class="linkbtn" ${act('screen', { id: 'companies' })}>Manage companies and members →</button></p>`;
 }
 
 function reportsBlock(state, m) {

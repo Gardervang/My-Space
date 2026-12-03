@@ -99,6 +99,39 @@ export function companyRatings(state, k) {
   return Object.fromEntries(Object.keys(RATINGS).map(a => [a, band(ratingValue(state, ms, a))]));
 }
 
+// One overall assessment of a company (OPS-01 §14.2 presentation): what kind of group it is,
+// what it excels at and where it is weak. Derived from the same ratings the checks use.
+const BAND_SCORE = { None: 0, Poor: 1, Fair: 2, Good: 3, Strong: 4, Exceptional: 5 };
+const SOLO = { combat: 'Sellswords', infiltration: 'Shadows', intelligence: 'Seekers', diplomacy: 'Envoys', special: 'Arcanists' };
+const PAIR = {
+  'combat+intelligence': 'Ruin-delvers', 'combat+infiltration': 'Raiders', 'combat+diplomacy': 'Knights errant', 'combat+special': 'Templars',
+  'infiltration+intelligence': 'Spies', 'diplomacy+infiltration': 'Silver tongues', 'infiltration+special': 'Night-walkers',
+  'diplomacy+intelligence': 'Emissaries', 'intelligence+special': 'Loremasters', 'diplomacy+special': 'Pilgrims',
+};
+const STRENGTH_TEXT = {
+  combat: 'fighting their way through', infiltration: 'going unseen', intelligence: 'finding things out',
+  diplomacy: 'talking their way in', special: 'rites, machines and medicine',
+};
+export function companyProfile(state, k) {
+  const ms = activeMembers(state, k).filter(c => c.status !== 'prisoner');
+  const ratings = companyRatings(state, k);
+  const axes = Object.keys(RATINGS);
+  if (!ms.length) return { title: 'Disbanded', archetype: 'Disbanded', grade: '', excels: [], weak: [], ratings, line: 'No members left.', level: 0, size: 0 };
+  const vals = Object.fromEntries(axes.map(a => [a, ratingValue(state, ms, a)]));
+  const order = axes.slice().sort((a, b) => vals[b] - vals[a] || axes.indexOf(a) - axes.indexOf(b));
+  const [a1, a2] = order;
+  const archetype = vals[a1] - vals[a2] <= 1 ? PAIR[[a1, a2].sort().join('+')] : SOLO[a1];
+  const level = ms.reduce((s, c) => s + c.level, 0) / ms.length;
+  const grade = level >= 7 ? 'Legendary' : level >= 5 ? 'Veteran' : level >= 3 ? 'Seasoned' : 'Green';
+  const top = BAND_SCORE[ratings[a1]];
+  const excels = order.filter(a => BAND_SCORE[ratings[a]] >= Math.max(3, top)).map(a => RATINGS[a].full || RATINGS[a].label);
+  const weak = order.filter(a => BAND_SCORE[ratings[a]] <= 1).map(a => RATINGS[a].full || RATINGS[a].label);
+  const coh = cohesion(state, ms);
+  const bond = coh === null ? 'a lone hand' : coh >= 75 ? `a close-knit band of ${ms.length}` : coh >= 50 ? `a working band of ${ms.length}` : `a quarrelsome band of ${ms.length}`;
+  const line = `${grade} ${archetype.toLowerCase()}: ${bond}, best at ${STRENGTH_TEXT[a1]}${a2 && archetype === PAIR[[a1, a2].sort().join('+')] ? ` and ${STRENGTH_TEXT[a2]}` : ''}.`;
+  return { title: `${grade} ${archetype}`, archetype, grade, excels: excels.length ? excels : [RATINGS[a1].full || RATINGS[a1].label], weak, ratings, line, level: Math.round(level * 10) / 10, size: ms.length, cohesion: coh };
+}
+
 // ------------------------------------------------------------------ suspicion
 const skey = (host, company) => `${host}:${company}`;
 export function suspicion(state, host, company) { return state.suspicion[skey(host, company)] || 0; }

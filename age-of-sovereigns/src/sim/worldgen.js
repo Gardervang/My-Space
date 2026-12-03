@@ -79,15 +79,17 @@ export const CIV_DEFS = [
   { name: 'Deepholt Compact', short: 'Deepholt', color: '#8f6bb0', ancestry: 'dwarf', heraldry: 'mountain', path: 'deathly' },
 ];
 
-export function generateWorld(seed) {
+// `ancestries` (optional) overrides each starting realm's people, e.g. for a player-made faction;
+// it only shapes the starting terrain, never the province geometry.
+export function generateWorld(seed, ancestries = null) {
   for (let attempt = 0; attempt < 40; attempt++) {
-    const w = generateAttempt(seed, attempt);
+    const w = generateAttempt(seed, attempt, ancestries);
     if (w) return w;
   }
   throw new Error('worldgen: no valid world for seed ' + seed);
 }
 
-function generateAttempt(seed, attempt) {
+function generateAttempt(seed, attempt, ancestries) {
   const rng = makeLocalRng(hashString('world:' + seed + ':' + attempt));
   const W = MAP_W, H = MAP_H, N = W * H;
 
@@ -259,10 +261,12 @@ function generateAttempt(seed, attempt) {
 
   // Starting geography supports the reference start economy (GDD ch. 29 fixture).
   bestSet.forEach((realm, i) => {
-    const anc = CIV_DEFS[i].ancestry;
+    const anc = (ancestries && ancestries[i]) || CIV_DEFS[i].ancestry;
     const [cap, a, b] = realm.map(id => provinces[id]);
-    cap.terrain = anc === 'dwarf' ? 'hills' : 'plains'; cap.river = anc !== 'dwarf';
-    if (anc === 'dwarf') { cap.deposits.stone = true; }
+    // one-province start: a river capital that can feed itself; good land waits next door
+    cap.terrain = anc === 'dwarf' ? 'hills' : 'plains'; cap.river = true;
+    cap.deposits.iron = Math.max(1, cap.deposits.iron || 0);
+    if (anc === 'dwarf') cap.deposits.stone = true;
     a.terrain = anc === 'dwarf' ? 'plains' : 'forest'; a.river = anc === 'dwarf';
     b.terrain = anc === 'dwarf' ? 'mountains' : 'hills'; b.river = false;
     b.deposits.iron = 2; b.deposits.stone = true;

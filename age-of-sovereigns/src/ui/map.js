@@ -1,3 +1,4 @@
+import { rc, RC } from './input.js';
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
@@ -12,6 +13,7 @@ const SEA = [17, 24, 29];
 const FOG = [24, 23, 20];
 
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function lighten(hex, t) { const c = mix(hexRgb(hex), [245, 236, 214], t); return `rgb(${c.map(Math.round).join(',')})`; }
 function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
 export class MapView {
@@ -87,6 +89,34 @@ export class MapView {
     this.view.scale = ns;
   }
   pan(dx, dy) { this.view.ox += dx; this.view.oy += dy; }
+  // Bring a province into view; optionally zoom to a multiple of the fitted scale.
+  centerOn(pid, zoom = null) {
+    const p = this.state.provinces[pid];
+    const r = this.canvas.getBoundingClientRect();
+    if (zoom) this.view.scale = Math.max(this.minScale, Math.min(this.minScale * 8, this.minScale / 0.8 * zoom));
+    const s = this.view.scale;
+    const sx = this.view.ox + p.lx * s, sy = this.view.oy + p.ly * s;
+    if (!zoom && sx > r.width * 0.2 && sx < r.width * 0.75 && sy > r.height * 0.2 && sy < r.height * 0.8) return;
+    this.view.ox = r.width * 0.45 - p.lx * s; this.view.oy = r.height * 0.5 - p.ly * s;
+  }
+  // Clickable markers drawn this frame (armies, surveyors, companies), topmost last.
+  hitAt(clientX, clientY) {
+    const r = this.canvas.getBoundingClientRect();
+    const x = clientX - r.left, y = clientY - r.top;
+    for (let i = (this.hits || []).length - 1; i >= 0; i--) {
+      const h = this.hits[i];
+      if (Math.abs(x - h.x) <= h.w / 2 + 2 && Math.abs(y - h.y) <= h.h / 2 + 2) return { kind: h.kind, id: h.id };
+    }
+    return null;
+  }
+  objTooltip(o) {
+    const st = this.state;
+    if (o.kind === 'army') { const a = st.armies.find(x => x.id === o.id); return a ? `${a.name} · ${st.civs[a.civ].short} · ${a.men + a.dead} strong${a.path.length ? ' · marching' : ''}` : ''; }
+    if (o.kind === 'explorer') { const e = st.explorers.find(x => x.id === o.id); return e ? `${e.name} · ${e.task ? (e.task.surveying ? 'surveying' : 'travelling') : `idle: click, then ${rc} a province`}` : ''; }
+    if (o.kind === 'company') { const k = st.companies.find(x => x.id === o.id); return k ? `${k.name} · expedition` : ''; }
+    return '';
+  }
+  isSel(kind, id) { return this.selObj && this.selObj.kind === kind && this.selObj.id === id; }
 
   paintBase() {
     const { w, h, cells, border } = this.geo;
@@ -136,6 +166,12 @@ export class MapView {
       if (k === 1) c = mix(c, FOG, 0.3);
       return { c, frontier: p.owner !== null && !p.settlement, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
     });
+    const known = (pid) => me.knowledge[pid] > 0;
+    const explorable = st.provinces.map(p => me.knowledge[p.id] === 0 && p.neighbors.some(n => known(n)));
+    const ownerOf = (pid) => st.provinces[pid].owner;
+    const N1 = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    const N2 = [[-2, 0], [2, 0], [0, -2], [0, 2], [-1, -1], [1, 1], [-1, 1], [1, -1]];
+    const political = this.mode === 'political' || this.mode === 'expansion';
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = y * w + x, o = i * 4;
       const p = cells[i];
@@ -150,6 +186,12 @@ export class MapView {
         }
         c = near ? [28, 38, 44] : SEA;
         c = [c[0] + n * 5, c[1] + n * 6, c[2] + n * 7];
+      } else if (!known(p)) {
+        // the unknown: dark, hatched; land you could explore next is a little lighter
+        c = explorable[p] ? [40, 38, 32] : FOG;
+        if (((x - y + 4000) % 9) === 0) c = mix(c, [70, 64, 50], explorable[p] ? 0.45 : 0.25);
+        c = [c[0] + (n - 0.5) * 6, c[1] + (n - 0.5) * 6, c[2] + (n - 0.5) * 5];
+        if (border[i]) c = mix(c, [10, 10, 8], 0.35);
       } else {
         const pc = provColor[p];
         c = pc.c;
@@ -157,18 +199,28 @@ export class MapView {
         if (pc.c2 && ((x + y) % 10 < 4)) c = pc.c2;
         if (pc.occ && ((x - y + 1000) % 8 < 3)) c = mix(c, pc.occ, 0.85);
         c = [c[0] + (n - 0.5) * 10, c[1] + (n - 0.5) * 10, c[2] + (n - 0.5) * 8];
-        if (border[i]) {
-          // realm border vs province border
-          let realm = false;
-          for (const q of [i - 1, i + 1, i - w, i + w]) {
-            const pq = cells[q];
-            if (pq === undefined) continue;
-            if (pq < 0) { realm = false; break; }
-            if (pq !== p && st.provinces[pq].owner !== st.provinces[p].owner && me.knowledge[p] > 0) realm = true;
-          }
-          c = realm ? mix(c, [230, 215, 170], 0.55) : mix(c, [10, 10, 8], 0.45);
-          if (pc.fog) c = mix(FOG, [10, 10, 8], 0.3);
+        // realm borders: a bright line in the realm's colour with a soft inner band
+        const own = ownerOf(p);
+        let d1 = false, d2 = false, fogNear = false;
+        for (const [dx, dy] of N1) {
+          const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const q = cells[yy * w + xx]; if (q < 0) continue;
+          if (!known(q)) fogNear = true;
+          if (q !== p && ownerOf(q) !== own) d1 = true;
         }
+        if (!d1) for (const [dx, dy] of N2) {
+          const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const q = cells[yy * w + xx]; if (q < 0) continue;
+          if (!known(q)) fogNear = true;
+          if (q !== p && ownerOf(q) !== own) d2 = true;
+        }
+        if (own !== null && political && (d1 || d2)) {
+          const oc = hexRgb(st.civs[own].color);
+          c = d1 ? mix(oc, [250, 240, 215], 0.28) : mix(c, oc, 0.55);
+        } else if (border[i]) {
+          c = d1 ? mix(c, [225, 210, 170], 0.35) : mix(c, [10, 10, 8], 0.42);
+        }
+        if (fogNear) c = mix(c, FOG, 0.4);
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
     }
@@ -181,6 +233,7 @@ export class MapView {
     const ctx = this.ctx, dpr = this.dpr || 1;
     const { scale: s, ox, oy } = this.view;
     const st = this.state, me = st.civs[st.playerCiv];
+    this.hits = [];
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#0f1417';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -188,84 +241,130 @@ export class MapView {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.base, ox, oy, this.geo.w * s, this.geo.h * s);
     const X = (x) => ox + x * s, Y = (y) => oy + y * s;
+    const z = s / (this.minScale / 0.8); // 1 at the fitted view
 
     // selection / hover outline via province mask
     if (this.selected !== null || this.hover !== null) this.drawHighlight(ctx, X, Y, s);
 
-    // terrain glyphs
+    // terrain glyphs (fade out when zoomed far out)
     ctx.lineWidth = 1;
     const gs = Math.max(2.2, Math.min(5, s * 2.2));
-    for (const g of this.glyphs) {
+    const ga = Math.max(0, Math.min(1, (z - 0.7) / 0.6));
+    if (ga > 0) for (const g of this.glyphs) {
       const p = st.provinces[g.p];
       if (me.knowledge[p.id] === 0) continue;
       const x = X(g.x), y = Y(g.y);
-      ctx.strokeStyle = 'rgba(20,18,14,.55)'; ctx.fillStyle = 'rgba(20,18,14,.35)';
+      ctx.strokeStyle = `rgba(20,18,14,${0.5 * ga})`; ctx.fillStyle = `rgba(20,18,14,${0.32 * ga})`;
       ctx.beginPath();
       switch (p.terrain) {
         case 'mountains': ctx.moveTo(x - gs * 1.3, y + gs); ctx.lineTo(x, y - gs * 1.2); ctx.lineTo(x + gs * 1.3, y + gs); ctx.stroke(); break;
         case 'hills': ctx.arc(x, y + gs * 0.6, gs, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke(); break;
         case 'forest': ctx.moveTo(x, y - gs); ctx.lineTo(x - gs * 0.8, y + gs * 0.5); ctx.lineTo(x + gs * 0.8, y + gs * 0.5); ctx.closePath(); ctx.fill(); break;
         case 'marsh': ctx.moveTo(x - gs, y); ctx.lineTo(x + gs, y); ctx.moveTo(x - gs * 0.6, y + gs * 0.6); ctx.lineTo(x + gs * 0.6, y + gs * 0.6); ctx.stroke(); break;
-        default: if (p.river && (g.x + g.y) % 3 === 0) { ctx.strokeStyle = 'rgba(90,130,150,.6)'; ctx.moveTo(x - gs, y); ctx.quadraticCurveTo(x - gs / 2, y - gs / 2, x, y); ctx.quadraticCurveTo(x + gs / 2, y + gs / 2, x + gs, y); ctx.stroke(); }
+        default: if (p.river && (g.x + g.y) % 3 === 0) { ctx.strokeStyle = `rgba(90,130,150,${0.6 * ga})`; ctx.moveTo(x - gs, y); ctx.quadraticCurveTo(x - gs / 2, y - gs / 2, x, y); ctx.quadraticCurveTo(x + gs / 2, y + gs / 2, x + gs, y); ctx.stroke(); }
       }
     }
 
-    // province labels, settlements, markers
-    const labelSize = Math.max(9, Math.min(15, s * 6));
+    // question marks over the unknown land you could explore next
+    const ls = Math.max(10, Math.min(16, s * 5.6)); // label size
+    for (const p of st.provinces) {
+      if (me.knowledge[p.id] !== 0 || !p.neighbors.some(n => me.knowledge[n] > 0)) continue;
+      ctx.font = `700 ${ls * 1.3}px "Saira Condensed", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = this.hover === p.id || this.selected === p.id ? 'rgba(240,215,140,.85)' : 'rgba(214,190,130,.38)';
+      ctx.fillText('?', X(p.lx), Y(p.ly));
+    }
+
+    // realm names when zoomed out: one big name per realm, over the land you know
+    const realmA = Math.max(0, Math.min(1, (1.45 - z) / 0.35));
+    if (realmA > 0) {
+      for (const c of st.civs) {
+        const ps = st.provinces.filter(p => p.owner === c.id && me.knowledge[p.id] > 0);
+        if (!ps.length) continue;
+        const cx = ps.reduce((a, p) => a + p.lx, 0) / ps.length, cy = ps.reduce((a, p) => a + p.ly, 0) / ps.length;
+        const size = Math.max(13, Math.min(30, s * (6 + Math.sqrt(ps.length) * 2.4)));
+        ctx.save();
+        ctx.font = `800 ${size}px "Saira Condensed", sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if ('letterSpacing' in ctx) ctx.letterSpacing = `${Math.round(size * 0.18)}px`;
+        ctx.globalAlpha = realmA * 0.9;
+        ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(10,9,7,.8)';
+        const label = c.short.toUpperCase();
+        ctx.strokeText(label, X(cx), Y(cy) - size * 1.6);
+        ctx.fillStyle = lighten(c.color, 0.45);
+        ctx.fillText(label, X(cx), Y(cy) - size * 1.6);
+        ctx.restore();
+      }
+    }
+
+    // province names, settlements, markers (decluttered by zoom)
     for (const p of st.provinces) {
       const k = me.knowledge[p.id];
       if (k === 0) continue;
       const x = X(p.lx), y = Y(p.ly);
-      if (p.settlement) this.drawSettlement(ctx, x, y - labelSize * 0.9, p.settlement.tier, p.owner !== null ? st.civs[p.owner].color : '#999', s);
-      ctx.font = `600 ${labelSize}px "Saira Condensed", sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(12,11,9,.85)';
-      ctx.strokeText(p.name.toUpperCase(), x, y + labelSize * 0.55);
-      ctx.fillStyle = k === 2 ? '#efe6cf' : 'rgba(232,225,208,.6)';
-      ctx.fillText(p.name.toUpperCase(), x, y + labelSize * 0.55);
-      // markers known to the player
-      let mx = x - labelSize * 1.4;
-      const my = y + labelSize * 1.6;
-      if (k === 2 && p.threat) { this.badge(ctx, mx, my, '⚔', '#7E2B22', labelSize); mx += labelSize * 1.4; }
+      const owner = p.owner !== null ? st.civs[p.owner] : null;
+      const isCap = owner && owner.capital === p.id;
+      const focus = this.selected === p.id || this.hover === p.id;
+      if (p.settlement) this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap);
+      const showName = focus || z >= 1.25 || p.settlement || (z >= 0.95 && owner);
+      if (showName) {
+        const size = p.settlement ? ls : ls * 0.86;
+        ctx.font = `${p.settlement ? 700 : 600} ${size}px "Saira Condensed", sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0.5px';
+        ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(12,11,9,.9)';
+        ctx.strokeText(p.name.toUpperCase(), x, y + ls * 0.55);
+        ctx.fillStyle = focus ? '#f6e7b8' : k === 2 ? (p.settlement ? '#f1e8d2' : '#ddd3bb') : 'rgba(232,225,208,.6)';
+        ctx.fillText(p.name.toUpperCase(), x, y + ls * 0.55);
+        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      }
+      // what the survey found
+      const marks = [];
+      if (k === 2 && p.threat) marks.push(['⚔', '#7E2B22']);
       if (k === 2 && p.ruin) {
         const ss = p.site;
-        const col = !ss ? '#4f5f7a' : ss.sanctum === 'sealed' ? '#3a3a3a' : ss.flooded ? '#2f5f78' : ss.sanctum === 'taken' ? '#6b5a3a' : '#4f5f7a';
-        this.badge(ctx, mx, my, ss && ss.sanctum === 'sealed' ? '▣' : '◈', col, labelSize); mx += labelSize * 1.4;
+        marks.push([ss && ss.sanctum === 'sealed' ? '▣' : '◈', !ss ? '#4f5f7a' : ss.sanctum === 'sealed' ? '#3a3a3a' : ss.flooded ? '#2f5f78' : ss.sanctum === 'taken' ? '#6b5a3a' : '#4f6f9a']);
       }
-      if (k === 2 && p.deposits.iron && !p.settlement) { this.badge(ctx, mx, my, 'Fe', '#5a554b', labelSize); mx += labelSize * 1.4; }
-      if (k === 2 && p.envActor) { this.badge(ctx, mx, my, p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? '#3f7a33' : '#5e4f73', labelSize); mx += labelSize * 1.4; }
-      const ch = st.civs.flatMap(c => c.charters.map(x => ({ c, x }))).filter(o => o.x.prov === p.id);
-      for (const o of ch) {
-        const frac = 1 - o.x.daysLeft / o.x.total;
+      if (z >= 1.3 || focus) {
+        if (k === 2 && p.deposits.iron && !p.settlement) marks.push(['Fe', '#5a554b']);
+        if (k === 2 && p.envActor) marks.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? '#3f7a33' : '#5e4f73']);
+      }
+      if (k === 1 && z >= 1.1) marks.push(['?', '#5a5442']);
+      let mx = x - (marks.length - 1) * ls * 0.7;
+      for (const [t, col] of marks) { this.badge(ctx, mx, y + ls * 1.75, t, col, ls * 0.92); mx += ls * 1.4; }
+      // charter progress ring
+      for (const c of st.civs) for (const ch of c.charters) {
+        if (ch.prov !== p.id) continue;
+        const frac = 1 - ch.daysLeft / ch.total;
         ctx.beginPath(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.5)';
-        ctx.arc(x, y - labelSize * 0.9, labelSize * 0.9, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.strokeStyle = o.c.color;
-        ctx.arc(x, y - labelSize * 0.9, labelSize * 0.9, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
+        ctx.arc(x, y - ls * 0.9, ls * 0.9, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.strokeStyle = c.color;
+        ctx.arc(x, y - ls * 0.9, ls * 0.9, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
       }
     }
 
-    // explorers (own always; others when in known land)
+    // surveyors (own always; others when in known land): to the right of the settlement mark
     const counts = {};
     for (const ex of st.explorers) {
       if (ex.civ !== me.id && me.knowledge[ex.prov] === 0) continue;
       const p = st.provinces[ex.prov];
       const n = (counts[ex.prov] = (counts[ex.prov] || 0) + 1);
-      let x = X(p.lx) + labelSize * (1.6 + (n - 1) * 1.3), y = Y(p.ly) - labelSize * 0.9;
+      let x = X(p.lx) + ls * (1.7 + (n - 1) * 1.4), y = Y(p.ly) - ls * 0.9;
       if (ex.task && ex.path.length) {
         const next = st.provinces[ex.path[0]];
-        const total = Math.max(1, ex.daysLeft);
-        const t = Math.max(0, Math.min(1, 1 - total / 25)) * 0.5;
+        const t = Math.max(0, Math.min(1, 1 - Math.max(1, ex.daysLeft) / 25)) * 0.5;
         x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
-        // route line
-        ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(232,225,208,.5)';
-        ctx.beginPath(); ctx.moveTo(x, y);
-        for (const id of ex.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly));
-        if (ex.civ === me.id) ctx.stroke();
-        ctx.setLineDash([]);
+        if (ex.civ === me.id) {
+          ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = this.isSel('explorer', ex.id) ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.5)';
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (const id of ex.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly));
+          ctx.stroke(); ctx.setLineDash([]);
+        }
       }
-      this.drawShield(ctx, x, y, labelSize * 0.95, st.civs[ex.civ].color, ex.task?.surveying ? '?' : '✦');
+      const selx = this.isSel('explorer', ex.id), hov = this.hoverObj && this.hoverObj.kind === 'explorer' && this.hoverObj.id === ex.id;
+      this.drawShield(ctx, x, y, ls * (selx || hov ? 1.1 : 0.95), st.civs[ex.civ].color, ex.task?.surveying ? '?' : '✦', selx);
+      if (ex.civ === me.id) this.hits.push({ kind: 'explorer', id: ex.id, x, y, w: ls * 1.7, h: ls * 2 });
     }
-    // expedition parties: own always, others when the site is known
+    // companies on expeditions: own always, others when the site is known
     for (const e of st.expeditions || []) {
       if (e.phase === 'done') continue;
       if (e.civ !== me.id && me.knowledge[e.site] !== 2) continue;
@@ -273,67 +372,77 @@ export class MapView {
       let t = 1;
       if (e.phase === 'out') t = 1 - e.daysLeft / Math.max(1, e.travelDays);
       else if (e.phase === 'home') t = e.daysLeft / Math.max(1, e.travelDays);
-      const x = X(home.lx) + (X(site.lx) - X(home.lx)) * t + (e.phase === 'site' ? -labelSize * 1.6 : 0);
-      const y = Y(home.ly) + (Y(site.ly) - Y(home.ly)) * t - labelSize * 0.9;
+      const x = X(home.lx) + (X(site.lx) - X(home.lx)) * t + (e.phase === 'site' ? -ls * 1.7 : 0);
+      const y = Y(home.ly) + (Y(site.ly) - Y(home.ly)) * t - ls * 0.9;
       if (e.civ === me.id && e.phase !== 'site') {
         ctx.setLineDash([2, 5]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(214,178,94,.55)';
         ctx.beginPath(); ctx.moveTo(X(home.lx), Y(home.ly)); ctx.lineTo(X(site.lx), Y(site.ly)); ctx.stroke(); ctx.setLineDash([]);
       }
-      this.drawShield(ctx, x, y, labelSize * 0.95, st.civs[e.civ].color, e.civ === me.id && e.decision ? '!' : '☖');
+      const need = e.civ === me.id && e.decision;
+      if (need) { // pulse: orders wanted
+        const r = ls * (1.2 + 0.25 * Math.sin(now / 220));
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(240,215,140,.75)'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      const selc = e.company != null && this.isSel('company', e.company);
+      this.drawShield(ctx, x, y, ls * (selc ? 1.1 : 0.95), st.civs[e.civ].color, need ? '!' : '⚑', selc);
+      if (e.civ === me.id && e.company != null) this.hits.push({ kind: 'company', id: e.company, x, y, w: ls * 1.7, h: ls * 2 });
     }
     // troops marching against threats
     for (const op of st.operations) {
       if (op.type !== 'clear' || op.civ !== me.id) continue;
       const p = st.provinces[op.prov];
-      this.drawShield(ctx, X(p.lx) - labelSize * 1.8, Y(p.ly) - labelSize * 0.9, labelSize, me.color, '⚑');
+      this.drawShield(ctx, X(p.lx) - ls * 1.8, Y(p.ly) - ls * 0.9, ls, me.color, '⚑');
     }
-    this.drawArmies(ctx, X, Y, labelSize);
-    if (st.operations.some(o => o.type === 'settle')) {
-      for (const op of st.operations) {
-        if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
-        const p = st.provinces[op.prov];
-        this.badge(ctx, X(p.lx), Y(p.ly) - labelSize * 0.9, '⌂', st.civs[op.civ].color, labelSize);
-      }
+    this.drawArmies(ctx, X, Y, ls);
+    for (const op of st.operations) {
+      if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
+      const p = st.provinces[op.prov];
+      this.badge(ctx, X(p.lx), Y(p.ly) - ls * 0.9, '⌂', st.civs[op.civ].color, ls);
     }
   }
 
   // Armies (own always; others where your realm knows the land), battles and sieges.
-  drawArmies(ctx, X, Y, labelSize) {
+  // Banners stand above the settlement mark so they never cover a province's name.
+  drawArmies(ctx, X, Y, ls) {
     const st = this.state, me = st.civs[st.playerCiv];
-    const per = {};
     for (const p of st.provinces) {
       if (p.siege && me.knowledge[p.id] > 0) {
-        const x = X(p.lx), y = Y(p.ly) - labelSize * 0.9;
+        const x = X(p.lx), y = Y(p.ly) - ls * 0.9;
         const frac = Math.min(1, p.siege.progress / p.siege.need);
         ctx.beginPath(); ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.55)';
-        ctx.arc(x, y, labelSize * 1.15, 0, Math.PI * 2); ctx.stroke();
+        ctx.arc(x, y, ls * 1.15, 0, Math.PI * 2); ctx.stroke();
         ctx.beginPath(); ctx.strokeStyle = st.civs[p.siege.civ].color; ctx.setLineDash([3, 2]);
-        ctx.arc(x, y, labelSize * 1.15, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.arc(x, y, ls * 1.15, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
     }
-    for (const a of st.armies) {
-      if (a.civ !== me.id && me.knowledge[a.prov] === 0) continue;
-      const p = st.provinces[a.prov];
-      const n = (per[a.prov] = (per[a.prov] || 0) + 1);
-      let x = X(p.lx) - labelSize * (1.9 + (n - 1) * 1.7), y = Y(p.ly) - labelSize * 0.2;
-      if (a.path.length) {
-        const next = st.provinces[a.path[0]];
-        const t = Math.max(0, Math.min(0.5, 1 - a.daysLeft / 25));
-        x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
-        if (a.civ === me.id) {
-          ctx.setLineDash([6, 4]); ctx.lineWidth = a.id === this.selArmy ? 2.5 : 1.5;
-          ctx.strokeStyle = a.id === this.selArmy ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.45)';
-          ctx.beginPath(); ctx.moveTo(x, y);
-          for (const id of a.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly));
-          ctx.stroke(); ctx.setLineDash([]);
+    const per = {};
+    for (const a of st.armies) if (a.civ === me.id || me.knowledge[a.prov] > 0) (per[a.prov] ||= []).push(a);
+    for (const [pid, list] of Object.entries(per)) {
+      const p = st.provinces[pid];
+      list.forEach((a, i) => {
+        const span = ls * 2.6;
+        let x = X(p.lx) + (i - (list.length - 1) / 2) * span, y = Y(p.ly) - ls * 2.6;
+        if (a.path.length) {
+          const next = st.provinces[a.path[0]];
+          const t = Math.max(0, Math.min(0.5, 1 - a.daysLeft / 25));
+          x += (X(next.lx) - X(p.lx)) * t; y += (Y(next.ly) - Y(p.ly)) * t;
+          if (a.civ === me.id) {
+            ctx.setLineDash([6, 4]); ctx.lineWidth = a.id === this.selArmy ? 2.5 : 1.5;
+            ctx.strokeStyle = a.id === this.selArmy ? 'rgba(240,215,140,.9)' : 'rgba(232,225,208,.45)';
+            ctx.beginPath(); ctx.moveTo(x, y);
+            for (const id of a.path) ctx.lineTo(X(st.provinces[id].lx), Y(st.provinces[id].ly) - ls * 2.6);
+            ctx.stroke(); ctx.setLineDash([]);
+          }
         }
-      }
-      this.drawBanner(ctx, x, y, labelSize, st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy, a.dead > a.men, a.guns > 0);
+        const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
+        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
+        this.hits.push({ kind: 'army', id: a.id, x, y, w: box.w + 6, h: box.h + 8 });
+      });
     }
     for (const b of st.battles) {
       if (me.knowledge[b.prov] === 0) continue;
       const p = st.provinces[b.prov];
-      this.badge(ctx, X(p.lx), Y(p.ly) - labelSize * 2.3, '⚔', '#a0302a', labelSize * 1.2);
+      this.badge(ctx, X(p.lx), Y(p.ly) - ls * 4, '⚔', '#a0302a', ls * 1.2);
     }
   }
 
@@ -352,6 +461,7 @@ export class MapView {
     ctx.fillText((dead ? '☠' : '') + text, guns ? -size * 0.15 : 0, 0.5);
     if (guns) { ctx.fillStyle = '#1b1914'; ctx.beginPath(); ctx.arc(w / 2 - size * 0.35, 0, size * 0.22, 0, Math.PI * 2); ctx.fill(); }
     ctx.restore();
+    return { w, h };
   }
 
   drawHighlight(ctx, X, Y, s) {
@@ -367,9 +477,10 @@ export class MapView {
         const o = i * 4;
         if (p === this.selected) {
           const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
-          img.data[o] = 240; img.data[o + 1] = 215; img.data[o + 2] = 140; img.data[o + 3] = edge ? 255 : 38;
+          img.data[o] = 240; img.data[o + 1] = 215; img.data[o + 2] = 140; img.data[o + 3] = edge ? 255 : 46;
         } else if (p === this.hover) {
-          img.data[o] = 255; img.data[o + 1] = 255; img.data[o + 2] = 255; img.data[o + 3] = 22;
+          const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
+          img.data[o] = 255; img.data[o + 1] = 250; img.data[o + 2] = 230; img.data[o + 3] = edge ? 120 : 30;
         }
       }
       hc.putImageData(img, 0, 0);
@@ -378,7 +489,7 @@ export class MapView {
     ctx.drawImage(this._hl, X(0), Y(0), this.geo.w * s, this.geo.h * s);
   }
 
-  drawSettlement(ctx, x, y, tier, color, s) {
+  drawSettlement(ctx, x, y, tier, color, s, capital = false) {
     const r = 3 + tier * 1.6 + Math.min(4, s);
     ctx.save();
     ctx.translate(x, y);
@@ -396,11 +507,19 @@ export class MapView {
     ctx.lineTo(r, -r * 0.2); ctx.lineTo(r, r * 0.7); ctx.closePath();
     ctx.fill(); ctx.stroke();
     ctx.fillStyle = color; ctx.fillRect(-r * 0.3, r * 0.05, r * 0.6, r * 0.65);
+    if (capital) {
+      ctx.fillStyle = '#e8c76a'; ctx.strokeStyle = '#1b1914'; ctx.lineWidth = 1;
+      const cy = -r * 0.75 - r * 0.55, cw = r * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(-cw, cy + r * 0.35); ctx.lineTo(-cw, cy); ctx.lineTo(-cw / 2, cy + r * 0.18); ctx.lineTo(0, cy - r * 0.12);
+      ctx.lineTo(cw / 2, cy + r * 0.18); ctx.lineTo(cw, cy); ctx.lineTo(cw, cy + r * 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     ctx.restore();
   }
 
-  drawShield(ctx, x, y, size, color, glyph) {
+  drawShield(ctx, x, y, size, color, glyph, sel = false) {
     ctx.save(); ctx.translate(x, y);
+    if (sel) { ctx.beginPath(); ctx.arc(0, 0, size * 1.35, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.22)'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(240,215,140,.9)'; ctx.stroke(); }
     const w = size * 0.8, h = size;
     ctx.beginPath();
     ctx.moveTo(-w, -h * 0.8); ctx.lineTo(w, -h * 0.8); ctx.lineTo(w, h * 0.1);
@@ -426,9 +545,9 @@ export class MapView {
   tooltip(pid) {
     const st = this.state, me = st.civs[st.playerCiv], p = st.provinces[pid];
     const k = me.knowledge[pid];
-    if (k === 0) return 'Unknown land';
+    if (k === 0) return p.neighbors.some(n => me.knowledge[n] > 0) ? `Unknown land · ${rc} to send surveyors` : 'Unknown land';
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
-    let t = `${p.name} · ${owner}`;
+    let t = `${p.name} · ${owner}${k === 1 ? ' · not surveyed' : ''}`;
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)})`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;

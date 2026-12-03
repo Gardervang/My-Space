@@ -1,3 +1,4 @@
+import { rc, RC } from './input.js';
 // Prototype D panels: armies, wars and peace, diplomacy and trade contracts.
 // Pure rendering helpers: they read state and return HTML with data-act buttons that
 // main.js routes to validated commands. All acceptance previews use the same utility
@@ -89,7 +90,7 @@ export function warPanel(state) {
   h += armiesBlock(state, m);
   const wars = warsOf(state, m.id);
   h += `<h3>Wars</h3>`;
-  if (!wars.length) h += `<p class="small muted">At peace. To start a war, select a foreign province that borders your land and declare from the Province tab, or from Diplomacy.</p>`;
+  if (!wars.length) h += `<p class="small muted">At peace. To start a war, click a foreign province that borders your land and declare war from its Military tab, or from Diplomacy.</p>`;
   for (const w of wars) h += warCard(state, m, w);
   const past = state.wars.filter(w => w.ended && (w.att.includes(m.id) || w.def.includes(m.id))).slice(-4).reverse();
   if (past.length) h += `<h3>Past wars</h3>${past.map(w => `<p class="small"><b>${w.att.map(id => esc(state.civs[id].short)).join(', ')}</b> against <b>${w.def.map(id => esc(state.civs[id].short)).join(', ')}</b>, ${formatDate(w.start)} – ${formatDate(w.ended)}: ${esc(w.result)}.</p>`).join('')}`;
@@ -107,29 +108,33 @@ function termsLine(state, t) {
   return `${g.short} gives ${parts.join(', ')}`;
 }
 
+export function armyCard(state, m, a) {
+  let h = '';
+  const p = state.provinces[a.prov];
+  const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
+  const sup = armySupply(state, a);
+  const fighting = inBattle(state, a);
+  const why = whyNotDisband(state, m, a);
+  h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + a.path.slice(1).reduce((t, x) => t + stepDays(state, a, x), 0)} days)` : ''}</span></div>
+    <dl class="kv"><dt>Soldiers</dt><dd>${n0(a.men)}${a.target > a.men ? ` <span class="muted">/ ${n0(a.target)}</span>` : ''}</dd>
+    ${a.dead ? `<dt>Raised dead</dt><dd>${n0(a.dead)} ${sustainedHere(state, a) ? '<span class="muted">sustained here</span>' : '<span class="down">crumbling (5%/month away from deathly land or an ossuary)</span>'}</dd>` : ''}
+    ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
+    <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
+    <dt>Morale</dt><dd>${Math.round(a.morale)}</dd><dt>Experience</dt><dd>${Math.round(a.exp)} <span class="muted">· quality ×${menQuality(m, a.exp).toFixed(2)}</span></dd>
+    <dt>Supply</dt><dd>${sup ? 'Supplied' : '<span class="down">Out of supply: −2% a month</span>'}</dd></dl>
+    ${a.rest ? `<p class="small down">Regrouping after a retreat: ${a.rest} days.</p>` : ''}${fighting ? '<p class="small down">Engaged in battle.</p>' : ''}
+    <div class="row"><label class="small">Plan <select data-act="armyPlan" data-arg='${esc(JSON.stringify({ army: a.id }))}'>${Object.entries(WAR.plans).map(([k, P]) => `<option value="${k}" ${a.plan === k ? 'selected' : ''} ${whyNotPlan(state, m, a, k) ? 'disabled' : ''}>${P.label}</option>`).join('')}</select></label>
+    <button class="btn ${ui.selArmy === a.id ? 'solid' : ''}" ${act('selArmy', { id: a.id })}>${ui.selArmy === a.id ? `Selected: ${rc} a province` : 'Select to march'}</button>
+    <button class="btn" ${act('disbandArmy', { army: a.id })} ${why ? 'disabled' : ''} title="${esc(why || 'Soldiers return to the reserve, the raised to their work, half the gun metal is recovered')}">Disband</button></div>
+    <p class="small muted">${esc(WAR.plans[a.plan].desc)}</p></div>`;
+  return h;
+}
+
 function armiesBlock(state, m) {
   let h = '<h3>Armies</h3>';
   const mine = armiesOf(state, m.id);
   if (!mine.length) h += '<p class="small muted">No army in the field. Muster soldiers from the reserve at your capital.</p>';
-  for (const a of mine) {
-    const p = state.provinces[a.prov];
-    const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
-    const sup = armySupply(state, a);
-    const fighting = inBattle(state, a);
-    const why = whyNotDisband(state, m, a);
-    h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + a.path.slice(1).reduce((t, x) => t + stepDays(state, a, x), 0)} days)` : ''}</span></div>
-      <dl class="kv"><dt>Soldiers</dt><dd>${n0(a.men)}${a.target > a.men ? ` <span class="muted">/ ${n0(a.target)}</span>` : ''}</dd>
-      ${a.dead ? `<dt>Raised dead</dt><dd>${n0(a.dead)} ${sustainedHere(state, a) ? '<span class="muted">sustained here</span>' : '<span class="down">crumbling (5%/month away from deathly land or an ossuary)</span>'}</dd>` : ''}
-      ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
-      <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
-      <dt>Morale</dt><dd>${Math.round(a.morale)}</dd><dt>Experience</dt><dd>${Math.round(a.exp)} <span class="muted">· quality ×${menQuality(m, a.exp).toFixed(2)}</span></dd>
-      <dt>Supply</dt><dd>${sup ? 'Supplied' : '<span class="down">Out of supply: −2% a month</span>'}</dd></dl>
-      ${a.rest ? `<p class="small down">Regrouping after a retreat: ${a.rest} days.</p>` : ''}${fighting ? '<p class="small down">Engaged in battle.</p>' : ''}
-      <div class="row"><label class="small">Plan <select data-act="armyPlan" data-arg='${esc(JSON.stringify({ army: a.id }))}'>${Object.entries(WAR.plans).map(([k, P]) => `<option value="${k}" ${a.plan === k ? 'selected' : ''} ${whyNotPlan(state, m, a, k) ? 'disabled' : ''}>${P.label}</option>`).join('')}</select></label>
-      <button class="btn ${ui.selArmy === a.id ? 'solid' : ''}" ${act('selArmy', { id: a.id })}>${ui.selArmy === a.id ? 'Selected: click a province' : 'Select to march'}</button>
-      <button class="btn" ${act('disbandArmy', { army: a.id })} ${why ? 'disabled' : ''} title="${esc(why || 'Soldiers return to the reserve, the raised to their work, half the gun metal is recovered')}">Disband</button></div>
-      <p class="small muted">${esc(WAR.plans[a.plan].desc)}</p></div>`;
-  }
+  for (const a of mine) h += armyCard(state, m, a);
   // muster form
   const f = canField(state, m);
   const d = ui.muster || { men: Math.max(0, m.troops - 200), dead: 0, guns: 0 };

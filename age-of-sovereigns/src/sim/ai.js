@@ -7,11 +7,13 @@ import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
   workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
+  whyNotCompanyExpedition,
 } from './sim.js';
+import { companiesOf, readyMembers } from './ops.js';
 import { TIERS } from './data.js';
 import { rand } from './rng.js';
 import {
-  nodeView, choose, whyNotExpedition, knownSites, discoveryAvailable, PROFESSIONS, hireCost,
+  nodeView, choose, knownSites, discoveryAvailable, PROFESSIONS, hireCost,
 } from './sites.js';
 import { aiPickTalent } from './talents.js';
 import { whyNotLaw, permits } from './paths.js';
@@ -28,6 +30,7 @@ export function advance(state) {
   if (state._aiQueue) {
     const q = state._aiQueue; delete state._aiQueue;
     for (const id of q) planCiv(state, state.civs[id]);
+    for (const c of state.civs) if (!c.ai && c.autoTrain) autoTrain(state, c);
   }
 }
 
@@ -120,32 +123,10 @@ export function planCiv(state, civ) {
   // --- materials the realm cannot produce: import while solvent
   const usesCoal = settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory' || (b.type === 'mine' && b.method === 'coke')));
   for (const g of usesCoal ? ['timber', 'stone', 'iron', 'coal'] : ['timber', 'stone', 'iron']) {
-    if (civ.stock[g] < 60 && netFlow(civ, g) <= 0 && civ.stock.gold > 300) {
+    if (civ.stock[g] < 60 && netFlow(civ, g) <= 0 && civ.stock.gold > 220) {
       const qty = Math.min(marketRoom(civ, g), 40);
       if (qty > 0 && !whyNotTrade(state, civ, g, qty)) act(state, civ, { type: 'trade', good: g, qty }, `Import ${qty} ${g}: stock is low and not growing.`);
     }
-  }
-
-  // --- construction: fill free slots where there are idle workers
-  const need = buildNeeds(state, civ, lm);
-  makeRoomForPath(state, civ, need);
-  for (const p of settledProvinces(state, civ)) {
-    const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
-    if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
-    const options = Object.keys(BUILDINGS)
-      .filter(t => idle >= 250 || BUILDINGS[t].path)
-      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
-      .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spare(BUILDINGS[o.t].cost))
-      .sort((a, b) => b.score - a.score);
-    if (options.length) {
-      const o = options[0];
-      if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) need[o.t] *= 0.5;
-    }
-  }
-  for (const p of settledProvinces(state, civ)) {
-    const next = TIERS[p.settlement.tier + 1];
-    if (next && !whyNotUpgrade(state, civ, p) && spare(next.cost) && slotsUsed(p) >= TIERS[p.settlement.tier].slots - 1)
-      act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
   }
 
   // --- expansion
@@ -161,6 +142,32 @@ export function planCiv(state, civ) {
     }
   }
 
+  // keep the materials for the next village in reserve while frontier land waits
+  const frontierPending = civ.charters.length > 0 || state.provinces.some(p => p.owner === civ.id && !p.settlement);
+  const reserve = frontierPending ? FRONTIER.settleCost : {};
+  const spareBuild = (cost) => spare(cost) && Object.entries(cost).every(([k, v]) => k === 'gold' || (civ.stock[k] || 0) - v >= (reserve[k] || 0));
+  // --- construction: fill free slots where there are idle workers
+  const need = buildNeeds(state, civ, lm);
+  makeRoomForPath(state, civ, need);
+  for (const p of settledProvinces(state, civ)) {
+    const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
+    if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
+    const options = Object.keys(BUILDINGS)
+      .filter(t => idle >= 250 || BUILDINGS[t].path)
+      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
+      .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
+      .sort((a, b) => b.score - a.score);
+    if (options.length) {
+      const o = options[0];
+      if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) need[o.t] *= 0.5;
+    }
+  }
+  for (const p of settledProvinces(state, civ)) {
+    const next = TIERS[p.settlement.tier + 1];
+    if (next && !whyNotUpgrade(state, civ, p) && spareBuild(next.cost) && slotsUsed(p) >= TIERS[p.settlement.tier].slots - 1)
+      act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
+  }
+
   // --- local threats: only attack with good odds
   for (const p of state.provinces) {
     if (!p.threat || civ.knowledge[p.id] < 2) continue;
@@ -172,7 +179,7 @@ export function planCiv(state, civ) {
 
   // --- army size
   // a wealthy treasury pays for a larger standing army
-  const wantTroops = 800 + (warsOf(state, civ.id).length ? 300 : 150) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 500) / 6);
+  const wantTroops = 300 + (warsOf(state, civ.id).length ? 350 : 200) * settledProvinces(state, civ).length + Math.min(2500, Math.max(0, civ.stock.gold - 800) / 6);
   if (civ.troops + civ.troopsAway < wantTroops && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
     act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(wantTroops)}.`);
 
@@ -204,7 +211,8 @@ function buildNeeds(state, civ, lm) {
   if (n('timber') < 10 || civ.stock.timber < 100) need.forest = 2.2;
   if (n('stone') < 6 || civ.stock.stone < 120) need.quarry = 1.4;
   if (n('iron') < 6 || civ.stock.iron < 60) need.mine = 1.6;
-  if (n('equipment') < 3 || civ.stock.equipment < 60) need.smithy = 1.2;
+  if (civ.stock.equipment < 60) need.smithy = 2.6;
+  else if (n('equipment') < 3) need.smithy = 1.2;
   if ((lm.cgFulfil ?? 1) < 1 || n('civgoods') < 4) need.workshop = 2;
   need.temple = 0.9; need.library = 0.6;
   need.colliery = 0; need.factory = 0; need.grove = 0; need.ossuary = 0;
@@ -243,17 +251,7 @@ function nearestUnsurveyed(state, civ, from) {
 
 function planAdventurers(state, civ) {
   const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
-  for (const c of roster) {
-    for (let guard = 0; guard < 20 && c.talentPoints > 0; guard++) {
-      const id = aiPickTalent(state, c);
-      if (!id || !applyCommand(state, { civ: civ.id, type: 'talent', char: c.id, node: id }).ok) break;
-    }
-    while (c.attrPoints > 0) {
-      const a = PROFESSIONS[c.profession].attrs.find(x => c.attrs[x] < 20);
-      if (!a) break;
-      applyCommand(state, { civ: civ.id, type: 'train', char: c.id, attr: a });
-    }
-  }
+  autoTrain(state, civ);
   // discovered research opportunities take priority in their field
   for (const d of civ.discoveries || []) {
     if (discoveryAvailable(state, civ, d)) act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${d.tech}.`);
@@ -266,12 +264,29 @@ function planAdventurers(state, civ) {
   }
   // one expedition at a time
   if (state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) return;
-  const ready = roster.filter(c => c.status === 'home' && c.health === 'healthy');
-  if (ready.length < 2 || civ.stock.gold < 200) return;
-  const members = ready.sort((a, b) => b.level - a.level).slice(0, 4).map(c => c.id);
-  const sites = knownSites(state, civ).filter(p => !whyNotExpedition(state, civ, p.id, members, 'balanced'))
+  if (civ.stock.gold < 200) return;
+  // the company with the most fit members goes, as one group
+  const k = companiesOf(state, civ.id).filter(x => !x.assignment && readyMembers(state, x).length >= 2)
+    .sort((a, b) => readyMembers(state, b).length - readyMembers(state, a).length)[0];
+  if (!k) return;
+  const sites = knownSites(state, civ).filter(p => !whyNotCompanyExpedition(state, civ, p.id, k.id, 'balanced'))
     .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
-  if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, members, policy: 'balanced' }, `Send an expedition to the ruin at ${sites[0].name}.`);
+  if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, company: k.id, policy: 'balanced' }, `Send ${k.name} to the ruin at ${sites[0].name}.`);
+}
+
+// Spend talent and attribute points the way the AI would (also the player's auto-train option).
+export function autoTrain(state, civ) {
+  for (const c of state.characters.filter(x => x.civ === civ.id && x.health !== 'dead')) {
+    for (let guard = 0; guard < 20 && c.talentPoints > 0; guard++) {
+      const id = aiPickTalent(state, c);
+      if (!id || !applyCommand(state, { civ: civ.id, type: 'talent', char: c.id, node: id }).ok) break;
+    }
+    while (c.attrPoints > 0) {
+      const a = PROFESSIONS[c.profession].attrs.find(x => c.attrs[x] < 20);
+      if (!a) break;
+      if (!applyCommand(state, { civ: civ.id, type: 'train', char: c.id, attr: a }).ok) break;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ development paths (Prototype C)

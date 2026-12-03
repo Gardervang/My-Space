@@ -33,6 +33,29 @@ Beyond the minimum: two tradition families (Unity), local threats you clear with
 foreign merchants as a stand-in for trade, production-method switching (crop rotation,
 refined forging), storage limits, and an autopilot that hands your realm to the AI council.
 
+## Playing it
+
+A new game starts on a title screen. **New game** opens faction creation: pick one of the four
+realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
+set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
+
+Every realm begins with **one province**: a capital town of about 14,000 people, 500 troops, and a
+free building slot. Everything around it is unknown. Your Royal Surveyors reveal the land,
+province by province; claims, settlers and armies follow what they find.
+
+The map is the game. Click a province, army, surveyor party or company on it, and a small inspector
+opens with tabs (Overview, Settlement, Land & ruin, Military) so you see one thing at a time.
+Right-click (long-press on touch screens) acts on a province with what you have selected: march an
+army, send surveyors. Realm-wide screens (Realm, Economy, Knowledge, Companies, Operations, War,
+Diplomacy, Chronicle) open from the dock on the left, one at a time, with keys R E K C O W D L. A
+bar of alerts above the map lists what needs you: idle surveyors, land ready for settlers, free
+building slots, ruins a company could explore, decisions. Esc closes the top window.
+
+Adventurers work as **companies**. A company is assessed as one group: an archetype from its two
+strongest ratings (Raiders, Ruin-delvers, Loremasters, Envoys and so on), a grade from its average
+level (Green, Seasoned, Veteran, Legendary), what it excels at and where it is weak. Companies go
+into ruins, abroad on operations, or stay on home duty as a group. Training can run automatically.
+
 ## Prototype B · First discovery
 
 | GDD scope (Prototype B)               | Here                                                                                           |

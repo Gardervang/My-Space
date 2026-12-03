@@ -1,0 +1,189 @@
+// Companies screen (OPS-01 companies, ch. 13 expeditions): each adventuring company is shown
+// as one group with one overall assessment — what kind of company it is, what it excels at
+// and where it is weak. Individual character sheets are one click away, never in the way.
+// Pure rendering: reads state, returns HTML whose data-act buttons main.js routes to commands.
+
+import { ANCESTRIES, OPS } from '../sim/data.js';
+import { formatDate, findPath, moveDays, whyNotCompanyExpedition, expeditionMembers } from '../sim/sim.js';
+import {
+  ATTRS, ATTR_LABEL, ATTR_NAME, PROFESSIONS, POLICIES, NODES, xpForLevel, hireCost, knownSites, siteSummary,
+  expeditionCost, chars,
+} from '../sim/sites.js';
+import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
+import {
+  companiesOf, activeMembers, readyMembers, companyProfile, RATINGS, whyNotForm, companyOf, suspicionEstimate,
+} from '../sim/ops.js';
+
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
+const bar = (frac) => `<div class="bar"><i style="width:${Math.max(0, Math.min(100, frac * 100)).toFixed(1)}%"></i></div>`;
+const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
+const costLine = (cost) => Object.entries(cost).map(([k, v]) => `${v} ${k === 'civgoods' ? 'goods' : k}`).join(', ');
+const BAND = { None: 0, Poor: 1, Fair: 2, Good: 3, Strong: 4, Exceptional: 5 };
+
+// UI drafts (not saved)
+export const cui = { member: null, exp: { company: null, policy: 'balanced', site: null }, form: [], formOpen: false };
+
+export function healthLabel(c) {
+  return { healthy: 'healthy', injured: `injured (${c.healDays} days)`, grave: `gravely injured (${c.healDays} days)`, dead: 'dead' }[c.health];
+}
+
+function assignmentText(state, k) {
+  const a = k.assignment;
+  if (!a) return activeMembers(state, k).some(c => c.status === 'home' && c.health === 'healthy') ? 'Ready' : 'Recovering';
+  if (a.kind === 'guard') return 'Home duty';
+  if (a.kind === 'expedition') {
+    const e = state.expeditions.find(x => x.id === a.exp);
+    return e ? (e.phase === 'site' ? `In the ruin at ${state.provinces[e.site].name}` : e.phase === 'out' ? `Bound for ${state.provinces[e.site].name}` : 'Returning home') : 'On an expedition';
+  }
+  const op = state.ops.find(o => o.id === a.op);
+  return op ? `Abroad in ${state.civs[op.target].short}` : 'On an operation';
+}
+
+// The group, at a glance: archetype, one line, strengths and weaknesses, five pips per axis.
+export function profileCard(state, k, opts = {}) {
+  const P = companyProfile(state, k);
+  const order = Object.keys(RATINGS).sort((a, b) => BAND[P.ratings[b]] - BAND[P.ratings[a]]);
+  const top = BAND[P.ratings[order[0]]];
+  const members = activeMembers(state, k);
+  let h = `<div class="profile ${opts.sel ? 'sel' : ''}"><div class="profile__h"><div><b>${esc(k.name)}</b><span class="profile__arch">${esc(P.title)}</span></div><span class="chip ${k.assignment ? 'warn' : ''}">${esc(assignmentText(state, k))}</span></div>
+    <p class="profile__line">${esc(P.line)}</p>
+    <div class="traits">${P.excels.map(x => `<span class="plus">Excels: ${esc(x)}</span>`).join('')}${P.weak.map(x => `<span class="minus">Weak: ${esc(x)}</span>`).join('')}</div>
+    <div class="meter">${order.map(a => `<span title="${esc(RATINGS[a].full || RATINGS[a].label)}">${esc(RATINGS[a].full || RATINGS[a].label)}</span><div class="pips ${BAND[P.ratings[a]] === top && top >= 3 ? 'top' : ''}" title="${P.ratings[a]}">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= BAND[P.ratings[a]] ? 'on' : ''}"></i>`).join('')}</div>`).join('')}</div>`;
+  if (opts.members !== false) {
+    h += `<div class="members" aria-label="Members">${members.map(c => `<button class="${c.health} ${cui.member === c.id ? 'on' : ''}" ${act('member', { id: c.id })} title="Open ${esc(c.name)}'s sheet">${esc(c.name.split(' ')[0])} · L${c.level}${c.talentPoints || c.attrPoints ? ' <span class="pts">●</span>' : ''}${c.status === 'prisoner' ? ' · held' : ''}</button>`).join('')}</div>`;
+    const sheet = members.find(c => c.id === cui.member);
+    if (sheet) h += heroCard(state, sheet, { train: true, extra: memberActions(state, k, sheet) });
+  }
+  if (opts.actions) h += opts.actions;
+  return h + '</div>';
+}
+
+function memberActions(state, k, c) {
+  if (k.assignment || c.status !== 'home') return '';
+  return `<div class="row"><button class="btn" ${act('opsCmd', { type: 'leaveCompany', char: c.id })}>Leave the company</button><button class="btn" ${act('dismiss', { char: c.id })}>Dismiss from service</button></div>`;
+}
+
+export function talentBlock(state, c) {
+  const learned = new Set(c.talents || []);
+  let h = `<details class="talents"${c.talentPoints ? ' open' : ''}><summary>Talents · ${learned.size} learned${c.talentPoints ? ` · <b>${c.talentPoints} to spend</b>` : ''}</summary>`;
+  for (const [bid, b] of Object.entries(BRANCHES)) {
+    const accs = branchAccess(state, c, bid);
+    const nodes = TALENTS.filter(t => t.branch === bid);
+    if (accs && b.magic && !nodes.some(t => learned.has(t.id))) { h += `<div class="tb off"><span class="tb__n">${b.tree} · ${b.label}</span><span class="small muted">${esc(accs)}</span></div>`; continue; }
+    h += `<div class="tb${accs ? ' off' : ''}"${accs ? ` title="${esc(accs)}"` : ''}><span class="tb__n">${b.tree} · ${b.label}</span><span class="nodes">${nodes.map(t => {
+      const own = learned.has(t.id); const why = own ? null : whyNotTalent(state, c, t.id);
+      return `<button class="node ${own ? 'on' : why ? '' : 'can'}" ${own || why ? 'aria-disabled="true"' : act('talent', { char: c.id, node: t.id })} data-tip="${esc(`<b>${t.letter} · ${t.label}</b><p class='small'>${t.effect}</p>${!own && why ? `<p class='small muted'>${why}</p>` : ''}`)}">${t.letter}</button>`;
+    }).join('')}</span></div>`;
+  }
+  return h + '</details>';
+}
+
+export function heroCard(state, c, opts = {}) {
+  const next = xpForLevel(c.level + 1), prev = xpForLevel(c.level);
+  const profs = Object.entries(c.prof).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${PROFESSIONS[k].label} ${v}`).join(' · ');
+  const status = { away: state.ops.some(o => o.stage !== 'done' && o.members.includes(c.id)) ? 'on an operation' : 'on expedition', guard: 'on home duty', prisoner: 'imprisoned abroad' }[c.status] || c.status;
+  return `<div class="hero"><div class="hero__h"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${PROFESSIONS[c.profession].label} · ${ANCESTRIES[c.ancestry].label}</span></div>
+    ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
+    <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
+    <div class="small">${esc(profs)}</div>
+    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
+    ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
+    ${opts.train ? talentBlock(state, c) : ''}
+    ${opts.extra || ''}</div>`;
+}
+
+// Send a company to a ruin: pick the company, the pace, go. Used by the Companies screen and
+// by a ruin's inspector on the map.
+export function expeditionForm(state, m, siteId, fixedCompany = null) {
+  const D = cui.exp;
+  const comps = companiesOf(state, m.id).filter(k => !k.assignment && readyMembers(state, k).length);
+  if (fixedCompany != null) D.company = fixedCompany;
+  if (!comps.some(k => k.id === D.company)) D.company = comps[0]?.id ?? null;
+  if (siteId != null) D.site = siteId;
+  const sites = knownSites(state, m);
+  if (!sites.some(p => p.id === D.site)) D.site = sites[0]?.id ?? null;
+  if (D.site == null) return '<p class="small muted">No ancient site is known yet. Ruins (◈) are found when your surveyors survey a province that holds one.</p>';
+  if (!comps.length) return '<p class="small muted">No company is free with a fit member at home.</p>';
+  const k = state.companies.find(x => x.id === D.company);
+  const why = whyNotCompanyExpedition(state, m, D.site, D.company, D.policy);
+  const n = expeditionMembers(state, k).length;
+  const path = findPath(state, m.capital, D.site);
+  const d = path ? path.slice(1).reduce((s, id) => s + moveDays(state, id), 0) : 0;
+  let h = '';
+  if (siteId == null) h += `<div class="row"><label class="small muted" for="exp-site">Ruin</label><select id="exp-site" data-act="expDraft" data-field="site">${sites.map(p => `<option value="${p.id}" ${p.id === D.site ? 'selected' : ''}>${esc(p.name)}${p.site.sanctum === 'sealed' ? ' (sealed)' : p.site.flooded ? ' (flooded)' : p.site.sanctum === 'taken' ? ' (emptied)' : ''}</option>`).join('')}</select></div>`;
+  if (fixedCompany == null) h += `<div class="row"><label class="small muted" for="exp-company">Company</label><select id="exp-company" data-act="expDraft" data-field="company">${comps.map(x => `<option value="${x.id}" ${x.id === D.company ? 'selected' : ''}>${esc(x.name)} · ${esc(companyProfile(state, x).title)}</option>`).join('')}</select></div>`;
+  h += `<div class="seg">${Object.entries(POLICIES).map(([id, v]) => `<button class="${D.policy === id ? 'on' : ''}" ${act('expSet', { policy: id })}>${v.label}<small>${v.supplies} days${v.note ? ' · ' + v.note : ''}</small></button>`).join('')}</div>
+    <div class="row"><button class="btn solid" ${act('expLaunch')} ${why ? 'disabled' : ''}>Send ${esc(k ? k.name : 'the company')}</button><span class="small muted">${n} going · about ${d} days away · ${costLine(expeditionCost(Math.max(1, n), D.policy))}</span></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
+  return h;
+}
+
+export function expeditionCard(state, e) {
+  const site = state.provinces[e.site];
+  const k = e.company != null ? state.companies.find(x => x.id === e.company) : null;
+  const members = chars(state, e.members);
+  const hurt = members.filter(c => c.health !== 'healthy');
+  const where = e.phase === 'out' ? `On the road: ${days(e.daysLeft)}` : e.phase === 'home' ? `Returning home: ${days(e.daysLeft)}` : e.acting ? `${NODES[e.node].title}: attempt under way (${days(e.daysLeft)})` : `${NODES[e.node].title}: awaiting orders`;
+  return `<div class="card ${e.decision ? 'offer' : ''}"><div class="row"><b>${esc(k ? k.name : 'Expedition')}</b><span class="small muted">to ${esc(site.name)}</span></div>
+    <p class="small"><b>${esc(where)}</b> · supplies ${e.supplies} days${hurt.length ? ` · <span class="down">${hurt.map(c => `${esc(c.name.split(' ')[0])} ${healthLabel(c)}`).join(', ')}</span>` : ''}</p>
+    <div class="elog">${e.log.slice(-3).map(l => `<div>${esc(l.text)}</div>`).join('')}</div>
+    <div class="row">${e.decision ? `<button class="btn solid" ${act('openDecision')}>Give orders</button>` : ''}${e.phase !== 'home' ? `<button class="btn" ${act('expRecall', { exp: e.id })}>Recall</button>` : ''}<button class="btn" ${act('goto', { prov: e.site })}>Show on map</button></div></div>`;
+}
+
+export function companiesScreen(state) {
+  const m = state.civs[state.playerCiv];
+  let h = `<p class="small muted">Your adventurers work as companies. A company goes where it is sent as one group: into ruins, abroad on operations, or on home duty against foreign agents. Each adventurer is paid 1 gold a month.</p>
+    <label class="toggle"><input type="checkbox" ${m.autoTrain ? 'checked' : ''} ${act('autoTrain', { on: !m.autoTrain })}> Train adventurers automatically as they gain experience</label>`;
+  const active = state.expeditions.filter(e => e.civ === m.id && e.phase !== 'done');
+  if (active.length) h += '<h3>Expeditions under way</h3>' + active.map(e => expeditionCard(state, e)).join('');
+
+  h += '<h3>Your companies</h3>';
+  const comps = companiesOf(state, m.id).filter(k => activeMembers(state, k).length || k.assignment);
+  if (!comps.length) h += '<p class="small muted">No companies. Hire adventurers from the hall below and found one.</p>';
+  for (const k of comps) {
+    const rows = [];
+    if (!k.assignment && readyMembers(state, k).length) {
+      rows.push(`<button class="btn solid" ${act('expPick', { company: k.id })}>Send to a ruin</button>`);
+      rows.push(`<button class="btn" ${act('opsPlan', { company: k.id })}>Plan an operation</button>`);
+      rows.push(`<button class="btn" ${act('opsCmd', { type: 'guard', company: k.id, on: true })}>Home duty</button>`);
+    } else if (k.assignment && k.assignment.kind === 'guard') rows.push(`<button class="btn" ${act('opsCmd', { type: 'guard', company: k.id, on: false })}>Stand down</button><span class="small muted">${OPS.guardUpkeep} gold a month per member</span>`);
+    let actions = rows.length ? `<div class="row">${rows.join('')}</div>` : '';
+    if (cui.exp.company === k.id && cui.exp.open) actions += `<div class="card">${expeditionForm(state, m, null, k.id)}</div>`;
+    if (!k.assignment) {
+      const joinable = state.characters.filter(c => c.civ === m.id && c.health !== 'dead' && c.status === 'home' && c.company !== k.id && !companyOf(state, c)?.assignment);
+      if (joinable.length && activeMembers(state, k).length < OPS.maxMembers) actions += `<div class="row"><select data-act="joinCompany" data-arg='${esc(JSON.stringify({ company: k.id }))}' aria-label="Add a member to ${esc(k.name)}"><option value="">Add a member…</option>${joinable.map(c => `<option value="${c.id}">${esc(c.name)} (${PROFESSIONS[c.profession].label}${companyOf(state, c) ? ', from ' + esc(companyOf(state, c).name) : ''})</option>`).join('')}</select></div>`;
+    }
+    const susp = Object.keys(state.suspicion).map(key => key.split(':').map(Number)).filter(([, c]) => c === k.id).map(([host]) => {
+      const e = suspicionEstimate(state, m, host, k.id);
+      return `${esc(state.civs[host].short)} ${e.lo}–${e.hi}`;
+    });
+    if (susp.length) actions += `<p class="small muted">Estimated suspicion abroad: ${susp.join(' · ')}</p>`;
+    if (k.history.length) actions += `<details class="small"><summary>Record</summary><div class="elog">${k.history.slice(-8).map(e => `<div>${formatDate(e.day)}: ${esc(e.text)}</div>`).join('')}</div></details>`;
+    h += profileCard(state, k, { actions });
+  }
+
+  // loose adventurers and new companies
+  const free = state.characters.filter(c => c.civ === m.id && c.health !== 'dead' && c.status === 'home' && !companyOf(state, c)?.assignment);
+  cui.form = cui.form.filter(id => free.some(c => c.id === id));
+  const loose = free.filter(c => !companyOf(state, c));
+  if (loose.length) h += `<p class="note">${loose.map(c => `<b>${esc(c.name)}</b>`).join(', ')} ${loose.length > 1 ? 'are' : 'is'} in your service but in no company.</p>`;
+  if (free.length) {
+    const why = whyNotForm(state, m, null, cui.form);
+    h += `<details class="small" ${cui.form.length || cui.formOpen ? 'open' : ''}><summary>Found a new company</summary>
+      ${free.map(c => `<div class="pick ${cui.form.includes(c.id) ? 'on' : ''}" ${act('formToggle', { id: c.id })}><input type="checkbox" ${cui.form.includes(c.id) ? 'checked' : ''} tabindex="-1" aria-hidden="true"><span><b>${esc(c.name)}</b> <span class="muted small">L${c.level} ${PROFESSIONS[c.profession].label}${companyOf(state, c) ? ' · now in ' + esc(companyOf(state, c).name) : ''}</span></span></div>`).join('')}
+      <div class="row"><button class="btn solid" ${act('formCompany')} ${why ? 'disabled' : ''}>Found company</button></div>${why && cui.form.length ? `<div class="why">${esc(why)}</div>` : ''}</details>`;
+  }
+
+  h += '<h3>Adventurers\' hall</h3><p class="small muted">New candidates arrive each December. Hiring takes one person from your capital into your service.</p>';
+  h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button></div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
+  const fallen = state.characters.filter(c => c.civ === m.id && c.health === 'dead');
+  if (fallen.length) h += `<p class="small muted">Fallen: ${fallen.map(c => esc(c.name)).join(', ')}</p>`;
+  const done = state.expeditions.filter(e => e.civ === m.id && e.phase === 'done').slice(-4).reverse();
+  if (done.length) h += '<h3>Past expeditions</h3>' + done.map(e => `<details class="small"><summary>${esc(state.provinces[e.site].name)} — ${esc(e.outcome || 'returned')} (${formatDate(e.ended)})</summary><div class="elog">${e.log.map(l => `<div>${esc(l.text)}</div>`).join('')}</div></details>`).join('');
+  return h;
+}
+
+// A site's company summary for the ruin inspector.
+export function siteKnowledge(state, m, p) {
+  return siteSummary(state, m, p);
+}

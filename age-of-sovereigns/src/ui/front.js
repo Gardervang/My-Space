@@ -1,0 +1,294 @@
+import { rc, RC } from './input.js';
+// Title screen, realm creation and the opening scene. The pictures are painted procedurally on
+// a canvas (no image files): a dusk landscape with the ruins of the old world and, in the opening
+// scene, the player's own banner over their capital.
+
+import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START } from '../sim/data.js';
+import { newGame } from '../sim/sim.js';
+import { CIV_DEFS } from '../sim/worldgen.js';
+import { companiesOf } from '../sim/ops.js';
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const RULERS = {
+  human: ['Queen Aldis', 'King Haldor', 'Queen Merewen', 'Lord Protector Osric', 'Queen Ysolde', 'King Bertram', 'Lady Regent Elswyth', 'King Cedric'],
+  dwarf: ['High Thane Brokk', 'Thane Hilda Ironvein', 'Lord of Halls Durin', 'Thane Magna Stonehand', 'High Thane Orri', 'Thane Sigrun Deepdelve', 'Forge-Lord Thrain', 'Thane Ylva Coalbeard'],
+};
+const SUFFIX = {
+  human: ['Kingdom of', 'Principality of', 'March of', 'Free Realm of'],
+  dwarf: ['Holds of', 'Thanedom of', 'Deepholds of', 'Compact of'],
+};
+const PLACE = ['Aranmoor', 'Velmere', 'Thornwick', 'Caer Dunn', 'Highmere', 'Ashford', 'Kel Varra', 'Brightwater', 'Stonegarde', 'Emberfell', 'Gildholm', 'Hollowdeep'];
+
+let opts = null;
+let draft = null;
+
+const rnd = (a) => a[Math.floor(Math.random() * a.length)];
+const COLORS = [...new Set([...CIV_DEFS.map(d => d.color), ...PLAYER_COLORS])];
+
+export function frontOpen() {
+  return !$('#home').hidden || !$('#create').hidden || !$('#intro').hidden;
+}
+
+export function initFront(o) {
+  opts = o;
+  $('#home-new').onclick = () => openCreate();
+  $('#home-continue').onclick = () => { hideAll(); opts.onContinue(); };
+  $('#home-load').onclick = () => { opts.onLoad(); };
+  $('#home-help').onclick = () => { $('#help').hidden = false; };
+  $('#create-back').onclick = () => showHome();
+  $('#create').addEventListener('click', onCreateClick);
+  $('#create').addEventListener('input', onCreateInput);
+  window.addEventListener('resize', () => {
+    if (!$('#home').hidden) paintScene($('#home-art'), { seed: 7, wide: true });
+    if (!$('#intro').hidden && lastIntro) paintScene($('#intro-art'), lastIntro);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.code !== 'Escape') return;
+    if (!$('#help').hidden && frontOpen()) { $('#help').hidden = true; return; }
+    if (!$('#create').hidden) showHome();
+  });
+}
+
+function hideAll() { $('#home').hidden = true; $('#create').hidden = true; $('#intro').hidden = true; }
+
+export function showHome() {
+  hideAll();
+  $('#home').hidden = false;
+  $('#home-continue').hidden = !opts.hasSave();
+  paintScene($('#home-art'), { seed: 7, wide: true });
+}
+
+// ------------------------------------------------------------------ realm creation
+function presetDraft(slot) {
+  const d = CIV_DEFS[slot];
+  return {
+    slot, name: d.name, short: d.short, ruler: rnd(RULERS[d.ancestry]), ancestry: d.ancestry,
+    color: d.color, heraldry: d.heraldry, origin: 'granaries', seed: String(Math.floor(Math.random() * 99999) + 1),
+  };
+}
+
+function openCreate() {
+  hideAll();
+  if (!draft) draft = presetDraft(0);
+  $('#create').hidden = false;
+  renderCreate();
+}
+
+function renderCreate() {
+  const d = draft;
+  const A = ANCESTRIES[d.ancestry];
+  $('#create-form').innerHTML = `
+    <div class="fset"><h4>Start position</h4>
+      <div class="presets">${CIV_DEFS.map((c, i) => `<button class="${d.slot === i ? 'on' : ''}" data-preset="${i}" title="Take the place of ${esc(c.name)} on the map"><i style="background:${c.color}"></i>${esc(c.short)}</button>`).join('')}</div>
+      <p class="small muted">Your realm takes this court's place on the map. The other three remain your rivals.</p></div>
+    <div class="fset"><h4>Name and ruler</h4>
+      <div class="fields">
+        <label>Realm<input id="f-name" maxlength="40" value="${esc(d.name)}" autocomplete="off"></label>
+        <label>Short name<input id="f-short" maxlength="16" value="${esc(d.short)}" autocomplete="off"></label>
+        <label>Ruler<input id="f-ruler" maxlength="40" value="${esc(d.ruler)}" autocomplete="off"></label>
+        <label>&nbsp;<button class="ghost" data-roll="names" type="button">Suggest names ⚄</button></label>
+      </div></div>
+    <div class="fset"><h4>People</h4>
+      <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.label}s</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}.</span></button>`).join('')}</div></div>
+    <div class="fset"><h4>Origin</h4>
+      <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
+    <div class="fset"><h4>Colours and arms</h4>
+      <div class="swatches">${COLORS.map(c => `<button class="${d.color === c ? 'on' : ''}" data-color="${c}" style="background:${c}" aria-label="Colour ${c}"></button>`).join('')}</div>
+      <div class="charges" style="margin-top:8px">${Object.entries(HERALDRY).map(([k, g]) => `<button class="${d.heraldry === k ? 'on' : ''}" data-arms="${k}" aria-label="${k}">${g}</button>`).join('')}</div></div>
+    <div class="fset"><h4>World</h4>
+      <div class="seedrow"><label class="small muted" for="f-seed">Seed</label><input id="f-seed" inputmode="numeric" maxlength="9" value="${esc(d.seed)}"><button data-roll="seed" type="button" aria-label="Random seed">⚄</button><span class="small muted">The same seed makes the same world.</span></div></div>`;
+  renderPreview();
+  void A;
+}
+
+function renderPreview() {
+  const d = draft;
+  const A = ANCESTRIES[d.ancestry], O = ORIGINS[d.origin];
+  $('#create-preview').innerHTML = `
+    <div class="banner"><div class="banner__shield" style="background-color:${d.color}">${HERALDRY[d.heraldry]}</div>
+      <div><b>${esc(d.name || 'Unnamed realm')}</b><span>${esc(d.ruler || 'A ruler without a name')}</span><span>${A.label} realm · ${esc(O.label)}</span></div></div>
+    <dl class="kv">
+      <dt>Capital</dt><dd>one town, ~${(START.capitalPop + 500).toLocaleString('en')}</dd>
+      <dt>Known land</dt><dd>the capital only</dd>
+      <dt>Soldiers</dt><dd>${(START.troops + (O.troops || 0)).toLocaleString('en')}</dd>
+      <dt>Adventurers</dt><dd>${O.adventurer ? 4 : 3}, in one company</dd>
+      <dt>Rivals</dt><dd>${CIV_DEFS.filter((c, i) => i !== d.slot).map(c => esc(c.short)).join(', ')}</dd></dl>
+    <p class="small muted">${esc(O.desc)}</p>
+    <p class="small muted">Everything beyond your walls is unknown. Send your surveyors out, claim and settle the land, and find what the old world left behind.</p>
+    <div class="go"><button class="solid" id="create-begin">Found the realm</button></div>`;
+}
+
+function onCreateClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = draft;
+  if (b.id === 'create-begin') return begin();
+  if (b.dataset.preset !== undefined) { const keep = d.seed; draft = presetDraft(+b.dataset.preset); draft.seed = keep; draft.origin = d.origin; return renderCreate(); }
+  if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
+  if (b.dataset.origin) { d.origin = b.dataset.origin; return renderCreate(); }
+  if (b.dataset.color) { d.color = b.dataset.color; return renderCreate(); }
+  if (b.dataset.arms) { d.heraldry = b.dataset.arms; return renderCreate(); }
+  if (b.dataset.roll === 'seed') { d.seed = String(Math.floor(Math.random() * 99999) + 1); return renderCreate(); }
+  if (b.dataset.roll === 'names') {
+    const place = rnd(PLACE);
+    d.name = `${rnd(SUFFIX[d.ancestry])} ${place}`; d.short = place; d.ruler = rnd(RULERS[d.ancestry]);
+    return renderCreate();
+  }
+}
+
+function onCreateInput(e) {
+  const t = e.target, d = draft;
+  if (t.id === 'f-name') d.name = t.value;
+  else if (t.id === 'f-short') d.short = t.value;
+  else if (t.id === 'f-ruler') d.ruler = t.value;
+  else if (t.id === 'f-seed') d.seed = t.value.replace(/\D/g, '');
+  else return;
+  renderPreview();
+}
+
+function begin() {
+  const d = draft;
+  const name = d.name.trim() || 'New Realm';
+  const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
+  const seed = parseInt(d.seed, 10) || 1;
+  const g = newGame(seed, { playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.heraldry, origin: d.origin } });
+  hideAll();
+  opts.onNew(g);
+}
+
+// ------------------------------------------------------------------ the opening scene
+let lastIntro = null;
+export function showIntro(state, onDone) {
+  const m = state.civs[state.playerCiv];
+  const cap = state.provinces[m.capital];
+  const k = companiesOf(state, m.id)[0];
+  const rivals = state.civs.filter(c => c !== m).length;
+  const A = ANCESTRIES[m.ancestry];
+  const O = m.origin ? ORIGINS[m.origin] : null;
+  lastIntro = { seed: state.seed, color: m.color, glyph: HERALDRY[m.heraldry] || '♜', dwarf: m.ancestry === 'dwarf' };
+  $('#intro-text').innerHTML = `
+    <p class="eyebrow">Year 1 · Age of Mortals</p>
+    <h2 id="intro-title">${esc(m.name)}</h2>
+    <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again.</p>
+    <p>${m.ruler ? `<b>${esc(m.ruler)}</b> rules` : 'You rule'} <b>${esc(cap.name)}</b>, a ${A.label.toLowerCase()} town of about ${Math.round(cap.pop.civilians / 1000)},000 people on the ${cap.terrain}${cap.river ? ' beside a river' : ''}. No map survived the dark years: beyond your walls, every valley is unknown. Somewhere out there ${rivals} other courts are rising, and the ruins of the ancients still hold their secrets.${O ? ` ${esc(O.desc.split('. ')[0].replace(/\.$/, ''))}.` : ''}</p>
+    <ul class="intro__steps">
+      <li><b>Explore</b>${RC} the dark land around ${esc(cap.name)} to send the Royal Surveyors.</li>
+      <li><b>Expand</b>Claim surveyed land with Authority, then found villages with settlers from your capital.</li>
+      <li><b>Delve</b>${k ? esc(k.name) : 'Your company'} can enter the ruins (◈) your surveyors find.</li>
+    </ul>
+    <div class="intro__go"><span class="small muted">The game is paused. Press Space when you are ready.</span><button class="solid" id="intro-go">Take up the crown</button></div>`;
+  $('#intro').hidden = false;
+  paintScene($('#intro-art'), lastIntro);
+  $('#intro-go').onclick = () => { $('#intro').hidden = true; onDone && onDone(); };
+  $('#intro-go').focus();
+}
+
+// ------------------------------------------------------------------ procedural paintings
+function rng(seed) {
+  let s = (seed * 2654435761) >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+
+function paintScene(canvas, o) {
+  const r = canvas.getBoundingClientRect();
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.max(320, Math.round(r.width)), H = Math.max(180, Math.round(r.height));
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const R = rng(o.seed || 1);
+
+  // dusk sky
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#0d1220'); sky.addColorStop(0.45, '#2a2433'); sky.addColorStop(0.72, '#7a4b34'); sky.addColorStop(0.86, '#c98a4a'); sky.addColorStop(1, '#3a2a20');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // stars
+  for (let i = 0; i < 140; i++) {
+    const x = R() * W, y = R() * H * 0.5, a = 0.2 + R() * 0.6;
+    ctx.fillStyle = `rgba(240,230,210,${a * (1 - y / (H * 0.55))})`;
+    ctx.fillRect(x, y, R() < 0.1 ? 2 : 1, R() < 0.1 ? 2 : 1);
+  }
+  // the broken moon of the Sundering
+  const mx = W * (o.wide ? 0.78 : 0.8), my = H * 0.22, mr = Math.min(W, H) * 0.07;
+  ctx.save();
+  const glow = ctx.createRadialGradient(mx, my, mr * 0.5, mx, my, mr * 4);
+  glow.addColorStop(0, 'rgba(240,210,160,.35)'); glow.addColorStop(1, 'rgba(240,210,160,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fillStyle = '#efdcb4'; ctx.fill();
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); ctx.moveTo(mx + mr * 0.2, my - mr * 1.2); ctx.lineTo(mx - mr * 0.15, my); ctx.lineTo(mx + mr * 0.35, my + mr * 1.2); ctx.lineTo(mx + mr * 0.5, my + mr * 1.2); ctx.lineTo(mx + mr * 0.05, my); ctx.lineTo(mx + mr * 0.4, my - mr * 1.2); ctx.fill();
+  ctx.restore();
+  for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(239,220,180,.8)'; ctx.beginPath(); ctx.arc(mx + mr * (1.4 + i * 0.5), my + mr * (0.3 + i * 0.35), mr * (0.12 - i * 0.015), 0, Math.PI * 2); ctx.fill(); }
+
+  // mountain ranges, far to near
+  const ridge = (base, amp, rough, col, seedOff) => {
+    const r2 = rng((o.seed || 1) + seedOff);
+    ctx.beginPath(); ctx.moveTo(0, H);
+    let y = base;
+    for (let x = 0; x <= W; x += 6) {
+      y += (r2() - 0.5) * rough; y = Math.max(base - amp, Math.min(base + amp * 0.3, y));
+      const peak = Math.sin(x / W * Math.PI * (2 + seedOff % 3)) * amp * 0.5;
+      ctx.lineTo(x, y - peak);
+    }
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+  };
+  ridge(H * 0.62, H * 0.16, 14, '#3b2c2e', 1);
+  ridge(H * 0.7, H * 0.12, 10, '#2a2124', 2);
+  // mist
+  const mist = ctx.createLinearGradient(0, H * 0.6, 0, H * 0.8);
+  mist.addColorStop(0, 'rgba(200,140,90,0)'); mist.addColorStop(1, 'rgba(200,140,90,.18)');
+  ctx.fillStyle = mist; ctx.fillRect(0, H * 0.55, W, H * 0.3);
+  ridge(H * 0.8, H * 0.08, 8, '#19151a', 3);
+
+  // ruins of the old world: broken colonnade and a shattered tower on the left
+  ctx.fillStyle = '#120f13';
+  const bx = W * 0.08, by = H * 0.8;
+  for (let i = 0; i < 6; i++) { const h = H * (0.08 + R() * 0.12); ctx.fillRect(bx + i * W * 0.025, by - h, W * 0.009, h); }
+  ctx.fillRect(bx - W * 0.01, by - H * 0.2, W * 0.07, H * 0.012);
+  ctx.beginPath(); ctx.moveTo(W * 0.27, by); ctx.lineTo(W * 0.275, by - H * 0.34); ctx.lineTo(W * 0.29, by - H * 0.3); ctx.lineTo(W * 0.3, by - H * 0.37); ctx.lineTo(W * 0.315, by - H * 0.28); ctx.lineTo(W * 0.32, by); ctx.fill();
+
+  // the capital on its hill, with the player's banner (opening scene) or a lone watchfire
+  const hx = W * (o.wide ? 0.6 : 0.62), hy = H * 0.86;
+  ctx.fillStyle = '#0c0a0d';
+  ctx.beginPath(); ctx.moveTo(hx - W * 0.28, H); ctx.quadraticCurveTo(hx, hy - H * 0.14, hx + W * 0.3, H); ctx.fill();
+  const tw = W * 0.018, base = hy - H * 0.06;
+  const towers = [[-3, 0.13], [-1.5, 0.19], [0, 0.26], [1.5, 0.17], [3, 0.12]];
+  for (const [dx, th] of towers) {
+    const x = hx + dx * tw * 1.6, h = H * th;
+    ctx.fillRect(x - tw / 2, base - h, tw, h + H * 0.1);
+    for (let c = 0; c < 3; c++) ctx.fillRect(x - tw / 2 + c * tw * 0.4, base - h - tw * 0.4, tw * 0.25, tw * 0.4);
+  }
+  ctx.fillRect(hx - tw * 5.6, base - H * 0.07, tw * 11.2, H * 0.12);
+  // lit windows
+  for (let i = 0; i < 14; i++) {
+    ctx.fillStyle = `rgba(255,${180 + Math.floor(R() * 40)},90,${0.5 + R() * 0.5})`;
+    ctx.fillRect(hx - tw * 5 + R() * tw * 10, base - H * (0.02 + R() * 0.16), 2, 3);
+  }
+  if (o.color) {
+    // banner on the keep
+    const px = hx, py = base - H * 0.26;
+    ctx.fillStyle = '#d8c79a'; ctx.fillRect(px - 1, py - H * 0.16, 2, H * 0.16);
+    const fw = W * 0.06, fh = H * 0.12, t = 0;
+    ctx.beginPath(); ctx.moveTo(px + 1, py - H * 0.16);
+    for (let i = 0; i <= 10; i++) { const x = px + 1 + fw * i / 10; ctx.lineTo(x, py - H * 0.16 + Math.sin(i / 10 * Math.PI * 1.5 + t) * fh * 0.06); }
+    for (let i = 10; i >= 0; i--) { const x = px + 1 + fw * i / 10; ctx.lineTo(x, py - H * 0.16 + fh + Math.sin(i / 10 * Math.PI * 1.5 + t) * fh * 0.06 - (i === 10 ? fh * 0.2 : 0)); }
+    ctx.closePath(); ctx.fillStyle = o.color; ctx.fill();
+    ctx.strokeStyle = 'rgba(230,215,170,.8)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#f3ead2'; ctx.font = `700 ${Math.round(fh * 0.55)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(o.glyph || '♜', px + 1 + fw / 2, py - H * 0.16 + fh / 2);
+  }
+  // foreground road and a small company setting out
+  ctx.strokeStyle = 'rgba(200,160,110,.25)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(hx - W * 0.05, H); ctx.quadraticCurveTo(W * 0.45, H * 0.9, W * 0.18, H * 0.84); ctx.stroke();
+  ctx.fillStyle = '#0a080b';
+  for (let i = 0; i < 4; i++) {
+    const x = W * (0.36 - i * 0.018), y = H * (0.905 - i * 0.008);
+    ctx.fillRect(x, y - H * 0.03, W * 0.005, H * 0.03); ctx.beginPath(); ctx.arc(x + W * 0.0025, y - H * 0.035, W * 0.004, 0, Math.PI * 2); ctx.fill();
+  }
+  // vignette
+  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+}

@@ -31,9 +31,9 @@ import {
 import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
 import {
   tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
-  whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom,
+  whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom, readyMembers,
 } from './ops.js';
-import { OPS } from './data.js';
+import { OPS, ORIGINS, START, HERALDRY } from './data.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -62,8 +62,26 @@ export function ageOf(day) {
 }
 
 // ------------------------------------------------------------------ new game
+// opts.faction: a player-made realm { name, short, ruler, color, ancestry, heraldry, origin }
+// that takes the player's starting slot. Every realm starts with one province (its capital);
+// all other land is unknown until it is explored.
 export function newGame(seed, opts = {}) {
-  const world = generateWorld(seed);
+  const playerSlot = opts.playerCiv ?? 0;
+  const defs = CIV_DEFS.map(d => ({ ...d }));
+  const fac = opts.faction;
+  if (fac) {
+    const d = defs[playerSlot];
+    Object.assign(d, {
+      name: String(fac.name || d.name).slice(0, 40), short: String(fac.short || fac.name || d.short).slice(0, 16),
+      color: fac.color || d.color, ancestry: fac.ancestry === 'dwarf' ? 'dwarf' : 'human',
+      heraldry: HERALDRY[fac.heraldry] ? fac.heraldry : d.heraldry, path: 'conventional', origin: ORIGINS[fac.origin] ? fac.origin : null,
+      ruler: String(fac.ruler || '').slice(0, 40) || null,
+    });
+    if (!/^#[0-9a-f]{6}$/i.test(d.color)) d.color = CIV_DEFS[playerSlot].color;
+    // a rival wearing the player's colours gives them up for the slot's own
+    for (const o of defs) if (o !== d && o.color.toLowerCase() === d.color.toLowerCase()) o.color = CIV_DEFS[playerSlot].color;
+  }
+  const world = generateWorld(seed, defs.map(d => d.ancestry));
   const state = {
     version: 5, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [],
@@ -84,14 +102,14 @@ export function newGame(seed, opts = {}) {
   const geo = world.geo;
 
   world.realms.forEach((realm, i) => {
-    const def = CIV_DEFS[i];
+    const def = defs[i];
     const civ = {
       id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry,
       ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
       capital: realm[0],
       stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0 },
       unity: 50, authority: 100, legitimacy: ECON.legitimacyBase,
-      troops: 1000, readiness: 1, troopsAway: 0,
+      troops: START.troops, readiness: 1, troopsAway: 0,
       research: {}, known: {},
       traditions: {}, traditionHistory: [],
       knowledge: new Array(state.provinces.length).fill(0), // 0 unknown, 1 discovered, 2 surveyed
@@ -102,15 +120,16 @@ export function newGame(seed, opts = {}) {
       stats: { births: 0, deaths: 0, raised: 0, crumbled: 0, laid: 0, slain: 0, popIn: 0, popOut: 0, undeadIn: 0, undeadOut: 0 },
       trust: {}, exhaustion: 0, monthLosses: 0, armyCount: 0, breaches: 0,
       laws: { reanimation: 'forbidden' }, magic: {}, path: def.path,
-      aiLog: [], lastAiMonth: -1,
+      aiLog: [], lastAiMonth: -1, ruler: def.ruler || null, origin: def.origin || null,
       evidence: {}, discoveries: [], hall: null,
       intel: {}, security: {}, spied: {}, opProgress: {}, opCount: {}, borders: 'restricted',
+      autoTrain: true,
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
     state.civs.push(civ);
 
-    // starting provinces: capital Town, two Villages; ~25,000 people in all
-    const [cap, a, b] = realm;
+    // one-province start: the capital Town only
+    const [cap] = realm;
     const anc = def.ancestry;
     const setup = (pid, tier, civilians, buildings) => {
       const p = state.provinces[pid];
@@ -119,19 +138,24 @@ export function newGame(seed, opts = {}) {
       p.pop = { ancestry: anc, civilians, frac: 0, undead: 0, ufrac: 0 };
       for (const t of buildings) p.settlement.buildings.push({ id: state.nextId++, type: t, method: 'traditional' });
     };
-    // Reference start (ch. 29): three settled provinces, ~25,000 people incl. 1,000 troops.
-    if (anc === 'dwarf') {
-      setup(cap, 2, 10500, ['farm', 'workshop', 'smithy', 'temple', 'library']);
-      setup(a, 1, 8000, ['farm', 'farm', 'farm']);
-      setup(b, 1, 4500, ['mine', 'forest', 'quarry']);
-    } else {
-      setup(cap, 2, 11000, ['farm', 'farm', 'workshop', 'smithy', 'temple', 'library']);
-      setup(a, 1, 6500, ['farm', 'forest']);
-      setup(b, 1, 6500, ['farm', 'quarry', 'mine']);
+    setup(cap, 2, START.capitalPop, START.buildings[anc] || START.buildings.human);
+    civ.knowledge[cap] = 2; // neighbouring land stays unknown until explored
+    // Test fixtures only: an established realm a few years in (capital plus two villages, all surveyed around).
+    if (opts.established) {
+      const [, a, b] = realm;
+      if (anc === 'dwarf') { setup(a, 1, 8000, ['farm', 'farm', 'farm']); setup(b, 1, 4500, ['mine', 'forest', 'quarry']); }
+      else { setup(a, 1, 6500, ['farm', 'forest']); setup(b, 1, 6500, ['farm', 'quarry', 'mine']); }
+      civ.troops = 1000;
+      for (const pid of realm) {
+        civ.knowledge[pid] = 2;
+        for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
+      }
     }
-    for (const pid of realm) {
-      civ.knowledge[pid] = 2;
-      for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
+    const O = civ.origin && ORIGINS[civ.origin];
+    if (O) {
+      for (const [k, v] of Object.entries(O.stock || {})) civ.stock[k] += v;
+      if (O.troops) civ.troops += O.troops;
+      if (O.tech) civ.known[O.tech] = 1;
     }
     state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
   });
@@ -139,6 +163,7 @@ export function newGame(seed, opts = {}) {
     for (const f of FIELDS) drawOffers(state, civ, f);
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
     const party = startingParty(state, civ);
+    if (civ.origin && ORIGINS[civ.origin].adventurer) party.push(...startingParty(state, civ, [[ORIGINS[civ.origin].adventurer, 2]]));
     state.provinces[civ.capital].pop.civilians -= party.length;
     formCompany(state, civ, null, party.map(c => c.id));
     refreshHall(state, civ);
@@ -643,6 +668,7 @@ export function applyCommand(state, cmd) {
     case 'explore': {
       const ex = state.explorers.find(e => e.id === cmd.explorer && e.civ === civ.id);
       if (!ex) { why = 'No such explorer'; break; }
+      why = whyNotExplore(state, civ, cmd.target); if (why) break;
       const path = findPath(state, ex.prov, cmd.target);
       if (!path) { why = 'No route'; break; }
       ex.path = path.slice(1); ex.task = { type: 'survey', target: cmd.target };
@@ -737,10 +763,20 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'expedition': {
-      why = whyNotExpedition(state, civ, cmd.site, cmd.members, cmd.policy); if (why) break;
-      launch(state, civ, cmd.site, cmd.members, cmd.policy || 'balanced');
+      // a company goes as one group; a loose list of adventurers is still accepted
+      const k = cmd.company != null ? state.companies.find(x => x.id === cmd.company && x.civ === civ.id) : null;
+      why = cmd.company != null ? whyNotCompanyExpedition(state, civ, cmd.site, cmd.company, cmd.policy) : whyNotExpedition(state, civ, cmd.site, cmd.members, cmd.policy);
+      if (why) break;
+      const members = k ? expeditionMembers(state, k) : cmd.members;
+      const exp = launch(state, civ, cmd.site, members, cmd.policy || 'balanced');
+      if (k) {
+        exp.company = k.id;
+        k.assignment = { kind: 'expedition', exp: exp.id };
+        k.history.push({ day: state.day, text: `Set out for the ruin at ${state.provinces[cmd.site].name}.` });
+      }
       break;
     }
+    case 'autoTrain': civ.autoTrain = !!cmd.on; break;
     case 'expChoose': {
       const exp = state.expeditions.find(e => e.id === cmd.exp && e.civ === civ.id);
       if (!exp) { why = 'No such expedition'; break; }
@@ -934,6 +970,26 @@ export function findPath(state, from, to) {
   }
   return null;
 }
+// Companies on expeditions (OPS-01 companies, ch. 13 sites): its fit members go, up to six.
+export function expeditionMembers(state, k) { return readyMembers(state, k).slice(0, 6).map(c => c.id); }
+export function whyNotCompanyExpedition(state, civ, site, companyId, policy) {
+  const k = state.companies.find(x => x.id === companyId && x.civ === civ.id);
+  if (!k) return 'No such company';
+  if (k.assignment) return `${k.name} is already on assignment`;
+  const members = expeditionMembers(state, k);
+  if (!members.length) return `No one in ${k.name} is fit to travel`;
+  return whyNotExpedition(state, civ, site, members, policy);
+}
+
+// Surveyors go to land the realm knows of, or into the unknown just past its edge.
+export function whyNotExplore(state, civ, target) {
+  const p = state.provinces[target];
+  if (!p) return 'No such province';
+  if (civ.knowledge[target] > 0) return null;
+  if (p.neighbors.some(n => civ.knowledge[n] > 0)) return null;
+  return 'Too far into the unknown: explore the land next to what you know first';
+}
+
 function discover(state, civ, pid) {
   civ.knowledge[pid] = Math.max(civ.knowledge[pid], 1);
   for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
@@ -1049,6 +1105,11 @@ export function tick(state) {
   }
 
   tickExpeditions(state);
+  for (const k of state.companies) {
+    if (!k.assignment || k.assignment.kind !== 'expedition') continue;
+    const exp = state.expeditions.find(e => e.id === k.assignment.exp);
+    if (!exp || exp.phase === 'done') { k.assignment = null; if (exp) k.history.push({ day: state.day, text: `Home from ${state.provinces[exp.site].name}${exp.outcome === 'recovered' ? ' with the prize' : ''}.` }); }
+  }
   tickArmies(state);
   tickOps(state);
 

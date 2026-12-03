@@ -47,7 +47,7 @@ export const ANCESTRIES = {
 
 // ---- Terrain (ch. 3, 7, 8). Caps are district limits per province ----
 export const TERRAIN = {
-  plains:    { label: 'Plains',    move: 8,  farm: 4, forest: 0, quarry: 0 },
+  plains:    { label: 'Plains',    move: 8,  farm: 4, forest: 1, quarry: 0 },
   forest:    { label: 'Forest',    move: 13, farm: 1, forest: 3, quarry: 0 },
   hills:     { label: 'Hills',     move: 15, farm: 1, forest: 1, quarry: 2 },
   mountains: { label: 'Mountains', move: 24, farm: 0, forest: 1, quarry: 3 },
@@ -405,4 +405,23 @@ export const OPS = {
   ransomPerLevel: 60, releaseMonths: 36,
   reportFresh: 365,
   estimateWidth: { fresh: 5, stale: 15 },
+};
+
+// ---- Faction creation (player-made realm) ----
+// Origins are small, concrete starting differences; none is a hidden bonus.
+export const ORIGINS = {
+  granaries: { label: 'Keepers of the Granaries', desc: 'Your people saved the seed-stores through the dark years. +60,000 food at the start.', stock: { food: 60000 } },
+  charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +400 gold at the start.', stock: { gold: 400 } },
+  delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer.', tech: 'systematic_inquiry', adventurer: 'ranger' },
+  wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
+};
+export const HERALDRY = { tower: '♜', crown: '♛', star: '✦', hammer: '⚒', tree: '♣', mountain: '▲', moon: '☾', cross: '✠', lion: '♌', wolf: '◆' };
+export const PLAYER_COLORS = ['#3f6fa8', '#c08a2e', '#2f8080', '#b0546f', '#6d7a2f', '#4b4f9a', '#9a6a3a', '#7a8a95'];
+// Starting capital: one Town of about 12,000 people (one-province start).
+export const START = {
+  capitalPop: 14000, troops: 500,
+  buildings: {
+    human: ['farm', 'farm', 'farm', 'forest', 'workshop'], // one free slot: the first choice is the player's
+    dwarf: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+  },
 };

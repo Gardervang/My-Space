@@ -664,10 +664,10 @@ export function refreshHall(state, civ) {
   }
 }
 
-export function startingParty(state, civ) {
-  const third = ['engineer', 'rogue'][Math.floor(rand(state, `party:${civ.id}`) * 2)];
+export function startingParty(state, civ, list = null) {
   const out = [];
-  for (const [prof, lvl] of [['scholar', 3], ['warrior', 2], [third, 2]]) {
+  if (!list) { const third = ['engineer', 'rogue'][Math.floor(rand(state, `party:${civ.id}`) * 2)]; list = [['scholar', 3], ['warrior', 2], [third, 2]]; }
+  for (const [prof, lvl] of list) {
     const c = makeCharacter(state, civ.id, civ.ancestry, prof, `party:${civ.id}`, lvl);
     c.id = state.nextId++;
     state.characters.push(c);
