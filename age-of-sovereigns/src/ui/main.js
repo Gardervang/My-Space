@@ -27,7 +27,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost } from '../sim/data.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
@@ -993,7 +993,7 @@ function knowledgePanel() {
     const discs = (m.discoveries || []).filter(d => TECHS[d.tech].field === f);
     if (r.active) {
       const t = TECHS[r.active];
-      const cost = r.cost || t.cost;
+      const cost = r.cost || techCost(r.active);
       h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
       for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (discovered) can start when this field is free.</p>`;
     } else if (discs.length) {
@@ -1027,7 +1027,7 @@ function knowledgePanel() {
 
 function techOffer(f, id, rate) {
   const T = TECHS[id], r = techRarity(id);
-  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${T.cost} work · ~${Math.ceil(T.cost / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span></button>`;
+  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${techCost(id)} work · ~${Math.ceil(techCost(id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span></button>`;
 }
 
 function chroniclePanel() {

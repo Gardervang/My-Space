@@ -546,6 +546,24 @@ surplus or a reserve, and only march on a threat they can beat. Bandit, brigand 
 strength is capped lower and raids kill fewer people, so a realm grows about 30% in its first 40
 years rather than about 10%.
 
+**Long campaigns (150 years).** A measured 150-year Grand run found two problems and both are
+fixed. *Famine spiral:* settlers came from the largest town, usually the only farming one; its
+farms went unstaffed while new mountain towns sat idle, and once the granaries emptied the
+starving farmers made even less food. Now *people follow work*: each month 10% of a town's idle
+workers move with their families to settlements of the same realm that have unfilled jobs and
+housing (farms staff first; idle undead stay put), and the AI waits to found villages while food
+is falling and short. Population per realm now grows from about 16k to 22–24k around year 100
+(about 20k at year 150, as late wars take their toll) and no realm starves away. *Research ran out by year 45:* the catalogue of 43 techniques was exhausted
+a century early. Research pacing (RES-02) keeps first-tier costs, multiplies second-tier costs by
+1.8 and third-tier by 3.5, and leaves the eight path techniques and knowledge recovered from the
+ruins at their listed cost; the AI
+weighs a study's length against its priority. Techniques now finish until about year 90–100.
+Industrial realms also turn a cold workshop or a watchtower over a known seam into a colliery
+once a manufactory needs coal, and count market coal as a supply.
+Measured player workload on the Grand map (an attentive player): about 8 society decisions, 9
+inbox events and 3 expedition choices a year in the first decade, falling to 2–4 interruptions a
+year after year 50.
+
 ## Layout
 
 ```

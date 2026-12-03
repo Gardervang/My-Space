@@ -11,7 +11,7 @@
 // partial progress persists on the site.
 
 import { rand, makeLocalRng, hashString } from './rng.js';
-import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES } from './data.js';
+import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost } from './data.js';
 import { log, post, findPath, moveDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 
@@ -777,7 +777,7 @@ export function discoveryAvailable(state, civ, d) {
   const item = state.items.find(i => i.evidence === d.evidence);
   return !item || item.holder === civ.id;
 }
-export function discoveryCost(d) { return Math.round(TECHS[d.tech].cost * d.costMult); }
+export function discoveryCost(d) { return Math.round(techCost(d.tech) * d.costMult); }
 
 // ------------------------------------------------------------------ daily / monthly
 export function tickExpeditions(state) {

@@ -3,12 +3,12 @@
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
 import { aiGovernment } from './government.js';
-import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON } from './data.js';
+import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCost } from './data.js';
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
   workers, jobs, slotsUsed, slotCap, countType, marketRoom, charterSlots, has, findPath, threatStrength,
-  whyNotCompanyExpedition, discoveryPrereq, ownedProvinces,
+  whyNotCompanyExpedition, discoveryPrereq, ownedProvinces, housingCap,
 } from './sim.js';
 import { companiesOf, readyMembers } from './ops.js';
 import { TIERS } from './data.js';
@@ -100,7 +100,9 @@ export function planCiv(state, civ) {
     const prio = researchPriority(civ);
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
-    const choice = [...r.offers].sort((a, b) => rank(a) - rank(b))[0];
+    // a long study counts against its rank: one deep project must not hold a field for decades
+    const score = (id) => rank(id) + techCost(id) / 300;
+    const choice = [...r.offers].sort((a, b) => score(a) - score(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
   // methods unlocked by research
@@ -167,8 +169,10 @@ export function planCiv(state, civ) {
       .map(p => ({ p, v: provinceValue(state, civ, p) })).sort((a, b) => b.v - a.v);
     if (cands.length) act(state, civ, { type: 'claim', prov: cands[0].p.id }, `Charter ${cands[0].p.name} (value ${cands[0].v.toFixed(1)}).`);
   }
+  // settlers come from the largest town, often the granary: wait while food is falling and short
+  const foodOk = netFlow(civ, 'food') > 0 || civ.stock.food > lm.foodNeed * 6;
   for (const p of state.provinces) {
-    if (p.owner === civ.id && !p.settlement && !whyNotSettle(state, civ, p) && spare({ gold: 60 }) && provinceValue(state, civ, p) >= 3) {
+    if (foodOk && p.owner === civ.id && !p.settlement && !whyNotSettle(state, civ, p) && spare({ gold: 60 }) && provinceValue(state, civ, p) >= 3) {
       act(state, civ, { type: 'settle', prov: p.id }, `Found a village in ${p.name}.`);
       break;
     }
@@ -181,17 +185,25 @@ export function planCiv(state, civ) {
   // --- construction: fill free slots where there are idle workers
   const need = buildNeeds(state, civ, lm);
   makeRoomForPath(state, civ, need);
-  for (const p of settledProvinces(state, civ)) {
-    const idle = workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
+  // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
+  // in for the work (people follow work) as far as the town can house them
+  const sprov = settledProvinces(state, civ);
+  const idleOf = (p) => Math.max(0, workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0));
+  let pool = sprov.reduce((s, p) => s + idleOf(p), 0);
+  for (const p of sprov) {
+    const own = idleOf(p);
+    const room = Math.max(0, housingCap(p) - p.pop.civilians) * ECON.workerShare;
+    const idle = Math.floor(own + Math.min(pool - own, room));
     if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
     const options = Object.keys(BUILDINGS)
-      .filter(t => idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path || BUILDINGS[t].special ? 0.6 : 0.9)) // staff what is built: an empty building only costs upkeep
+      .filter(t => idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path ? 0.25 : BUILDINGS[t].special ? 0.6 : 0.9)) // staff what is built: an empty building only costs upkeep
+      // (a path institution draws its hands from humbler work: staffing is shared, and it makes more with them)
       .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
     if (options.length) {
       const o = options[0];
-      if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) need[o.t] *= 0.5;
+      if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) { need[o.t] *= 0.5; pool = Math.max(0, pool - BUILDINGS[o.t].jobs); }
     }
   }
   for (const p of settledProvinces(state, civ)) {
@@ -430,16 +442,20 @@ function pathPolicies(state, civ) {
 // A path institution that cannot find a free slot may replace a duplicate
 // smithy or workshop in a full settlement with idle workers.
 function makeRoomForPath(state, civ, need) {
-  const want = ['factory', 'grove', 'ossuary'].filter(t => need[t] > 2 && has(civ, BUILDINGS[t].needs));
+  const fired = settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory'));
+  // a colliery too, once a manufactory stands cold: it is what feeds the machines
+  const want = ['factory', 'grove', 'ossuary', 'colliery'].filter(t => need[t] > 2 && has(civ, BUILDINGS[t].needs) && (t !== 'colliery' || fired));
   if (!want.length) return;
   const provs = settledProvinces(state, civ);
   for (const t of want) {
     if (provs.some(p => countType(p, t) > 0)) continue;
-    if (provs.some(p => !whyNotBuild(state, civ, p, t) && workers(p) - jobs(p) >= BUILDINGS[t].jobs / 2)) continue; // a free slot with hands to staff it
+    const realmIdle = provs.reduce((s, p) => s + Math.max(0, workers(p) - jobs(p)), 0);
+    if (provs.some(p => !whyNotBuild(state, civ, p, t) && realmIdle >= BUILDINGS[t].jobs / 2)) continue; // a free slot with hands to staff it
     // a manufactory is the industrial successor of the artisan workshop: it takes the workshop's
     // place and its workers, where a town has no free hands for a new building
     // only with coal to run it: a cold manufactory makes nothing, and the workshop would be lost
-    const coalSupply = civ.stock.coal >= 150 || provs.some(p => p.settlement.buildings.some(b => b.type === 'colliery' || (b.type === 'mine' && b.method === 'coke')));
+    const coalSupply = civ.stock.coal >= 150 || provs.some(p => p.settlement.buildings.some(b => b.type === 'colliery' || (b.type === 'mine' && b.method === 'coke'))) ||
+      (civ.stock.gold >= 400 && !whyNotTrade(state, civ, 'coal', 20)); // or coal bought on the market: a goods line pays for its fuel many times over
     if (t === 'factory' && coalSupply) {
       const town = provs.find(p => p.settlement.tier >= (BUILDINGS.factory.needTier || 0) && p.settlement.buildings.some(b => b.type === 'workshop') &&
         Object.entries(BUILDINGS.factory.cost).every(([k, v]) => (civ.stock[k] || 0) >= v + (k === 'gold' ? 100 : 0)));
@@ -454,8 +470,10 @@ function makeRoomForPath(state, civ, need) {
     for (const p of provs) {
       if (slotsUsed(p) < TIERS[p.settlement.tier].slots || (BUILDINGS[t].needTier || 0) > p.settlement.tier) continue;
       const bs = p.settlement.buildings;
+      if (t === 'colliery' && !slotCap(state, civ, p, 'colliery')) continue; // only over a known seam
       const dup = ['smithy', 'workshop'].find(x => bs.filter(b => b.type === x).length > 1) ||
-        ['forest', 'quarry'].find(x => bs.some(b => b.type === x) && civ.stock[x === 'forest' ? 'timber' : 'stone'] > 200);
+        ['forest', 'quarry'].find(x => bs.some(b => b.type === x) && civ.stock[x === 'forest' ? 'timber' : 'stone'] > 200) ||
+        (t === 'colliery' ? ['watchtower', 'granary', 'infirmary'].find(x => bs.some(b => b.type === x)) : null);
       if (!dup) continue;
       if (workers(p) - jobs(p) + (BUILDINGS[dup].jobs || 0) < BUILDINGS[t].jobs / 3) continue;
       const b = bs.filter(x => x.type === dup).pop();

@@ -13,7 +13,7 @@ import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, startReign, successorName, lifespan, monthlyGovernment, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
-import { CIVICS, AUTHORITIES } from './data.js';
+import { CIVICS, AUTHORITIES, techCost } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, startClasses, refreshHall, launch, choose, whyNotExpedition,
   hireCost, discoveryAvailable, discoveryCost, VARIANTS, ATTRS,
@@ -808,7 +808,7 @@ export function applyCommand(state, cmd) {
     case 'research': {
       why = whyNotResearch(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
-      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = TECHS[cmd.tech].cost;
+      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = techCost(cmd.tech);
       break;
     }
     case 'tradition': {
@@ -1480,12 +1480,12 @@ function settleCiv(state, civ) {
     r.progress = r2(r.progress + fieldsGain[f]);
     const t = TECHS[r.active];
     // false intelligence (OPS-01): revealed only when the work is half done
-    if (r.falseLead && r.progress >= (r.cost || t.cost) / 2) {
+    if (r.falseLead && r.progress >= (r.cost || techCost(r.active)) / 2) {
       r.falseLead = false;
       r.progress = r2(r.progress / 2);
       log(state, civ.id, `Your scholars find that the foreign papers on ${t.label} were incomplete and partly wrong. Half the work is lost.`);
     }
-    if (r.progress >= (r.cost || t.cost)) {
+    if (r.progress >= (r.cost || techCost(r.active))) {
       civ.known[r.active] = state.day;
       log(state, civ.id, `${civ.short} mastered ${t.label}. ${t.effect}`);
       if (r.active === 'coal_prospecting') {
@@ -1526,6 +1526,7 @@ function settleCiv(state, civ) {
     p.pop.civilians = n + change;
     if (change > 0) civ.stats.births += change; else civ.stats.deaths += -change;
   }
+  migrateForWork(civ, provs);
 
   // 7. Happiness and stability (ch. 10 prototype formula)
   for (const p of provs) {
@@ -1549,6 +1550,29 @@ function settleCiv(state, civ) {
 
 // Storage: food keeps for about eight months of demand; other goods in warehouses
 // sized by settlement tiers. Stock above the cap decays (rot, theft, weathering).
+// People follow work: each month a share of the idle workers in a settlement moves, with their
+// families, to settlements of the same realm that have unfilled jobs and room to house them.
+// Farms are staffed first wherever people arrive, so a granary province drained by settlers
+// fills again from the realm's idle towns. Occupied land neither sends nor receives.
+export function migrateForWork(civ, provs) {
+  if (provs.length < 2) return 0;
+  const free = provs.filter(p => p.occupier == null);
+  const civOf = (w) => Math.floor(w / ECON.workerShare * ECON.migrateShare);
+  // only the living move: idle undead stay where they were raised
+  const src = free.map(p => ({ p, n: Math.min(p.pop.civilians, civOf(Math.min(Math.floor(p.pop.civilians * ECON.workerShare), workers(p) - jobs(p)))) })).filter(x => x.n > 0);
+  const dst = free.map(p => ({ p, n: Math.min(Math.ceil(Math.max(0, jobs(p) - workers(p)) / ECON.workerShare), Math.max(0, housingCap(p) - p.pop.civilians)) })).filter(x => x.n > 0);
+  const out = src.reduce((s, x) => s + x.n, 0), room = dst.reduce((s, x) => s + x.n, 0);
+  const total = Math.min(out, room);
+  if (total < 1) return 0;
+  let moved = 0;
+  for (const x of src) { const k = Math.floor(x.n * total / out); x.p.pop.civilians -= k; moved += k; }
+  let left = moved;
+  dst.sort((a, b) => b.n - a.n || a.p.id - b.p.id);
+  for (const x of dst) { const k = Math.min(left, Math.ceil(x.n * moved / room)); x.p.pop.civilians += k; left -= k; if (!left) break; }
+  civ.stats.migrated = (civ.stats.migrated || 0) + moved;
+  return moved;
+}
+
 export function storageCaps(state, civ, foodNeed) {
   const tiers = settledProvinces(state, civ).reduce((s, p) => s + p.settlement.tier, 0);
   const need = foodNeed ?? civ.lastMonth?.foodNeed ?? 25000;

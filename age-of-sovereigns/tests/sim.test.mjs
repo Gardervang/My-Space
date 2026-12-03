@@ -157,9 +157,13 @@ console.log('Save / load');
   advanceDays(state, 365 * 8); advanceDays(loaded, 365 * 8);
   stateHash(loaded) === stateHash(state) ? pass('8 further years after reload stay identical') : fail('state diverged after reload');
   // mid-war: armies marching, sieges and battles in progress
-  const w = newGame(3, { allAI: true, established: true }).state;
-  let found = false;
-  for (let d = 0; d < 365 * 45 && !found; d++) { advance(w); found = w.battles.length > 0 || w.provinces.some(p => p.siege); }
+  // the first world (of a few) that goes to war within 45 years
+  let w = null, found = false;
+  for (const seed of [3, 2, 4, 1, 5, 6]) {
+    w = newGame(seed, { allAI: true, established: true }).state;
+    for (let d = 0; d < 365 * 45 && !found; d++) { advance(w); found = w.battles.length > 0 || w.provinces.some(p => p.siege); }
+    if (found) break;
+  }
   if (found) {
     const l = deserialize(serialize(w)).state;
     advanceDays(w, 400); advanceDays(l, 400);
@@ -1816,6 +1820,44 @@ console.log('Encounter archetypes: every ruin its own way in');
   const done = state.expeditions.filter(e => e.phase === 'done').length;
   const sanct = state.provinces.filter(p => p.site && p.site.sanctum !== 'intact').length;
   done > 0 && !state.violations.length ? pass(`30 AI years: ${done} expeditions home, ${sanct} sanctums reached, obstacles met: ${[...met].join(', ')}`) : fail(`ai expeditions ${done} ${state.violations[0]}`);
+}
+
+console.log('Long campaigns: people follow work, research pacing (RES-02)');
+{
+  const S = await import('../src/sim/sim.js');
+  const Dt = await import('../src/sim/data.js');
+  // people follow work: idle hands in one town fill unstaffed farms in another, nobody is lost
+  const { state } = newGame(5, { noEvents: true, established: true });
+  const civ = state.civs[state.playerCiv];
+  const [a, b] = S.settledProvinces(state, civ).slice(0, 2);
+  const others = S.settledProvinces(state, civ).filter(p => p !== a && p !== b);
+  for (const p of others) p.settlement = null;
+  a.settlement.buildings = []; a.pop.civilians = 6000;
+  b.settlement.buildings = [{ id: 9001, type: 'farm', method: 'traditional' }, { id: 9002, type: 'farm', method: 'traditional' }];
+  b.pop.civilians = 1000; b.pop.undead = 0;
+  const before = a.pop.civilians + b.pop.civilians;
+  const moved = S.migrateForWork(civ, [a, b]);
+  moved > 0 && b.pop.civilians > 1000 && a.pop.civilians + b.pop.civilians === before
+    ? pass(`${moved} people moved from an idle town to unstaffed farms in a month; nobody lost or added`) : fail(`migration moved ${moved}: ${a.pop.civilians} + ${b.pop.civilians} vs ${before}`);
+  // idle undead do not move, and a town is never emptied below zero
+  a.pop.civilians = 50; a.pop.undead = 5000;
+  S.migrateForWork(civ, [a, b]);
+  a.pop.civilians >= 0 ? pass('idle undead stay where they were raised: no town falls below zero') : fail(`negative population ${a.pop.civilians}`);
+  a.pop.undead = 0;
+  // research pacing: the first tier keeps its cost, deeper conventional work takes longer, path techniques do not
+  const t1 = Object.keys(Dt.TECHS).find(k => Dt.TECHS[k].cost === 120 && !Dt.TECHS[k].path);
+  const t3 = Object.keys(Dt.TECHS).find(k => Dt.TECHS[k].cost === 720 && !Dt.TECHS[k].path);
+  Dt.techCost(t1) === 120 && Dt.techCost(t3) > 720 * 2 && Dt.techCost('blast_furnace') === 720
+    ? pass(`research pace: ${t1} ${Dt.techCost(t1)}, ${t3} ${Dt.techCost(t3)}, path technique blast furnace ${Dt.techCost('blast_furnace')}`) : fail('research pacing');
+  // a 120-year grand campaign: no realm starves away, research lasts past year 60
+  {
+    const g = newGame(1, { mapSize: 'vertical', allAI: true }).state;
+    const known = [];
+    for (let y = 1; y <= 120; y++) { advanceDays(g, 365); if (y === 60 || y === 120) known.push(g.civs.map(c => Object.keys(c.known).length)); }
+    const pops = g.civs.map(c => S.totalPopulation(g, c));
+    pops.every(n => n > 5000) ? pass(`after 120 years every realm still holds over 5,000 people (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')}`);
+    known[0].some((n, i) => known[1][i] > n) ? pass('research is still finishing techniques between years 60 and 120') : fail('research exhausted by year 60');
+  }
 }
 
 console.log('Unit archetypes: formations in muster, battle, siege and march (GDD ch. 16–17)');

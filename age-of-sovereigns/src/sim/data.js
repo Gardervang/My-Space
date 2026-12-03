@@ -342,6 +342,7 @@ export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'wo
 // ---- Economy fixtures (ch. 9, 29) ----
 export const ECON = {
   workerShare: 0.4,            // eligible workers per civilian
+  migrateShare: 0.1,           // share of a settlement's idle workers that move to unfilled jobs each month
   taxPerCivilian: 0.0042,      // ≈ +100 gold / month for 24,000 civilians
   civgoodsPerPerson: 0.0012,   // household living standard
   equipmentPer100Troops: 1,
@@ -748,6 +749,17 @@ export const RARITY = {
   legendary: { label: 'Legendary', color: '#f0902c', tier: 4 },
 };
 export const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary'];
+// Research pacing (RES-02): the catalogue must last a 150-year campaign. The first tier keeps its
+// listed cost, so the first useful upgrade comes as early as before; deeper work takes longer.
+// Path techniques and knowledge recovered from the ruins keep their listed cost: a path's first
+// representative capability, or a discovery, is not delayed.
+export const RESEARCH_PACE = { 120: 1, 300: 1.8, 720: 3.5 };
+export function techCost(id) {
+  const c = TECHS[id].cost;
+  if (TECHS[id].path || TECHS[id].discovered) return c;
+  const m = c >= 720 ? RESEARCH_PACE[720] : c >= 300 ? RESEARCH_PACE[300] : RESEARCH_PACE[120];
+  return Math.round(c * m);
+}
 // A technology's rarity follows its depth: cost, a development path, or knowledge recovered from the precursors.
 export function techRarity(id) {
   const t = TECHS[id];
