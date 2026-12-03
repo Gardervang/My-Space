@@ -94,11 +94,11 @@ export function leaveCompany(state, k, c, why = 'left') {
 
 // Derived capability display (never stored): best member modifier per axis, plus cohesion.
 export const RATINGS = {
-  combat: { label: 'Combat', parts: [['str', 'warrior'], ['str', 'paladin']] },
-  infiltration: { label: 'Infiltration', parts: [['dex', 'rogue'], ['dex', 'ranger']] },
+  combat: { label: 'Combat', parts: [['str', 'warrior'], ['str', 'paladin'], ['str', 'death_knight'], ['dex', 'monk']] },
+  infiltration: { label: 'Infiltration', parts: [['dex', 'rogue'], ['dex', 'ranger'], ['dex', 'monk']] },
   intelligence: { label: 'Intelligence', parts: [['int', 'mage'], ['wis', 'ranger'], ['cha', 'bard']] },
   diplomacy: { label: 'Diplomacy', parts: [['cha', 'bard'], ['cha', 'priest'], ['cha', 'paladin']] },
-  special: { label: 'Special ops', full: 'Special operations', parts: [['int', 'mage'], ['cha', 'warlock'], ['int', 'necromancer'], ['wis', 'druid']] },
+  special: { label: 'Special ops', full: 'Special operations', parts: [['int', 'mage'], ['cha', 'warlock'], ['int', 'necromancer'], ['wis', 'druid'], ['wis', 'shaman']] },
 };
 export function ratingValue(state, members, axis) {
   const fit = members.filter(c => c.health === 'healthy' || c.health === 'injured');

@@ -912,7 +912,7 @@ export function applyCommand(state, cmd) {
       cand.company = null;
       state.characters.push(cand);
       civ.hall.splice(cmd.index, 1);
-      log(state, civ.id, `${cand.name}, ${ANCESTRIES[cand.ancestry]?.label.toLowerCase() || cand.ancestry} ${cand.profession}, joined your service.`);
+      log(state, civ.id, `${cand.name}, ${ANCESTRIES[cand.ancestry]?.label.toLowerCase() || cand.ancestry} ${cand.profession.replace(/_/g, " ")}, joined your service.`);
       break;
     }
     case 'dismiss': {

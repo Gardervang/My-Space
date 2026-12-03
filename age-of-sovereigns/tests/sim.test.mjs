@@ -1641,7 +1641,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
   {
-    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer' ? pass(`ten fantasy classes: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
+    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`thirteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
     const old = JSON.parse(serialize(state));
     const ch = old.characters.find(c => c.civ === 0);
     ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };

@@ -821,6 +821,9 @@ export const RULER_CLASS = {
   druid:       { label: 'Druid', desc: 'A ruler of the old ways: the land is kind and the people grow.', bonus: { growth: 5, happiness: 1 } },
   bard:        { label: 'Bard', desc: 'A beloved ruler: courts abroad think well of you and the people are content.', bonus: { opinion: 5, happiness: 2 } },
   warlock:     { label: 'Warlock', desc: 'A ruler bound by pact: power comes easily, but the people mutter.', bonus: { authority: 1, happiness: -1 } },
+  monk:        { label: 'Monk', desc: 'A disciplined ruler: recruits are trained hard and the people are at peace.', bonus: { recruitExp: 10, happiness: 1 } },
+  death_knight:{ label: 'Death Knight', desc: 'A dread ruler: the armies fight like the damned, and the realm is afraid.', bonus: { combat: 8, happiness: -2, opinion: -3 } },
+  shaman:      { label: 'Shaman', desc: 'A ruler who walks with the spirits: the people hold together and the roads are kind.', bonus: { unity: 1, march: -5 } },
   necromancer: { label: 'Necromancer', desc: 'A ruler served by the dead: the realm costs less to keep, and few love it.', bonus: { buildUpkeep: -15, upkeep: -10, opinion: -5 } },
 };
 export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);

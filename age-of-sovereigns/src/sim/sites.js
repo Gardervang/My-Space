@@ -30,6 +30,9 @@ export const PROFESSIONS = {
   bard:        { label: 'Bard',        attrs: ['cha', 'dex'], desc: 'Songs, stories and silver tongues: envoys, informants and old lore.' },
   warlock:     { label: 'Warlock',     attrs: ['cha', 'int'], desc: 'Power by pact: speaks with the old powers and bends what guards the ruins.' },
   necromancer: { label: 'Necromancer', attrs: ['int', 'sta'], desc: 'Death-lore: commands the dead, reads the tombs, unwelcome in polite courts.' },
+  monk:        { label: 'Monk',        attrs: ['dex', 'wis'], desc: 'Discipline of body and mind: unarmed, swift and silent, calm under any strain.' },
+  death_knight:{ label: 'Death Knight', attrs: ['str', 'int'], desc: 'A warrior bound to death: rune-blade and dark will, feared on any field.' },
+  shaman:      { label: 'Shaman',      attrs: ['wis', 'cha'], desc: 'Speaker for the spirits and the elements: guidance, healing and storm.' },
 };
 // Saves from before the fantasy classes: the old callings map onto the new ones.
 export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
@@ -42,6 +45,7 @@ export const CLASS_NEEDS = {
   warrior: 'refined_metallurgy', ranger: 'surveying_tools', rogue: 'frontier_law', // the basic callings a people lacks
   mage: 'systematic_inquiry', priest: 'folk_remedies', bard: 'public_archives', paladin: 'star_calendars',
   druid: 'grove_rites', warlock: 'ruin_lore', necromancer: 'death_lore',
+  monk: 'poor_relief', shaman: 'astronomy', death_knight: 'reanimation',
 };
 export function whyNotClass(civ, id) {
   if (!PROFESSIONS[id]) return 'Unknown class';
@@ -188,7 +192,7 @@ export const NODES = {
     text: (v, ev, site) => `Before the sanctum stands ${VARIANTS[v].guardian}.${site.guardian === 'alerted' ? ' It is fully roused by the forced door.' : ''}`,
     approaches: [
       { id: 'password', label: 'Speak the old command', tag: 'Social', attr: 'cha', prof: 'warlock', altProf: 'bard', dc: 12, days: 2, requires: 'password', fail: 'injury', next: 'sanctum', ok: 'The guardian hears the old words and goes still.', guardian: 'dormant' },
-      { id: 'sneak', label: 'Slip past it', tag: 'Stealth', attr: 'dex', prof: 'rogue', dc: 18, alertedDc: 24, days: 3, fail: 'injury', next: 'sanctum', ok: 'One by one, the party slips past while it watches the hall.' },
+      { id: 'sneak', label: 'Slip past it', tag: 'Stealth', attr: 'dex', prof: 'rogue', altProf: 'monk', dc: 18, alertedDc: 24, days: 3, fail: 'injury', next: 'sanctum', ok: 'One by one, the party slips past while it watches the hall.' },
       { id: 'fight', label: 'Destroy the guardian', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 18, alertedDc: 24, days: 4, coop: true, fail: 'injury', lethal: true, next: 'sanctum', ok: 'After a desperate fight, the guardian falls.', guardian: 'destroyed' },
     ],
   },
@@ -462,7 +466,7 @@ function injure(state, exp, c, severity) {
   c.healDays = c.health === 'grave' ? 240 : 90;
   elog(state, exp, `${c.name} is ${c.health === 'grave' ? 'gravely injured' : 'injured'}.`);
   // field treatment: a healthy priest or druid may reduce severity one step (recovery from a nonfatal failure)
-  const healer = (m) => Math.max(m.prof.priest || 0, m.prof.druid || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.paladin || 0, m.prof.bard || 0) : 0);
+  const healer = (m) => Math.max(m.prof.priest || 0, m.prof.druid || 0, m.prof.shaman || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.paladin || 0, m.prof.bard || 0) : 0);
   const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
     .sort((a, b) => healer(b) - healer(a))[0];
   if (doc) {

@@ -312,7 +312,7 @@ function planAdventurers(state, civ) {
   if (roster.length < 5 && civ.stock.gold > 350 && civ.hall && civ.hall.length) {
     const have = new Set(roster.map(c => c.profession));
     const idx = civ.hall.findIndex(c => !have.has(c.profession));
-    if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 300) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession}.`);
+    if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 300) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
   }
   // one expedition at a time
   if (state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) return;
@@ -407,7 +407,9 @@ function makeRoomForPath(state, civ, need) {
     if (provs.some(p => !whyNotBuild(state, civ, p, t) && workers(p) - jobs(p) >= BUILDINGS[t].jobs / 2)) continue; // a free slot with hands to staff it
     // a manufactory is the industrial successor of the artisan workshop: it takes the workshop's
     // place and its workers, where a town has no free hands for a new building
-    if (t === 'factory') {
+    // only with coal to run it: a cold manufactory makes nothing, and the workshop would be lost
+    const coalSupply = civ.stock.coal >= 150 || provs.some(p => p.settlement.buildings.some(b => b.type === 'colliery' || (b.type === 'mine' && b.method === 'coke')));
+    if (t === 'factory' && coalSupply) {
       const town = provs.find(p => p.settlement.tier >= (BUILDINGS.factory.needTier || 0) && p.settlement.buildings.some(b => b.type === 'workshop') &&
         Object.entries(BUILDINGS.factory.cost).every(([k, v]) => (civ.stock[k] || 0) >= v + (k === 'gold' ? 100 : 0)));
       if (town) {

@@ -386,7 +386,7 @@ Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a 
 new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
 start with fitting governments and fill a free slot by their identity.
 
-**Classes and peoples.** Every named character has one of ten fantasy classes and a people. The
+**Classes and peoples.** Every named character has one of thirteen fantasy classes and a people. The
 class sets the character's main attributes and skill, and which talent branches, ruin approaches and
 operations suit them:
 
@@ -402,6 +402,9 @@ operations suit them:
 | Bard | CHA, DEX | envoys, informants, secret talks, legal cover |
 | Warlock | CHA, INT | speaking with the old powers (the guardian's command), sabotage |
 | Necromancer | INT, STA | death-lore: tomb records, special operations |
+| Monk | DEX, WIS | slipping past guardians, combat, infiltration, healing talents |
+| Death Knight | STR, INT | a warrior bound to death: combat, command, dark utility |
+| Shaman | WIS, CHA | spirits and elements: field healing, special operations, protection |
 
 Each people begins with two of the three basic callings (warrior, ranger, rogue), and its first
 adventurers and first hall follow only those two:
@@ -424,7 +427,10 @@ The other classes open with research:
 - paladins: Star calendars;
 - druids: Grove rites;
 - warlocks: Ruin lore;
-- necromancers: Death lore.
+- necromancers: Death lore;
+- monks: Poor relief;
+- shamans: Astronomy;
+- death knights: Reanimation.
 
 An origin's calling opens its class from the start, for example mages for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
@@ -445,6 +451,9 @@ class the realm has opened. The class lends the realm a small bonus:
 | Bard | +5 opinion abroad, +2 happiness |
 | Warlock | +1 Authority a month, −1 happiness |
 | Necromancer | −15% building and −10% army upkeep, −5 opinion abroad |
+| Monk | +10 recruit experience, +1 happiness |
+| Death Knight | +8% combat, −2 happiness, −3 opinion abroad |
+| Shaman | +1 Unity, faster marches |
 
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With

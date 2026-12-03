@@ -8,15 +8,15 @@
 import { PROFESSIONS } from './sites.js';
 
 export const BRANCHES = {
-  command:     { tree: 'Leadership', label: 'Command',     profs: ['warrior', 'ranger', 'paladin', 'bard'] },
+  command:     { tree: 'Leadership', label: 'Command',     profs: ['warrior', 'ranger', 'paladin', 'bard', 'death_knight'] },
   governance:  { tree: 'Leadership', label: 'Governance',  profs: ['mage', 'priest', 'bard'] },
-  logistics:   { tree: 'Leadership', label: 'Logistics',   profs: ['ranger', 'druid', 'rogue'] },
-  offence:     { tree: 'Combat',     label: 'Offence',     profs: ['warrior', 'rogue', 'paladin'] },
-  defence:     { tree: 'Combat',     label: 'Defence',     profs: ['warrior', 'paladin'] },
-  precision:   { tree: 'Combat',     label: 'Precision',   profs: ['rogue', 'ranger'] },
-  protection:  { tree: 'Magic',      label: 'Protection',  profs: ['mage', 'priest', 'paladin', 'warlock'], magic: ['ward_lore', 'grove_rites', 'death_lore'] },
-  restoration: { tree: 'Magic',      label: 'Restoration', profs: ['priest', 'druid', 'paladin'], magic: ['grove_rites'] },
-  utility:     { tree: 'Magic',      label: 'Utility',     profs: ['mage', 'warlock', 'necromancer', 'druid'], magic: ['ward_lore', 'grove_rites', 'death_lore'] },
+  logistics:   { tree: 'Leadership', label: 'Logistics',   profs: ['ranger', 'druid', 'rogue', 'shaman'] },
+  offence:     { tree: 'Combat',     label: 'Offence',     profs: ['warrior', 'rogue', 'paladin', 'monk', 'death_knight'] },
+  defence:     { tree: 'Combat',     label: 'Defence',     profs: ['warrior', 'paladin', 'monk', 'death_knight'] },
+  precision:   { tree: 'Combat',     label: 'Precision',   profs: ['rogue', 'ranger', 'monk'] },
+  protection:  { tree: 'Magic',      label: 'Protection',  profs: ['mage', 'priest', 'paladin', 'warlock', 'shaman'], magic: ['ward_lore', 'grove_rites', 'death_lore'] },
+  restoration: { tree: 'Magic',      label: 'Restoration', profs: ['priest', 'druid', 'paladin', 'shaman', 'monk'], magic: ['grove_rites'] },
+  utility:     { tree: 'Magic',      label: 'Utility',     profs: ['mage', 'warlock', 'necromancer', 'druid', 'death_knight'], magic: ['ward_lore', 'grove_rites', 'death_lore'] },
 };
 
 const N = (branch, letter, label, effect) => ({ id: `${branch}_${letter.toLowerCase()}`, branch, letter, label, effect });
@@ -104,6 +104,7 @@ const AI_BRANCHES = {
   priest: ['restoration', 'protection', 'governance'], paladin: ['defence', 'command', 'protection'],
   druid: ['restoration', 'logistics', 'utility'], bard: ['command', 'governance'],
   warlock: ['protection', 'utility'], necromancer: ['utility'],
+  monk: ['precision', 'defence', 'restoration'], death_knight: ['offence', 'defence', 'utility'], shaman: ['restoration', 'protection', 'logistics'],
 };
 export function aiPickTalent(state, c) {
   for (const br of AI_BRANCHES[c.profession] || []) {
