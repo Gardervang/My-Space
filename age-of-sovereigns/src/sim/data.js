@@ -336,6 +336,14 @@ export const WAR = {
   terrainAttrition: { plains: 1, forest: 1.3, hills: 1.3, mountains: 2, marsh: 1.8 },
   // Sea lanes: armies embark at a settled coastal province they hold and land on the same sea.
   sail: { embark: 6, cellsPerDay: 9 },
+  // Fleets: built at a port, crewed from the reserve; they hold seas, fight, intercept and blockade.
+  fleet: {
+    maxFleets: 3, minShips: 3, maxShips: 30, crew: 25, newExp: 25, fitDays: 30, restDays: 20,
+    shipCost: { gold: 20, timber: 30, iron: 4 }, upkeep: { gold: 0.8, timber: 0.5 },
+    hopBase: 2, cellsPerDay: 26, oceanFactor: 1.5,
+    rate: 0.09, moraleDay: 3, breakAt: 30, maxDays: 8, crewLoss: 0.6,
+    intercept: 0.3, blockadeGold: 4,
+  },
   supplyAttrition: 0.02, verdantAttrition: 0.03, verdantDefence: 1.25, verdantLand: 40,
   gunCost: { equipment: 30, iron: 20 }, gunUpkeep: { coal: 3, equipment: 1 }, gunWeight: 100,
   recruitExp: 25, drilledExp: 45, reinforceShare: 0.15,

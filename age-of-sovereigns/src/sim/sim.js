@@ -28,6 +28,7 @@ import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotPlan,
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader,
 } from './war.js';
+import { whyNotBuildFleet, buildFleet, whyNotSail, sailFleet, whyNotDisbandFleet, disbandFleet, tickFleets, monthlyFleets } from './navy.js';
 import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
 import {
   tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
@@ -87,7 +88,7 @@ export function newGame(seed, opts = {}) {
   const world = generateWorld(seed, defs.map(d => d.ancestry));
   const state = {
     version: 5, dataVersion: DATA_VERSION, seed, day: 0, nextId: 1,
-    armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [],
+    armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar },
     characters: [], expeditions: [], items: [], finds: [], pairs: {},
@@ -236,7 +237,8 @@ export function migrate(state) {
   }
   // within version 5: treasure finds, coats of arms and sea zones arrived later
   state.finds ||= [];
-  if (!state.seas) {
+  state.fleets ||= []; state.seaBattles ||= [];
+  if (!state.seas || state.seas.some(z => z.ocean === undefined)) {
     const w = generateWorld(state.seed);
     state.seas = w.seas;
     state.provinces.forEach((p, i) => { p.seas = w.provinces[i].seas; });
@@ -562,6 +564,23 @@ export function applyCommand(state, cmd) {
     case 'march': {
       why = whyNotMove(state, civ, army, cmd.to); if (why) break;
       moveArmy(state, army, cmd.to);
+      break;
+    }
+    case 'buildFleet': {
+      why = whyNotBuildFleet(state, civ, cmd.port, cmd.ships, cmd.fleet ?? null); if (why) break;
+      detail = { fleet: buildFleet(state, civ, cmd.port, cmd.ships, cmd.fleet ?? null).id };
+      break;
+    }
+    case 'sailFleet': {
+      const f = (state.fleets || []).find(x => x.id === cmd.fleet);
+      why = whyNotSail(state, civ, f, cmd.to); if (why) break;
+      sailFleet(state, f, cmd.to);
+      break;
+    }
+    case 'disbandFleet': {
+      const f = (state.fleets || []).find(x => x.id === cmd.fleet);
+      why = whyNotDisbandFleet(state, civ, f); if (why) break;
+      disbandFleet(state, f);
       break;
     }
     case 'disbandArmy': {
@@ -1146,6 +1165,7 @@ export function tick(state) {
   // rested companies are ready again
   for (const k of state.companies) if (k.assignment && k.assignment.kind === 'rest' && state.day >= k.assignment.until) k.assignment = null;
   tickArmies(state);
+  tickFleets(state);
   tickOps(state);
 
   scanEvents(state);
@@ -1210,6 +1230,7 @@ function monthly(state) {
   }
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyWar(state);
+  monthlyFleets(state);
   monthlyDiplomacy(state);
   monthlyOps(state);
   for (const civ of state.civs) {

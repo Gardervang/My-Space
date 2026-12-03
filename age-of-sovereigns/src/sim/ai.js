@@ -18,7 +18,7 @@ import {
 import { aiPickTalent } from './talents.js';
 import { whyNotLaw, permits } from './paths.js';
 import { stageOf, envOf, methodEnvOk } from './env.js';
-import { planWar } from './ai_war.js';
+import { planWar, fleetOrders } from './ai_war.js';
 import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 
@@ -27,6 +27,7 @@ export function advance(state) {
   for (const exp of state.expeditions) {
     if (exp.decision && exp.phase === 'site' && state.civs[exp.civ].ai) autoDecide(state, exp);
   }
+  if (state.day % 7 === 3 && (state.fleets || []).length) for (const c of state.civs) if (c.ai && state.fleets.some(f => f.civ === c.id)) fleetOrders(state, c);
   if (state._aiQueue) {
     const q = state._aiQueue; delete state._aiQueue;
     for (const id of q) planCiv(state, state.civs[id]);

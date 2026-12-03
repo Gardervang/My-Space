@@ -11,6 +11,7 @@ import {
   canField, availableDead, gunCost, warObjectives, whyNotDeclare, scoreFor, cedable, demandCost, opponentLeader,
   armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween,
 } from './war.js';
+import { fleetsOf, fleetPower, fleetReady, inSeaBattle, homeSeas, portsOn, fleetPath, fleetsIn, blockaded, shipCost, whyNotBuildFleet } from './navy.js';
 import { opinionOf, fearOf, marketBoard, tradeRoute, treatiesOf, diploCapacity, diploUsed, treatyUtility } from './diplo.js';
 
 function act(state, civ, cmd, reason) {
@@ -126,6 +127,56 @@ function orderArmies(state, civ) {
       plan(mine > garrisonGuess * 2.5 && a.men > 800 ? 'assault' : 'hold', 'Press the siege.');
     } else plan(undeadHost && hasTemple(state, civ) ? 'consecrate' : 'hold', 'March.');
     go(target.id, `March on ${target.name}.`);
+  }
+}
+
+// ------------------------------------------------------------------ fleets
+// Build a fleet when an enemy (or an armed rival) shares our waters; send it where it wins:
+// against weaker enemy fleets first, then to blockade enemy ports, home when outmatched or at peace.
+function navy(state, civ) {
+  const seas = homeSeas(state, civ);
+  if (!seas.length) return;
+  const wars = warsOf(state, civ.id);
+  const foes = new Set(wars.flatMap(w => w[other(sideOf(w, civ.id))]));
+  const foeSeas = new Set(state.provinces.filter(p => foes.has(p.owner) && p.settlement).flatMap(p => p.seas || []));
+  // our waters, and the seas next to them, where the enemy has ports or ships
+  const near = (s) => [s, ...state.seas[s].neighbors];
+  const contested = seas.filter(s => near(s).some(z => foeSeas.has(z) || fleetsIn(state, z).some(f => foes.has(f.civ))));
+  const mine = fleetsOf(state, civ.id);
+  if (contested.length && mine.length < 2) {
+    const port = portsOn(state, civ, contested[0]).filter(p => !blockaded(state, p)).sort((a, b) => b.settlement.tier - a.settlement.tier || a.id - b.id)[0];
+    const c = shipCost(1);
+    const afford = Math.min(12, Math.floor((civ.stock.gold - 120) / c.gold), Math.floor((civ.stock.timber - 40) / c.timber), Math.floor(civ.stock.iron / c.iron), Math.floor((civ.troops - 60) / WAR.fleet.crew));
+    if (port && afford >= WAR.fleet.minShips && !whyNotBuildFleet(state, civ, port.id, afford))
+      act(state, civ, { type: 'buildFleet', port: port.id, ships: afford }, `Build ${afford} ships at ${port.name}: the enemy shares our waters.`);
+  }
+  fleetOrders(state, civ);
+}
+// Weekly as well as monthly: ships move fast enough that a month is too long between orders.
+export function fleetOrders(state, civ) {
+  const seas = homeSeas(state, civ);
+  if (!seas.length) return;
+  const wars = warsOf(state, civ.id);
+  const foes = new Set(wars.flatMap(w => w[other(sideOf(w, civ.id))]));
+  const foeSeas = new Set(state.provinces.filter(p => foes.has(p.owner) && p.settlement).flatMap(p => p.seas || []));
+  const mine = fleetsOf(state, civ.id);
+  const sail = (f, to, why) => {
+    const dest = f.path.length ? f.path[f.path.length - 1] : f.sea;
+    if (dest !== to) act(state, civ, { type: 'sailFleet', fleet: f.id, to }, why);
+  };
+  for (const f of mine) {
+    if (!fleetReady(state, f) || inSeaBattle(state, f) || f.rest > 0) continue;
+    const home = seas.includes(f.sea) ? f.sea : seas.map(s => ({ s, p: fleetPath(state, civ, f.sea, s) })).filter(x => x.p).sort((a, b) => a.p.length - b.p.length || a.s - b.s)[0]?.s;
+    if (!wars.length) { if (home != null && f.sea !== home) sail(f, home, `Peace: the ${f.name} returns to home waters.`); continue; }
+    const power = fleetPower(state, f);
+    const enemyAt = (s) => fleetsIn(state, s).filter(x => foes.has(x.civ)).reduce((m, x) => m + fleetPower(state, x), 0);
+    const reach = state.seas.map(z => ({ z: z.id, p: fleetPath(state, civ, f.sea, z.id) })).filter(x => x.p);
+    // defend our own waters at near-even odds; elsewhere seek battle only when clearly stronger
+    const hunt = reach.filter(x => { const e = enemyAt(x.z); return e > 0 && power >= e * (seas.includes(x.z) ? 0.85 : 1.1); }).sort((a, b) => a.p.length - b.p.length || a.z - b.z)[0];
+    if (hunt) { sail(f, hunt.z, `Seek out the enemy fleet in ${state.seas[hunt.z].name}.`); continue; }
+    if (enemyAt(f.sea) > power * 1.4 && home != null && home !== f.sea) { sail(f, home, `Outmatched at sea: the ${f.name} falls back.`); continue; }
+    const block = reach.filter(x => foeSeas.has(x.z) && enemyAt(x.z) <= power).sort((a, b) => a.p.length - b.p.length || a.z - b.z)[0];
+    if (block) sail(f, block.z, `Blockade the enemy's ports in ${state.seas[block.z].name}.`);
   }
 }
 
@@ -268,6 +319,7 @@ function answerOffers(state, civ) {
 export function planWar(state, civ) {
   answerOffers(state, civ);
   keepArmy(state, civ);
+  navy(state, civ);
   considerPeace(state, civ);
   considerWar(state, civ);
   orderArmies(state, civ);

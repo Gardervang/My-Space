@@ -385,9 +385,10 @@ function makeSeas(seed, attempt, cells, provinces) {
   }
   const Z = seeds.length;
   const coasts = Array.from({ length: Z }, () => new Set()), adj = Array.from({ length: Z }, () => new Set());
-  const sx = new Array(Z).fill(0), sy = new Array(Z).fill(0), sn = new Array(Z).fill(0);
+  const sx = new Array(Z).fill(0), sy = new Array(Z).fill(0), sn = new Array(Z).fill(0), edge = new Array(Z).fill(false);
   for (let c = 0; c < N; c++) {
     const z = zone[c]; if (z < 0) continue;
+    { const x = c % W, y = (c / W) | 0; if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge[z] = true; }
     if (dist[c] <= 30) { sx[z] += c % W; sy[z] += (c / W) | 0; sn[z]++; }
     for (const n of nb4(c)) {
       if (n < 0) continue;
@@ -405,7 +406,7 @@ function makeSeas(seed, attempt, cells, provinces) {
     let name;
     for (let t = 0; t < 30; t++) { name = SEA_KIND[Math.floor(rng() * SEA_KIND.length)](SEA_A[Math.floor(rng() * SEA_A.length)] + SEA_B[Math.floor(rng() * SEA_B.length)]); if (!used.has(name)) break; }
     used.add(name);
-    seas.push({ id: z, name, lx: best % W, ly: (best / W) | 0, coasts: [...coasts[z]].sort((a, b) => a - b), neighbors: [...adj[z]].sort((a, b) => a - b), fish: 1 + Math.floor(rng() * 3) });
+    seas.push({ id: z, name, lx: best % W, ly: (best / W) | 0, coasts: [...coasts[z]].sort((a, b) => a - b), neighbors: [...adj[z]].sort((a, b) => a - b), ocean: edge[z], fish: 1 + Math.floor(rng() * 3) });
   }
   for (const p of provinces) p.seas = seas.filter(s => s.coasts.includes(p.id)).map(s => s.id);
   return { seas, seaCells: zone, dist };

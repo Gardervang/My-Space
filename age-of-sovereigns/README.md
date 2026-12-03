@@ -89,6 +89,17 @@ holding a coast charts its sea; uncharted water stays dark. Click a sea to see i
 your ports and the lanes from them. An army in a port you hold (one of your settlements on that
 sea) can sail to any shore of the same sea: a few days to embark, then about a day per nine leagues.
 
+**Fleets and war at sea.** Ships are built at a port from gold, timber and iron (20, 30 and 4 a
+ship) and crewed from the soldier reserve (25 a ship); a new fleet fits out for 30 days and costs
+upkeep in gold and timber. Fleets sail between sea zones; seas that reach the map edge are joined
+by the open ocean, a longer way round. A fleet holds the sea it lies in: where your ships hold a sea
+and the enemy's do not, enemy armies cannot cross it, armies already crossing are caught (30% lost,
+turned back), and enemy ports on it are blockaded (gold lost each month; blockade is worth up to ±10
+war score). Fleets of realms at war that share a sea fight a sea battle in daily rounds until one
+line breaks: ships sink, part of their crews drown, and the beaten fleet runs for home waters or,
+with nowhere to go, scatters. Fleets refit in home waters. The AI builds and sails fleets through
+the same commands, defending its waters, hunting weaker fleets and blockading enemy ports.
+
 **Attrition.** Armies lose men every month in enemy-held land (×1.3 in forest and hills, ×1.8 in
 marsh, ×2 in mountains, ×1.5 in winter), where monsters roam outside your borders, and when out of
 supply. The army card shows the rate and the reasons; the realm hears of it in the news.

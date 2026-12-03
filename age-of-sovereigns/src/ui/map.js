@@ -7,6 +7,7 @@ import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
 import { buildRelief, fbm, RES } from './relief.js';
+import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../sim/navy.js';
 import { seaCharted } from '../sim/sim.js';
 
 const TERRAIN_TONE = {
@@ -206,6 +207,7 @@ export class MapView {
     const st = this.state;
     if (o.kind === 'army') { const a = st.armies.find(x => x.id === o.id); return a ? `${a.name} · ${st.civs[a.civ].short} · ${a.men + a.dead} strong${a.path.length ? ' · marching' : ''}` : ''; }
     if (o.kind === 'explorer') { const e = st.explorers.find(x => x.id === o.id); return e ? `${e.name} · ${e.task ? (e.task.surveying ? 'surveying' : 'travelling') : `idle: click, then ${rc} a province`}` : ''; }
+    if (o.kind === 'fleet') { const f = (st.fleets || []).find(x => x.id === o.id); return f ? `${f.name} · ${st.civs[f.civ].short} · ${f.ships} ships${!fleetReady(st, f) ? ' · fitting out' : inSeaBattle(st, f) ? ' · in battle' : f.path.length ? ' · under sail' : ''}` : ''; }
     if (o.kind === 'company') { const k = st.companies.find(x => x.id === o.id); return k ? `${k.name} · expedition` : ''; }
     if (o.kind === 'garrison') { const c = st.civs[o.id]; return `Garrison of ${st.provinces[c.capital].name} · ${c.troops} soldiers at home · click for orders`; }
     if (o.kind === 'settlement') { const p = st.provinces[o.id]; return `${p.name} · click to see the settlement`; }
@@ -569,6 +571,7 @@ export class MapView {
       this.drawShield(ctx, X(this.ax(p)) - ls * 1.8, Y(this.ay(p)) - ls * 0.9, ls, me.color, '⚑');
     }
     this.drawArmies(ctx, X, Y, ls);
+    this.drawFleets(ctx, X, Y, ls, now);
     for (const op of st.operations) {
       if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
       const p = st.provinces[op.prov];
@@ -622,6 +625,64 @@ export class MapView {
       if (me.knowledge[b.prov] === 0) continue;
       const p = st.provinces[b.prov];
       this.badge(ctx, X(this.ax(p)), Y(this.ay(p)) - ls * 4, '⚔', '#a0302a', ls * 1.2);
+    }
+  }
+
+  // Fleets: own always, others on seas you have charted. Sea battles and blockaded ports.
+  drawFleets(ctx, X, Y, ls, now) {
+    const st = this.state, me = st.civs[st.playerCiv];
+    if (!st.fleets) return;
+    for (const p of st.provinces) {
+      if (!p.settlement || me.knowledge[p.id] === 0 || !blockaded(st, p)) continue;
+      const x = X(this.ax(p)), y = Y(this.ay(p)) - ls * 0.9;
+      ctx.beginPath(); ctx.setLineDash([4, 3]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(200,70,50,.9)';
+      ctx.arc(x, y, ls * 1.35, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    }
+    const seen = (f) => f.civ === me.id || seaCharted(st, me, f.sea);
+    const bySea = {};
+    for (const f of st.fleets) if (seen(f)) (bySea[fleetReady(st, f) ? 's' + f.sea : 'p' + f.home] ||= []).push(f);
+    for (const list of Object.values(bySea)) list.forEach((f, i) => {
+      const c = st.civs[f.civ];
+      let x, y;
+      if (!fleetReady(st, f)) {
+        const cp = this.relief && this.relief.coastPt[f.home] || st.provinces[f.home];
+        x = X(cp.x ?? cp.lx) + (i + 1) * ls * 1.6; y = Y(cp.y ?? cp.ly) + ls * 0.4;
+      } else {
+        const sea = st.seas[f.sea];
+        x = X(sea.lx) + (i - (list.length - 1) / 2) * ls * 3.2; y = Y(sea.ly) + ls * 1.7;
+        if (f.path.length && !inSeaBattle(st, f)) {
+          const nx = st.seas[f.path[0]];
+          const t = Math.max(0, Math.min(1, 1 - f.daysLeft / Math.max(1, seaHopDays(st, f.sea, f.path[0]))));
+          x += (X(nx.lx) - X(sea.lx)) * t; y += (Y(nx.ly) - Y(sea.ly)) * t;
+          if (f.civ === me.id) {
+            ctx.setLineDash([5, 5]); ctx.lineWidth = this.selFleet === f.id ? 2.2 : 1.4;
+            ctx.strokeStyle = this.selFleet === f.id ? 'rgba(240,215,140,.9)' : 'rgba(190,220,230,.5)';
+            ctx.beginPath(); ctx.moveTo(x, y);
+            for (const z of f.path) ctx.lineTo(X(st.seas[z].lx), Y(st.seas[z].ly) + ls * 1.7);
+            ctx.stroke(); ctx.setLineDash([]);
+          }
+        }
+      }
+      const sel = this.selFleet === f.id || this.isSel('fleet', f.id);
+      const hov = this.hoverObj && this.hoverObj.kind === 'fleet' && this.hoverObj.id === f.id;
+      if (sel || hov) { ctx.beginPath(); ctx.arc(x, y - ls * 0.2, ls * 1.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(240,215,140,.18)'; ctx.fill(); if (sel) { ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(240,215,140,.9)'; ctx.stroke(); } }
+      ctx.save(); if (!fleetReady(st, f)) ctx.globalAlpha = 0.6;
+      this.drawBoat(ctx, x - ls * 0.35, y, ls * 1.7, c.color);
+      // ship count
+      const txt = String(f.ships) + (fleetReady(st, f) ? '' : ' ⚒');
+      ctx.font = `700 ${ls * 0.68}px "Space Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(txt).width + ls * 0.45;
+      ctx.fillStyle = c.color; ctx.fillRect(x + ls * 0.55, y - ls * 0.95, tw, ls * 0.85);
+      ctx.lineWidth = 1; ctx.strokeStyle = '#e8dcb5'; ctx.strokeRect(x + ls * 0.55, y - ls * 0.95, tw, ls * 0.85);
+      ctx.fillStyle = '#f3ead2'; ctx.fillText(txt, x + ls * 0.55 + tw / 2, y - ls * 0.52);
+      ctx.restore();
+      this.hits.push({ kind: 'fleet', id: f.id, x: x + ls * 0.3, y: y - ls * 0.4, w: ls * 3, h: ls * 2.2 });
+    });
+    for (const b of st.seaBattles || []) {
+      if (!seaCharted(st, me, b.sea)) continue;
+      const sea = st.seas[b.sea];
+      const r = 1 + 0.08 * Math.sin(now / 200);
+      this.badge(ctx, X(sea.lx), Y(sea.ly) - ls * 1.4, '⚔', '#a0302a', ls * 1.2 * r);
     }
   }
 
@@ -747,7 +808,9 @@ export class MapView {
   seaTooltip(sid) {
     const st = this.state, me = st.civs[st.playerCiv], sea = st.seas[sid];
     if (!seaCharted(st, me, sid)) return 'Uncharted waters · survey a coast to chart them';
-    return `${sea.name} · ${sea.coasts.filter(c => me.knowledge[c] > 0).length} known coasts · click for sea lanes`;
+    const sb = seaBattleAt(st, sid);
+    const ships = (st.fleets || []).filter(f => f.sea === sid && fleetReady(st, f));
+    return `${sea.name} · ${sea.coasts.filter(c => me.knowledge[c] > 0).length} known coasts${ships.length ? ' · ' + ships.map(f => `${st.civs[f.civ].short} ${f.ships} ships`).join(', ') : ''}${sb ? ' · sea battle raging' : ''} · click for details`;
   }
 
   tooltip(pid) {

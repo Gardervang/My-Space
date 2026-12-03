@@ -7,7 +7,7 @@ import { rc, RC } from './input.js';
 
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
-  THREATS, SPEEDS, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
+  THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
 } from '../sim/data.js';
 import { armsSVG, armsOf } from './heraldry.js';
 import { eventView, rarityTag, rarityName } from './events_ui.js';
@@ -30,6 +30,7 @@ import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, path
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV } from '../sim/data.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
+import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
@@ -164,7 +165,7 @@ const NEWS_TONE = [
   [/lost|fell|defeat|surrender|died|failed|declares war|occupied|attrition|trapped|broke|exposed|arrested|captured|imprisoned|crumbl|silent|starv|refus|haunt/i, 'bad'],
 ];
 const NEWS_ICON = [
-  [/Battle/, '⚔'], [/declares war|joins .* against/, '⚑'], [/peace|treaty|signed|pact|alliance|truce/i, '✉'], [/completed|built|upgraded/i, '⌂'],
+  [/Sea battle|Squadron|ships|caught at sea|blockaded|fleet/i, '⛵'], [/Battle/, '⚔'], [/declares war|joins .* against/, '⚑'], [/peace|treaty|signed|pact|alliance|truce/i, '✉'], [/completed|built|upgraded/i, '⌂'],
   [/Survey|surveyors|charted/i, '✦'], [/ruin|relic|treasure|company|expedition/i, '◈'], [/attrition|starv|famine/i, '☠'], [/occupied|fell to|retook|besieg/i, '♜'],
 ];
 function newsItems(tab) {
@@ -206,7 +207,7 @@ function renderNews() {
   let seenFresh = !fresh;
   $('#news-list').innerHTML = items.map((e, i) => {
     if (e === fresh) seenFresh = true;
-    const won = /^Battle of [^:]+: (.+?) won/.exec(e.text);
+    const won = /^(?:Sea battle in|Battle of) [^:]+: (.+?) won/.exec(e.text);
     const tone = won && news.tab === 'realm' ? (won[1].includes(me().short) ? 'good' : 'bad') : (NEWS_TONE.find(([r]) => r.test(e.text)) || [null, ''])[1];
     const icon = (NEWS_ICON.find(([r]) => r.test(e.text)) || [null, '·'])[1];
     const at = newsPlace(e.text);
@@ -342,6 +343,10 @@ function select(s, tab = null) {
   if (tab) inspTab = tab;
   map.selected = s && s.kind === 'prov' ? s.id : null;
   map.selObj = s && s.kind !== 'prov' ? s : null;
+  if (s && s.kind === 'fleet') {
+    const f = (state.fleets || []).find(x => x.id === s.id);
+    if (f && f.civ === me().id) { nui.selFleet = f.id; map.selFleet = f.id; ui.selArmy = null; map.selArmy = null; }
+  }
   if (s && s.kind === 'army') {
     const a = state.armies.find(x => x.id === s.id);
     if (a && a.civ === me().id) { ui.selArmy = a.id; map.selArmy = a.id; }
@@ -357,7 +362,10 @@ function updateHint() {
   const army = ui.selArmy != null && state.armies.find(a => a.id === ui.selArmy);
   // Waiting for an order on the map: keep the sheet small so the map stays in view (phones).
   $('#insp').classList.toggle('ordering', !!army || (sel && sel.kind === 'explorer'));
-  if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} a province to march · Esc to release`;
+  const fleet = nui.selFleet != null && (state.fleets || []).find(f => f.id === nui.selFleet);
+  if (fleet) $('#insp').classList.add('ordering');
+  if (fleet) h.innerHTML = `<b>${esc(fleet.name)}</b> selected · ${rc} a sea (or a coast) to sail there · Esc to release`;
+  else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} a province to march · Esc to release`;
   else if (sel && sel.kind === 'explorer') h.innerHTML = `<b>Surveyors</b> selected · ${rc} a province to survey it`;
   else h.textContent = `Click to inspect · ${rc} to send surveyors`;
 }
@@ -373,7 +381,8 @@ function renderInspector() {
     : sel.kind === 'explorer' ? explorerInspector(sel.id)
     : sel.kind === 'company' ? companyInspector(sel.id)
     : sel.kind === 'garrison' ? garrisonInspector(sel.id)
-    : sel.kind === 'sea' ? seaInspector(sel.id) : null;
+    : sel.kind === 'sea' ? seaInspector(sel.id)
+    : sel.kind === 'fleet' ? fleetInspector(state, sel.id) : null;
   if (!view) { sel = null; map.selected = null; map.selObj = null; el.hidden = true; return; }
   const tabs = view.tabs.filter(Boolean);
   if (!tabs.some(t => t.id === inspTab)) inspTab = tabs[0].id;
@@ -564,7 +573,10 @@ function seaInspector(sid) {
         const lanes = seaLinks(state, p.id).filter(q => sea.coasts.includes(q) && m.knowledge[q] > 0).map(q => ({ q, d: sailDays(state, p.id, q) })).sort((a, b) => a.d - b.d).slice(0, 4);
         h += `<p class="small"><b>${esc(p.name)}</b>${lanes.length ? ': ' + lanes.map(l => `${esc(state.provinces[l.q].name)} ${days(l.d)}`).join(' · ') : ': no other known shore to sail to'}</p>`;
       }
+      h += shipyardBlock(state, m, ports[0]);
     } else h += '<p class="small muted">You hold no port on this sea. Settle a coastal province on it to open sea lanes.</p>';
+    const here = (state.fleets || []).filter(f => f.sea === sid && (f.civ === m.id || charted));
+    if (here.length) h += '<h3>Ships in these waters</h3>' + here.map(f => `<p class="small"><button class="linkbtn" ${act('inspectFleet', { id: f.id })}>${esc(f.name)}</button> <span class="muted">${esc(state.civs[f.civ].short)} · ${f.ships} ships</span></p>`).join('');
     const nb = sea.neighbors.filter(z => seaCharted(state, m, z)).map(z => state.seas[z].name);
     if (nb.length) h += `<p class="small muted">Opens onto ${esc(nb.join(', '))}.</p>`;
     h += `<p class="small muted">Fishing grounds: ${'◆'.repeat(sea.fish)}${'◇'.repeat(3 - sea.fish)}</p>`;
@@ -1083,6 +1095,7 @@ function closeTop() {
   if (screen) { openScreen(null); return true; }
   if (sel) { select(null); return true; }
   if (ui.selArmy != null) { ui.selArmy = null; map.selArmy = null; updateHint(); inspDirty = true; return true; }
+  if (nui.selFleet != null) { nui.selFleet = null; map.selFleet = null; updateHint(); inspDirty = panelDirty = true; return true; }
   return false;
 }
 
@@ -1125,6 +1138,8 @@ function bindGlobal() {
   });
   document.addEventListener('change', (e) => {
     if (!state) return;
+    const sh = e.target.closest('input[data-ships]');
+    if (sh) { nui.ships[sh.dataset.ships] = Math.max(1, Math.min(WAR.fleet.maxShips, parseInt(sh.value, 10) || 1)); sh.blur(); panelDirty = inspDirty = true; return; }
     const d = e.target.closest('input[data-draft]');
     if (d) {
       const v = Math.max(0, parseInt(d.value, 10) || 0);
@@ -1221,6 +1236,21 @@ function handle(a, arg) {
       break;
     case 'openDecision': decisionHidden = false; decisionDirty = true; break;
     case 'hideDecision': decisionHidden = true; decisionDirty = true; break;
+    case 'inspectFleet': select({ kind: 'fleet', id: arg.id }); break;
+    case 'selFleet': {
+      if (nui.selFleet === arg.id) { nui.selFleet = null; map.selFleet = null; }
+      else { nui.selFleet = arg.id; map.selFleet = arg.id; ui.selArmy = null; map.selArmy = null; toast(`${RC} a sea on the map to sail there.`); }
+      panelDirty = inspDirty = true; updateHint(); break;
+    }
+    case 'sailFleet': if (cmd({ type: 'sailFleet', fleet: arg.fleet, to: arg.to })) toast(`The fleet sets sail for ${state.seas[arg.to].name}.`); break;
+    case 'disbandFleet': if (cmd({ type: 'disbandFleet', fleet: arg.fleet })) { toast('The fleet is paid off; its crews return to the reserve.'); if (nui.selFleet === arg.fleet) { nui.selFleet = null; map.selFleet = null; } if (sel && sel.kind === 'fleet' && sel.id === arg.fleet) select(null); } break;
+    case 'buildFleet': {
+      const n = nui.ships[arg.key] ?? (arg.fleet != null ? 2 : 5);
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'buildFleet', port: arg.port, ships: n, fleet: arg.fleet });
+      if (!r.ok) toast(r.reason, true);
+      else toast(arg.fleet != null ? `${n} ships join the fleet.` : `The keels of ${n} ships are laid at ${state.provinces[arg.port].name}.`);
+      panelDirty = hudDirty = inspDirty = true; break;
+    }
     case 'selArmy': {
       if (ui.selArmy === arg.id) { ui.selArmy = null; map.selArmy = null; }
       else { ui.selArmy = arg.id; map.selArmy = arg.id; toast(`${RC} a province on the map to march there.`); }
@@ -1275,8 +1305,15 @@ function handle(a, arg) {
 }
 
 // Right-click (or long-press) a province: act on it with what is selected.
+function orderSea(sid) {
+  const f = nui.selFleet != null && (state.fleets || []).find(x => x.id === nui.selFleet && x.civ === me().id);
+  if (!f) { select({ kind: 'sea', id: sid }); return; }
+  if (cmd({ type: 'sailFleet', fleet: f.id, to: sid })) toast(`The ${f.name} sets sail for ${state.seas[sid].name}.`);
+}
 function orderAt(pid) {
   const m = me();
+  const fl = nui.selFleet != null && (state.fleets || []).find(x => x.id === nui.selFleet && x.civ === m.id);
+  if (fl) { const s = (state.provinces[pid].seas || [])[0]; if (s != null) orderSea(s); else toast('Fleets sail on the sea: pick a sea or a coastal province.', true); return; }
   const army = ui.selArmy != null && state.armies.find(a => a.id === ui.selArmy && a.civ === m.id);
   if (army) { if (army.prov !== pid && cmd({ type: 'march', army: army.id, to: pid })) toast(`The ${army.name} marches on ${m.knowledge[pid] ? state.provinces[pid].name : 'the unknown'}.`); return; }
   let ex = sel && sel.kind === 'explorer' ? state.explorers.find(x => x.id === sel.id && x.civ === m.id) : null;
@@ -1303,7 +1340,7 @@ function bindMap() {
     down = { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType }; moved = false;
     clearTimeout(longT);
     if (e.pointerType === 'touch' && pointers.size === 1) {
-      longT = setTimeout(() => { if (down && !moved) { const pid = map.provinceAt(down.x, down.y); if (pid !== null) orderAt(pid); down = null; } }, 550);
+      longT = setTimeout(() => { if (down && !moved) { const pid = map.provinceAt(down.x, down.y); if (pid !== null) orderAt(pid); else { const sid = map.seaAt(down.x, down.y); if (sid !== null) orderSea(sid); } down = null; } }, 550);
     }
   });
   c.addEventListener('pointermove', (e) => {
@@ -1338,7 +1375,7 @@ function bindMap() {
     pointers.delete(e.pointerId);
     clearTimeout(longT);
     if (down && !moved && pointers.size === 0) {
-      if (down.button === 2) { const pid = map.provinceAt(e.clientX, e.clientY); if (pid !== null) orderAt(pid); }
+      if (down.button === 2) { const pid = map.provinceAt(e.clientX, e.clientY); if (pid !== null) orderAt(pid); else { const sid = map.seaAt(e.clientX, e.clientY); if (sid !== null) orderSea(sid); } }
       else {
         const hit = map.hitAt(e.clientX, e.clientY);
         if (hit) select(hit);
@@ -1365,6 +1402,7 @@ window.__aos = {
   select(pid) { select({ kind: 'prov', id: pid }); map.centerOn(pid); },
   inspect(kind, id) { select({ kind, id }); },
   order(pid) { orderAt(pid); },
+  cmd(c) { return cmd(c); },
   screen(id) { openScreen(id); },
 };
 

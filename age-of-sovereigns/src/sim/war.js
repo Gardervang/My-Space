@@ -15,6 +15,7 @@ import { rand } from './rng.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
 import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
+import { legOpen, blockadeShare } from './navy.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -87,7 +88,7 @@ export function armyPath(state, civ, from, to, homeward = false) {
     }
     // sea lanes from a port you hold
     if (isPort(state, civ, state.provinces[u])) for (const v of seaLinks(state, u)) {
-      if (done[v] || !ok(state.provinces[v])) continue;
+      if (done[v] || !ok(state.provinces[v]) || !legOpen(state, civ.id, u, v)) continue;
       const d = best + sailDays(state, u, v);
       if (d < dist[v]) { dist[v] = d; prev[v] = u; }
     }
@@ -763,7 +764,7 @@ export function warScore(state, war) {
   const objective = Math.round(C.objective * clamp(war.objDays / 365, -1, 1));
   const occupation = Math.round(C.occupation * (occShare(state, war, 'att') - occShare(state, war, 'def')));
   const battles = Math.round(C.battles * clamp((war.losses.def - war.losses.att) / Math.max(1, war.base), -1, 1));
-  const blockade = 0; // no fleets yet
+  const blockade = Math.round(C.blockade * (blockadeShare(state, war, 'att') - blockadeShare(state, war, 'def')));
   return { total: clamp(objective + occupation + battles + blockade, -100, 100), objective, occupation, battles, blockade };
 }
 export function scoreFor(state, war, civId) {

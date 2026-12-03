@@ -26,8 +26,8 @@ import {
   whyNotOp, launchOp, previewOp, suspicion, suspicionEstimate, companiesOf, readyMembers, companyRatings, monthlyOps,
   setGuard, refusals, opCost, legalEntry, techsOnReport, prisonersOf, whyNotRansom, willingMembers,
 } from '../src/sim/ops.js';
+import { fleetPower, seaClosed, blockaded, legOpen } from '../src/sim/navy.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
-import { generateWorld } from '../src/sim/worldgen.js';
 
 const quick = process.argv.includes('--quick');
 const SEEDS = quick ? 10 : 100;
@@ -79,7 +79,8 @@ function checkInvariants(state, label) {
     // soldiers in armies are exactly the realm's troops away
     const inArmies = state.armies.filter(a => a.civ === c.id).reduce((s, a) => s + a.men, 0);
     const clearing = state.operations.filter(o => o.civ === c.id && o.type === 'clear').reduce((s, o) => s + o.people, 0);
-    if (inArmies + clearing !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing}`);
+    const crews = (state.fleets || []).filter(f => f.civ === c.id).reduce((s, f) => s + f.crew, 0);
+    if (inArmies + clearing + crews !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing} + crews ${crews}`);
   }
   for (const p of state.provinces) for (const [k, v] of Object.entries(p.env || {})) if (!(v > 0 && v <= 100)) errs.push(`${label}: ${p.name} ${k} = ${v}`);
   // companies and operations (OPS-01): one assignment at a time, membership consistent
@@ -167,7 +168,7 @@ console.log('Save / load');
 console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-run`);
 {
   const t0 = Date.now();
-  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0, finds: {}, events: {} };
+  const summary = { provinces: [], settled: [], pop: [], clearedThreats: 0, crashes: 0, paths: {}, wars: 0, warCampaigns: 0, battles: 0, cessions: 0, white: 0, contracts: 0, byPath: {}, ops: 0, knowledgeOps: 0, acquired: 0, exposed: 0, captured: 0, guards: 0, finds: {}, events: {}, fleetsBuilt: 0, seaBattles: 0, blockades: 0, intercepts: 0 };
   let invariantErrors = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
     let state;
@@ -186,6 +187,12 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
       summary.cessions += state.wars.filter(w => w.result && w.result !== 'White peace').length;
       summary.white += state.wars.filter(w => w.result === 'White peace').length;
       summary.contracts += state.treaties.filter(t => t.kind === 'trade').length;
+      summary.seaBattles += state.wars.reduce((s, w) => s + (w.seaBattles || []).length, 0);
+      for (const e of state.chronicle) {
+        if (/ is laid down at /.test(e.text)) summary.fleetsBuilt++;
+        if (/ is blockaded: /.test(e.text)) summary.blockades++;
+        if (/ was caught at sea /.test(e.text)) summary.intercepts++;
+      }
       for (const w of state.wars) for (const id of w.att) { const k = state.civs[id].path; (summary.byPath[k] ||= { declared: 0, won: 0 }).declared++; if (w.result && w.result.endsWith(`to ${state.civs[id].short}`)) summary.byPath[k].won++; }
       for (const c of state.civs) {
         summary.ops += c.stats.ops || 0; summary.knowledgeOps += c.stats.knowledgeOps || 0; summary.acquired += c.stats.acquired || 0;
@@ -217,6 +224,7 @@ console.log(`Seeded campaigns: ${SEEDS} seeds × ${YEARS} years, all realms AI-r
   console.log(`    provinces per realm at year ${YEARS}: mean ${avg(summary.provinces)} (${range(summary.provinces)}); settled ${avg(summary.settled)} (${range(summary.settled)})`);
   console.log(`    population per realm: mean ${avg(summary.pop)} (${range(summary.pop)}); threats cleared: ${summary.clearedThreats}`);
   console.log(`    wars: ${summary.wars} in ${summary.warCampaigns} of ${SEEDS} campaigns · ${summary.battles} battles · ${summary.cessions} ended in concessions, ${summary.white} in white peace · ${summary.contracts} trade contracts running at the end`);
+  console.log(`    at sea: ${summary.fleetsBuilt} fleets built · ${summary.seaBattles} sea battles · ${summary.blockades} ports blockaded · ${summary.intercepts} armies caught crossing`);
   console.log(`    special operations: ${summary.ops} completed (${summary.knowledgeOps} knowledge acquisition, ${summary.acquired} research opportunities taken home) · ${summary.exposed} companies exposed · ${summary.captured} agents imprisoned · ${summary.guards} companies on home duty at the end`);
   console.log(`    treasure found in ruins: ${RARITY_ORDER.map(r => `${summary.finds[r] || 0} ${r}`).join(', ')} · story events waiting in the last inbox: ${Object.entries(summary.events).map(([k, n]) => `${k} ${n}`).join(', ') || 'none'}`);
   console.log(`    declared by path: ${Object.entries(summary.byPath).map(([k, v]) => `${k} ${v.declared} (gained terms ${v.won})`).join(', ')}`);
@@ -855,12 +863,12 @@ console.log('Seas, sea lanes and attrition');
 {
   let bad = 0, seaCount = 0, worlds = quick ? 5 : 20;
   for (let seed = 1; seed <= worlds; seed++) {
-    const g = newGame(seed).state, geo = generateWorld(seed).geo;
+    const ng = newGame(seed), g = ng.state, geo = ng.geo;
     seaCount += g.seas.length;
     for (const p of g.provinces) {
       for (const sid of p.seas || []) if (!g.seas[sid].coasts.includes(p.id)) bad++;
       // a province touching sea water lies on some sea
-      const touches = geo.cells.some((c, i) => c === p.id && [i - 1, i + 1, i - geo.w, i + geo.w].some(j => j >= 0 && j < geo.cells.length && geo.seaCells[j] >= 0 && geo.cells[j] < 0));
+      const touches = geo.cells.some((c, i) => c === p.id && [i % geo.w > 0 ? i - 1 : -1, i % geo.w < geo.w - 1 ? i + 1 : -1, i - geo.w, i + geo.w].some(j => j >= 0 && j < geo.cells.length && geo.seaCells[j] >= 0 && geo.cells[j] < 0));
       if (touches && !(p.seas || []).length) bad++;
     }
     for (const sea of g.seas) if (!sea.coasts.length || !sea.name) bad++;
@@ -913,6 +921,51 @@ console.log('Seas, sea lanes and attrition');
   const h1 = stateHash(state);
   stateHash(deserialize(serialize(state)).state) === h1 ? pass('seas and armies survive save and load') : fail('save/load hash after attrition');
   void tot0;
+}
+
+// ---------------------------------------------------------------- fleets and war at sea
+console.log('Fleets and war at sea');
+{
+  const { state } = newGame(42, { established: true });
+  const ported = state.civs.filter(c => state.provinces.some(p => p.owner === c.id && p.settlement && (p.seas || []).length));
+  const [A, B] = ported;
+  const portOf = (c) => state.provinces.find(p => p.owner === c.id && p.settlement && (p.seas || []).length);
+  const pa = portOf(A), pb = portOf(B);
+  for (const c of [A, B]) { c.stock.gold += 3000; c.stock.timber += 3000; c.stock.iron += 300; c.troops += 1500; }
+  const people = (c) => c.troops + c.troopsAway + c.stats.deaths;
+  const p0 = { A: people(A), B: people(B) };
+  const inland = state.provinces.find(p => p.owner === A.id && p.settlement && !(p.seas || []).length);
+  if (inland) { const r = applyCommand(state, { civ: A.id, type: 'buildFleet', port: inland.id, ships: 5 }); !r.ok && /port/.test(r.reason) ? pass('ships are built only in a port') : fail(`inland fleet ${JSON.stringify(r)}`); }
+  const g0 = A.stock.gold, t0 = A.stock.timber, tr0 = A.troops;
+  const r = applyCommand(state, { civ: A.id, type: 'buildFleet', port: pa.id, ships: 10 });
+  const fa = state.fleets.find(f => f.id === (r.detail && r.detail.fleet));
+  r.ok && fa && A.stock.gold === Math.round((g0 - 10 * WAR.fleet.shipCost.gold) * 100) / 100 && A.stock.timber === t0 - 10 * WAR.fleet.shipCost.timber && A.troops === tr0 - 10 * WAR.fleet.crew
+    ? pass(`a fleet of 10 is built at ${pa.name}: ${10 * WAR.fleet.shipCost.gold} gold, ${10 * WAR.fleet.shipCost.timber} timber through the ledger, ${10 * WAR.fleet.crew} crew from the reserve`) : fail(`build fleet ${JSON.stringify(r)}`);
+  applyCommand(state, { civ: A.id, type: 'sailFleet', fleet: fa.id, to: fa.sea === 0 ? 1 : 0 }).ok ? fail('a fleet sailed before fitting out') : pass('a new fleet must fit out before it sails');
+  applyCommand(state, { civ: B.id, type: 'buildFleet', port: pb.id, ships: 6 });
+  const fb = state.fleets.find(f => f.civ === B.id);
+  fa.readyDay = fb.readyDay = state.day; fa.sea = fb.sea;
+  const obj = state.provinces.find(p => p.owner === B.id && p.id !== B.capital) || state.provinces[B.capital];
+  declareWar(state, A, B.id, obj.id); state.treaties = [];
+  const war = state.wars[state.wars.length - 1];
+  const pw = [fleetPower(state, fa), fleetPower(state, fb)];
+  for (let d = 0; d < 25 && !(war.seaBattles || []).length; d++) tick(state);
+  const sb = (war.seaBattles || [])[0];
+  sb && sb.winner === 'att' && sb.lost.def > 0 ? pass(`sea battle: ${pw[0]} against ${pw[1]} power, the stronger fleet won in ${sb.days} days (${sb.lost.att} and ${sb.lost.def} ships lost, ${sb.crew.att + sb.crew.def} drowned)`) : fail(`sea battle ${JSON.stringify(sb)}`);
+  people(A) === p0.A && people(B) === p0.B ? pass('crews are conserved: every sailor is at home, aboard, or counted among the dead') : fail(`people ${people(A)} vs ${p0.A}, ${people(B)} vs ${p0.B}`);
+  // the winner holds the sea: closed to the enemy's armies, its ports there blockaded
+  const sid = fa.sea;
+  const shut = state.provinces.filter(p => p.owner === B.id && p.settlement && (p.seas || []).includes(sid));
+  seaClosed(state, B.id, sid) && !seaClosed(state, A.id, sid) ? pass('the victor holds the sea: it is closed to the enemy') : fail('sea control');
+  if (shut.length) {
+    blockaded(state, shut[0]) ? pass(`${shut[0].name} is blockaded`) : fail('no blockade');
+    const s = warScore(state, war);
+    s.blockade > 0 ? pass(`blockade counts in war score (+${s.blockade} of ${WAR.score.blockade})`) : fail(`blockade score ${JSON.stringify(s)}`);
+    const coast = state.seas[sid].coasts.find(q => q !== shut[0].id && !state.provinces[shut[0].id].neighbors.includes(q));
+    if (coast != null) !legOpen(state, B.id, shut[0].id, coast) ? pass('enemy armies cannot cross a sea the enemy holds') : fail('closed sea still open');
+  } else pass('(no enemy port on the battle sea in this world)');
+  const h1 = stateHash(state);
+  stateHash(deserialize(serialize(state)).state) === h1 ? pass('fleets and sea battles survive save and load') : fail('save/load with fleets');
 }
 
 console.log(failures ? `\n${failures} failure(s)` : '\nAll checks passed');

@@ -18,6 +18,7 @@ import {
   whyNotTreaty, treatyUtility, tradeRoute,
 } from '../sim/diplo.js';
 import { pathProfile, permits } from '../sim/paths.js';
+import { fleetsBlock, seaBattleLines } from './navy_ui.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -89,6 +90,7 @@ export function warPanel(state) {
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Accept</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }
   h += armiesBlock(state, m);
+  h += fleetsBlock(state, m);
   const wars = warsOf(state, m.id);
   h += `<h3>Wars</h3>`;
   if (!wars.length) h += `<p class="small muted">At peace. To start a war, click a foreign province that borders your land and declare war from its Military tab, or from Diplomacy.</p>`;
@@ -178,9 +180,10 @@ function warCard(state, m, w) {
     ${scoreRow('Objective held over time', sign * s.objective, WAR.score.objective)}
     ${scoreRow('Other occupied land', sign * s.occupation, WAR.score.occupation)}
     ${scoreRow('Battles (relative losses)', sign * s.battles, WAR.score.battles)}
-    ${scoreRow('Blockade', 0, WAR.score.blockade, ' · no fleets yet')}
+    ${scoreRow('Blockade (enemy ports your ships shut)', sign * s.blockade, WAR.score.blockade)}
     <dt>Losses</dt><dd>yours ${n0(w.losses[side])} · theirs ${n0(w.losses[other(side)])}</dd>
     <dt>War exhaustion</dt><dd>yours ${Math.round(m.exhaustion || 0)} · ${esc(opp.short)} ${Math.round(opp.exhaustion || 0)} <span class="muted">(separate from score: it costs happiness and makes peace attractive)</span></dd>
+    ${(w.seaBattles || []).length ? `<dt>At sea</dt><dd>${seaBattleLines(state, w)}</dd>` : ''}
     <dt>Field strength</dt><dd>your side ${n0(w[side].reduce((t, id) => t + realmPower(state, state.civs[id]), 0))} · theirs ~${Math.round(w[other(side)].reduce((t, id) => t + realmPower(state, state.civs[id]), 0) / 100) * 100}</dd></dl>`;
   if (w.att[0] === m.id || w.def[0] === m.id) h += peaceBuilder(state, m, w, opp);
   else h += '<p class="small muted">Your ally leads this war; they will negotiate the peace.</p>';
