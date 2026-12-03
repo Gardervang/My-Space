@@ -652,8 +652,9 @@ function sieges(state) {
       const by = state.civs[lead.civ];
       const w = warBetween(state, lead.civ, ctl);
       // Taking back your own (or an ally's) land frees it; otherwise it is occupied.
+      // Land taken from a third realm's occupation, from an owner you are not at war with, is freed.
       const sameSide = w && sideOf(w, lead.civ) === sideOf(w, p.owner);
-      p.occupier = lead.civ === p.owner || sameSide ? null : lead.civ;
+      p.occupier = lead.civ === p.owner || sameSide || !atWar(state, lead.civ, p.owner) ? null : lead.civ;
       p.siege = null;
       log(state, p.owner, p.occupier == null ? `${by.short} retook ${p.name}.` : `${p.name} fell to ${by.short} and is occupied.`, true);
       if (p.owner !== by.id) log(state, by.id, `${p.name} is ours to hold — occupied, not owned, until a treaty says otherwise.`);
