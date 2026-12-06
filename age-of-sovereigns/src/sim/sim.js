@@ -13,7 +13,7 @@ import { orderPlan, whyNotCommand, setCommander } from './command.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { bonus, pct } from './bonus.js';
-import { sanitizeGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
+import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, startClasses, refreshHall, launch, choose, whyNotExpedition,
@@ -100,6 +100,7 @@ export function newGame(seed, opts = {}) {
   if (opts.peoples === 'mixed') {
     const r = makeLocalRng(hashString('peoples:' + seed));
     const pick = (a) => a[Math.floor(r() * a.length)];
+    const govR = makeLocalRng(hashString('rule:' + seed));
     const used = new Set(defs.map(d => d.short));
     // a shuffled deal of peoples, the player's own people last, so the rivals are as varied as can be
     const own = fac ? defs[playerSlot].ancestry : null;
@@ -115,6 +116,9 @@ export function newGame(seed, opts = {}) {
       for (let k = 0; k < 8 && used.has(place); k++) place = pick(A.places);
       used.add(place);
       Object.assign(d, { ancestry: anc, name: `${pick(A.forms)} ${place}`, short: place, ruler: pick(A.rulers) });
+      // its people's own form of rule (a separate stream, so names and peoples stay as they were)
+      const g = foundingGovernment(govR, anc, d.path, d.civics);
+      if (g) { d.authority = g.authority; d.civics = g.civics; }
     }
   }
   const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize);

@@ -2836,6 +2836,51 @@ console.log('The Live Battle Inspector, the pre-battle assessment and the battle
   typeof after === 'string' && after.length > 50 ? pass('after the battle the inspector shows the after-action report') : fail('no after-action report');
 }
 
+console.log('AI realms use every form of rule (warchief, cartel, hivemind and the rest)');
+{
+  const G = await import('../src/sim/government.js');
+  const { makeLocalRng, hashString } = await import('../src/sim/rng.js');
+  const { CIVICS: CIVICS_ALL } = await import('../src/sim/data.js');
+  // founding: a rival of a new people takes a form its people favour, with valid civics
+  const seen = {};
+  for (let i = 0; i < 60; i++) for (const anc of ['orc', 'goblin', 'lizardfolk', 'halfling']) {
+    const g = G.foundingGovernment(makeLocalRng(hashString('t' + i + anc)), anc, 'martial', ['warrior_culture']);
+    seen[anc] ||= new Set(); seen[anc].add(g.authority);
+    if (g.civics.length > 2 || g.civics.some(c => !CIVICS_ALL[c])) fail(`founding civics ${JSON.stringify(g)}`);
+  }
+  seen.orc.has('warchief') && [...seen.orc].every(a => a in G.PEOPLE_RULE.orc) && seen.goblin.has('cartel') && seen.lizardfolk.has('hivemind')
+    ? pass(`peoples found their own forms of rule: orcs ${[...seen.orc].join('/')}, goblins ${[...seen.goblin].join('/')}, lizardfolk ${[...seen.lizardfolk].join('/')}`) : fail(`founding ${JSON.stringify(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, [...v]])))}`);
+  const forms = new Set();
+  for (let seed = 1; seed <= 6; seed++) for (const c of newGame(1000 + seed, { allAI: true, peoples: 'mixed', mapSize: 'vertical' }).state.civs) forms.add(c.authorityType);
+  ['warchief', 'cartel'].every(f => forms.has(f)) ? pass(`mixed worlds field the new forms of rule from the start: ${[...forms].join(', ')}`) : fail(`forms ${[...forms]}`);
+  const classic = newGame(42, {}).state.civs.map(c => c.authorityType).join();
+  classic === newGame(42, {}).state.civs.map(c => c.authorityType).join() && /hereditary_monarchy,elective_monarchy,merchant_republic,theocracy/.test(classic)
+    ? pass('the classic world keeps its courts as they were') : fail(`classic ${classic}`);
+  // the yearly review: a martial court of many wars reforms into a military autocracy
+  const { state } = newGame(42, { established: true, noEvents: true });
+  const C = state.civs[1];
+  C.path = 'martial'; C.known.drill_regulations = 1; C.authority = 400; C.unity = 500; C.legitimacy = 70;
+  state.wars.push({ att: [C.id], def: [0], ended: true }, { att: [C.id], def: [2], ended: true });
+  state.wars = state.wars.filter(w => w.ended);
+  const fit = G.govFit(state, C, 'military_autocracy') - G.govFit(state, C, G.authorityOf(C));
+  const acts = [];
+  G.aiGovernment(state, C, (st, civ, cmd, why) => { acts.push(why); applyCommand(st, { civ: civ.id, ...cmd }); });
+  C.authorityType === 'military_autocracy' && acts[0] && /Reform/.test(acts[0]) && C.authority < 400
+    ? pass(`the yearly review: a martial court of many wars becomes a military autocracy (fit +${fit}, paid through the ledger)`) : fail(`reform ${C.authorityType} ${acts}`);
+  const n = acts.length;
+  state.day += 30; G.aiGovernment(state, C, (st, civ, cmd, why) => acts.push(why));
+  !acts.slice(n).some(t => /Reform/.test(t)) ? pass('…and does not review again before a year has passed') : fail('reform churn');
+  // a free slot goes to the form of rule's own institutions first
+  const T = state.civs[3]; T.authorityType = 'theocracy'; T.civics = ['ancestral_traditions']; T.unity = 600; T.civicChanged = null; T.govReview = state.day;
+  const acts2 = [];
+  G.aiGovernment(state, T, (st, civ, cmd, why) => { acts2.push(cmd); applyCommand(st, { civ: civ.id, ...cmd }); });
+  T.civics.includes('divine_right') ? pass('a theocracy fills its free civic slot with Divine right') : fail(`civics ${T.civics} ${JSON.stringify(acts2)}`);
+  // a hivemind only for those who could be one
+  const H = state.civs[2]; H.origin = 'mutants';
+  G.govFit(state, H, 'hivemind') > G.govFit(state, H, 'hereditary_monarchy') && G.govFit(state, state.civs[0], 'hivemind') < 0
+    ? pass('a hivemind suits the Changed; an ordinary court shuns it') : fail('hivemind fit');
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

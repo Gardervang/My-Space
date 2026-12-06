@@ -230,6 +230,9 @@ function monthlyOrigin(state, civ) {
 }
 
 // ------------------------------------------------------------------ AI
+// AI realms use every form of rule. A rival of a new people (mixed peoples) is founded under a form
+// that suits its people; every court reviews its form of rule once a year and reforms when another
+// suits it clearly better (and it can afford the cost); its civic slots favour its form of rule first.
 const LEAN = {
   conventional: ['rule_of_law', 'efficient_bureaucracy', 'agrarian_commonwealth', 'merchant_guilds', 'scholarly_society'],
   industrial: ['master_craftsmen', 'mining_consortium', 'efficient_bureaucracy', 'scholarly_society'],
@@ -237,10 +240,71 @@ const LEAN = {
   deathly: ['ancestral_traditions', 'court_intrigue', 'monastic_society', 'efficient_bureaucracy'],
   martial: ['warrior_culture', 'standing_army', 'frontier_rangers', 'fortress_society'],
 };
-// fills a free civic slot with the first civic its identity favours (never swaps)
+const AUTH_LEAN = {
+  hereditary_monarchy: ['divine_right', 'noble_houses'], elective_monarchy: ['noble_houses'],
+  tribal_confederation: ['warrior_culture', 'ancestral_traditions'], merchant_republic: ['merchant_guilds', 'maritime_traders'],
+  theocracy: ['divine_right', 'monastic_society'], military_autocracy: ['standing_army', 'noble_houses'],
+  warchief: ['warrior_culture', 'frontier_rangers'], cartel: ['court_intrigue', 'merchant_guilds'], hivemind: ['monastic_society', 'efficient_bureaucracy'],
+};
+// the forms of rule each people tends to found (weights), for rivals of a new people
+export const PEOPLE_RULE = {
+  orc: { warchief: 5, tribal_confederation: 5 },
+  goblin: { cartel: 5, warchief: 3, tribal_confederation: 2 },
+  minotaur: { warchief: 6, tribal_confederation: 4 },
+  centaur: { tribal_confederation: 7, warchief: 3 },
+  lizardfolk: { theocracy: 4, hivemind: 3, tribal_confederation: 3 },
+  gnome: { merchant_republic: 5, elective_monarchy: 5 },
+  halfling: { merchant_republic: 4, hereditary_monarchy: 3, cartel: 3 },
+  dwarf: { elective_monarchy: 5, hereditary_monarchy: 5 },
+  elf: { hereditary_monarchy: 5, theocracy: 3, elective_monarchy: 2 },
+};
+const TRIBAL = ['orc', 'goblin', 'minotaur', 'centaur', 'lizardfolk'];
+// The starting government of a rival of a new people: a form its people favours, civics re-dealt.
+export function foundingGovernment(r, ancestry, path, civics) {
+  const w = PEOPLE_RULE[ancestry];
+  if (!w) return null;
+  const tot = Object.values(w).reduce((s, x) => s + x, 0);
+  let x = r() * tot, auth = Object.keys(w)[0];
+  for (const [k, v] of Object.entries(w)) { if ((x -= v) < 0) { auth = k; break; } }
+  const want = [...(AUTH_LEAN[auth] || []), ...(civics || []), ...(LEAN[path] || LEAN.conventional)];
+  return sanitizeGovernment(auth, want);
+}
+
+const warsFought = (state, civ) => (state.wars || []).filter(w => w.att.includes(civ.id) || w.def.includes(civ.id)).length;
+// How well each form of rule suits a court now (higher is better; reasons for the AI log).
+export function govFit(state, civ, auth) {
+  const path = civ.path || 'conventional', c = civicsOf(civ), tribal = TRIBAL.includes(civ.ancestry);
+  const peace = state.day - (civ.lastWar ?? 0);
+  switch (auth) {
+    case 'hereditary_monarchy': return 1 + (civ.legitimacy >= 60 ? 1 : 0) - (tribal ? 1 : 0);
+    case 'elective_monarchy': return 1 + (civ.legitimacy < 45 ? 2 : 0) + (path === 'industrial' ? 1 : 0) - (tribal ? 2 : 0);
+    case 'tribal_confederation': return (tribal ? 3 : 0) + (path === 'martial' ? 1 : 0);
+    case 'merchant_republic': return (path === 'conventional' || path === 'verdant' ? 1 : 0) + (c.includes('merchant_guilds') || c.includes('maritime_traders') ? 2 : 0) + (civ.stock.gold >= 2500 ? 1 : 0);
+    case 'theocracy': return (path === 'deathly' || path === 'verdant' ? 1 : 0) + (c.includes('monastic_society') || c.includes('divine_right') ? 2 : 0);
+    case 'military_autocracy': return (path === 'martial' ? 3 : 0) + (warsFought(state, civ) >= 2 ? 1 : 0) - (tribal ? 1 : 0);
+    case 'warchief': return (path === 'martial' ? 1 : 0) + (tribal ? 2 : 0) + (warsFought(state, civ) >= 2 ? 1 : 0) + (civ.origin === 'bloodlust' ? 2 : 0) - (peace > 8 * YEAR && warsFought(state, civ) === 0 ? 2 : 0);
+    case 'cartel': return (civ.stock.gold >= 2500 ? 1 : -1) + (c.includes('court_intrigue') ? 2 : 0) + (civ.ancestry === 'goblin' || civ.ancestry === 'halfling' ? 1 : 0);
+    case 'hivemind': return civ.origin === 'mutants' ? 5 : civ.ancestry === 'lizardfolk' && path === 'deathly' ? 2 : -5;
+  }
+  return 0;
+}
+export const AI_GOV = { reviewDays: 365, margin: 3, authority: 260, unity: 300, legit: 40 };
+
 export function aiGovernment(state, civ, act) {
+  // a yearly review of the form of rule
+  if (state.day - (civ.govReview ?? -AI_GOV.reviewDays) >= AI_GOV.reviewDays) {
+    civ.govReview = state.day;
+    const cur = authorityOf(civ), base = govFit(state, civ, cur);
+    const best = Object.keys(AUTHORITIES).filter(k => k !== cur).map(k => [k, govFit(state, civ, k)]).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1))
+      .find(([k, f]) => f - base >= AI_GOV.margin && !whyNotReform(state, civ, k));
+    if (best && civ.authority >= AI_GOV.authority && civ.unity >= AI_GOV.unity && civ.legitimacy >= AI_GOV.legit) {
+      act(state, civ, { type: 'reform', to: best[0] }, `Reform the realm into a ${AUTHORITIES[best[0]].label.toLowerCase()}: it suits the realm better (${best[1]} against ${base}).`);
+      return;
+    }
+  }
+  // fill a free civic slot, the form of rule's own institutions first (never swaps)
   if (civicsOf(civ).length >= civicSlots(civ)) return;
-  for (const id of [...(LEAN[civ.path] || LEAN.conventional), ...Object.keys(CIVICS)]) {
+  for (const id of [...(AUTH_LEAN[authorityOf(civ)] || []), ...(LEAN[civ.path] || LEAN.conventional), ...Object.keys(CIVICS)]) {
     if (!whyNotCivic(state, civ, id) && civ.unity >= GOV.civicCost.unity + 150) {
       act(state, civ, { type: 'civic', civic: id }, `Adopt ${CIVICS[id].label}: a free institution slot.`);
       return;

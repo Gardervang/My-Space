@@ -212,7 +212,9 @@ function considerWar(state, civ) {
     const op = opinionOf(state, civ, o);
     // land lost in an earlier war is a standing grievance: reconquest needs less of an edge
     const lostHere = warObjectives(state, civ, o.id).some(p => (civ.lost || []).includes(p.id));
-    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) || op > 10) continue;
+    // a warchief's warriors grow restless in a long peace: the horde wants a war
+    const restless = civ.authorityType === 'warchief' && state.day - (civ.lastWar ?? 0) > 4 * 365 ? 0.85 : 1;
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless || op > (restless < 1 ? 20 : 10)) continue;
     const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
       .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
       .sort((x, y) => y.v - x.v || x.p.id - y.p.id);

@@ -386,8 +386,20 @@ intrigue lowers your agents' DCs, noble houses cheapen charters, and so on. Some
 divine right). Adopting a civic costs 100 Unity; replacing one 100 Unity, 50 Authority and 5
 legitimacy, and institutions need two years to settle. Reforming the form of rule costs 200
 Authority, 200 Unity and 20 legitimacy, is impossible at war and allowed once a decade; civics the
-new order forbids lapse. Courts that share a form of rule think better of each other. AI courts
-start with fitting governments and fill a free slot by their identity.
+new order forbids lapse. Courts that share a form of rule think better of each other.
+
+AI courts use every form of rule (`aiGovernment`, `govFit` in `src/sim/government.js`). In a world of
+mixed peoples a rival of a new people is founded under a form its people favour (orcs and minotaurs:
+warchief or tribal confederation; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
+hivemind or confederation; gnomes and halflings: merchant republic, elective monarchy, cartel…), on its
+own seeded stream so names and peoples stay as they were. Each year every court weighs how well each
+form suits it (its path, people, wars, treasury, civics, legitimacy, origin) and reforms when another
+fits clearly better (by 3) and it can pay with Authority and Unity to spare: a martial court of many
+wars becomes a military autocracy, a horde that has known no war for years turns back into a
+confederation, a crown in crisis becomes elective. Free civic slots go to the form of rule's own
+institutions first (divine right for a theocracy, warrior culture for a warchief, court intrigue for a
+cartel), then to the court's identity. A warchief whose warriors have had four years of peace looks
+for a war with a smaller edge.
 
 **Classes and peoples.** Every named character has one of sixteen fantasy classes and a people. The
 class sets the character's main attributes and skill, and which talent branches, ruin approaches and

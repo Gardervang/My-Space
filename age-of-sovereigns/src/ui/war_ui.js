@@ -4,7 +4,7 @@ import { rc, RC } from './input.js';
 // main.js routes to validated commands. All acceptance previews use the same utility
 // functions the AI uses to decide, so what you see is why they answer as they do.
 
-import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET } from '../sim/data.js';
+import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS } from '../sim/data.js';
 import { formatDate, settledProvinces } from '../sim/sim.js';
 import {
   armiesOf, armiesIn, armyPower, menQuality, gunsWork, canField, availableDead, gunCost, whyNotMuster, whyNotMove,
@@ -291,7 +291,8 @@ export function diploPanel(state) {
     const truce = truceUntil(state, m.id, c.id);
     h += `<div class="card"><div class="row">${chip(c)}<span class="small">${esc(c.name)} · ${esc(pathProfile(state, c).identity)}${permits(c) ? ' · raises the dead' : ''}</span>
       ${atWar(state, m.id, c.id) ? '<span class="chip warn">At war</span>' : truce ? `<span class="chip">Truce to ${formatDate(truce)}</span>` : ''}</div>
-      <dl class="kv"><dt>Your opinion of them</dt><dd data-tip="${factorsTip(of)}">${op > 0 ? '+' : ''}${op}</dd>
+      <dl class="kv"><dt>Form of rule</dt><dd data-tip="${esc(AUTHORITIES[c.authorityType]?.desc || '')}">${esc(AUTHORITIES[c.authorityType]?.label || 'Hereditary monarchy')}${(c.civics || []).length ? ` · ${c.civics.map(x => esc(CIVICS[x]?.label || x)).join(', ')}` : ''}</dd>
+      <dt>Your opinion of them</dt><dd data-tip="${factorsTip(of)}">${op > 0 ? '+' : ''}${op}</dd>
       <dt>Their opinion of you</dt><dd data-tip="${factorsTip(opinionFactors(state, c, m))}">${theirOp > 0 ? '+' : ''}${theirOp}</dd>
       <dt>Their trust in you</dt><dd>${trustOf(c, m.id)}</dd>
       <dt>Their fear of you · yours of them</dt><dd>${fearOf(state, c, m)} · ${fearOf(state, m, c)}</dd></dl>
