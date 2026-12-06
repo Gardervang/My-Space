@@ -27,6 +27,7 @@ import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambit
 import { aiCrisis } from './crisis.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
+import { aiCommanders } from './command.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 
 export function advance(state) {
@@ -218,6 +219,7 @@ export function planCiv(state, civ) {
   planLinks(state, civ, spareBuild);
   aiSecrecy(state, civ, act);
   aiInstitutions(state, civ, act);
+  aiCommanders(state, civ);
 
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);

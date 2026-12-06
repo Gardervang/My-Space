@@ -9,6 +9,7 @@ import {
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
   TRADITIONS, TRADITION_COSTS, THREATS, INFRA, METAL, goodName,
 } from './data.js';
+import { orderPlan, whyNotCommand, setCommander } from './command.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { bonus, pct } from './bonus.js';
@@ -711,7 +712,12 @@ export function applyCommand(state, cmd) {
     }
     case 'plan': {
       why = whyNotPlan(state, civ, army, cmd.plan); if (why) break;
-      army.plan = cmd.plan;
+      detail = orderPlan(state, army, cmd.plan, state.battles.find(b => b.prov === army.prov && (b.armies || []).includes(army.id)) || null);
+      break;
+    }
+    case 'command': {
+      why = whyNotCommand(state, civ, army, cmd.char ?? null); if (why) break;
+      setCommander(state, civ, army, cmd.char ?? null);
       break;
     }
     case 'declare': {

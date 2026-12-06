@@ -551,6 +551,34 @@ of them strike the next section's flank (+30%, horse +60%). Plans, ground, walls
 guns, reanimation, morale and pursuit work as before. The battle panel shows each section's
 cohesion while the fight lasts.
 
+**Commanders, formations, the command delay and stamina** (`src/sim/command.js`, CMB-01). An
+army may be given a commander from the realm's own characters (War screen, the army's card); the
+character is then busy and cannot hold a court office or join an expedition. There is no separate
+list of commander stats: leadership comes from CHA and WIS, strategy (the best martial calling:
+warrior, paladin, ranger, death knight) and the Command talents; tactics from INT, WIS and strategy.
+Leadership lifts every section's cohesion and softens the shock of a broken section; tactics adds to
+the damage dealt and shortens the command delay. The Command talents act on the field: Rally,
+Formation Orders (changing formation costs no cohesion), Tactical Assessment (reads the enemy),
+Coordinated Assault (+5%), Grand Strategy (half fatigue), Legendary Command (+10 cohesion).
+Commanders earn experience from each battle; a beaten commander may be wounded in the rout and
+leave the command. AI courts put their best leaders at the head of their armies.
+
+At dawn the commander forms each section from what its soldiers are trained for: a pike block
+(braced ×1.5, weak flanks), a shield wall (+25% shield against missiles, weak against flanks and
+area fire), a wedge (+10% damage, blows that shatter cohesion, easily disrupted), a skirmish line
+(+10% evasion, poor in melee), a defensive square (no flank bonus against it, charges blunted, little
+reach), loose order (area fire ×0.6, weaker against a concentrated assault) or dispersed casters in
+the support line. A commander with tactics 6+ or Tactical Assessment also answers what the enemy
+fields: squares or pikes against horse, loose order against guns and battle magic. Without a
+commander the sections form up by drill alone. A section that changes formation loses 5 cohesion.
+
+A battle plan ordered during a battle reaches the line only after the command delay: a day (four
+rounds) without a commander, shortened by tactics down to a single round. The army card shows the
+order on its way. Stamina is a condition of each section: melee wears it down (the dead never tire),
+fresh reserves rotating into the line restore it, and the night restores some; a tired section has
+fewer soldiers actually fighting. A section worn below half of its first strength loses cohesion
+half again as fast.
+
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
 batteries and the raised dead, that makes 19 archetypes:

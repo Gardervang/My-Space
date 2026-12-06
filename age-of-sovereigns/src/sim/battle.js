@@ -25,6 +25,7 @@
 import { UNITS, profileOf, CAV_TERRAIN, syncMix } from './units.js';
 import { WAR, TERRAIN } from './data.js';
 import { killFrom } from './war.js';
+import { FORMATIONS, COMMAND, chooseFormation } from './command.js';
 
 export const BATTLE = {
   rounds: 4, approach: 2, contact: 0.0152, volleys: 2, ammoRounds: 8, ammoAfter: 0.5,
@@ -34,6 +35,9 @@ export const BATTLE = {
   cohBase: 55, cohExp: 0.45, cohLoss: 300, cohBreak: 15, cohRefill: 3, cohReform: 50, mindless: 0.5,
   breakShock: 8, flank: 1.3, flankHorse: 1.6, exposed: 1.15,
   radiant: 0.3, barrierCap: 0.4,
+  // conditions: stamina wears down in melee and limits who can still fight; strength is what is
+  // left of a section's first deployment (below half, cohesion goes faster)
+  stamMelee: 6, stamOpen: 2, stamRotate: 4, stamNight: 15, stamFloor: 0.6, depleted: 0.5, depletedLoss: 1.5, cohRoundCap: 12,
 };
 export const SECTIONS = ['left', 'centre', 'right'];
 const PHYS = { piercing: 1, slashing: 1, blunt: 1 };
@@ -105,17 +109,32 @@ export function deploy(forms, F, broken = [false, false, false]) {
 const count = (g) => g.reduce((s, x) => s + x.n, 0);
 
 // Spread `raw` (damage before the target's defences, per unit of hitValue) over a target group.
-function strike(dmg, secLoss, Y, group, i, atk, ranged, radiant, raw, mul, brace, vsMen) {
+// A profile as it stands in a formation: shield walls and skirmish lines change its defences.
+const formedCache = new Map();
+function formed(P, TF) {
+  if (!TF || (!TF.shield && !TF.evasion)) return P;
+  const key = `${P.label}|${TF.label}`;
+  let v = formedCache.get(key);
+  if (!v) { v = { ...P, label: key, shield: Math.min(0.9, (P.shield || 0) + (TF.shield || 0)), evasion: (P.evasion || 0) + (TF.evasion || 0) }; formedCache.set(key, v); }
+  return v;
+}
+// o: { TF the target's formation, flank (struck in the flank), shatter (cohesion weight of the blows) }
+function strike(dmg, secLoss, Y, group, i, atk, ranged, radiant, raw, mul, brace, vsMen, o = {}) {
   const tot = count(group);
   if (tot <= 0) return;
+  const TF = o.TF || FORMATIONS.line;
   for (const t of group) {
-    const T = t.f.P;
+    const T = formed(t.f.P, TF);
     let v = raw * (t.n / tot) * hitValue(atk, T, ranged, radiant);
     if (!ranged && T.size === 'large') v *= 1 + brace;
     if (vsMen && t.f.k !== 'dead') v *= vsMen;
+    if (atk.area) v *= TF.areaTaken || 1;
+    if (!ranged) v *= TF.meleeTaken || 1;
+    if (o.flank) v *= TF.flankTaken || 1;
+    v *= TF.taken || 1;
     const kills = v * mul / integrity(T);
     dmg[Y][t.f.k] = (dmg[Y][t.f.k] || 0) + kills;
-    if (i != null) secLoss[Y][i] += kills;
+    if (i != null) secLoss[Y][i] += kills * (o.shatter || 1);
   }
 }
 
@@ -131,21 +150,59 @@ export function fightRounds(state, b, ctx) {
     for (const X of ['att', 'def']) {
       const men = arm[X].reduce((s, a) => s + a.men, 0);
       const exp = men ? arm[X].reduce((s, a) => s + a.exp * a.men, 0) / men : 50;
-      const c = Math.round(BATTLE.cohBase + BATTLE.cohExp * exp);
+      const c = Math.round(BATTLE.cohBase + BATTLE.cohExp * exp + (ctx.cmd?.[X]?.coh || 0));
       b.sec[X] = { coh: [c, c, c], max: c, broken: [false, false, false] };
     }
   }
+  for (const X of ['att', 'def']) {
+    const C = b.sec[X];
+    C.stam ||= [100, 100, 100]; C.form ||= ['line', 'line', 'line']; C.sform ||= 'line';
+    if (b.day > 0) C.stam = C.stam.map(v => Math.min(100, v + BATTLE.stamNight)); // the night's rest
+  }
+  const cmd = ctx.cmd || { att: {}, def: {} };
   b.frac.u ||= { att: {}, def: {} };
   const lost = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } };
   for (let r = 0; r < BATTLE.rounds; r++) {
     const opening = b.day === 0 && r < BATTLE.approach;
     const chargeRound = b.day === 0 && r === BATTLE.approach - 1;
     const ammo = b.round < BATTLE.ammoRounds ? 1 : BATTLE.ammoAfter;
+    // orders given under fire take effect once the command delay has passed
+    for (const X of ['att', 'def']) {
+      let took = null;
+      for (const a of arm[X]) if (a.planOrder && a.planOrder.due <= b.round) { a.plan = a.planOrder.plan; a.planOrder = null; took = a.plan; }
+      if (took) {
+        ctx.refresh?.();
+        if (!cmd[X].freeChange) b.sec[X].coh = b.sec[X].coh.map(v => Math.max(0, v - COMMAND.roleChange));
+        note(b, `${cap(sideName(X))} took up the new plan (${WAR.plans[took].label.toLowerCase()}) after the command delay.`);
+      }
+    }
     const stats = {}, forms = {}, D = {};
     for (const X of ['att', 'def']) {
       stats[X] = r === 0 ? S[X] : ctx.stats(arm[X]);
       forms[X] = sideForms(state, arm[X], stats[X]);
       D[X] = deploy(forms[X], F, b.sec[X].broken);
+    }
+    if (r === 0) for (const X of ['att', 'def']) {
+      const Y = X === 'att' ? 'def' : 'att', C = b.sec[X];
+      const fy = forms[Y].filter(f => !f.guns), ny = Math.max(1, fy.reduce((s, f) => s + f.n, 0));
+      const foe = {
+        mounted: fy.reduce((s, f) => s + (f.P.mounted ? f.n : 0), 0) / ny,
+        ranged: fy.reduce((s, f) => s + (f.P.ranged ? f.n : 0), 0) / ny,
+        area: (fy.reduce((s, f) => s + (f.P.ranged?.area ? f.n : 0), 0) + 50 * forms[Y].filter(f => f.guns).reduce((s, f) => s + f.n, 0)) / ny,
+      };
+      const civ = state.civs[arm[X][0]?.civ];
+      const chosen = [];
+      for (let i = 0; i < 3; i++) {
+        const nf = civ ? chooseFormation(civ, D[X].sec[i], foe, stats[X].plan, !!cmd[X].reads) : 'line';
+        if (nf !== C.form[i] && b.day > 0 && !cmd[X].freeChange) C.coh[i] = Math.max(0, C.coh[i] - COMMAND.roleChange);
+        C.form[i] = nf;
+        if (nf !== 'line' && D[X].sec[i].length) chosen.push(`${SECTIONS[i]} ${FORMATIONS[nf].label.toLowerCase()}`);
+      }
+      C.sform = civ ? chooseFormation(civ, D[X].support.filter(f => !f.guns).map(f => ({ f, n: f.n })), foe, stats[X].plan, !!cmd[X].reads, true) : 'line';
+      if (b.day === 0) {
+        C.str0 = D[X].sec.map(count);
+        if (chosen.length) note(b, `${cap(sideName(X))}${cmd[X].name ? ` under ${cmd[X].name}` : ''} formed up: ${chosen.join(', ')}.`);
+      }
     }
     if (r === 0 && b.day === 0) for (const X of ['att', 'def']) if (D[X].need > F) note(b, `${p.name}'s ${TERRAIN[p.terrain].label.toLowerCase()} limited the front to ${F.toLocaleString('en')}: reserves waited their turn.`);
     const dmg = { att: {}, def: {} }, secLoss = { att: [0, 0, 0], def: [0, 0, 0] };
@@ -153,7 +210,7 @@ export function fightRounds(state, b, ctx) {
     for (const X of ['att', 'def']) {
       const Y = X === 'att' ? 'def' : 'att';
       const dy = D[Y];
-      const mul = ctx.mod[X] * ctx.rnd[X] * ctx.taken[Y];
+      const mul = ctx.mod[X] * ctx.rnd[X] * ctx.taken[Y] * (cmd[X].dmg || 1);
       const radiant = !!ctx.consecrate[X];
       const vsMen = ctx.consecrate[X] ? WAR.plans.consecrate.vsMen : 0;
       const barrier = Math.min(BATTLE.barrierCap, (forms[Y].reduce((s, f) => s + (f.P.barrier || 0) * f.n, 0)) / Math.max(1, forms[Y].filter(f => !f.guns).reduce((s, f) => s + f.n, 0)));
@@ -176,25 +233,30 @@ export function fightRounds(state, b, ctx) {
         if (!tgt) continue;
         if (tgt.through) note(b, `${cap(sideName(X))} broke through the enemy ${SECTIONS[i]} into the support line.`);
         if (tgt.flank && tgt.i != null) flanked[Y][tgt.i] = true;
+        const AF = FORMATIONS[b.sec[X].form[i]] || FORMATIONS.line;
+        const TF = FORMATIONS[tgt.i != null ? b.sec[Y].form[tgt.i] : b.sec[Y].sform] || FORMATIONS.line;
+        const stamF = BATTLE.stamFloor + (1 - BATTLE.stamFloor) * b.sec[X].stam[i] / 100;
+        const o = { TF, flank: !!(tgt.flank || tgt.exposed), shatter: AF.shatter };
         for (const { f, n } of mine) {
           const P = f.P;
           if (f.guns) continue;
-          let atk = P.melee, ranged = false, A = 1, m = mul * f.q;
+          let atk = P.melee, ranged = false, A = 1, m = mul * f.q * stamF * (AF.out || 1);
           if (opening) {
             if (P.ranged) { atk = P.ranged; ranged = true; A = BATTLE.volleys; }
             else if (chargeRound && P.mounted && P.charge) {
-              const br = braceOf(tgt.g);
-              m *= 1 + BATTLE.chargeMul * P.charge * cav * (1 - Math.min(BATTLE.braceCap, BATTLE.braceCut * br));
+              const br = braceOf(tgt.g) * (TF.brace || 1);
+              m *= 1 + BATTLE.chargeMul * P.charge * cav * (1 - Math.min(BATTLE.braceCap, BATTLE.braceCut * br)) * (TF.chargeTaken || 1);
               // braced spears meet the charge
-              for (const t of tgt.g) if (t.f.P.brace && t.f.P.melee) strike(dmg, secLoss, X, [{ f, n }], i, t.f.P.melee, false, !!ctx.consecrate[Y], t.n * BATTLE.contact * t.f.P.brace, ctx.mod[Y] * ctx.rnd[Y] * ctx.taken[X] * t.f.q, 0, 0);
+              for (const t of tgt.g) if (t.f.P.brace && t.f.P.melee) strike(dmg, secLoss, X, [{ f, n }], i, t.f.P.melee, false, !!ctx.consecrate[Y], t.n * BATTLE.contact * t.f.P.brace * (TF.brace || 1), ctx.mod[Y] * ctx.rnd[Y] * ctx.taken[X] * t.f.q * (cmd[Y].dmg || 1), 0, 0, { TF: AF });
             } else continue;
           }
           if (!atk) continue;
           if (!ranged && P.mounted) m *= 1 - BATTLE.closeHorse * (1 - cav);
+          if (!ranged) m *= AF.meleeOut || 1;
           if (tgt.flank) m *= P.mounted ? BATTLE.flankHorse : BATTLE.flank;
           if (tgt.exposed) m *= BATTLE.exposed;
           if (ranged) m *= 1 - barrier;
-          strike(dmg, secLoss, Y, tgt.g, tgt.i, atk, ranged, radiant, n * BATTLE.contact * A, m, ranged ? 0 : (P.brace || 0), vsMen);
+          strike(dmg, secLoss, Y, tgt.g, tgt.i, atk, ranged, radiant, n * BATTLE.contact * A, m, ranged ? 0 : (P.brace || 0) * (AF.brace || 1), vsMen, o);
         }
       }
       // the support line shoots at the enemy front (or, with no front left, at whatever stands)
@@ -209,10 +271,10 @@ export function fightRounds(state, b, ctx) {
         const tot = count(targets);
         for (let i = 0; i < 3; i++) {
           const g = targets.filter(t => t.i === i);
-          if (g.length) strike(dmg, secLoss, Y, g, i, P.ranged, true, radiant, raw * count(g) / tot, m, 0, vsMen);
+          if (g.length) strike(dmg, secLoss, Y, g, i, P.ranged, true, radiant, raw * count(g) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].form[i]] });
         }
         const loose = targets.filter(t => t.i == null);
-        if (loose.length) strike(dmg, secLoss, Y, loose, null, P.ranged, true, radiant, raw * count(loose) / tot, m, 0, vsMen);
+        if (loose.length) strike(dmg, secLoss, Y, loose, null, P.ranged, true, radiant, raw * count(loose) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].sform] });
       }
     }
     // commit the round simultaneously
@@ -241,14 +303,20 @@ export function fightRounds(state, b, ctx) {
         }
         if (!n) continue;
         const mindless = d.sec[i].reduce((s, t) => s + (t.f.P.mindless ? t.n : 0), 0) / n;
-        let loss = BATTLE.cohLoss * secLoss[Y][i] / n * (1 - BATTLE.mindless * mindless);
+        let loss = BATTLE.cohLoss * secLoss[Y][i] / n * (1 - BATTLE.mindless * mindless) * (FORMATIONS[C.form[i]]?.cohLoss || 1);
         if (flanked[Y][i]) loss += 1;
-        C.coh[i] = Math.max(0, C.coh[i] - loss);
+        if (C.str0?.[i] > 0 && n / C.str0[i] < BATTLE.depleted) loss *= BATTLE.depletedLoss;
+        // stamina: melee wears it down (the dead never tire); fresh reserves rotate into the line
+        const drain = (opening ? BATTLE.stamOpen : BATTLE.stamMelee) * (cmd[Y].fatigue || 1) * (1 - mindless);
+        C.stam[i] = Math.max(0, C.stam[i] - drain);
+        if (fresh > 0) C.stam[i] = Math.min(100, C.stam[i] + BATTLE.stamRotate * Math.min(1, fresh / (F / 3)));
+        C.stam[i] = Math.round(C.stam[i] * 10) / 10;
+        C.coh[i] = Math.max(0, C.coh[i] - Math.min(BATTLE.cohRoundCap, loss));
         if (fresh > 0) C.coh[i] = Math.min(C.max, C.coh[i] + BATTLE.cohRefill * Math.min(1, fresh / (F / 3)));
         C.coh[i] = Math.round(C.coh[i] * 10) / 10;
         if (C.coh[i] <= BATTLE.cohBreak && SECTIONS.some((_, j) => j !== i && !C.broken[j] && count(d.sec[j]))) {
           C.broken[i] = true;
-          b.morale[Y] = Math.max(0, Math.round((b.morale[Y] - BATTLE.breakShock) * 10) / 10);
+          b.morale[Y] = Math.max(0, Math.round((b.morale[Y] - BATTLE.breakShock * (cmd[Y].shock ?? 1)) * 10) / 10);
           note(b, `The ${SECTIONS[i]} of ${sideName(Y)} broke (cohesion ${Math.round(C.coh[i])}); the line was flanked.`);
         }
       }
@@ -287,5 +355,10 @@ function applyDead(state, armies, n) {
 export function lineText(b, X) {
   const C = b.sec?.[X];
   if (!C) return '';
-  return SECTIONS.map((s, i) => `${s} ${C.broken[i] ? 'broken' : Math.round(C.coh[i])}`).join(' · ');
+  return SECTIONS.map((s, i) => {
+    if (C.broken[i]) return `${s} broken`;
+    const f = C.form?.[i] && C.form[i] !== 'line' ? `, ${FORMATIONS[C.form[i]].label.toLowerCase()}` : '';
+    const st = C.stam ? `, stamina ${Math.round(C.stam[i])}` : '';
+    return `${s} ${Math.round(C.coh[i])}${f}${st}`;
+  }).join(' · ');
 }

@@ -20,7 +20,9 @@ import { log, post, has, settledProvinces, moveDays, missingText, formatDate } f
 import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
 import { legOpen, blockadeShare } from './navy.js';
-import { fightRounds } from './battle.js';
+import { fightRounds, lineText } from './battle.js';
+import { commandEffects, commanderOf, syncCommanders, COMMAND } from './command.js';
+import { grantXp } from './sites.js';
 import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -271,6 +273,7 @@ export function disband(state, a) {
   }
   if (a.guns) for (const [k, v] of Object.entries(gunCost(a.guns))) post(civ, k, Math.floor(v / 2), 'artillery');
   state.armies.splice(state.armies.indexOf(a), 1);
+  syncCommanders(state);
 }
 
 export function whyNotPlan(state, civ, a, plan) {
@@ -426,11 +429,17 @@ export function fightDay(state, b) {
   const power = (s) => s.men * s.q + s.dead * WAR.deadRate / WAR.rate + s.guns * WAR.gunWeight;
   const holder = other(b.mover);
   // the day's standing modifiers: plan, ground, walls, living woods, guns, chance
-  const ctx = { p, arm, S, stats: (a) => sideStats(state, a), mod: {}, rnd: {}, taken: {}, gunMul: {}, consecrate: {} };
+  const ctx = { p, arm, S, stats: (a) => sideStats(state, a), mod: {}, rnd: {}, taken: {}, gunMul: {}, consecrate: {},
+    cmd: { att: commandEffects(state, arm.att), def: commandEffects(state, arm.def) } };
   for (const X of ['att', 'def']) {
+    formationNotes(state, b, X, M[X], M[Y_(X)], p);
+    ctx.rnd[X] = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
+  }
+  // a plan taken up after the command delay changes the standing modifiers mid-day
+  ctx.refresh = () => { for (const X of ['att', 'def']) S[X] = sideStats(state, arm[X]); setMods(); };
+  const setMods = () => { for (const X of ['att', 'def']) {
     const Y = other(X), sx = S[X], sy = S[Y];
     const P = WAR.plans[sx.plan];
-    formationNotes(state, b, X, M[X], M[Y], p);
     let mod = X === holder && sx.plan === 'hold' ? P.held : P.att;
     if (X === holder) {
       mod *= WAR.defTerrain[p.terrain];
@@ -451,9 +460,10 @@ export function fightDay(state, b) {
       if (sy.plan === 'assault' && b.day > 0) note(b, 'The assault closed on the guns, spoiling their fire.');
     }
     if (sx.gunsSilent > 0) note(b, `${sx.gunsSilent} batter${sx.gunsSilent > 1 ? 'ies' : 'y'} stood silent: no coal for the guns.`);
-    ctx.rnd[X] = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
+    ctx.consecrate[X] = false;
     if (P.vsDead) { ctx.consecrate[X] = true; if (sy.dead > 0) note(b, `Consecration: priests burned the fallen and hunted the binders (radiant fire against the raised).`); }
-  }
+  } };
+  setMods();
   // four rounds of deployment, volleys, charge, melee and cohesion (CMB-01, DMG-01)
   const lost = fightRounds(state, b, ctx);
   // recovery: a deathly host raises a share of the day's fallen, unless denied
@@ -500,6 +510,7 @@ export function fightDay(state, b) {
   if (b.day >= WAR.maxDays) return endBattle(state, b, war, null, `no decision after ${WAR.maxDays} days`, true);
 }
 
+const Y_ = (X) => (X === 'att' ? 'def' : 'att');
 const sideName = (X) => (X === 'att' ? 'the attackers' : 'the defenders');
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 function formationNotes(state, b, X, mx, my, p) {
@@ -558,8 +569,23 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
   const result = stalemate ? 'stalemate' : winner ? `${winner === 'att' ? war.att : war.def}` : 'mutual';
   const rec = {
     day: state.day, prov: b.prov, days: b.day, mover: b.mover, winner, stalemate, why,
-    start: b.start, lost: b.lost, raised: b.raised, notes: b.notes.slice(0, 8),
+    start: b.start, lost: b.lost, raised: b.raised,
+    notes: b.notes.length <= 12 ? b.notes.slice() : [...b.notes.slice(0, 8), ...b.notes.slice(-4)],
+    cmd: {}, line: b.sec ? { att: lineText(b, 'att'), def: lineText(b, 'def') } : null,
   };
+  // commanders learn from the field
+  for (const s of ['att', 'def']) for (const a of arm[s]) {
+    const c = commanderOf(state, a);
+    if (!c) continue;
+    rec.cmd[s] ||= c.name;
+    grantXp(c, winner === s ? COMMAND.battleXp.win : COMMAND.battleXp.other, `battle:${b.id}:${c.id}`);
+    // a beaten commander may fall wounded in the rout and leave the command
+    if (winner && winner !== s && rand(state, 'battle:' + b.id) < COMMAND.woundRisk) {
+      c.health = 'injured'; c.healDays = 90;
+      a.commander = null; c.status = 'home';
+      log(state, c.civ, `${c.name} was wounded in the rout at ${p.name} and carried from the field.`, true);
+    }
+  }
   war.battles.push(rec);
   if (war.battles.length > 40) war.battles.shift();
   // retreats
@@ -581,6 +607,7 @@ export function dropEmpty(state) {
     if (a.guns) log(state, a.civ, `The guns of the ${a.name} were lost with it.`);
     state.armies.splice(i, 1);
   }
+  syncCommanders(state);
 }
 
 function hostileHere(state, civId, pid) { return armiesIn(state, pid).some(x => atWar(state, x.civ, civId)); }

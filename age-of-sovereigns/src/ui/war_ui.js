@@ -14,6 +14,7 @@ import {
   attritionHere, isSeaLeg, musterCost,
 } from '../sim/war.js';
 import { lineText } from '../sim/battle.js';
+import { commanderOf, leadership, tactics, delayRounds, whyNotCommand, COMMAND } from '../sim/command.js';
 import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard,
@@ -47,7 +48,7 @@ export function provinceWarBlock(state, p) {
     h += `<p class="small">${p.occupier != null && p.siege.civ !== p.occupier ? 'Liberation' : 'Siege'} by <b>${esc(who.short)}</b>: ${Math.floor(p.siege.progress)} / ${p.siege.need}${p.settlement ? ` · garrison ${n0(garrison(state, p))}` : ''}</p>${bar(p.siege.progress / p.siege.need, 'warn')}`;
   }
   const b = battleAt(state, p.id);
-  if (b) h += `<p class="note bad">Battle raging (day ${b.day}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>${b.sec ? `<p class="small">Line cohesion, attackers: ${lineText(b, 'att')}<br>Defenders: ${lineText(b, 'def')}</p>` : ''}`;
+  if (b) h += `<p class="note bad">Battle raging (day ${b.day}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>${b.sec ? `<p class="small">Attackers: ${lineText(b, 'att')}<br>Defenders: ${lineText(b, 'def')}</p>` : ''}`;
   if (here.length) {
     h += '<h3>Armies here</h3>';
     for (const a of here) {
@@ -134,6 +135,8 @@ export function armyCard(state, m, a) {
     <div class="row"><label class="small">Plan <select data-act="armyPlan" data-arg='${esc(JSON.stringify({ army: a.id }))}'>${Object.entries(WAR.plans).map(([k, P]) => `<option value="${k}" ${a.plan === k ? 'selected' : ''} ${whyNotPlan(state, m, a, k) ? 'disabled' : ''}>${P.label}</option>`).join('')}</select></label>
     <button class="btn ${ui.selArmy === a.id ? 'solid' : ''}" ${act('selArmy', { id: a.id })}>${ui.selArmy === a.id ? `Selected: ${rc} a province` : 'Select to march'}</button>
     <button class="btn" ${act('disbandArmy', { army: a.id })} ${why ? 'disabled' : ''} title="${esc(why || 'Soldiers return to the reserve, the raised to their work, half the gun metal is recovered')}">Disband</button></div>
+    ${a.planOrder ? `<p class="small down">Ordered: ${esc(WAR.plans[a.planOrder.plan].label)}. It reaches the line after the command delay (round ${a.planOrder.due}).</p>` : ''}
+    ${commanderRow(state, m, a)}
     <p class="small muted">${esc(WAR.plans[a.plan].desc)}</p></div>`;
   return h;
 }
@@ -337,4 +340,17 @@ function tradeBuilder(state, m) {
     <p class="small muted">${bill} gold a month · max ${n0(DIPLO.tradeMaxQty[T.good])}</p>
     ${why ? `<div class="why">${esc(why)}</div>` : verdict(ev, `${state.civs[T.to].short} would accept`, `${state.civs[T.to].short} would refuse`)}
     <div class="row"><button class="btn solid" ${act('treaty', o)} ${why ? 'disabled' : ''}>Propose contract</button></div>`;
+}
+
+// Command: the army's commander, from the realm's own characters (ch. 16: the ordinary character sheet).
+function commanderRow(state, m, a) {
+  const c = commanderOf(state, a);
+  const cands = state.characters.filter(x => x.civ === m.id && x.health !== 'dead' && (x.id === a.commander || !whyNotCommand(state, m, a, x.id)))
+    .sort((x, y) => leadership(y) + tactics(y) - leadership(x) - tactics(x));
+  const opt = (x) => `<option value="${x.id}" ${c && c.id === x.id ? 'selected' : ''}>${esc(x.name)} (${esc(x.profession)}, leadership ${leadership(x)}, tactics ${tactics(x)})</option>`;
+  let h = `<div class="row"><label class="small">Commander <select data-act="armyCommander" data-arg='${esc(JSON.stringify({ army: a.id }))}'><option value="">— none: the drill alone —</option>${cands.map(opt).join('')}</select></label></div>`;
+  h += c
+    ? `<p class="small muted">${esc(c.name)}: leadership ${leadership(c)} (cohesion +${Math.round(leadership(c) * COMMAND.leadCoh)}), tactics ${tactics(c)} (damage +${Math.round(tactics(c) * COMMAND.tacticDamage * 100)}%, orders reach the line in ${delayRounds(c)} round${delayRounds(c) > 1 ? 's' : ''}).</p>`
+    : `<p class="small muted">No commander: orders take a full day (${delayRounds(null)} rounds) and the sections form up by drill alone.</p>`;
+  return h;
 }

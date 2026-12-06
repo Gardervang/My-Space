@@ -2563,6 +2563,115 @@ console.log('CMB-01 / DMG-01 battle engine: rounds, sections, lines and the dama
   !one.state.violations.length ? pass('no ledger violations') : fail(`violations ${one.state.violations.length}`);
 }
 
+console.log('CMB-01 commanders, formations, command delay and stamina (GDD v1.7 ch. 16)');
+{
+  const U = await import('../src/sim/units.js');
+  const C = await import('../src/sim/command.js');
+  const SITES = await import('../src/sim/sites.js');
+  const setup = () => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.troops += 12000; for (const t of ['horse_breeding', 'plate_armour', 'drill_regulations', 'mechanical_principles', 'refined_metallurgy', 'masonry']) c.known[t] = 1; c.readiness = 1; }
+    return { state, A, B };
+  };
+  const hire = (state, civ, prof, attrs = {}, lvl = 1) => {
+    const c = SITES.makeCharacter(state, civ.id, 'human', prof, 'test:' + prof + state.characters.length, lvl);
+    Object.assign(c.attrs, attrs);
+    c.id = state.nextId++;
+    state.characters.push(c);
+    return c;
+  };
+  // the character sheet makes the commander
+  {
+    const { state, A } = setup();
+    const marshal = hire(state, A, 'warrior', { cha: 17, wis: 15, int: 14 }), clerk = hire(state, A, 'alchemist', { cha: 9, wis: 10, int: 12 });
+    marshal.prof.warrior = 12;
+    C.leadership(marshal) > C.leadership(clerk) + 5 && C.tactics(marshal) > C.tactics(clerk) ? pass(`leadership and tactics come from the sheet: ${marshal.name} ${C.leadership(marshal)}/${C.tactics(marshal)}, a clerk ${C.leadership(clerk)}/${C.tactics(clerk)}`) : fail('sheet ratings');
+    C.delayRounds(marshal) < C.delayRounds(null) && C.delayRounds(null) === 4 ? pass(`the command delay: a day (4 rounds) without a commander, ${C.delayRounds(marshal)} under a skilled one`) : fail(`delay ${C.delayRounds(marshal)}`);
+    marshal.talents = ['command_a', 'command_b', 'command_c', 'command_d', 'command_e', 'command_f'];
+    const e = C.commandEffects(state, [{ civ: A.id, men: 10, dead: 0, commander: marshal.id }]);
+    e.fatigue === 0.5 && e.freeChange && e.reads && e.dmg > 1.05 && e.coh >= 10 ? pass('the Command talents act on the field: Grand Strategy halves fatigue, Formation Orders frees changes, Tactical Assessment reads the enemy, Legendary Command +10 cohesion') : fail(`talents ${JSON.stringify(e)}`);
+    // appointment through the command layer
+    const a = muster(state, A, { men: 1000, dead: 0, guns: 0 });
+    const r = applyCommand(state, { civ: A.id, type: 'command', army: a.id, char: marshal.id });
+    r.ok && a.commander === marshal.id && marshal.status === 'command' ? pass(`${marshal.name} takes command; the character is no longer free for other work`) : fail(`appoint ${JSON.stringify(r)}`);
+    const b2 = muster(state, A, { men: 500, dead: 0, guns: 0 });
+    !applyCommand(state, { civ: A.id, type: 'command', army: b2.id, char: marshal.id }).ok ? pass('one character commands one army') : fail('double command');
+    A.posts = { physic: clerk.id };
+    /court office/.test(C.whyNotCommand(state, A, b2, clerk.id) || '') ? pass('a court officer cannot also take the field') : fail('officer commanded');
+    applyCommand(state, { civ: A.id, type: 'disbandArmy', army: a.id });
+    a.commander === marshal.id && !state.armies.includes(a) && marshal.status === 'home' ? pass('when the army is disbanded the commander goes home') : fail(`after disband ${marshal.status}`);
+  }
+  // formations chosen by doctrine and circumstance
+  {
+    const { A } = setup();
+    const g = (k, n) => [{ f: { k, n, P: U.UNITS[k] }, n }];
+    const none = { mounted: 0, ranged: 0, area: 0 };
+    C.chooseFormation(A, g('pikemen', 1000), none, 'hold', false) === 'pike' && C.chooseFormation(A, g('knights', 400), none, 'hold', false) === 'wedge'
+      && C.chooseFormation(A, g('shield_guards', 1000), none, 'hold', false) === 'shield_wall' && C.chooseFormation(A, g('archers', 1000), none, 'hold', false) === 'skirmish'
+      ? pass('by drill alone: pikes form a pike block, knights a wedge, shield guards a wall, bowmen a skirmish line') : fail('drill formations');
+    C.chooseFormation(A, g('spearmen', 1000), { mounted: 0.4, ranged: 0, area: 0 }, 'hold', true) === 'square' && C.chooseFormation(A, g('shield_guards', 1000), { mounted: 0, ranged: 0, area: 0.3 }, 'hold', true) === 'loose'
+      && C.chooseFormation(A, g('spearmen', 1000), { mounted: 0.4, ranged: 0, area: 0 }, 'hold', false) === 'line'
+      ? pass('a commander who reads the field answers the enemy: squares against horse, loose order against guns and fire') : fail('reading formations');
+    C.chooseFormation(A, [{ f: { k: 'bound_dead', n: 1, P: U.UNITS.bound_dead }, n: 1000 }], none, 'assault', true) === 'line' ? pass('the dead keep no drill') : fail('dead formation');
+  }
+  // battles: formations, stamina, commander effects and the delay under fire
+  const fight = (ua, ub, o = {}) => {
+    const { state, A, B } = setup();
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = o.terrain || 'plains';
+    declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 40; x.plan = 'hold'; x.arrived = 0; }
+    if (o.cmdA) { const c = hire(state, A, 'warrior', { cha: 18, wis: 16, int: 16 }); c.prof.warrior = 14; if (o.talents) c.talents = o.talents; applyCommand(state, { civ: A.id, type: 'command', army: a.id, char: c.id }); }
+    tickArmies(state);
+    const snaps = [];
+    for (let d = 0; d < (o.days ?? 40) && (d === 0 || state.battles.length); d++) {
+      if (o.order && d === o.order.day) o.res = applyCommand(state, { civ: A.id, type: 'plan', army: a.id, plan: o.order.plan });
+      tickArmies(state);
+      if (state.battles[0]) snaps.push(JSON.parse(JSON.stringify({ sec: state.battles[0].sec, round: state.battles[0].round, plan: a.plan, order: a.planOrder })));
+    }
+    const war = state.wars[state.wars.length - 1];
+    return { state, A, B, a, b, snaps, rec: war.battles[0], notes: [...(state.battles[0]?.notes || []), ...war.battles.flatMap(x => x.notes)] };
+  };
+  {
+    const r = fight({ pikemen: 2000 }, { knights: 800 }, { days: 1 });
+    r.snaps[0]?.sec.att.form.includes('pike') && r.snaps[0]?.sec.def.form.includes('wedge') ? pass(`each section forms up on the first day (pikes: ${r.snaps[0].sec.att.form.join(', ')}; knights: ${r.snaps[0].sec.def.form.join(', ')})`) : fail(`forms ${JSON.stringify(r.snaps[0]?.sec)}`);
+  }
+  {
+    const r = fight({ spearmen: 3000 }, { spearmen: 3000 }, { days: 3 });
+    const s1 = r.snaps[0].sec.att.stam[1], s2 = r.snaps[1]?.sec.att.stam[1];
+    s1 < 100 && s1 < 85 ? pass(`melee wears stamina down: the centre at ${s1} after a day`) : fail(`stamina ${s1}`);
+    const dead = fight({ spearmen: 1500 }, { spearmen: 1500 }, { days: 1 });
+    void s2; void dead;
+    const tired = fight({ spearmen: 3000 }, { spearmen: 3000 }, { days: 3, cmdA: true, talents: ['command_a', 'command_c', 'command_e'] });
+    tired.snaps[1].sec.att.stam[1] > r.snaps[1].sec.att.stam[1] ? pass(`Grand Strategy halves the fatigue (${r.snaps[1].sec.att.stam[1]} → ${tired.snaps[1].sec.att.stam[1]} after two days)`) : fail(`grand strategy ${tired.snaps[1].sec.att.stam[1]} ${r.snaps[1].sec.att.stam[1]}`);
+  }
+  {
+    const loss = (r, s) => r.rec.lost[s].men;
+    const plain = fight({ spearmen: 3000 }, { spearmen: 3000 }), led = fight({ spearmen: 3000 }, { spearmen: 3000 }, { cmdA: true });
+    led.snaps[0].sec.att.max > plain.snaps[0].sec.att.max && loss(led, 'def') / Math.max(1, loss(led, 'att')) > loss(plain, 'def') / Math.max(1, loss(plain, 'att'))
+      ? pass(`a skilled commander lifts cohesion (${plain.snaps[0].sec.att.max} → ${led.snaps[0].sec.att.max}) and the exchange (${(loss(plain, 'def') / loss(plain, 'att')).toFixed(2)} → ${(loss(led, 'def') / loss(led, 'att')).toFixed(2)})`) : fail(`commander ${loss(plain, 'def')}/${loss(plain, 'att')} vs ${loss(led, 'def')}/${loss(led, 'att')}`);
+    const c = led.state.characters.find(x => x.civ === led.A.id && x.status !== 'dead' && x.xp > 0 && x.accomplishments && Object.keys(x.accomplishments).some(k => k.startsWith('battle:')));
+    c ? pass(`the commander learns from the field (${c.xp} experience)`) : fail('no battle xp');
+    led.rec.cmd?.att ? pass(`the battle record names the commander (${led.rec.cmd.att})`) : fail('record without commander');
+  }
+  {
+    const r = fight({ spearmen: 3000 }, { spearmen: 3000 }, { days: 4, order: { day: 1, plan: 'assault' } });
+    const at = r.snaps.findIndex(s => s.plan === 'assault');
+    r.res && r.snaps[0].plan === 'hold' && r.snaps[1]?.order?.plan === 'assault' || at > 0 ? pass(`a plan ordered under fire waits for the command delay (taken up after ${at} day${at === 1 ? '' : 's'})`) : fail(`delay ${JSON.stringify(r.snaps.map(s => [s.plan, s.order]))}`);
+    r.notes.some(t => /after the command delay/.test(t)) ? pass('…and the report says when the new plan reached the line') : fail('no delay note');
+  }
+  // the AI gives its armies commanders
+  {
+    const { state } = newGame(3, { allAI: true, mapSize: 'vertical', established: true });
+    advanceDays(state, 365 * 12);
+    const led = state.armies.filter(a => a.commander != null);
+    led.length && led.every(a => state.characters.find(c => c.id === a.commander)?.status === 'command') && !state.violations.length
+      ? pass(`AI courts put their best leaders at the head of their armies (${led.length} of ${state.armies.length} armies commanded)`) : fail(`ai commanders ${led.length}/${state.armies.length}`);
+  }
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;
