@@ -31,6 +31,11 @@ export function envSources(state, p) {
     out.push({ kind: a.kind, pressure: a.pressure, label: a.label, owner: null });
   }
   if (state.crisis && state.crisis.provs.includes(p.id)) out.push({ kind: 'verdant', pressure: 3, label: 'The Weeping Forest', owner: null });
+  const wc = state.reckoning?.crisis;
+  if (wc && (wc.stage === 'raging' || wc.stage === 'waning')) {
+    const kind = { deathless: 'deathly', reclaimed: 'verdant' }[wc.kind];
+    if (kind && (wc.sources.some(x => x.prov === p.id) || wc.taint.includes(p.id))) out.push({ kind, pressure: wc.sources.some(x => x.prov === p.id) ? 4 : 2, label: 'The Reckoning', owner: null });
+  }
   if (longNightAt(state, p.id)) out.push({ kind: 'deathly', pressure: MORTALITY.pressure, label: 'The Long Night', owner: null });
   if (p.settlement) {
     const st = staffing(p);

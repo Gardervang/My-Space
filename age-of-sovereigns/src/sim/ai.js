@@ -25,6 +25,7 @@ import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
+import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
 import { aiCommanders } from './command.js';
@@ -102,7 +103,7 @@ export function planCiv(state, civ) {
     const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
     if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`).ok) continue;
     if (!r.offers.length) continue;
-    const prio = researchPriority(civ);
+    const prio = [...crisisTechs(state), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     // a long study counts against its rank: one deep project must not hold a field for decades
@@ -255,6 +256,8 @@ export function planCiv(state, civ) {
   planOps(state, civ);
   aiAmbition(state, civ);
   aiCrisis(state, civ);
+  aiVigil(state, civ, act);
+  aiWorldCrisis(state, civ);
   aiJoinCoalition(state, civ);
 
   // --- solvency: sell surplus when gold is low

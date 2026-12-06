@@ -16,6 +16,7 @@ export const GROWTH = {
   beasts:   { grow: 0.008, cap: 700, raidAt: 350, spreadAt: 650, eats: true },
   coven:    { grow: 0.005, cap: 750, raidAt: 400, spreadAt: 700 },
   wyrm:     { grow: 0.003, cap: 1100, raidAt: 500, spreadAt: Infinity },
+  deathless: { grow: 0.012, cap: 1500, raidAt: 250, spreadAt: 600 },
   raidChance: 1 / 5000,     // per point of strength each month: 800 strong ≈ 16%
   walls: 0.5,               // towns and larger are raided half as often
   spreadChance: 0.025,       // a month, once strong enough
@@ -64,7 +65,7 @@ export function monthlyThreats(state) {
       if (free.length) {
         const q = free[Math.floor(R() * free.length)];
         const kind = t.kind === 'brigands' ? 'bandits' : t.kind;
-        const word = { wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers' }[t.kind] || 'Outlaws';
+        const word = { wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers', deathless: 'The Deathless' }[t.kind] || 'Outlaws';
         const s = Math.round(t.strength / 3);
         q.threat = { kind, strength: s };
         t.strength -= s;
@@ -91,5 +92,5 @@ function raid(state, from, q, label) {
   if (dead > 0) { q.pop.civilians -= dead; civ.stats.deaths += dead; notes.push(`${dead} people killed`); }
   (civ.mods ||= []).push({ key: 'happiness', amt: GROWTH.hate, until: state.day + GROWTH.hateMonths * 30, prov: q.id, src: 'Raided' });
   civ.lastRaid = { day: state.day, prov: q.id, from: from.id };
-  log(state, civ.id, `${{ wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers', wyrm: 'The wyrm' }[t.kind] || 'Raiders'} from the ${label} in ${from.name} struck ${q.name}${notes.length ? ': ' + notes.join(', ') : ''}. Clear them before they grow stronger.`);
+  log(state, civ.id, `${{ wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers', wyrm: 'The wyrm', deathless: 'The Deathless' }[t.kind] || 'Raiders'} from the ${label} in ${from.name} struck ${q.name}${notes.length ? ': ' + notes.join(', ') : ''}. Clear them before they grow stronger.`);
 }

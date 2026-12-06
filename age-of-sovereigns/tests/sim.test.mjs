@@ -2916,6 +2916,206 @@ console.log('AI realms use every form of rule (warchief, cartel, hivemind and th
     ? pass('a hivemind suits the Changed; an ordinary court shuns it') : fail('hivemind fit');
 }
 
+console.log('The Reckoning: pressure behind three hidden dangers, and the omens that foreshadow them');
+{
+  const RK = await import('../src/sim/reckoning.js');
+  const { state } = newGame(9, { mapSize: 'standard', campaignYears: 100 });
+  const R = state.reckoning;
+  const sites = RK.RECK.kinds.map(k => state.provinces[R.sites[k][0]]);
+  sites.every((p, i) => p && p.omen === RK.RECK.kinds[i] && p.owner === null && !p.settlement) && RK.RECK.kinds.includes(R.external)
+    ? pass(`three dangers, each with an omen site in the wild (${sites.map(p => p.name).join(', ')}); the external one is hidden`) : fail('omen sites');
+  newGame(9, { mapSize: 'standard', campaignYears: 100 }).state.reckoning.external === R.external ? pass('the external danger is fixed by the seed') : fail('external not seeded');
+  // causes are causal: raising the dead feeds the Deathless, not the Reclaiming
+  const base = RK.pressureSources(state);
+  const A = state.civs[1]; A.laws.reanimation = 'permitted'; A.known.death_lore = 1; A.known.reanimation = 1;
+  const after = RK.pressureSources(state);
+  const sum = (l) => l.reduce((t, [, v]) => t + v, 0);
+  sum(after.deathless) > sum(base.deathless) && sum(after.reclaimed) === sum(base.reclaimed) && sum(after.sundering) === sum(base.sundering)
+    ? pass(`permitting the dead and learning their arts feeds only the Deathless (+${(sum(after.deathless) - sum(base.deathless)).toFixed(2)} a month)`) : fail('causes leak across dangers');
+  // the external danger draws nearer on its own
+  sum(base[R.external]) > 0 && RK.RECK.kinds.filter(k => k !== R.external).every(k => sum(base[k]) === 0)
+    ? pass(`in a quiet world only the external danger grows (${R.external}, +${sum(base[R.external]).toFixed(3)} a month)`) : fail(`quiet world ${JSON.stringify(base)}`);
+  // one-time shifts: a sanctum taken feeds the Sundering, a sanctum sealed calms it
+  const ruin = state.provinces.find(p => p.site);
+  const s0 = R.pressure.sundering;
+  ruin.site.sanctum = 'taken'; RK.monthlyReckoning(state);
+  const s1 = R.pressure.sundering;
+  s1 >= s0 + 2 ? pass(`a sanctum of the old world taken: the Sundering ${s0} → ${s1}`) : fail(`sanctum ${s0} → ${s1}`);
+  // the seals hold before the Ascendancy
+  R.pressure.deathless = 98.9; RK.monthlyReckoning(state);
+  R.pressure.deathless <= 99 && !R.breach ? pass('before the Ascendancy the seals hold: pressure strains at 99') : fail(`early breach ${R.breach}`);
+  // omens: the first at the site's survey, deeper ones with the ages
+  const me = state.civs[state.playerCiv];
+  RK.monthlyReckoning(state);
+  const none = RK.omenStage(me, 'sundering');
+  me.knowledge[R.sites.sundering[0]] = 2; RK.monthlyReckoning(state);
+  const one = RK.omenStage(me, 'sundering');
+  const v1 = RK.dangerView(state, me, 'sundering');
+  state.age = 2; RK.monthlyReckoning(state);
+  const v2 = RK.dangerView(state, me, 'sundering');
+  state.age = 4; RK.monthlyReckoning(state); RK.monthlyReckoning(state);
+  const v4 = RK.dangerView(state, me, 'sundering');
+  none === 0 && one === 1 && !v1.word && v2.word && v4.stage === 4 && v4.name === 'The Second Sundering' && v4.feeds && (me.inbox || []).some(e => e.kind === 'omen')
+    ? pass(`omens deepen: survey the obelisk (${v1.name}), read its mood in the Awakening (${v2.word}), learn its name and causes in the Ascendancy`) : fail(`omens ${none} ${one} ${JSON.stringify([v1, v2, v4])}`);
+  // the vigil
+  me.known.warding_circles = 1; me.stock.gold += 500; me.unity = 400; R.pressure.sundering = 60;
+  const why0 = RK.whyNotVigil(state, me, 'sundering');
+  applyCommand(state, { civ: me.id, type: 'vigil', danger: 'sundering' });
+  const p1 = R.pressure.sundering;
+  !why0 && p1 === 50 && RK.whyNotVigil(state, me, 'sundering') ? pass('a realm that understands the omen can ward the obelisk: −10 pressure, once in two years') : fail(`vigil ${why0} ${p1}`);
+  // sister sites wake in the Age of Wonders
+  const n0 = R.sites.deathless.length;
+  RK.reckoningOnAge(state, 3);
+  R.sites.deathless.length > n0 ? pass(`in the Age of Wonders sister sites wake across the world (${R.sites.deathless.length} barrows)`) : fail('no sisters');
+  // a breach in the Ascendancy, after the Reckoning's earliest year
+  const A5 = await import('../src/sim/ages.js');
+  state.age = 4; state.day = 365 * (A5.ageWindow(state, 5).floor + 1); R.pressure.reclaimed = 99.95;
+  RK.monthlyReckoning(state);
+  R.breach === 'reclaimed' && A5.epochProgress(state, 5).milestones.find(m => m.id === 'breach').met ? pass('in the Ascendancy the Reclaiming breaks through: a sign of the Reckoning') : fail(`breach ${R.breach}`);
+  RK.risingDanger(state).kind === 'reclaimed' ? pass('the danger that broke through is the one that rises') : fail('rising');
+}
+
+console.log('The Reckoning: three world crises, their sources, and the realms that answer them');
+{
+  const RK = await import('../src/sim/reckoning.js');
+  const fresh = (kind) => {
+    const { state } = newGame(11, { mapSize: 'standard', campaignYears: 100 });
+    advanceDays(state, 365 * 30);
+    RK.startWorldCrisis(state, { kind, how: 'external' });
+    return state;
+  };
+  // the deathless: sources at the barrows, hosts march out, an army can storm a barrow
+  {
+    const state = fresh('deathless'), c = RK.worldCrisis(state), me = state.civs[state.playerCiv];
+    c.sources.length >= 1 && c.sources.every(x => state.reckoning.sites.deathless.includes(x.prov)) && c.stage === 'rising' && (me.inbox || []).some(e => e.kind === 'reckoning')
+      ? pass(`the Deathless Age rises from ${c.sources.length} barrow(s); every realm is warned`) : fail(`deathless start ${JSON.stringify(c)}`);
+    c.until = state.day; state.rules.noEvents = false;
+    for (let i = 0; i < 12; i++) RK.monthlyWorldCrisis(state);
+    const hosts = state.provinces.filter(p => p.threat?.kind === 'deathless').length;
+    c.stage === 'raging' && hosts > 0 ? pass(`after half a year it rages: ${hosts} host(s) of the Deathless march out`) : fail(`hosts ${hosts} ${c.stage}`);
+    const src = c.sources[0];
+    me.troops = 4000; me.knowledge[src.prov] = 1;
+    const why = RK.whyNotReckon(state, me, 'assault', src.prov, 4000);
+    const p0 = src.power;
+    applyCommand(state, { civ: me.id, type: 'reckon', action: 'assault', prov: src.prov, troops: 4000 });
+    const op = state.operations.find(o => o.type === 'reck' && o.civ === me.id);
+    let guard = 0; while (state.operations.includes(op) && guard++ < 2000) tick(state);
+    !why && (src.power < p0 || !c.sources.includes(src)) && (c.contrib[me.id] || 0) > 0 && me.troopsAway === 0
+      ? pass(`storming a barrow wears it down (${Math.round(p0)} → ${Math.max(0, Math.round(src.power))}); the survivors come home and the deed is recorded`) : fail(`assault ${why} ${p0} ${src.power}`);
+    RK.whyNotReckon(state, me, 'rite', src.prov) === 'Needs a temple in the realm' || settledProvinces(state, me).some(p => p.settlement.buildings.some(b => b.type === 'temple'))
+      ? pass('consecrating a barrow needs a temple in the realm') : fail('temple');
+  }
+  // the sundering: swords are useless; the seal breaks a rift; a crisis with no sources left wanes and ends
+  {
+    const state = fresh('sundering'), c = RK.worldCrisis(state), me = state.civs[state.playerCiv];
+    c.until = state.day;
+    for (let i = 0; i < 24; i++) RK.monthlyWorldCrisis(state);
+    c.taint.length > 0 ? pass(`the Unmaking spreads from the rifts (${c.taint.length} provinces)`) : fail('no taint');
+    const src = c.sources[0];
+    me.knowledge[src.prov] = 1; me.troops = 5000;
+    RK.whyNotReckon(state, me, 'assault', src.prov, 5000) === 'Swords cannot cut a tear in the world' ? pass('swords cannot cut a tear in the world') : fail('assault on sundering');
+    RK.whyNotReckon(state, me, 'rite', src.prov) ? pass('without warding the seal cannot be made') : fail('seal without tech');
+    me.known.warding_circles = 1; me.stock.gold += 2000; me.unity = 1000; me.stock.mana = 100;
+    me.omens = { sundering: 4 };
+    for (const s of [...c.sources]) {
+      s.power = 30;
+      applyCommand(state, { civ: me.id, type: 'reckon', action: 'rite', prov: s.prov });
+      const op = state.operations.find(o => o.type === 'reck' && o.civ === me.id);
+      let g = 0; while (op && state.operations.includes(op) && g++ < 400) tick(state);
+    }
+    c.stage === 'waning' && !c.sources.length && c.broken.every(b => b.by === me.id && b.how === 'rite') ? pass(`sealed with crystal and understanding, every rift closes; the Sundering wanes`) : fail(`seal ${c.stage} ${JSON.stringify(c.sources)}`);
+    c.until = state.day;
+    let g = 0; while (c.stage !== 'ended' && g++ < 60) RK.monthlyWorldCrisis(state);
+    c.stage === 'ended' && c.outcome === 'survived' && (me.feats || []).includes('world_saviour')
+      ? pass('the land heals and the crisis ends: the world survived, and the realm that sealed it is remembered') : fail(`end ${c.stage} ${c.outcome}`);
+  }
+  // the reclaimed: overgrowth spreads, can be cut back; a crisis nobody breaks spends itself
+  {
+    const state = fresh('reclaimed'), c = RK.worldCrisis(state);
+    c.until = state.day;
+    for (let i = 0; i < 36; i++) RK.monthlyWorldCrisis(state);
+    const max = RK.WORLD_CRISIS.spread.max * c.sources.length;
+    c.taint.length > 0 && c.taint.length <= max ? pass(`roots take ${c.taint.length} provinces (at most ${max})`) : fail(`taint ${c.taint.length}`);
+    c.until = state.day - RK.WORLD_CRISIS.exhaust.years * 365;
+    let g = 0; while (c.stage === 'raging' && g++ < 400) RK.monthlyWorldCrisis(state);
+    c.until = state.day; g = 0; while (c.stage !== 'ended' && g++ < 400) RK.monthlyWorldCrisis(state);
+    c.stage === 'ended' && c.outcome === 'outlasted' ? pass('a crisis nobody breaks at last spends itself: the world outlasts it') : fail(`outlast ${c.stage} ${c.outcome}`);
+  }
+  // sandbox: the omens come but no crisis rises
+  {
+    const { state } = newGame(11, { mapSize: 'standard', campaignYears: 100, sandbox: true });
+    RK.beginReckoning(state);
+    !state.reckoning.crisis && state.reckoning.rising ? pass('in a sandbox world the seals hold: the Reckoning begins, no crisis rises') : fail('sandbox');
+  }
+  // the AI answers: realms perform rites and storm sources, and the crisis is broken within years
+  {
+    const { state } = newGame(3, { allAI: true, campaignYears: 100 });
+    advanceDays(state, 365 * 50);
+    RK.startWorldCrisis(state, { kind: 'deathless', how: 'external' });
+    advanceDays(state, 365 * 10);
+    const c = RK.worldCrisis(state);
+    const who = Object.keys(c.contrib).length;
+    (c.stage === 'waning' || c.stage === 'ended') && c.outcome !== 'outlasted' && who >= 2
+      ? pass(`AI realms answer the Deathless together (${who} realms) and break it within ten years`) : fail(`ai crisis ${c.stage} ${JSON.stringify(c.contrib)}`);
+    checkInvariants(state, 'after the Deathless Age');
+  }
+}
+
+console.log('The Covenant against the end of the world, and the Age of Legacy epilogue');
+{
+  const RK = await import('../src/sim/reckoning.js');
+  const AM = await import('../src/sim/ambition.js');
+  const { state } = newGame(12, { mapSize: 'standard', campaignYears: 100 });
+  advanceDays(state, 365 * 20);
+  const me = state.civs[state.playerCiv], [, A, B, C] = state.civs;
+  // two AI realms at war: the Covenant makes them stop
+  declareWar(state, A, B.id, settledProvinces(state, B)[0].id);
+  const war = state.wars.find(w => !w.ended && w.att.includes(A.id));
+  RK.startWorldCrisis(state, { kind: 'deathless', how: 'ambition', civ: C.id });
+  const c = RK.worldCrisis(state);
+  c.covenant.includes(A.id) && c.covenant.includes(B.id) && !c.covenant.includes(me.id) && war && war.ended
+    ? pass(`the AI realms stand in the Covenant (${c.covenant.length}); the war between ${A.short} and ${B.short} ends in a white peace`) : fail(`covenant ${JSON.stringify(c.covenant)} ${war && war.ended}`);
+  !c.covenant.includes(C.id) && /ambition broke the seals/.test(RK.whyNotCovenant(state, C) || '')
+    ? pass(`${C.short}, whose ambition broke the seals, is shunned until it answers the crisis`) : fail('shunned');
+  RK.whyNotCovenant(state, me) === null ? pass('the player chooses whether to stand in it') : fail('player covenant');
+  const lone = RK.coalitionBonus(state, me);
+  applyCommand(state, { civ: me.id, type: 'covenant', join: true });
+  const n = c.covenant.length, bonus = RK.coalitionBonus(state, me);
+  lone === 1 && Math.abs(bonus - (1 + Math.min(RK.COVENANT.max, RK.COVENANT.per * (n - 1)))) < 1e-9 && bonus > 1
+    ? pass(`joined: ${n} realms; each member's rites and assaults count ×${bonus.toFixed(1)}`) : fail(`bonus ${lone} ${bonus}`);
+  whyNotDeclare(state, me, A.id, settledProvinces(state, A)[0].id) && /Covenant/.test(whyNotDeclare(state, me, A.id, settledProvinces(state, A)[0].id))
+    ? pass('members cannot make war on one another while the crisis lives') : fail(`declare ${whyNotDeclare(state, me, A.id, settledProvinces(state, A)[0].id)}`);
+  const leg0 = me.legitimacy;
+  applyCommand(state, { civ: me.id, type: 'covenant', join: false });
+  !c.covenant.includes(me.id) && me.legitimacy === Math.max(0, leg0 - RK.COVENANT.leave) ? pass('leaving the Covenant costs legitimacy') : fail('leave');
+  applyCommand(state, { civ: me.id, type: 'covenant', join: true });
+  // the shunned realm joins once it has answered the crisis
+  c.contrib[C.id] = 1;
+  RK.whyNotCovenant(state, C) === null ? pass('once the shunned realm answers the crisis it may stand with the others') : fail('unshun');
+  // break every source: the crisis ends and the Age of Legacy begins
+  c.stage = 'raging';
+  c.contrib[me.id] = 9;
+  for (const src of [...c.sources]) { src.power = 1; me.knowledge[src.prov] = 1; }
+  me.troops = 6000;
+  for (const src of [...c.sources]) {
+    applyCommand(state, { civ: me.id, type: 'reckon', action: 'assault', prov: src.prov, troops: 1000 });
+    const op = state.operations.find(o => o.type === 'reck' && o.civ === me.id && o.prov === src.prov);
+    let g = 0; while (op && state.operations.includes(op) && g++ < 2000) tick(state);
+  }
+  c.until = state.day;
+  let g = 0; while (c.stage !== 'ended' && g++ < 40) RK.monthlyWorldCrisis(state);
+  const L = state.legacy;
+  c.stage === 'ended' && L && L.outcome === 'survived' && L.saviours[0].civ === me.id && (me.feats || []).includes('covenant') && (me.feats || []).includes('world_saviour')
+    ? pass(`the Deathless Age is broken; the Age of Legacy begins (${L.saviours.length} saviours, ${me.short} first)`) : fail(`legacy ${c.stage} ${JSON.stringify(L)}`);
+  const e = AM.endingFor(state, me.id);
+  e && e.kind === 'legacy' && e.why === 'reckoning' ? pass('the epilogue is shown to the player once') : fail(`ending ${JSON.stringify(e)}`);
+  AM.ackEnding(state, me.id, e);
+  AM.endingFor(state, me.id) === null && !RK.covenantForbids(state, me.id, A.id)
+    ? pass('after the crisis the Covenant dissolves: the realms are free again') : fail('after');
+  const s2 = deserialize(serialize(state)).state;
+  s2.legacy && s2.legacy.outcome === 'survived' ? pass('the epilogue survives a save and load') : fail('save legacy');
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

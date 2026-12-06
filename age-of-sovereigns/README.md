@@ -745,6 +745,69 @@ and never earlier. The *Ages* screen (G, or click the age in the top bar) shows 
 the five ages with their windows, and each sign of the next with the realms that share it and
 whether yours does. Older saves read their age from the calendar with no retroactive wave.
 
+**The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
+each with its own pressure (0–100) fed only by causes truly connected to it:
+
+| Danger | Omen site | Fed by | Calmed by |
+| --- | --- | --- | --- |
+| The Deathless Age | a barrow of black stone | the raised dead, realms that permit raising them, the arts of death, the End of Mortality (+1.5/+3 a month), a ward of the old world broken (+15) | a vigil (a temple in the realm) |
+| The World Reclaimed | a heart-tree | industrial taint, forests felled, the Weeping Forest spreading, slain (+20) or burned (+8) | the forest recognized (−15); tending (grove rites, heartwood pact or a verdant realm) |
+| The Second Sundering | a buried obelisk | sanctums of the old world taken (+2), relics hoarded, leyline crystal mined, the Great Restoration (+1/+3 a month) | sanctums sealed (−2); warding (warding circles or ward lore) |
+
+Causes count in proportion to the campaign's length, and one of the three is the world's hidden
+*external* danger, which draws nearer on its own, reaching 100 by 90% of the way to the Reckoning's
+deadline, so the Reckoning comes even to a world that avoided every dangerous path. A danger
+breaks through only in the Age of Ascendancy and after the Reckoning's earliest year; until then its
+seals strain at 99. A breach is a sign of the Reckoning (with a Grand Ambition set in motion, and
+the deadline). Which danger rises then: the one that broke through; else the one a Grand Ambition
+fed (the End of Mortality wakes the Deathless, the Restoration the Second Sundering); else the one
+under most pressure.
+
+*Omens.* Each danger has an omen site placed in the wild when the world is made, and sister sites
+wake across the world in the Age of Wonders. A realm that surveys a site sees the first omen; as the
+ages turn the omens it has seen deepen (four in all: the buried obelisk; it reacts to magic; an
+ancient network; the forgotten warning). From the second omen the realm can read how restless the
+danger is (quiet, stirring, restless, straining, broken) and can keep watch over it (80 gold,
+60 Unity, −10 pressure, once in two years); from the third it learns what feeds it; from the fourth
+its name, and whether it is the danger that comes on its own. The Ages screen shows the omens the
+realm has seen; known sites carry a ⌖ on the map. AI realms keep watch when a danger they
+understand passes 50. In a 100-year game a quiet world's external danger breaks through around
+year 75; a Grand Ambition set in motion brings the Reckoning decades earlier.
+
+**The Reckoning: the world crises** (`src/sim/reckoning.js`). When the Age of Reckoning begins, the
+danger that has risen (see above) breaks out of its omen sites, which become its *sources*. Every realm
+is warned; half a year later it rages. Each source has strength 50 × the number of living realms (so a
+crowded world faces a stronger danger), grows back 2 a month, and is broken at nothing. When every
+source is broken the crisis wanes for a year while the land heals, then ends: every realm that stood
+against it gains the *world saviour* feat and legitimacy. A crisis that nobody breaks spends itself
+after 15 years (−4 a month): the world *outlasts* it, with no saviours.
+
+| Crisis | What it does | Answers |
+|---|---|---|
+| The Deathless Age | hosts of the Deathless (a new foe that grows, raids and spreads like any lair) march out of the barrows; deathly influence around them | storm a barrow (500+ soldiers; 1 strength per 25), consecrate it (needs a temple) |
+| The World Reclaimed | roots spread from the heart-trees (up to 6 provinces each): overgrown towns lose 30% tax and half their growth; after two years roots break a building | cut back a province (300+ soldiers), storm a heart-tree at half effect, the grove rite (grove rites, heartwood pact, ward lore or a verdant realm) |
+| The Second Sundering | the Unmaking spreads from the obelisks: 0.4% of the people vanish each month, growth and happiness fail | only the seal (warding circles or ward lore); swords are useless |
+
+A rite costs 50 gold and 250 Unity, takes six months and wears a source down by 40; ×1.5 if the
+realm read the omen's fourth stage, and ×1.5 again for a seal made with 15 leyline crystal. Answers go
+through the command `reckon {action: rite|assault|prune, prov, troops}`. AI realms study what the
+crisis needs, perform rites when they can afford them, storm the nearest source and cut back their
+own overgrown towns. The Ages screen (G) shows the sources, their strength, and every realm's share;
+the map marks sources ✹ and spread ❦/⁂. A **sandbox** world (chosen at creation) has the omens but no
+crisis: the seals hold.
+
+**The Covenant and the Age of Legacy** (`src/sim/reckoning.js`). When a world crisis rises the realms
+are called to a *Covenant* against it. AI realms join at once; the player chooses (Ages screen,
+command `covenant {join}`). Joining makes a white peace with every member you are at war with, and
+members cannot declare war on one another while the crisis lives. Each member's rites and assaults
+count 10% more for every other member (at most +50%). Leaving costs 10 legitimacy. A realm whose
+Grand Ambition broke the seals is *shunned*: no-one will have it until it has answered the crisis
+itself. When the crisis ends every member gains the *Covenant* feat, and the world enters its epilogue,
+the **Age of Legacy**: nothing more is tested. The closing screen shows how the world came through
+(survived or outlasted), who stood against the danger and who stood first, and the chronicle's
+verdict on every realm; the player may play on, observe or leave. The HUD reads "Epilogue · Age of
+Legacy".
+
 **Research bands** (PRG-01): every technique costs its listed band (120 / 300 / 720 work).
 Rediscovered knowledge from the ruins costs half its band (three quarters, or the full band, when
 the sanctum is damaged), and no discount takes a project below 40% of its band (48 / 120 / 288).

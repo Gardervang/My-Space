@@ -405,7 +405,7 @@ function renderHud() {
   dot('ops', opsAlert(state));
   dot('companies', !!myDecision());
   dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
-  $('#age').textContent = `${AGES[currentAge(state)].short.split(' · ')[0]} · ${AGES[currentAge(state)].name}`;
+  $('#age').textContent = state.legacy ? 'Epilogue · Age of Legacy' : `${AGES[currentAge(state)].short.split(' · ')[0]} · ${AGES[currentAge(state)].name}`;
   $('#age').title = `${AGES[currentAge(state)].genre}: ${AGES[currentAge(state)].text} Click (G) for the signs of the next age.`;
 }
 
@@ -1399,6 +1399,12 @@ function handle(a, arg) {
     case 'amb':
       if (cmd({ type: 'ambition', action: arg.action, prov: arg.prov, kind: arg.kind })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; if (arg.action === 'proclaim') toast(`${KIND_LABEL[arg.kind || 'restoration']} is proclaimed.`); }
       break;
+    case 'covenant': if (cmd({ type: 'covenant', join: arg.join })) { panelDirty = alertsDirty = true; toast(arg.join ? 'Your realm stands in the Covenant.' : 'Your realm has left the Covenant.'); } break;
+    case 'reckon': {
+      const troops = arg.action === 'rite' ? 0 : parseInt($('#reck-n')?.value, 10) || 0;
+      if (cmd({ type: 'reckon', action: arg.action, prov: arg.prov, troops })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; toast(arg.action === 'rite' ? 'They set out to perform the rite.' : 'Your soldiers set out.'); }
+      break;
+    }
     case 'cri': {
       const troops = parseInt($('#cri-n')?.value, 10) || 0;
       if (cmd({ type: 'crisis', action: arg.action, prov: arg.prov, troops })) { hudDirty = panelDirty = inspDirty = alertsDirty = true; toast(arg.action === 'prune' || arg.action === 'burn' ? 'Your soldiers set out.' : 'They set out for the forest.'); }
@@ -1455,6 +1461,7 @@ function handle(a, arg) {
       else toast(arg.fleet != null ? `${n} ships join the fleet.` : `The keels of ${n} ships are laid at ${state.provinces[arg.port].name}.`);
       panelDirty = hudDirty = inspDirty = true; break;
     }
+    case 'vigil': if (cmd({ type: 'vigil', danger: arg.danger })) toast('The omens quieten for a while.'); break;
     case 'battleTab': bui.tab = arg.tab; panelDirty = true; renderScreen(); break;
     case 'openBattle': openBattleFor(arg.prov); if (window.matchMedia('(max-width: 860px)').matches) select(null); openScreen('battle', true); break;
     case 'selArmy': {

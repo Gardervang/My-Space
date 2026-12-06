@@ -536,6 +536,8 @@ export const THREATS = {
   beasts: { label: 'Monster lair' },
   coven: { label: 'Rogue coven' },
   wyrm: { label: "Wyrm's roost" },
+  // the Deathless Age (reckoning.js)
+  deathless: { label: 'Host of the Deathless' },
 };
 
 // ---- Environmental influence (ENV-01). Rates are the GDD's provisional fixtures. ----

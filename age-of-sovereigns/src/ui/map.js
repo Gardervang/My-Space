@@ -583,6 +583,10 @@ export class MapView {
       // what the survey found
       const marks = [];
       if (k === 2 && p.threat) marks.push(['⚔', '#7E2B22']);
+      const wc = st.reckoning?.crisis;
+      if (wc && wc.stage !== 'ended' && k >= 1 && wc.sources.some(x => x.prov === p.id)) marks.push(['✹', '#b0352a']);
+      else if (wc && wc.stage !== 'ended' && k >= 1 && wc.taint.includes(p.id)) marks.push([wc.kind === 'reclaimed' ? '❦' : '⁂', wc.kind === 'reclaimed' ? '#4f7a33' : '#8a6a2f']);
+      else if (k >= 1 && p.omen && (me.omens || {})[p.omen]) marks.push(['⌖', { deathless: '#6d5f8a', reclaimed: '#4f7a33', sundering: '#8a6a2f' }[p.omen]]);
       if (k === 2 && p.ruin) {
         const ss = p.site;
         marks.push([ss && ss.sanctum === 'sealed' ? '▣' : '◈', !ss ? '#4f5f7a' : ss.sanctum === 'sealed' ? '#3a3a3a' : ss.flooded ? '#2f5f78' : ss.sanctum === 'taken' ? '#6b5a3a' : '#4f6f9a']);

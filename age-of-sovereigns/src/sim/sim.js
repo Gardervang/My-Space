@@ -48,6 +48,7 @@ import { monthlyInstitutions, instOutput, buildDays, worksOutput, physicOutput, 
 import { monthlyLegacy, whyNotRename, renameEntry } from './legacy.js';
 import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
+import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldCrisis, whyNotReckon, startReckon, stepReckonOp, whyNotCovenant, joinCovenant, leaveCovenant } from './reckoning.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 
@@ -126,7 +127,7 @@ export function newGame(seed, opts = {}) {
     version: 5, vocations: 2, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
-    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
+    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
     characters: [], expeditions: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
@@ -227,6 +228,7 @@ export function newGame(seed, opts = {}) {
   // Prototype E: the hidden regional crisis and the closure rules are fixed at setup
   initClosure(state, opts);
   placeCrisis(state, opts.crisis !== false);
+  placeReckoning(state);
   guaranteeNearCapitals(state);
   initLinks(state);
   state.age = 1; state.ageBegan = { 1: 0 };
@@ -316,6 +318,7 @@ export function migrate(state) {
   state.age ||= ageAt(state); // older saves: the age is read from the calendar, with no retroactive wave
   if (!state.ageBegan) { const s = ageStarts(state); state.ageBegan = {}; for (let n = 1; n <= state.age; n++) state.ageBegan[n] = s[n - 1] * 365; }
   placeCrisis(state);
+  placeReckoning(state); // older saves: the dangers and their omen sites
   return state;
 }
 
@@ -1152,6 +1155,18 @@ export function applyCommand(state, cmd) {
       else why = 'Unknown action';
       break;
     }
+    case 'vigil': {
+      why = whyNotVigil(state, civ, cmd.danger); if (!why) keepVigil(state, civ, cmd.danger);
+      break;
+    }
+    case 'covenant': {
+      why = whyNotCovenant(state, civ, cmd.join !== false); if (!why) (cmd.join !== false ? joinCovenant : leaveCovenant)(state, civ);
+      break;
+    }
+    case 'reckon': {
+      why = whyNotReckon(state, civ, cmd.action, cmd.prov, cmd.troops || 0); if (!why) startReckon(state, civ, cmd.action, cmd.prov, cmd.troops || 0);
+      break;
+    }
     case 'crisis': {
       why = whyNotCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0); if (why) break;
       startCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0);
@@ -1351,7 +1366,8 @@ export function tick(state) {
         civ.troops += op.people; civ.troopsAway -= op.people;
         state.operations.splice(i, 1);
       }
-    } else if (stepCrisisOp(state, op)) state.operations.splice(i, 1);
+    } else if (op.type === 'reck') { if (stepReckonOp(state, op)) state.operations.splice(i, 1); }
+    else if (stepCrisisOp(state, op)) state.operations.splice(i, 1);
   }
 
   tickExpeditions(state);
@@ -1443,6 +1459,8 @@ function monthly(state) {
   monthlyAges(state);
   monthlyLinks(state);
   monthlyCrisis(state);
+  monthlyReckoning(state);
+  monthlyWorldCrisis(state);
   monthlyWar(state);
   monthlyFleets(state);
   monthlyDiplomacy(state);

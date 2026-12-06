@@ -1,6 +1,7 @@
 // Story events: what happened, told as a story, with the choices it calls for.
 // The simulation records ids (see sim/events.js); this file turns them into a scene and words.
-import { AGES, ageStarts } from '../sim/ages.js';
+import { AGES } from '../sim/ages.js';
+import { DANGERS } from '../sim/reckoning.js';
 import { TECHS, THREATS, ANCESTRIES, RARITY, techRarity, TERRAIN } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { VARIANTS } from '../sim/sites.js';
@@ -86,6 +87,24 @@ export function eventView(state, ev) {
           <p>New wonders stir in the wild. Surveyors will find things where there was nothing before; land your realm thought fully explored may hide more. ${wild}</p>
           <p class="muted">${next} An age changes the world, not your realm: you choose what your realm becomes.</p>`,
         buttons: [go('The ages of the world', { screen: 'world' }), ok('Let it begin')] };
+    }
+    case 'reckoning': {
+      const D = DANGERS[ev.danger];
+      if (!D) return null;
+      const how = { breach: 'The seals broke under what the realms laid on them.', ambition: 'A Grand Ambition, set in motion, broke what held it.', accident: 'Nobody meant it. What the realms did for their own ends woke it.', external: 'Whatever the realms had done, it was always coming.' }[ev.how] || '';
+      const test = { deathless: 'Armies can clear the hosts and storm the barrows; the priests of a temple can consecrate them.', reclaimed: 'Soldiers can cut the overgrowth back; only the grove rite truly ends a heart-tree.', sundering: 'Swords are useless against it. Only a seal, made with warding circles or ward lore, closes a rift.' }[ev.danger];
+      return { ...base, eyebrow: `${when} · The Reckoning`, title: D.label,
+        html: `<p>${esc(how)} ${esc(D.foe[0].toUpperCase() + D.foe.slice(1))} rise against every realm alike.</p><p>${esc(test)}</p>
+          <p class="muted">In half a year it breaks upon the world. Its sources, and what your realm can do, are on the Ages screen (G).</p>`,
+        buttons: [go('The ages of the world', { screen: 'world' }), ok('We will stand')] };
+    }
+    case 'omen': {
+      const D = DANGERS[ev.danger], p = P(ev.prov);
+      if (!D) return null;
+      const titles = ['', `The ${D.site} of ${p.name}`, `The ${D.site} stirs`, 'The omens multiply', 'The forgotten warning'];
+      return { ...base, eyebrow: `${when} · Omen`, title: titles[ev.stage] || 'An omen',
+        html: `<p>${esc(D.omens[ev.stage - 1])}</p>${ev.stage >= 2 ? '<p class="muted">Your scholars can now read how restless it is. Its omens are on the Ages screen (G); a realm that understands them can keep watch.</p>' : '<p class="muted">Nobody knows what it means. The chroniclers have written it down.</p>'}`,
+        buttons: [go('The ages of the world', { screen: 'world' }), go('Show me', { prov: p.id }), ok('Let it be')] };
     }
     case 'lead': {
       const p = P(ev.prov);

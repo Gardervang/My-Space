@@ -11,6 +11,7 @@
 // separate and affects willingness to negotiate and happiness, never score.
 
 import { anchorAt } from './ambition.js';
+import { covenantForbids } from './reckoning.js';
 import { WAR, TERRAIN, TIERS, DIPLO, INFRA } from './data.js';
 import { linkLevel, bestLink } from './links.js';
 import { captureArchives } from './diffusion.js';
@@ -282,6 +283,7 @@ export function whyNotDeclare(state, civ, targetId, objective) {
   const tr = truceUntil(state, civ.id, targetId);
   if (tr) return `Truce until ${formatDate(tr)}`;
   if (hasTreaty(state, 'alliance', civ.id, targetId)) return 'You are allies: end the alliance first';
+  if (covenantForbids(state, civ.id, targetId)) return 'You stand together in the Covenant: the end of the world comes first';
   if (civ.authority < WAR.declareAuthority) return `Needs ${WAR.declareAuthority} Authority`;
   const p = state.provinces[objective];
   if (!p || p.owner !== targetId) return 'The objective must be their province';
