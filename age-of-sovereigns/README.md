@@ -579,6 +579,62 @@ fresh reserves rotating into the line restore it, and the night restores some; a
 fewer soldiers actually fighting. A section worn below half of its first strength loses cohesion
 half again as fast.
 
+**Supply, attrition and detection** (`src/sim/attrition.js`, `src/sim/battle.js`, ATR-01). No army
+loses soldiers merely for entering a kind of land; attrition has four separate causes:
+
+- *Logistical*: an army needs supply for its soldiers (a rider's horse half again). Capacity is what
+  the land yields where it stands (plains 100%, forest 80%, hills 75%, mountains 50%, marsh 45%; less
+  in winter), plus the realm's sustainment where the army is connected to friendly land, multiplied by
+  the INF-01 link throughput, plus a friendly settlement's stores. Shortage share = 1 − capacity ÷
+  need. The army lives off its own stores first (a month, refilled when fed); then each day 0.2% ×
+  shortage share of its soldiers become unavailable, four in ten dead and the rest sent home sick. An
+  18,000-strong army fed for 1,250 in the mountains loses about a thousand a month.
+- *Environmental*: winter cold on high or wet ground, marsh fever in summer, tainted air on industrial
+  land, the raids of a lair. A ranger commander (proficiency 6+) halves it.
+- *Movement*: each hard step on the march (mountains, marsh, forest, hills) strains the army; an
+  established road (level 2+) removes it, engineers or a ranger commander halve it.
+- *Equipment*: batteries break down beyond the supply lines.
+
+The army card shows supply against need, where it comes from and the stores left.
+
+Detection: at the start of a battle each side reads the other. Scouts (light horse above all), a
+ranger's eye and the commander's tactics are set against the ground, a small force, light troops, a
+prepared position (horse and guns give themselves away). The result is one of five states:
+undetected, suspected, located, identified, exposed. Before the lines meet every attack passes five
+checks: the target is detected enough (direct attacks need it identified, area attacks only located),
+the attacker can reach its engagement layer, it is in range, the attack can harm its anatomy or phase
+(arrows cannot harm a ghost; fire and magic can), and ammunition and action budget remain. An
+undetected side springs an ambush: harder blows through the approach and a cohesion shock to the
+surprised; contact strips all concealment, and the ambusher stands exposed for the rest of the day.
+
+**The Live Battle Inspector and the pre-battle assessment** (`src/ui/battle_ui.js`, GDD v1.7 ch. 16,
+31). Press <kbd>B</kbd>, or *Open the Battle Inspector* on a province where a battle rages. The
+inspector shows what the simulation does, never more than the realm knows:
+
+- *Overview*: both sides' strength, morale and cohesion, the ground and its frontage, the momentum
+  (who is winning, from losses, cohesion and broken sections), the decisive factors in plain words
+  and the latest events; a schematic of the three sections with their front and support lines and
+  reserves, engagements and breakthroughs.
+- *Formations*: every regiment, where it stands, what it is fighting and, if it deals no damage, why
+  (in reserve, no target it can see, out of reach…).
+- *Damage*: dealt and taken by channel (slashing, piercing, blunt, fire…), resisted by armour and
+  resistances, absorbed by barriers.
+- *Conditions*: cohesion, stamina and formation of each section, detection, the ground.
+- *Logistics*: supply against need, stores, ammunition, reinforcements and when each side would break.
+- *Combat log*: everything that happened, by day and round.
+
+Enemy information follows the realm's intelligence: a force not yet identified shows only approximate
+numbers, and a realm that cannot see the field sees nothing of the regiments. When the battle ends the
+inspector shows the after-action report.
+
+With one of your armies selected, a province elsewhere shows a *pre-battle assessment*: what is known
+of the land and its frontage, the supply your army would find there, the enemy forces seen, cavalry
+ground and the march.
+
+Battles no longer stop the game as ordinary news. Settings › *Battles*: when a major battle begins
+(10,000 soldiers or more, anywhere you can see) or one of your own (from a size you choose), the game
+pauses and opens the inspector, or drops to the slowest speed, or does nothing.
+
 **Unit archetypes** (`src/sim/units.js`, GDD ch. 16–17). An army keeps one count of living
 soldiers, which every ledger and casualty rule uses, and a composition across 17 formations. With
 batteries and the raised dead, that makes 19 archetypes:

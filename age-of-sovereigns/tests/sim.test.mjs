@@ -920,7 +920,7 @@ console.log('Seas, sea lanes and attrition');
     r.ok && a.prov === path[1] ? pass(`an army sails from ${g.provinces[path[0]].name} to ${g.provinces[path[1]].name} in ${d} days (lane ${pathDays(g, a, path)} days)`) : fail(`sea lane march: ok=${r.ok} at ${a.prov} after ${d} days`);
   } else fail('no port with a sea lane in 40 worlds');
 
-  // attrition: an army in enemy-held land loses men every month, more in the mountains
+  // attrition (ATR-01): no loss merely for entering land; shortage once the stores run out
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const target = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital);
@@ -930,15 +930,16 @@ console.log('Seas, sea lanes and attrition');
   a.prov = target.id; a.path = [];
   target.terrain = 'plains';
   const r1 = attritionHere(state, a);
-  target.terrain = 'mountains';
+  target.terrain = 'mountains'; a.men += 0;
+  a.stores = 0; A.troops -= 3000; A.troopsAway += 3000; a.men += 3000;
   const r2 = attritionHere(state, a);
-  r1.rate > 0 && r2.rate > r1.rate && r1.reasons.some(x => /hostile/.test(x)) ? pass(`attrition in hostile land: plains ${(r1.rate * 100).toFixed(1)}%, mountains ${(r2.rate * 100).toFixed(1)}% a month (${r2.reasons.join(', ')})`) : fail(`attrition ${JSON.stringify([r1, r2])}`);
+  r1.rate === 0 && r2.rate > 0 && r2.reasons.some(x => /short of supply/.test(x)) ? pass(`no attrition merely for entering enemy land (plains ${(r1.rate * 100).toFixed(1)}%); an oversized army in the mountains with its stores gone: ${(r2.rate * 100).toFixed(1)}% a month (${r2.reasons.join(', ')})`) : fail(`attrition ${JSON.stringify([r1, r2])}`);
   const home = muster(state, A, { men: 500, dead: 0, guns: 0 });
   attritionHere(state, home).rate === 0 ? pass('no attrition at home') : fail(`home attrition ${JSON.stringify(attritionHere(state, home))}`);
   state.battles = [];
-  const men0 = a.men, tot0 = A.troops + A.troopsAway;
+  const men0 = a.men, tot0 = A.troops + A.troopsAway, deaths0 = A.stats.deaths;
   state.day += 30; monthlyWar(state);
-  a.men < men0 ? pass(`the army in hostile land lost ${men0 - a.men} of ${men0} men in a month`) : fail(`no losses: ${a.men}`);
+  a.men < men0 && A.troops + A.troopsAway === tot0 - (A.stats.deaths - deaths0) ? pass(`the starving army lost ${men0 - a.men} of ${men0} in a month: ${A.stats.deaths - deaths0} dead, the rest sent home sick`) : fail(`no losses: ${a.men}`);
   const h1 = stateHash(state);
   stateHash(deserialize(serialize(state)).state) === h1 ? pass('seas and armies survive save and load') : fail('save/load hash after attrition');
   void tot0;
@@ -2670,6 +2671,169 @@ console.log('CMB-01 commanders, formations, command delay and stamina (GDD v1.7 
     led.length && led.every(a => state.characters.find(c => c.id === a.commander)?.status === 'command') && !state.violations.length
       ? pass(`AI courts put their best leaders at the head of their armies (${led.length} of ${state.armies.length} armies commanded)`) : fail(`ai commanders ${led.length}/${state.armies.length}`);
   }
+}
+
+console.log('ATR-01 supply, the four causes of attrition, detection and eligibility (GDD v1.7 ch. 19)');
+{
+  const AT = await import('../src/sim/attrition.js');
+  const BT = await import('../src/sim/battle.js');
+  const L = await import('../src/sim/links.js');
+  const SITES = await import('../src/sim/sites.js');
+  const setup = () => {
+    const { state } = newGame(42, { established: true, noEvents: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.troops += 30000; for (const t of ['horse_breeding', 'mechanical_principles']) c.known[t] = 1; c.readiness = 1; }
+    state.day = 180; // summer
+    return { state, A, B };
+  };
+  // supply by terrain and by road
+  {
+    const { state, A } = setup();
+    const wild = state.provinces.find(p => p.owner === null && !p.settlement && p.neighbors.every(n => state.provinces[n].owner !== A.id));
+    const a = muster(state, A, { men: 6000, dead: 0, guns: 0 }); a.prov = wild.id; a.path = [];
+    wild.terrain = 'plains'; const sp = AT.supplyOf(state, a);
+    wild.terrain = 'marsh'; const sm = AT.supplyOf(state, a);
+    Math.abs(sm.cap / sp.cap - AT.ATR.localSupply.marsh) < 0.01 && sm.share > sp.share ? pass(`local supply by terrain: the plains feed ${sp.cap}, a marsh ${sm.cap} (${AT.ATR.localSupply.marsh * 100}%)`) : fail(`terrain supply ${sp.cap} ${sm.cap}`);
+    const cap = state.provinces[A.capital];
+    const nb = cap.neighbors.find(n => state.provinces[n].owner === A.id) ?? cap.neighbors[0];
+    a.prov = cap.id;
+    const s0 = AT.supplyOf(state, a);
+    state.links[L.linkKey(cap.id, nb)] = { level: 3, lapse: 0 };
+    const s1 = AT.supplyOf(state, a);
+    s1.cap > s0.cap && s1.connected ? pass(`supply lines follow the roads (INF-01): at home ${s0.cap} → ${s1.cap} with a level-3 link`) : fail(`link supply ${s0.cap} ${s1.cap}`);
+  }
+  // the logistical formula: daily 0.2% × shortage share once the stores are gone
+  {
+    const { state, A, B } = setup();
+    const obj = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital);
+    declareWar(state, A, B.id, obj.id); state.treaties = [];
+    const wild = state.provinces.find(p => p.owner === null && !p.settlement && !p.threat && p.neighbors.every(n => state.provinces[n].owner === null));
+    wild.terrain = 'mountains';
+    const a = muster(state, A, { men: 18000, dead: 0, guns: 0 }); a.prov = wild.id; a.path = [];
+    const sup = AT.supplyOf(state, a);
+    const m0 = a.men;
+    AT.monthlyAttrition(state, a);
+    a.men === m0 && a.stores === 0 ? pass(`the first month of shortage is lived off the army's own stores (short ${Math.round(sup.share * 100)}%: ${sup.cap} for ${sup.need})`) : fail(`stores ${a.stores} men ${a.men}`);
+    const want = Math.floor(a.men * 0.002 * sup.share * 30);
+    const d0 = A.stats.deaths, t0 = A.troops;
+    const out = AT.monthlyAttrition(state, a);
+    Math.abs(out.logistical - want) <= 1 && A.stats.deaths - d0 === Math.round(out.logistical * 0.4) && A.troops - t0 === out.logistical - Math.round(out.logistical * 0.4)
+      ? pass(`then 0.2% × shortage share a day: ${out.logistical} of 18,000 unavailable in 30 days, ${A.stats.deaths - d0} dead and ${A.troops - t0} sent home sick`) : fail(`logistical ${out.logistical} want ${want}`);
+    const small = muster(state, A, { men: 800, dead: 0, guns: 0 }); small.prov = wild.id; small.path = [];
+    AT.supplyOf(state, small).share === 0 ? pass('a small, well-sized force on the same ground is fed by the land') : fail('small force short');
+  }
+  // environmental, movement and equipment
+  {
+    const { state, A } = setup();
+    const wild = state.provinces.find(p => p.owner === null && !p.settlement && !p.threat);
+    wild.terrain = 'marsh';
+    const a = muster(state, A, { men: 1000, dead: 0, guns: 0 }); a.prov = wild.id; a.path = [];
+    const e0 = AT.environmentOf(state, a);
+    const c = SITES.makeCharacter(state, A.id, 'human', 'ranger', 'atr', 3); c.id = state.nextId++; c.prof.ranger = 8; state.characters.push(c);
+    applyCommand(state, { civ: A.id, type: 'command', army: a.id, char: c.id });
+    const e1 = AT.environmentOf(state, a);
+    e0.some(([w]) => /fever/.test(w)) && e1[0][1] === e0[0][1] / 2 ? pass(`environmental: marsh fever ${(e0[0][1] * 100).toFixed(1)}% a month, halved under a ranger (${c.name})`) : fail(`env ${JSON.stringify([e0, e1])}`);
+    const mts = state.provinces.find(p => p.neighbors.length && p.owner === null);
+    mts.terrain = 'mountains';
+    const from = mts.neighbors[0];
+    const plain = muster(state, A, { men: 600, dead: 0, guns: 0 });
+    const s0 = AT.stepStrain(state, plain, from, mts.id);
+    const eng = muster(state, A, { men: 600, dead: 0, guns: 0, units: { spearmen: 500, engineers: 100 } });
+    const s1 = AT.stepStrain(state, eng, from, mts.id);
+    state.links[L.linkKey(from, mts.id)] = { level: 2, lapse: 0 };
+    const s2 = AT.stepStrain(state, plain, from, mts.id);
+    s0 > 0 && s1 === s0 / 2 && s2 === 0 ? pass(`movement: a mountain step strains ${(s0 * 100).toFixed(1)}%, half with engineers, none along an established road`) : fail(`strain ${s0} ${s1} ${s2}`);
+    const gunsHome = muster(state, A, { men: 300, dead: 0, guns: 4 });
+    for (let m = 0; m < 24; m++) { state.day += 30; AT.monthlyAttrition(state, gunsHome); }
+    gunsHome.guns === 4 ? pass('equipment: batteries within the supply lines do not break down') : fail(`guns at home ${gunsHome.guns}`);
+    gunsHome.prov = wild.id; gunsHome.guns = 30;
+    for (let m = 0; m < 24; m++) { state.day += 30; AT.monthlyAttrition(state, gunsHome); }
+    gunsHome.guns < 30 ? pass(`…beyond them they wear out (${30 - gunsHome.guns} of 30 broke down in two years)`) : fail('no gun wear');
+  }
+  // detection and the five eligibility checks
+  {
+    const arrow = { B: 100, acc: 0.6, pen: 0.1, del: 'projectile', ch: { piercing: 1 } };
+    const shell = { B: 100, acc: 0.6, pen: 0.1, del: 'ballistic', area: true, ch: { blunt: 1 } };
+    const man = { label: 'x', size: 'standard' };
+    BT.eligible(arrow, man, { seen: 'located' }) === 'not detected' && BT.eligible(shell, man, { seen: 'located' }) === null && BT.eligible(arrow, man, { seen: 'suspected' }) === 'not detected'
+      ? pass('detection: direct attacks need the target identified, area attacks only located') : fail('detection check');
+    BT.eligible(arrow, { ...man, layer: 'air' }) === 'out of reach' && BT.eligible(arrow, { ...man, phase: 'incorporeal' }) === 'cannot harm it' && BT.eligible({ ...arrow, ch: { fire: 1 } }, { ...man, phase: 'incorporeal' }) === null
+      && BT.eligible(arrow, man, { inRange: false }) === 'out of range' && BT.eligible(arrow, man, { budget: 0 }) === 'no ammunition'
+      ? pass('the other four checks: engagement layer, range, anatomy or phase (arrows cannot harm a ghost; fire can), ammunition') : fail('eligibility checks');
+    const fight = (ua, ub, terrain) => {
+      const { state, A, B } = setup();
+      const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = terrain;
+      declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+      const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+      const a = muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+      for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 40; x.arrived = 0; }
+      a.plan = 'assault'; b.plan = 'hold'; a.arrived = 1;
+      tickArmies(state); tickArmies(state);
+      const bt = state.battles[0] || null;
+      const war = state.wars[state.wars.length - 1];
+      return { det: bt?.det ? { ...bt.det } : null, score: bt?.detScore, notes: [...(bt?.notes || []), ...war.battles.flatMap(x => x.notes)] };
+    };
+    const open = fight({ spearmen: 3000 }, { spearmen: 3000 }, 'plains');
+    const wood = fight({ spearmen: 3000 }, { archers: 600, spearmen: 400 }, 'forest');
+    const scouted = fight({ spearmen: 2400, light_horse: 600 }, { archers: 600, spearmen: 400 }, 'forest');
+    open.score.att >= 60 && wood.notes.some(t => /ambush/.test(t)) && scouted.score.att > wood.score.att + 25 && !scouted.notes.some(t => /ambush/.test(t))
+      ? pass(`a small, prepared force in forest springs an ambush (seen at ${wood.score.att}); on open ground nothing hides (${open.score.att}); light horse scouts find it (${scouted.score.att})`) : fail(`detection ${JSON.stringify([open.score, wood.score, scouted.score])} ${wood.notes.join('|')}`);
+  }
+}
+
+console.log('The Live Battle Inspector, the pre-battle assessment and the battle log (GDD v1.7 ch. 16, 31)');
+{
+  const BT = await import('../src/sim/battle.js');
+  const BU = await import('../src/ui/battle_ui.js');
+  const { state } = newGame(42, { established: true, noEvents: true });
+  const [A, B] = state.civs;
+  for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.troops += 30000; c.known.horse_breeding = 1; c.readiness = 1; }
+  state.day = 180;
+  const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = 'plains';
+  declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+  const a = muster(state, A, { men: 4000, dead: 0, guns: 0, units: { spearmen: 2500, archers: 1000, light_horse: 500 } });
+  const b = muster(state, B, { men: 3000, dead: 0, guns: 0, units: { spearmen: 2000, archers: 1000 } });
+  for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 40; x.arrived = 0; }
+  a.plan = 'assault'; b.plan = 'hold'; a.arrived = 1;
+  tickArmies(state); tickArmies(state);
+  const bt = state.battles[0];
+  const v = bt?.view;
+  v && v.att.rows.length && v.def.rows.length && v.att.rows.every(r => r.sec.length === 3) && v.frontage > 0
+    ? pass(`each round leaves a view of the field: ${v.att.rows.length} + ${v.def.rows.length} regiments in three sections, frontage ${v.frontage}`) : fail(`no battle view ${JSON.stringify(v)?.slice(0, 200)}`);
+  v && v.att.rows.some(r => r.dealt > 0) && v.att.rows.every(r => r.dealt > 0 || r.why) ? pass('every regiment either deals damage or says why it is not attacking') : fail('rows without reason');
+  const sumv = (o) => Object.values(o || {}).reduce((s, x) => s + x, 0);
+  v && sumv(v.att.dealt) > 0 && Object.keys(v.att.dealt).length >= 1 && sumv(v.def.taken) > 0
+    ? pass(`damage by channel: the attackers dealt ${JSON.stringify(v.att.dealt)}, the defenders resisted ${Math.round(sumv(v.def.resisted))}`) : fail(`no damage totals ${JSON.stringify(v?.att)}`.slice(0, 300));
+  const mo = BT.momentum(bt);
+  Number.isFinite(mo) && Math.abs(mo) <= 100 && typeof BT.momentumText(mo) === 'string' ? pass(`momentum ${mo}: ${BT.momentumText(mo)}`) : fail(`momentum ${mo}`);
+  const why = BT.decisiveFactors(state, bt);
+  Array.isArray(why) && why.length ? pass(`decisive factors in plain words: ${why.slice(0, 2).join('; ')}`) : fail('no decisive factors');
+  bt.log?.length && bt.log.every(e => Number.isFinite(e.r) && e.t) && bt.det0 ? pass(`combat log with ${bt.log.length} entries; first detection kept (${JSON.stringify(bt.det0)})`) : fail('no combat log');
+  state.playerCiv = A.id;
+  BU.openBattleFor(p.id);
+  const htmls = [];
+  for (const [tab] of [['overview'], ['formations'], ['damage'], ['conditions'], ['logistics'], ['log']]) { BU.bui.tab = tab; htmls.push(BU.battleInspector(state)); }
+  htmls.every(h => typeof h === 'string' && h.length > 200) && /<svg/.test(htmls[0]) && /Spearmen/i.test(htmls[1])
+    ? pass('the inspector renders all six tabs, with a schematic of the field') : fail('inspector render');
+  // what a third realm sees: approximate numbers, no regiment lists, if it knows the place at all
+  const C = state.civs[2];
+  if (C) {
+    state.playerCiv = C.id; C.knowledge[p.id] = 0; BU.bui.tab = 'formations';
+    const h = BU.battleInspector(state);
+    !/Light horse/i.test(h) ? pass('a realm that cannot see the field is not shown the regiments') : fail('intelligence leak');
+    state.playerCiv = A.id;
+  }
+  // the pre-battle assessment, for an army elsewhere
+  const home = muster(state, A, { men: 2000, dead: 0, guns: 0 });
+  const tgt = state.provinces.find(q => q.owner === B.id && q.settlement);
+  const lines = BU.assessment(state, home, tgt.id);
+  lines.length >= 3 && lines.some(t => /supply/i.test(t)) ? pass(`pre-battle assessment: ${lines.length} lines (${lines.slice(0, 2).join(' / ').replace(/<[^>]+>/g, '')})`) : fail(`assessment ${JSON.stringify(lines)}`);
+  for (let i = 0; i < 40 && state.battles.length; i++) tickArmies(state);
+  const rec = state.wars[state.wars.length - 1].battles.at(-1);
+  rec && rec.notes.length ? pass(`the after-action record keeps ${rec.notes.length} notes`) : fail('no battle record');
+  BU.openBattleFor(p.id); BU.bui.tab = 'overview';
+  const after = BU.battleInspector(state);
+  typeof after === 'string' && after.length > 50 ? pass('after the battle the inspector shows the after-action report') : fail('no after-action report');
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

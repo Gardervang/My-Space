@@ -33,6 +33,7 @@ import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost,
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
+import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
@@ -94,6 +95,7 @@ const SCREENS = {
   diplomacy: { label: 'Diplomacy', key: 'KeyD', fn: () => diploPanel(state) },
   ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
+  battle: { label: 'Battle Inspector', key: 'KeyB', fn: () => battleInspector(state) },
 };
 
 // ------------------------------------------------------------------ boot
@@ -205,13 +207,14 @@ function afterDay() {
       if (!mine && (!e.pub || (e.civ !== null && !state.provinces.some(p => p.owner === e.civ && me().knowledge[p.id] > 0)))) continue;
       news.unread[mine ? 'realm' : 'world']++;
       if (!mine) continue;
-      const grave = /declares war on |proposes|fell to .* occupied|Battle at /.test(e.text) && !e.text.startsWith(me().short + ' declares');
+      const grave = /declares war on |proposes|fell to .* occupied/.test(e.text) && !e.text.startsWith(me().short + ' declares');
       if (grave) setSpeed(0);
     }
     seenChron = last;
     newsDirty = true;
     panelDirty = inspDirty = alertsDirty = true;
   }
+  watchBattles();
   const pending = myDecision();
   const key = pending ? `${pending.id}:${pending.node}:${Object.keys(pending.attempted).length}:${pending.log.length}` : '';
   if (key !== decisionKey) {
@@ -219,6 +222,29 @@ function afterDay() {
     if (pending) { decisionHidden = false; setSpeed(0); }
   }
   if ((settings.autosave === 'year' && state.day % 365 === 0) || (settings.autosave === 'season' && state.day % 91 === 0)) autosave();
+}
+
+// Major battles and the player's own: pause (and open the inspector) or slow down, as set.
+const seenBattles = new Set();
+function watchBattles() {
+  if (!state.battles.length) return;
+  const m = me();
+  for (const b of state.battles) {
+    if (seenBattles.has(b.id)) continue;
+    seenBattles.add(b.id);
+    if (settings.battlePause === 'off') continue;
+    const mine = state.armies.filter(a => a.civ === m.id && (b.armies || []).includes(a.id)).reduce((s, a) => s + a.men + a.dead, 0);
+    const total = (b.start?.att?.men || 0) + (b.start?.att?.dead || 0) + (b.start?.def?.men || 0) + (b.start?.def?.dead || 0);
+    const own = mine > 0 && mine >= +settings.battleSize;
+    const major = total >= 10000 && (m.knowledge[b.prov] || 0) > 0;
+    if (!own && !major) continue;
+    const p = state.provinces[b.prov];
+    if (settings.battlePause === 'pause') {
+      setSpeed(0);
+      openBattleFor(b.prov); if (window.matchMedia('(max-width: 860px)').matches && sel) select(null); openScreen('battle', true);
+      toast(`${major && !own ? 'A major battle' : 'Battle'} at ${p.name}: the game is paused. The inspector shows how it goes.`);
+    } else { setSpeed(1); toast(`Battle at ${p.name}: slowed to the slowest speed.`); }
+  }
 }
 
 // ------------------------------------------------------------------ the news box (bottom left)
@@ -1426,6 +1452,8 @@ function handle(a, arg) {
       else toast(arg.fleet != null ? `${n} ships join the fleet.` : `The keels of ${n} ships are laid at ${state.provinces[arg.port].name}.`);
       panelDirty = hudDirty = inspDirty = true; break;
     }
+    case 'battleTab': bui.tab = arg.tab; panelDirty = true; renderScreen(); break;
+    case 'openBattle': openBattleFor(arg.prov); if (window.matchMedia('(max-width: 860px)').matches) select(null); openScreen('battle', true); break;
     case 'selArmy': {
       if (ui.selArmy === arg.id) { ui.selArmy = null; map.selArmy = null; }
       else { ui.selArmy = arg.id; map.selArmy = arg.id; toast(`${RC} a province on the map to march there.`); }

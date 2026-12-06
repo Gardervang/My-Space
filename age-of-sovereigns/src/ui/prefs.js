@@ -14,6 +14,8 @@ export const DEFAULTS = {
   textSize: 'normal',   // 'small' | 'normal' | 'large'
   mapDetail: 'high',    // 'high': trees, peaks and roads drawn when zoomed in
   mapSize: 'standard',  // size of new worlds
+  battlePause: 'pause', // major battles and your own above battleSize: 'pause' | 'slow' | 'off'
+  battleSize: '0',      // your battles pause only when your armies there number at least this many
 };
 export const settings = { ...DEFAULTS };
 

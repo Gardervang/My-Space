@@ -25,7 +25,57 @@
 import { UNITS, profileOf, CAV_TERRAIN, syncMix } from './units.js';
 import { WAR, TERRAIN } from './data.js';
 import { killFrom } from './war.js';
-import { FORMATIONS, COMMAND, chooseFormation } from './command.js';
+import { FORMATIONS, COMMAND, chooseFormation, commanderOf, tactics } from './command.js';
+import { rand } from './rng.js';
+
+// ATR-01 · Detection and eligibility. At the start of a battle each side reads the other: scouts
+// (light horse above all, any horse a little), a ranger's eye and the commander's tactics against
+// the enemy's concealment (the ground, a small force, light troops, a prepared position; horse and
+// guns give themselves away). The result is one of five states. Before the lines meet, direct
+// attacks need the target identified and area attacks need it located; a side that was undetected
+// springs an ambush: its blows land harder through the approach, and the surprised lines lose
+// cohesion. Contact strips concealment: from the first melee everyone stands identified (and an
+// ambusher, exposed for the rest of the day).
+export const DETECT = {
+  states: ['undetected', 'suspected', 'located', 'identified', 'exposed'],
+  conceal: { plains: 0, hills: 15, forest: 35, marsh: 25, mountains: 25 },
+  at: { identified: 60, located: 40, suspected: 20 },
+  base: 80, ambush: 1.25, surprise: 10, exposed: 1.1, variation: 10,
+};
+const MAGIC = ['arcane', 'radiant', 'force', 'psychic', 'necrotic', 'fire'];
+// The five checks before any attack. Returns null when the attack may be made, or the reason.
+export function eligible(atk, T, o = {}) {
+  const seen = o.seen || 'identified';
+  if (seen === 'undetected' || seen === 'suspected' || (seen === 'located' && !atk.area)) return 'not detected';
+  if (!(atk.reach || ['ground']).includes(T.layer || 'ground')) return 'out of reach';
+  if (o.inRange === false) return 'out of range';
+  if (T.phase === 'incorporeal' && !Object.keys(atk.ch).some(c => MAGIC.includes(c))) return 'cannot harm it';
+  if (o.budget === 0) return 'no ammunition';
+  return null;
+}
+function shares(state, armies) {
+  let men = 0, light = 0, horse = 0, skirm = 0;
+  for (const a of armies) for (const [k, n] of Object.entries(a.mix || {})) {
+    const U = UNITS[k]; if (!U) continue;
+    men += n;
+    if (k === 'light_horse') light += n; else if (U.mounted) horse += n;
+    if ((U.evasion || 0) >= 0.08 || U.ranged) skirm += n;
+  }
+  const dead = armies.reduce((s, a) => s + a.dead, 0);
+  const tot = Math.max(1, men + dead);
+  return { men: men + dead, light: light / tot, horse: (horse + light) / tot, skirm: skirm / tot, guns: armies.reduce((s, a) => s + (a.guns || 0), 0) };
+}
+// How side X sees side Y at the start of the battle.
+export function detectionScore(state, b, X, armies, foes, terrain, foePrepared) {
+  const me = shares(state, armies), them = shares(state, foes);
+  const big = [...armies].sort((x, y) => (y.men + y.dead) - (x.men + x.dead))[0];
+  const c = big ? commanderOf(state, big) : null;
+  const scout = 120 * me.light + 30 * me.horse + 3 * (c?.prof?.ranger || 0) + tactics(c);
+  const conceal = (DETECT.conceal[terrain] || 0) + (them.men < 1500 ? 15 : them.men > 6000 ? -20 : 0) + 20 * them.skirm - 15 * them.horse - (them.guns ? 30 : 0) + (foePrepared ? 10 : 0);
+  const v = DETECT.base + scout - conceal + (rand(state, 'battle:' + b.id) * 2 - 1) * DETECT.variation;
+  return Math.round(v);
+}
+export const detectionState = (v) => (v >= DETECT.at.identified ? 'identified' : v >= DETECT.at.located ? 'located' : v >= DETECT.at.suspected ? 'suspected' : 'undetected');
 
 export const BATTLE = {
   rounds: 4, approach: 2, contact: 0.0152, volleys: 2, ammoRounds: 8, ammoAfter: 0.5,
@@ -46,7 +96,7 @@ const width = (P) => BATTLE.width[P.size] || 1;
 const integrity = (P) => BATTLE.integrity[P.size] || 100;
 const sideName = (X) => (X === 'att' ? 'the attackers' : 'the defenders');
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
-const note = (b, t) => { if (!b.notes.includes(t)) b.notes.push(t); };
+const note = (b, t) => { if (!b.notes.includes(t)) { b.notes.push(t); (b.log ||= []).push({ r: b.round || 0, t }); if (b.log.length > 60) b.log.shift(); } };
 
 // Damage per attack of profile `atk` against one individual of profile T, before N, A and modifiers.
 const memo = new Map();
@@ -109,6 +159,33 @@ export function deploy(forms, F, broken = [false, false, false]) {
 const count = (g) => g.reduce((s, x) => s + x.n, 0);
 
 // Spread `raw` (damage before the target's defences, per unit of hitValue) over a target group.
+// The same attack split by channel: what reached the target and what its defences turned aside,
+// per unit of hit chance and base damage (for the inspector's damage breakdown).
+const splitMemo = new Map();
+export function channelSplit(atk, T, ranged = false, radiant = false) {
+  const key = `${atk.B}|${atk.acc}|${atk.pen}|${atk.del}|${JSON.stringify(atk.ch)}|${T.label}|${ranged}|${radiant}`;
+  let v = splitMemo.get(key);
+  if (v) return v;
+  const H = clamp(atk.acc - (T.evasion || 0) + (T.size === 'large' ? BATTLE.largeHit : 0), BATTLE.hitMin, BATTLE.hitMax);
+  const scale = radiant ? 1 - BATTLE.radiant : 1;
+  const shield = ranged && atk.del === 'projectile' ? 1 - (T.shield || 0) : 1;
+  const post = {}, res = {};
+  const chans = Object.entries(atk.ch).map(([c, sh]) => [c, sh * scale]);
+  if (radiant) chans.push(['radiant', BATTLE.radiant]);
+  for (const [c, sh] of chans) {
+    const pre = atk.B * H * sh;
+    let m = sh;
+    if (PHYS[c]) m *= 1 - (T.armour || 0) * (1 - (atk.pen || 0));
+    m *= T.res?.[c] ?? 1;
+    const got = atk.B * H * m * shield;
+    post[c] = (post[c] || 0) + got;
+    res[c] = (res[c] || 0) + Math.max(0, pre - got);
+  }
+  v = { post, res };
+  splitMemo.set(key, v);
+  return v;
+}
+
 // A profile as it stands in a formation: shield walls and skirmish lines change its defences.
 const formedCache = new Map();
 function formed(P, TF) {
@@ -125,6 +202,8 @@ function strike(dmg, secLoss, Y, group, i, atk, ranged, radiant, raw, mul, brace
   const TF = o.TF || FORMATIONS.line;
   for (const t of group) {
     const T = formed(t.f.P, TF);
+    const why = eligible(atk, T, o);
+    if (why) { if (o.blocked) o.blocked[why] = (o.blocked[why] || 0) + 1; continue; }
     let v = raw * (t.n / tot) * hitValue(atk, T, ranged, radiant);
     if (!ranged && T.size === 'large') v *= 1 + brace;
     if (vsMen && t.f.k !== 'dead') v *= vsMen;
@@ -134,6 +213,17 @@ function strike(dmg, secLoss, Y, group, i, atk, ranged, radiant, raw, mul, brace
     v *= TF.taken || 1;
     const kills = v * mul / integrity(T);
     dmg[Y][t.f.k] = (dmg[Y][t.f.k] || 0) + kills;
+    if (o.tel) { // telemetry for the inspector: damage by channel, resisted and absorbed
+      const hv = hitValue(atk, T, ranged, radiant);
+      const f = hv > 0 ? v * mul / hv : 0;
+      const sp = channelSplit(atk, T, ranged, radiant);
+      const X = Y === 'att' ? 'def' : 'att';
+      const tx = o.tel[X], ty = o.tel[Y];
+      for (const c in sp.post) { tx.ch[c] = (tx.ch[c] || 0) + f * sp.post[c]; ty.taken[c] = (ty.taken[c] || 0) + f * sp.post[c]; ty.res[c] = (ty.res[c] || 0) + f * sp.res[c]; }
+      if (o.absorb > 0) ty.absorbed += kills * integrity(T) * o.absorb / (1 - o.absorb);
+      if (o.from) { const fx = tx.forms[o.from] ||= { dealt: 0, kills: 0, taken: 0, target: null }; fx.dealt += kills * integrity(T); fx.kills += kills; if (o.target) fx.target = o.target; }
+      const fy = ty.forms[t.f.k] ||= { dealt: 0, kills: 0, taken: 0, target: null }; fy.taken += kills;
+    }
     if (i != null) secLoss[Y][i] += kills * (o.shatter || 1);
   }
 }
@@ -160,6 +250,25 @@ export function fightRounds(state, b, ctx) {
     if (b.day > 0) C.stam = C.stam.map(v => Math.min(100, v + BATTLE.stamNight)); // the night's rest
   }
   const cmd = ctx.cmd || { att: {}, def: {} };
+  // detection at the start of the battle (ATR-01)
+  if (!b.det) {
+    b.det = {}; b.detScore = {};
+    const holder = b.mover === 'att' ? 'def' : 'att';
+    for (const X of ['att', 'def']) {
+      const Y = X === 'att' ? 'def' : 'att';
+      const prepared = Y === holder && arm[Y].some(a => a.plan === 'hold');
+      b.detScore[X] = detectionScore(state, b, X, arm[X], arm[Y], p.terrain, prepared);
+      b.det[X] = b.day === 0 ? detectionState(b.detScore[X]) : 'identified';
+    }
+    b.det0 = { ...b.det };
+    for (const X of ['att', 'def']) {
+      const Y = X === 'att' ? 'def' : 'att';
+      if (b.det[X] === 'undetected') note(b, `${cap(sideName(Y))} lay hidden in the ${TERRAIN[p.terrain].label.toLowerCase()}: ${sideName(X)} marched into an ambush.`);
+      else if (b.det[X] !== 'identified') note(b, `${cap(sideName(X))}' scouts had only ${b.det[X] === 'located' ? 'located' : 'suspected'} the enemy when the battle began.`);
+    }
+  }
+  const blocked = { att: {}, def: {} };
+  b.cmdNames = { att: cmd.att?.name || null, def: cmd.def?.name || null };
   b.frac.u ||= { att: {}, def: {} };
   const lost = { att: { men: 0, dead: 0 }, def: { men: 0, dead: 0 } };
   for (let r = 0; r < BATTLE.rounds; r++) {
@@ -205,12 +314,20 @@ export function fightRounds(state, b, ctx) {
       }
     }
     if (r === 0 && b.day === 0) for (const X of ['att', 'def']) if (D[X].need > F) note(b, `${p.name}'s ${TERRAIN[p.terrain].label.toLowerCase()} limited the front to ${F.toLocaleString('en')}: reserves waited their turn.`);
+    // concealment holds through the approach; contact strips it
+    const seen = { att: opening ? b.det.att : 'identified', def: opening ? b.det.def : 'identified' };
+    if (b.day === 0 && r === BATTLE.approach) for (const X of ['att', 'def']) {
+      if (b.det[X] === 'undetected') { b.sec[X].coh = b.sec[X].coh.map(v => Math.max(0, v - DETECT.surprise)); b.det[X === 'att' ? 'def' : 'att'] ||= 'identified'; b.exposed = X === 'att' ? 'def' : 'att'; }
+      b.det[X] = 'identified';
+    }
     const dmg = { att: {}, def: {} }, secLoss = { att: [0, 0, 0], def: [0, 0, 0] };
+    const tel = { att: { ch: {}, taken: {}, res: {}, absorbed: 0, forms: {} }, def: { ch: {}, taken: {}, res: {}, absorbed: 0, forms: {} } };
     const flanked = { att: [false, false, false], def: [false, false, false] };
     for (const X of ['att', 'def']) {
       const Y = X === 'att' ? 'def' : 'att';
       const dy = D[Y];
-      const mul = ctx.mod[X] * ctx.rnd[X] * ctx.taken[Y] * (cmd[X].dmg || 1);
+      const mul = ctx.mod[X] * ctx.rnd[X] * ctx.taken[Y] * (cmd[X].dmg || 1)
+        * (opening && seen[Y] === 'undetected' ? DETECT.ambush : 1) * (b.day === 0 && b.exposed === Y ? DETECT.exposed : 1);
       const radiant = !!ctx.consecrate[X];
       const vsMen = ctx.consecrate[X] ? WAR.plans.consecrate.vsMen : 0;
       const barrier = Math.min(BATTLE.barrierCap, (forms[Y].reduce((s, f) => s + (f.P.barrier || 0) * f.n, 0)) / Math.max(1, forms[Y].filter(f => !f.guns).reduce((s, f) => s + f.n, 0)));
@@ -236,7 +353,7 @@ export function fightRounds(state, b, ctx) {
         const AF = FORMATIONS[b.sec[X].form[i]] || FORMATIONS.line;
         const TF = FORMATIONS[tgt.i != null ? b.sec[Y].form[tgt.i] : b.sec[Y].sform] || FORMATIONS.line;
         const stamF = BATTLE.stamFloor + (1 - BATTLE.stamFloor) * b.sec[X].stam[i] / 100;
-        const o = { TF, flank: !!(tgt.flank || tgt.exposed), shatter: AF.shatter };
+        const o = { TF, flank: !!(tgt.flank || tgt.exposed), shatter: AF.shatter, seen: seen[X], blocked: blocked[X], tel, target: tgt.i != null ? `enemy ${SECTIONS[tgt.i]}${tgt.flank ? ' (flank)' : ''}` : 'enemy support line' };
         for (const { f, n } of mine) {
           const P = f.P;
           if (f.guns) continue;
@@ -247,7 +364,7 @@ export function fightRounds(state, b, ctx) {
               const br = braceOf(tgt.g) * (TF.brace || 1);
               m *= 1 + BATTLE.chargeMul * P.charge * cav * (1 - Math.min(BATTLE.braceCap, BATTLE.braceCut * br)) * (TF.chargeTaken || 1);
               // braced spears meet the charge
-              for (const t of tgt.g) if (t.f.P.brace && t.f.P.melee) strike(dmg, secLoss, X, [{ f, n }], i, t.f.P.melee, false, !!ctx.consecrate[Y], t.n * BATTLE.contact * t.f.P.brace * (TF.brace || 1), ctx.mod[Y] * ctx.rnd[Y] * ctx.taken[X] * t.f.q * (cmd[Y].dmg || 1), 0, 0, { TF: AF });
+              for (const t of tgt.g) if (t.f.P.brace && t.f.P.melee) strike(dmg, secLoss, X, [{ f, n }], i, t.f.P.melee, false, !!ctx.consecrate[Y], t.n * BATTLE.contact * t.f.P.brace * (TF.brace || 1), ctx.mod[Y] * ctx.rnd[Y] * ctx.taken[X] * t.f.q * (cmd[Y].dmg || 1), 0, 0, { TF: AF, seen: seen[Y] });
             } else continue;
           }
           if (!atk) continue;
@@ -256,7 +373,7 @@ export function fightRounds(state, b, ctx) {
           if (tgt.flank) m *= P.mounted ? BATTLE.flankHorse : BATTLE.flank;
           if (tgt.exposed) m *= BATTLE.exposed;
           if (ranged) m *= 1 - barrier;
-          strike(dmg, secLoss, Y, tgt.g, tgt.i, atk, ranged, radiant, n * BATTLE.contact * A, m, ranged ? 0 : (P.brace || 0) * (AF.brace || 1), vsMen, o);
+          strike(dmg, secLoss, Y, tgt.g, tgt.i, atk, ranged, radiant, n * BATTLE.contact * A, m, ranged ? 0 : (P.brace || 0) * (AF.brace || 1), vsMen, { ...o, from: f.k, absorb: ranged ? barrier : 0 });
         }
       }
       // the support line shoots at the enemy front (or, with no front left, at whatever stands)
@@ -271,10 +388,10 @@ export function fightRounds(state, b, ctx) {
         const tot = count(targets);
         for (let i = 0; i < 3; i++) {
           const g = targets.filter(t => t.i === i);
-          if (g.length) strike(dmg, secLoss, Y, g, i, P.ranged, true, radiant, raw * count(g) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].form[i]] });
+          if (g.length) strike(dmg, secLoss, Y, g, i, P.ranged, true, radiant, raw * count(g) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].form[i]], seen: seen[X], blocked: blocked[X], tel, from: f.k, target: 'the enemy front', absorb: f.guns ? 0 : barrier });
         }
         const loose = targets.filter(t => t.i == null);
-        if (loose.length) strike(dmg, secLoss, Y, loose, null, P.ranged, true, radiant, raw * count(loose) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].sform] });
+        if (loose.length) strike(dmg, secLoss, Y, loose, null, P.ranged, true, radiant, raw * count(loose) / tot, m, 0, vsMen, { TF: FORMATIONS[b.sec[Y].sform], seen: seen[X], blocked: blocked[X], tel, from: f.k, target: 'whatever stands', absorb: f.guns ? 0 : barrier });
       }
     }
     // commit the round simultaneously
@@ -321,9 +438,79 @@ export function fightRounds(state, b, ctx) {
         }
       }
     }
+    recordView(b, D, forms, tel, F, opening);
     b.round++;
   }
+  b.dayLost = { att: lost.att.men + lost.att.dead, def: lost.def.men + lost.def.dead };
+  (b.log ||= []).push({ r: b.round, t: `Day ${b.day + 1}: the attackers lost ${b.dayLost.att.toLocaleString('en')}, the defenders ${b.dayLost.def.toLocaleString('en')}.` });
+  if (b.log.length > 60) b.log.shift();
+  for (const X of ['att', 'def']) for (const why of Object.keys(blocked[X])) {
+    if (why === 'not detected') note(b, `${cap(sideName(X))} could not strike what they had not found during the approach.`);
+    else note(b, `Some of ${sideName(X)}' attacks could not be made: ${why}.`);
+  }
   return lost;
+}
+
+// What the inspector shows of the last round: each formation's place, what it did and why.
+function recordView(b, D, forms, tel, F, opening) {
+  const r2 = (x) => Math.round(x * 10) / 10;
+  b.view = { round: b.round, frontage: F };
+  b.tot ||= { att: { ch: {}, res: {}, absorbed: 0 }, def: { ch: {}, res: {}, absorbed: 0 } };
+  for (const X of ['att', 'def']) {
+    const d = D[X], t = tel[X];
+    const rows = forms[X].map(f => {
+      const secN = d.sec.map(g => g.filter(x => x.f.k === f.k).reduce((s, x) => s + x.n, 0));
+      const deployed = secN.reduce((s, x) => s + x, 0);
+      const fx = t.forms[f.k] || { dealt: 0, kills: 0, taken: 0, target: null };
+      let why;
+      if (f.guns) why = fx.dealt > 0 ? 'firing at the enemy front' : 'no target in reach';
+      else if (!f.front) why = fx.dealt > 0 ? 'shooting from the support line' : f.P.ranged ? 'no target it can see' : 'in the support line';
+      else if (deployed < 0.5) why = 'waiting in reserve: the frontage is full';
+      else if (fx.dealt > 0) why = 'fighting in the front line';
+      else why = opening ? 'closing in during the approach' : 'no enemy it can strike';
+      return { k: f.k, label: f.P.label, n: Math.round(f.n), size: f.P.size, line: f.guns ? 'support' : f.front ? 'front' : 'support',
+        sec: secN.map(Math.round), reserve: f.front ? Math.max(0, Math.round(f.n - deployed)) : 0,
+        dealt: Math.round(fx.dealt), kills: r2(fx.kills), taken: r2(fx.taken), target: fx.target, why };
+    });
+    const T = b.tot[X];
+    for (const c in t.ch) T.ch[c] = (T.ch[c] || 0) + t.ch[c];
+    for (const c in t.res) T.res[c] = (T.res[c] || 0) + t.res[c];
+    T.absorbed += t.absorbed;
+    const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
+    b.view[X] = { rows, reserveW: Math.round(d.reserve), dealt: round(t.ch), taken: round(t.taken), resisted: round(t.res), absorbed: Math.round(t.absorbed) };
+  }
+}
+
+// The battle's momentum from the attackers' view, −100…100, from the last day's exchange and morale.
+export function momentum(b) {
+  const L = b.dayLost || { att: 0, def: 0 };
+  const ex = L.att + L.def > 0 ? 50 * (L.def - L.att) / (L.att + L.def) : 0;
+  const v = Math.round(ex + 0.5 * ((b.morale?.att || 0) - (b.morale?.def || 0)));
+  return Math.max(-100, Math.min(100, v));
+}
+export const momentumText = (v) => (v >= 25 ? 'the attackers are winning' : v >= 8 ? 'the attackers are gaining' : v <= -25 ? 'the defenders are winning' : v <= -8 ? 'the defenders are gaining' : 'evenly poised');
+
+// The three or four decisive factors, in plain language, from what actually happened.
+export function decisiveFactors(state, b) {
+  const out = [];
+  const has = (re) => b.notes.some(t => re.test(t));
+  const p = state.provinces[b.prov];
+  for (const X of ['att', 'def']) if ((b.view?.[X]?.reserveW || 0) > 0 && (b.view?.[X]?.rows || []).some(r => r.reserve > 0)) out.push(`${cap(sideName(X))}' reserves held back by the frontage of the ${TERRAIN[p.terrain].label.toLowerCase()}`);
+  if (has(/hedge of pikes|pike/i) && has(/charge/i)) out.push('braced formations resisting cavalry charges');
+  else if (has(/charged and broke/)) out.push('a cavalry charge on open ground');
+  if (has(/ambush/)) out.push('an ambush before the lines met');
+  if (has(/broke through/)) out.push('a broken section and an exposed support line');
+  if (has(/living woods fought/)) out.push('the living woods fighting for their realm');
+  if (has(/Consecration/)) out.push('consecration against the raised dead');
+  if ((b.start.att.guns || b.start.def.guns) && !has(/silent/)) out.push('artillery on the field');
+  if (has(/held the (hills|forest|marsh|mountains)/)) out.push('defenders holding strong ground');
+  const C = b.sec;
+  if (C) {
+    const st = (X) => C[X].stam ? C[X].stam.reduce((s, v) => s + v, 0) / 3 : 100;
+    if (Math.abs(st('att') - st('def')) >= 15) out.push(`${st('att') > st('def') ? 'the attackers' : 'the defenders'}' fresher lines`);
+  }
+  if (b.cmdNames && (b.cmdNames.att || b.cmdNames.def) && !(b.cmdNames.att && b.cmdNames.def)) out.push(`${b.cmdNames.att ? 'the attackers' : 'the defenders'}' commander, ${b.cmdNames.att || b.cmdNames.def}`);
+  return out.slice(0, 4);
 }
 
 // Casualties by formation: the soldiers of archetype k leave the armies that hold them.

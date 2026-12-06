@@ -75,6 +75,8 @@ export function openSettings() {
   $('#settings-body').innerHTML = `<div class="settings">
     <h3>Game</h3>
     <label class="set"><span><b>Events pause the game</b><small>Events in your society open as pop-ups and wait for your decision. Off: they wait in the alerts and the court decides when time runs out.</small></span>${chk('pauseEvents')}</label>
+    <label class="set"><span><b>Battles</b><small>When a major battle begins (10,000 soldiers or more, anywhere you can see) or one of your own armies is attacked or attacks: pause the game and open the Battle Inspector, or drop to the slowest speed.</small></span>${sel('battlePause', [['pause', 'Pause'], ['slow', 'Slow down'], ['off', 'Do nothing']])}</label>
+    <label class="set"><span><b>Your battles from</b><small>Only your battles where your armies number at least this many trigger it.</small></span>${sel('battleSize', [['0', 'Any size'], ['2000', '2,000 soldiers'], ['5000', '5,000 soldiers'], ['10000', '10,000 soldiers']])}</label>
     <label class="set"><span><b>Autosave</b><small>Into the autosave slot.</small></span>${sel('autosave', [['season', 'Every season'], ['year', 'Every year'], ['off', 'Off']])}</label>
     <label class="set"><span><b>Size of new worlds</b><small>Grand: 150 provinces, 25 seas and eight realms. Standard: 64 provinces and 16 seas. Small: 30 provinces, a quicker game.</small></span>${sel('mapSize', [['standard', 'Standard'], ['small', 'Small'], ['vertical', 'Grand']])}</label>
     <h3>Interface</h3>

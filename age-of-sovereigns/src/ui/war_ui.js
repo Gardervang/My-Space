@@ -14,6 +14,8 @@ import {
   attritionHere, isSeaLeg, musterCost,
 } from '../sim/war.js';
 import { lineText } from '../sim/battle.js';
+import { assessment } from './battle_ui.js';
+import { supplyOf } from '../sim/attrition.js';
 import { commanderOf, leadership, tactics, delayRounds, whyNotCommand, COMMAND } from '../sim/command.js';
 import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
 import {
@@ -48,7 +50,10 @@ export function provinceWarBlock(state, p) {
     h += `<p class="small">${p.occupier != null && p.siege.civ !== p.occupier ? 'Liberation' : 'Siege'} by <b>${esc(who.short)}</b>: ${Math.floor(p.siege.progress)} / ${p.siege.need}${p.settlement ? ` · garrison ${n0(garrison(state, p))}` : ''}</p>${bar(p.siege.progress / p.siege.need, 'warn')}`;
   }
   const b = battleAt(state, p.id);
-  if (b) h += `<p class="note bad">Battle raging (day ${b.day}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>${b.sec ? `<p class="small">Attackers: ${lineText(b, 'att')}<br>Defenders: ${lineText(b, 'def')}</p>` : ''}`;
+  if (b) h += `<p><button class="btn" ${act('openBattle', { prov: p.id })}>Open the Battle Inspector</button></p>`;
+  if (b) h += `<p class="note bad">Battle raging (day ${b.day + 1}). Morale: attackers ${Math.round(b.morale.att)}, defenders ${Math.round(b.morale.def)}.</p>${b.sec ? `<p class="small">Attackers: ${lineText(b, 'att')}<br>Defenders: ${lineText(b, 'def')}</p>` : ''}${b.det && b.day === 0 ? `<p class="small muted">Detection: the attackers see the enemy as ${b.det.att}, the defenders as ${b.det.def}.</p>` : ''}`;
+  const selA = ui.selArmy != null ? state.armies.find(x => x.id === ui.selArmy && x.civ === m.id) : null;
+  if (selA && selA.prov !== p.id) h += `<h3>Assessment for the ${esc(selA.name)}</h3><ul class="small assess">${assessment(state, selA, p.id).map(t => `<li>${t}</li>`).join('')}</ul>`;
   if (here.length) {
     h += '<h3>Armies here</h3>';
     for (const a of here) {
@@ -128,8 +133,8 @@ export function armyCard(state, m, a) {
     ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
     <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
     <dt>Morale</dt><dd>${Math.round(a.morale)}</dd><dt>Experience</dt><dd>${Math.round(a.exp)} <span class="muted">· quality ×${menQuality(m, a.exp).toFixed(2)}</span></dd>
-    <dt>Supply</dt><dd>${sup ? 'Supplied' : '<span class="down">Out of supply</span>'}</dd>
-    ${(() => { const at = attritionHere(state, a); return `<dt>Attrition</dt><dd>${at.rate > 0 ? `<span class="down">−${(at.rate * 100).toFixed(1)}% a month</span> <span class="muted">· ${esc(at.reasons.join(', '))}</span>` : '<span class="muted">None here</span>'}</dd>`; })()}</dl>
+    ${(() => { const su = supplyOf(state, a); return `<dt>Supply</dt><dd>${su.share > 0 ? `<span class="down">${n0(su.cap)} for ${n0(su.need)}</span>` : `${n0(su.cap)} for ${n0(su.need)}`} <span class="muted">· ${esc(su.parts.join(' + '))}${su.connected ? '' : ' · cut off from the supply lines'} · stores ${Math.round(su.stores)} days</span></dd>`; })()}
+    ${(() => { const at = attritionHere(state, a); return `<dt>Attrition</dt><dd>${at.rate > 0 ? `<span class="down">−${(at.rate * 100).toFixed(1)}% a month</span> <span class="muted">· ${esc(at.reasons.join(', '))}</span>` : at.reasons.length ? `<span class="muted">none yet · ${esc(at.reasons.join(', '))}</span>` : '<span class="muted">None here</span>'}</dd>`; })()}</dl>
     ${a.path.length && isSeaLeg(state, a.prov, a.path[0]) ? `<p class="small">⛵ At sea, bound for ${esc(state.provinces[a.path[0]].name)}: ${a.daysLeft} days to landfall.</p>` : ''}
     ${a.rest ? `<p class="small down">Regrouping after a retreat: ${a.rest} days.</p>` : ''}${fighting ? '<p class="small down">Engaged in battle.</p>' : ''}
     <div class="row"><label class="small">Plan <select data-act="armyPlan" data-arg='${esc(JSON.stringify({ army: a.id }))}'>${Object.entries(WAR.plans).map(([k, P]) => `<option value="${k}" ${a.plan === k ? 'selected' : ''} ${whyNotPlan(state, m, a, k) ? 'disabled' : ''}>${P.label}</option>`).join('')}</select></label>

@@ -682,3 +682,23 @@ label.unitrow { display: flex; width: 100%; justify-content: space-between; alig
 .unitrow > span { flex: 1; min-width: 0; }
 .unitrow input { width: 76px; flex: none; }
 .pillars{list-style:none;padding:0;margin:4px 0} .pillars li{margin:3px 0} .chron .rn{margin-left:6px} .annal-kind{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--brass);margin-right:6px}
+
+/* ---- the Battle Inspector (GDD v1.7) ---- */
+.tbl{width:100%;border-collapse:collapse;margin:6px 0 10px}
+.tbl th,.tbl td{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.tbl th{font-family:var(--display);text-transform:uppercase;letter-spacing:.05em;font-size:12px;color:var(--ash);font-weight:400}
+.insp{padding-top:8px}
+.mom{position:relative;height:8px;border-radius:4px;background:linear-gradient(90deg,var(--bad),var(--slate-3) 50%,var(--good));margin:2px 0 10px}
+.mom i{position:absolute;top:-3px;width:4px;height:14px;margin-left:-2px;background:var(--bone);border-radius:2px}
+.schem{width:100%;height:auto;margin:6px 0 10px;font-family:var(--data);font-size:10px}
+.schem rect{stroke-width:1}
+.schem text{fill:var(--bone);text-anchor:middle}
+.schem text.s{fill:var(--bone-dim);font-size:9px}
+.schem .side-att rect{fill:rgba(70,110,170,.28);stroke:#6f93c9}
+.schem .side-def rect{fill:rgba(170,70,60,.28);stroke:#c9776f}
+.schem .broken rect{fill:none;stroke-dasharray:4 3;stroke:var(--bad)}
+.schem .unk rect{fill:none;stroke-dasharray:2 3;stroke:var(--ash)}
+.schem .sup rect,.schem .res rect{fill-opacity:.5}
+.schem line.eng{stroke:var(--brass-hi);stroke-width:2}
+.schem line.thru{stroke:var(--bad);stroke-dasharray:5 3}
+.assess li{margin:2px 0}

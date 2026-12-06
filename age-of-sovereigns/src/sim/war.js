@@ -21,6 +21,7 @@ import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
 import { legOpen, blockadeShare } from './navy.js';
 import { fightRounds, lineText } from './battle.js';
+import { connected, attritionView, supplyOf, monthlyAttrition, stepStrain } from './attrition.js';
 import { commandEffects, commanderOf, syncCommanders, COMMAND } from './command.js';
 import { grantXp } from './sites.js';
 import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
@@ -132,23 +133,8 @@ export function sailDays(state, from, to) {
 
 // ------------------------------------------------------------------ attrition
 // Monthly losses an army suffers where it stands, with the reasons (shown to the player).
-export function attritionHere(state, a) {
-  const p = state.provinces[a.prov];
-  const civ = state.civs[a.civ];
-  const reasons = [];
-  let rate = 0;
-  if (!supplied(state, a)) { rate += WAR.supplyAttrition; reasons.push(`out of supply ${Math.round(WAR.supplyAttrition * 100)}%`); }
-  const ctl = controller(p);
-  const enemyLand = p.owner !== null && ctl !== null && atWar(state, ctl, civ.id);
-  const tf = WAR.terrainAttrition[p.terrain] || 1;
-  const month = Math.floor(((state.day % 365) + 365) % 365 / 30.4);
-  const winter = month === 11 || month <= 1 ? WAR.winterAttrition : 1;
-  if (enemyLand) { const r = WAR.hostileAttrition * tf * winter; rate += r; reasons.push(`hostile land ${(r * 100).toFixed(1)}%`); }
-  if (p.threat && (p.owner === null || p.owner !== civ.id)) { const r = WAR.threatAttrition * tf * winter; rate += r; reasons.push(`raids from the ${p.threat.kind} ${(r * 100).toFixed(1)}%`); }
-  if ((enemyLand || p.threat) && tf > 1) reasons.push(`${p.terrain} ×${tf}`);
-  if ((enemyLand || p.threat) && winter > 1) reasons.push('winter ×1.5');
-  return { rate, reasons };
-}
+// ATR-01: the four causes of attrition and the supply model live in attrition.js
+export function attritionHere(state, a) { return attritionView(state, a); }
 
 export function battleAt(state, pid) { return state.battles.find(b => b.prov === pid) || null; }
 export function inBattle(state, a) { return state.battles.some(b => b.prov === a.prov && (b.armies || []).includes(a.id)); }
@@ -361,6 +347,7 @@ export function tickArmies(state) {
 
 function arrive(state, a, pid) {
   const civ = state.civs[a.civ];
+  a.strain = (a.strain || 0) + stepStrain(state, a, a.prov, pid); // hard ground on the march
   a.prov = pid; a.arrived = state.day;
   civ.knowledge[pid] = Math.max(civ.knowledge[pid], 1);
   for (const n of state.provinces[pid].neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n], 1);
@@ -416,7 +403,7 @@ function startBattle(state, pid, [x, y]) {
   for (const id of [...war.att, ...war.def]) log(state, id, `Battle at ${p.name}: ${b.start.att.civs.map(c => state.civs[c].short).join(', ')} against ${b.start.def.civs.map(c => state.civs[c].short).join(', ')}.`);
 }
 
-const note = (b, t) => { if (!b.notes.includes(t)) b.notes.push(t); };
+const note = (b, t) => { if (!b.notes.includes(t)) { b.notes.push(t); (b.log ||= []).push({ r: b.round || 0, t }); if (b.log.length > 60) b.log.shift(); } };
 
 export function fightDay(state, b) {
   const war = state.wars.find(w => w.id === b.war);
@@ -708,17 +695,7 @@ function sieges(state) {
 }
 
 // ------------------------------------------------------------------ monthly
-function supplied(state, a) {
-  const p = state.provinces[a.prov];
-  const civ = state.civs[a.civ];
-  const own = (q) => (q.owner === civ.id && q.occupier == null) || q.occupier === civ.id ||
-    (q.owner !== null && q.owner !== civ.id && hasTreaty(state, 'alliance', q.owner, civ.id) && q.occupier == null);
-  if (own(p)) return true;
-  if (p.neighbors.some(n => own(state.provinces[n]))) return true;
-  // INF-01: supply carries two steps along established (level 2+) links
-  return p.neighbors.some(n => linkLevel(state, p.id, n) >= 2 &&
-    state.provinces[n].neighbors.some(m => linkLevel(state, n, m) >= 2 && own(state.provinces[m])));
-}
+function supplied(state, a) { return connected(state, a); }
 export function armySupply(state, a) { return supplied(state, a); }
 export function sustainedHere(state, a) {
   const p = state.provinces[a.prov];
@@ -753,20 +730,10 @@ export function monthlyWar(state) {
       }
     }
     const sup = supplied(state, a);
-    if (!sup && a.men) {
-      const n = Math.max(1, Math.floor(a.men * WAR.supplyAttrition));
-      killFrom(state, a, 'men', n);
-      a.morale = Math.max(0, a.morale - 10);
-    } else if (!fighting) a.morale = Math.min(100, a.morale + 15);
-    // hostile places wear an army down: enemy land, lairs, rough ground and winter
-    const att = attritionHere(state, a);
-    const hostile = att.rate - (sup ? 0 : WAR.supplyAttrition);
-    if (hostile > 0 && a.men) {
-      const n = Math.max(1, Math.floor(a.men * hostile));
-      killFrom(state, a, 'men', Math.min(n, a.men));
-      a.morale = Math.max(0, a.morale - 4);
-      if (!a.attritionNoted || state.day - a.attritionNoted > 180) { a.attritionNoted = state.day; log(state, civ.id, `The ${a.name} is losing men to attrition in ${p.name} (${att.reasons.join(', ')}).`); }
-    }
+    // ATR-01: logistical, environmental, movement and equipment attrition, each from a real cause
+    const short = supplyOf(state, a).share > 0 && (a.stores ?? 0) < 30;
+    monthlyAttrition(state, a);
+    if (!fighting && !short) a.morale = Math.min(100, a.morale + 15);
     // the land itself turns on invaders of a grove realm
     if (envOf(p, 'verdant') >= WAR.verdantLand && p.owner !== null && atWar(state, p.owner, a.civ) && has(state.civs[p.owner], 'grove_rites') && !has(civ, 'grove_rites')) {
       const f = WAR.verdantAttrition * (gunsWork(a) ? 0.5 : 1);
