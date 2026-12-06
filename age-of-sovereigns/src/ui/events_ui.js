@@ -70,20 +70,22 @@ export function eventView(state, ev) {
       const p = P(ev.prov);
       if (!p.threat) return null;
       const T = THREATS[p.threat.kind];
-      const lines = { bandits: 'Smoke from their camp fires can be seen for miles. Travellers stopped coming this way a season ago.', wolves: 'Shepherds speak of wolves the size of ponies, and of whole flocks gone in a night.', brigands: 'Deserters and outlaws have fortified an old hill. They take what they want from anyone who passes.', haunting: 'Cold lights move between the stones at night. The dead do not rest here.' };
+      const lines = { bandits: 'Smoke from their camp fires can be seen for miles. Travellers stopped coming this way a season ago.', wolves: 'Shepherds speak of wolves the size of ponies, and of whole flocks gone in a night.', brigands: 'Deserters and outlaws have fortified an old hill. They take what they want from anyone who passes.', haunting: 'Cold lights move between the stones at night. The dead do not rest here.', beasts: 'Something with too many teeth has made its den here. Herds vanish; hunters do not come back.', coven: 'Sorcerers who answer to no academy have gathered here, and the dead birds fall in circles.', wyrm: 'A wyrm older than the kingdoms sleeps on a hoard here, and wakes hungry.' };
       return { ...base, eyebrow: `${when} · Danger`, title: `${T.label} in ${p.name}`,
         html: `<p>${esc(lines[p.threat.kind] || 'Something dangerous has made this land its own.')}</p>
           <p>Your surveyors judge them about <b>${Math.round(p.threat.strength / 50) * 50}</b> strong. Until they are driven out, nobody can lawfully claim ${esc(p.name)}, and the land around it suffers.</p>`,
         buttons: [go('Plan an attack', { prov: p.id, tab: 'land' }), ok('Leave them for now')] };
     }
     case 'age': {
-      const A = AGES[ev.age], s = ageStarts(state);
-      const next = AGES[ev.age + 1] ? `The ${AGES[ev.age + 1].name} is reckoned to begin around year ${s[ev.age]}.` : 'It is the last age of this world.';
-      return { ...base, eyebrow: `${when} · A new age`, title: `The ${A.name}`,
-        html: `<p>The chroniclers of ${esc(m.name)} agree: the world has changed. ${esc(A.text[0].toUpperCase() + A.text.slice(1))}</p>
-          <p>New wonders stir in the wild. Surveyors will find things where there was nothing before; land your realm thought fully explored may hide more.</p>
-          <p class="muted">${next} An age is a name for what the world has become, not a gate: anything can still be found at any time.</p>`,
-        buttons: [ok('Let it begin')] };
+      const A = AGES[ev.age];
+      const why = ev.why === 'time' ? 'Long years have passed, and the world has drifted on.' : 'Its signs have spread across the realms of the world.';
+      const next = AGES[ev.age + 1] ? `The signs of the ${AGES[ev.age + 1].name} are on the Ages screen (G).` : 'It is the last age of this world.';
+      const wild = { 2: 'Monsters have made lairs in the wild.', 3: 'Rogue covens of sorcerers hide in the wild.', 4: 'Ancient wyrms have woken and made their roosts.', 5: 'What slept is waking.' }[ev.age] || '';
+      return { ...base, eyebrow: `${when} · ${esc(A.genre)}`, title: `The ${A.name}`,
+        html: `<p><i>${esc(A.question)}</i></p><p>The chroniclers of ${esc(m.name)} agree: the world has changed. ${esc(A.text[0].toUpperCase() + A.text.slice(1))} ${why}</p>
+          <p>New wonders stir in the wild. Surveyors will find things where there was nothing before; land your realm thought fully explored may hide more. ${wild}</p>
+          <p class="muted">${next} An age changes the world, not your realm: you choose what your realm becomes.</p>`,
+        buttons: [go('The ages of the world', { screen: 'world' }), ok('Let it begin')] };
     }
     case 'lead': {
       const p = P(ev.prov);

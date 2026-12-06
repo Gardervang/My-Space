@@ -702,3 +702,13 @@ label.unitrow { display: flex; width: 100%; justify-content: space-between; alig
 .schem line.eng{stroke:var(--brass-hi);stroke-width:2}
 .schem line.thru{stroke:var(--bad);stroke-dasharray:5 3}
 .assess li{margin:2px 0}
+
+/* ---- the ages of the world ---- */
+#age{cursor:pointer}
+.agecard__name{margin:2px 0 6px}
+.ages{list-style:none;padding:0;margin:8px 0 12px;display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.ages li{border:1px solid var(--line);padding:6px;border-radius:3px;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.ages li.now{border-color:var(--brass-hi);background:rgba(200,160,80,.08)}
+.ages li.past{opacity:.65}
+.tbl td.good{color:var(--good)}
+@media (max-width:860px){.ages{grid-template-columns:1fr 1fr}}

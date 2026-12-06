@@ -18,7 +18,7 @@
 // Contributions are recorded once per realm. Own random stream: 'crisis'.
 
 import { chronicleAll } from './legacy.js';
-import { ageStarts } from './ages.js';
+import { ageStarts, ageWindow } from './ages.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, log, findPath, routeDays, has } from './sim.js';
 
@@ -68,11 +68,20 @@ export function placeCrisis(state, enabled = true) {
   const grove = src.envActor === 'grove';
   const x = r();
   const nature = grove ? (x < 0.5 ? 'sapient' : x < 0.75 ? 'ward' : 'altered') : (x < 0.34 ? 'sapient' : x < 0.67 ? 'ward' : 'altered');
-  // it wakes in the first half of the Age of Discovery (age windows weight crisis opportunities)
+  // provisional: re-set to the first half of the Age of Awakening when that age begins
   const s = ageStarts(state);
   const wake = Math.round((s[1] + r() * (s[2] - s[1]) / 2) * 365);
   state.crisis = { kind: 'weeping', src: src.id, nature, wake, stage: 'dormant', provs: [], known: {}, tried: {}, contrib: {},
     quiet: 0, outcome: null, by: null, ended: null, history: [], deep: false, wardBroken: false };
+}
+
+// The forest wakes in the first half of the Age of Awakening, counted from the day that age begins.
+export function crisisOnAge(state, n) {
+  const c = state.crisis;
+  if (n !== 2 || !c || c.stage !== 'dormant') return;
+  const w = ageWindow(state, 3), r = makeLocalRng(hashString('crisis:wake:' + state.seed));
+  const span = Math.max(1, w.ref - ageWindow(state, 2).ref);
+  c.wake = state.day + Math.round(r() * span / 2 * 365);
 }
 
 export const crisisActive = (state) => !!(state.crisis && ['warning', 'spreading', 'receding'].includes(state.crisis.stage));
@@ -91,7 +100,7 @@ export function monthlyCrisis(state) {
   const R = () => rand(state, 'crisis');
   const src = state.provinces[c.src];
   if (c.stage === 'dormant') {
-    if (state.day < c.wake) return;
+    if (state.day < c.wake || (state.age || 1) < 2) return;
     c.stage = 'warning'; c.warnUntil = state.day + CRISIS.warnMonths * 30;
     c.provs = [c.src];
     c.history.push({ day: state.day, text: 'The trees began to weep' });

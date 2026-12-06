@@ -532,6 +532,10 @@ export const THREATS = {
   wolves: { label: 'Dire wolf packs' },
   brigands: { label: 'Brigand stronghold' },
   haunting: { label: 'Restless spirits' },
+  // woken by the later ages of the world (ages.js)
+  beasts: { label: 'Monster lair' },
+  coven: { label: 'Rogue coven' },
+  wyrm: { label: "Wyrm's roost" },
 };
 
 // ---- Environmental influence (ENV-01). Rates are the GDD's provisional fixtures. ----

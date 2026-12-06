@@ -223,7 +223,7 @@ export function showIntro(state, onDone) {
   const O = m.origin ? ORIGINS[m.origin] : null;
   lastIntro = { seed: state.seed, color: m.color, arms: m.arms, dwarf: m.ancestry === 'dwarf' || m.ancestry === 'orc' };
   $('#intro-text').innerHTML = `
-    <p class="eyebrow">Year 1 · Age of Mortals</p>
+    <p class="eyebrow">Year 1 · Age of Embers</p>
     <div class="intro__h">${armsSVG(m.color, m.arms, 64)}<div><h2 id="intro-title">${esc(m.name)}</h2>${m.arms && m.arms.motto ? `<i class="motto">“${esc(m.arms.motto)}”</i>` : ''}</div></div>
     <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again. Whoever restarts the engines of the old world will own the age.</p>
     <p>${m.ruler ? `<b>${esc(m.ruler)}</b> rules` : 'You rule'} <b>${esc(cap.name)}</b>, a ${A.label.toLowerCase()} town of about ${Math.round(cap.pop.civilians / 1000)},000 people on the ${cap.terrain}${cap.river ? ' beside a river' : ''}. No map survived the dark years: beyond your walls, every valley is unknown. Somewhere out there ${rivals} other courts are rising, and the ruins of the ancients still hold their secrets.${O ? ` ${esc(O.desc.split('. ')[0].replace(/\.$/, ''))}.` : ''}</p>

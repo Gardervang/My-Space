@@ -42,6 +42,7 @@
     <button data-screen="diplomacy" title="Diplomacy (D)"><i>✉</i><span>Diplomacy</span></button>
     <button data-screen="ambition" title="Ambition and crisis (A)"><i>⌬</i><span>Ambition</span></button>
     <button data-screen="chronicle" title="Chronicle (L)"><i>☰</i><span>Chronicle</span></button>
+    <button data-screen="world" title="The ages of the world (G)"><i>◷</i><span>Ages</span></button>
   </nav>
 
   <div class="alerts" id="alerts" aria-live="polite"></div>
@@ -77,7 +78,7 @@
       <button data-mode="environment">Environment</button>
       <button data-mode="diplomacy">Diplomacy</button>
     </div>
-    <div class="age" id="age">I · Age of Mortals</div>
+    <div class="age" id="age" data-screen="world" role="button" tabindex="0">I · Age of Embers</div>
     <div class="hint" id="hint">Click to inspect · right-click to send</div>
     <div class="zoom"><button data-zoom="1.25" aria-label="Zoom in">+</button><button data-zoom="0.8" aria-label="Zoom out">−</button><button data-zoom="fit" aria-label="Fit map">⤢</button></div>
   </div>
@@ -161,7 +162,7 @@
       <li><b>Court offices</b> (Realm): an engineer as Master of works speeds building and roads; an alchemist at court preserves food, eases famine and improves workshops.</li>
       <li><b>Knowledge abroad</b>: realms you border, trade with or are allied to slowly learn what you know, and you learn from them. Taking a town brings its archives. When enough has reached you, a cheaper "foreign route" project appears in the Knowledge screen. Pay your guilds to keep their secrets and half as much leaks out.</li>
       <li><b>Roads</b>: every border between two provinces has a link level, 0 to 5. Better roads mean quicker marches, supply that reaches two provinces out, steadier frontier control and faster reinforcements. Towns need them to grow: a city needs a level-2 link, a metropolis two at level 3. Build them in a province's Land tab under Roads. They cost upkeep, and an unpaid road above level 1 crumbles a level every ten years. In war your armies can wreck an enemy's roads.</li>
-      <li><b>World ages</b>: Mortals, Discovery, Wonders, Ascendancy, Reckoning. They follow the calendar and scale with your campaign's length (hover the date to see the current age). Each new age brings new anomalies into the world, even into land you had fully explored.</li>
+      <li><b>The ages of the world</b> (<kbd>G</kbd>, or click the age at the top): Embers, Awakening, Wonders, Ascendancy, Reckoning. The world enters a new age when its signs have spread among the realms (iron, discoveries, magic, institutions, great works…), never before an earliest year and at the latest by a deadline. Each age brings new anomalies and new kinds of lair into the wild; it never changes what your realm can research.</li>
       <li><b>Research</b>: a technique costs its listed work. Knowledge rediscovered in ruins costs half, and no discount goes below 40%. When a field has nothing left to offer, its scholars run investigations that lead you to hidden things to survey.</li>
       <li><b>Special goods</b>: coal, horses, mana crystals and soul essence appear once a technique gives them a use. Horse runs on open grass breed horses for cavalry; crystal delvings dig leyline veins for battle mages and library lenses; an ossuary's soul harvest feeds the bound dead.</li>
       <li><b>Ruins</b> differ: each has its own way in (a drowned stair, a thorn maze, a gate of faces, spider galleries…). Every obstacle has several ways through for different callings.</li>

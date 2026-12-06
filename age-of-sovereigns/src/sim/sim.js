@@ -42,7 +42,7 @@ import {
 import { OPS, ORIGINS, START, HERALDRY, sanitizeArms } from './data.js';
 import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
-import { monthlyAges, guaranteeNearCapitals, investigate, ageAt } from './ages.js';
+import { monthlyAges, guaranteeNearCapitals, investigate, ageAt, ageStarts } from './ages.js';
 import { monthlyDiffusion, whyNotSecrecy } from './diffusion.js';
 import { monthlyInstitutions, instOutput, buildDays, worksOutput, physicOutput, physicRelief, whyNotInstitution, respond, whyNotAppoint, appoint } from './institutions.js';
 import { monthlyLegacy, whyNotRename, renameEntry } from './legacy.js';
@@ -229,7 +229,7 @@ export function newGame(seed, opts = {}) {
   placeCrisis(state, opts.crisis !== false);
   guaranteeNearCapitals(state);
   initLinks(state);
-  state.age = 1;
+  state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
 }
@@ -314,6 +314,7 @@ export function migrate(state) {
   for (const p of state.provinces) if (p.deposits && p.deposits.copper == null) { p.deposits.copper = p.deposits.iron || 0; p.deposits.tin = false; }
   migrateLinks(state); // older saves: capitals' links and those their towns' tiers need
   state.age ||= ageAt(state); // older saves: the age is read from the calendar, with no retroactive wave
+  if (!state.ageBegan) { const s = ageStarts(state); state.ageBegan = {}; for (let n = 1; n <= state.age; n++) state.ageBegan[n] = s[n - 1] * 365; }
   placeCrisis(state);
   return state;
 }

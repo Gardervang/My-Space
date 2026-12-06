@@ -700,18 +700,50 @@ the late game supplied.
 
 ## GDD v1.6 · World ages, research bands and investigation
 
-**Five world ages** (ch. 2): Mortals, Discovery, Wonders, Ascendancy and Reckoning. The calendar
-drives them (`src/sim/ages.js`): in the 400-year reference ages II–V begin in years 50, 120, 200
-and 275, and the windows scale with the campaign length you choose (Standard 300 years: 38, 90,
-150, 206; the Grand 150-year campaign: 19, 45, 75, 103; an endless game follows Standard). A
-new campaign length, Year 300, sits in World options. An age is a label and a pacing mechanism,
-never a gate: each new age is announced and brings a wave of anomalies to about 15% of provinces,
-weighted towards the kinds of that age (barrows and dragon bones in Discovery, crystal caves and
-mirror lakes in Wonders, craters and standing stones in Ascendancy), at most four unfound in a
-province. Land you thought fully explored may hide more; the AI's explorers go back for them. The
-hidden crisis now wakes in the first half of the Age of Discovery. Every capital has at least
-three anomalies within five provinces (ANO-01). Older saves read their age from the calendar with
-no retroactive wave.
+**Five world ages** (ch. 2, reworked as *world epochs*, `src/sim/ages.js`). The world enters a
+new age because of what has happened in it, not because years have passed:
+
+| Age | Genre | Theme | The question |
+| --- | --- | --- | --- |
+| I · Embers | Bronze Age | Survival and foundation | What can we build? |
+| II · Awakening | Low fantasy | Discovery and wonder | What can we discover? |
+| III · Wonders | High fantasy | Transformation and specialization | What can we become? |
+| IV · Ascendancy | Mythic fantasy | Ambition and hubris | How powerful can we become? |
+| V · Reckoning | Dark fantasy | Consequences and survival | Can we survive what we have unleashed? |
+
+Each transition has five *signs* drawn from the simulation, and four of them begin the next age:
+
+- *Awakening*: established kingdoms (three settlements with a town), iron in many hands, verified
+  supernatural phenomena (two discoveries), ancient knowledge recovered (a find from the ruins or the
+  lore of archives or ruins), regional trade and institutions (a trade agreement and an institution
+  of influence 20).
+- *Wonders*: reproducible magic (a magical art, crystal lore or warding circles), institutions of
+  state (civil service), engineering breakthroughs (mechanical principles), extraordinary vocations
+  (a mage, paladin, necromancer, druid, artificer… in service), institutions as powers (influence 40).
+- *Ascendancy*: the deepest knowledge (four of the hardest techniques), mature institutions
+  (influence 50), legendary heroes (level 9), great works (three pillars of mastery, ten tradition
+  nodes or a city), a Grand Ambition proclaimed anywhere.
+- *Reckoning*: no signs to gather. It begins when a Grand Ambition is set in motion (its heart
+  raised, or an empire claimed) or when a hidden danger breaks through.
+
+A sign counts only when it is *broad*: two realms, or a quarter of the living realms, must share
+it, so no single realm drags the world forward. An age also has a *window*: never before its
+earliest year (60% of the reckoned year, and a minimum stay in the current age of 6% of the
+campaign), and by its *deadline* (135%, never after 85% of the campaign) the world drifts on
+regardless. The reckoned years scale with the campaign (400-year reference: 50, 120, 200, 275;
+Standard 300: 38, 90, 150, 206; an endless game follows Standard). In a 100-year game the AI's world
+typically wakes in years 13–16, reaches Wonders in 20–23 and Ascendancy in 32–42; in long
+campaigns the earliest years hold it back, since a world's signs come within decades.
+
+An age changes the world, never a realm's research: a kingdom can stay conventional in the last
+age. Each new age brings a wave of anomalies to about 15% of provinces, weighted towards the kinds
+of that age, and wakes a new kind of lair in about 6% of the deep wild (never beside a settlement):
+monster lairs in the Awakening (they eat the herds), rogue covens in Wonders and wyrms' roosts in
+the Ascendancy (they take gold). Every lair grows stronger as the world ages (its limit ×1.15 per
+age). The Weeping Forest wakes in the first half of the Awakening, counted from the day it begins,
+and never earlier. The *Ages* screen (G, or click the age in the top bar) shows the current age,
+the five ages with their windows, and each sign of the next with the realms that share it and
+whether yours does. Older saves read their age from the calendar with no retroactive wave.
 
 **Research bands** (PRG-01): every technique costs its listed band (120 / 300 / 720 work).
 Rediscovered knowledge from the ruins costs half its band (three quarters, or the full band, when

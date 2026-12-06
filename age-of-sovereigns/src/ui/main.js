@@ -34,6 +34,7 @@ import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
+import { worldPanel } from './world_ui.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
@@ -96,6 +97,7 @@ const SCREENS = {
   ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
   battle: { label: 'Battle Inspector', key: 'KeyB', fn: () => battleInspector(state) },
+  world: { label: 'The Ages of the World', key: 'KeyG', fn: () => worldPanel(state) },
 };
 
 // ------------------------------------------------------------------ boot
@@ -404,7 +406,7 @@ function renderHud() {
   dot('companies', !!myDecision());
   dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
   $('#age').textContent = `${AGES[currentAge(state)].short.split(' · ')[0]} · ${AGES[currentAge(state)].name}`;
-  $('#age').title = `${AGES[currentAge(state)].text} The ages follow this campaign's calendar: ${ageStarts(state).slice(1).map((y, i) => `${AGES[i + 2].name} from year ${y}`).join(', ')}.`;
+  $('#age').title = `${AGES[currentAge(state)].genre}: ${AGES[currentAge(state)].text} Click (G) for the signs of the next age.`;
 }
 
 // ------------------------------------------------------------------ realm screens (one at a time)
@@ -1273,6 +1275,7 @@ function closeTop() {
 function bindGlobal() {
   $('#ending').addEventListener('click', (e) => { const b = e.target.closest('[data-ending]'); if (b && state) closeEnding(b.dataset.ending); });
   $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) openScreen(b.dataset.screen); });
+  $('#age').addEventListener('click', () => { if (state) openScreen('world'); });
   $('#crest').addEventListener('click', () => { if (state) openScreen('realm'); });
   $('#menu').addEventListener('click', () => { if (state) { setSpeed(0); $('#gamemenu').hidden = false; } });
   $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) setSpeed(+b.dataset.speed); });

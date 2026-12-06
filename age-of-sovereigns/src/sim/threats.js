@@ -6,11 +6,16 @@
 import { rand } from './rng.js';
 import { post, log } from './sim.js';
 import { THREATS } from './data.js';
+import { EPOCH } from './ages.js';
 
 export const GROWTH = {
   bandits:  { grow: 0.009, cap: 650, raidAt: 350, spreadAt: 550, becomes: 'brigands' },
   brigands: { grow: 0.004, cap: 800, raidAt: 350, spreadAt: 750 },
-  wolves:   { grow: 0.007, cap: 550, raidAt: 300, spreadAt: 500 },
+  wolves:   { grow: 0.007, cap: 550, raidAt: 300, spreadAt: 500, eats: true },
+  // the later ages (ages.js): monsters breed and eat, covens and wyrms take gold
+  beasts:   { grow: 0.008, cap: 700, raidAt: 350, spreadAt: 650, eats: true },
+  coven:    { grow: 0.005, cap: 750, raidAt: 400, spreadAt: 700 },
+  wyrm:     { grow: 0.003, cap: 1100, raidAt: 500, spreadAt: Infinity },
   raidChance: 1 / 5000,     // per point of strength each month: 800 strong ≈ 16%
   walls: 0.5,               // towns and larger are raided half as often
   spreadChance: 0.025,       // a month, once strong enough
@@ -35,8 +40,10 @@ export function monthlyThreats(state) {
     const g = growthOf(p); if (!g) continue;
     const t = p.threat, label = THREATS[t.kind].label.toLowerCase();
     // 1. growth
-    if (t.strength < g.cap) t.strength = Math.min(g.cap, Math.round(t.strength + Math.max(3, t.strength * g.grow)));
-    if (g.becomes && t.strength >= g.cap) {
+    // lairs grow stronger as the world ages
+    const cap = Math.round(g.cap * (EPOCH.threatCap[state.age || 1] || 1));
+    if (t.strength < cap) t.strength = Math.min(cap, Math.round(t.strength + Math.max(3, t.strength * g.grow)));
+    if (g.becomes && t.strength >= cap) {
       t.kind = g.becomes; t.strength = Math.round(t.strength * 0.9);
       if (p.owner !== null || p.neighbors.some(n => state.provinces[n].owner !== null)) log(state, null, `The bandits of ${p.name} have grown into a brigand stronghold.`, true);
       continue;
@@ -57,18 +64,19 @@ export function monthlyThreats(state) {
       if (free.length) {
         const q = free[Math.floor(R() * free.length)];
         const kind = t.kind === 'brigands' ? 'bandits' : t.kind;
+        const word = { wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers' }[t.kind] || 'Outlaws';
         const s = Math.round(t.strength / 3);
         q.threat = { kind, strength: s };
         t.strength -= s;
         const owner = q.owner;
-        log(state, owner, `${t.kind === 'wolves' ? 'Wolves from' : 'Outlaws from'} ${p.name} have spread into ${q.name}.`, owner === null);
+        log(state, owner, `${word} from ${p.name} have spread into ${q.name}.`, owner === null);
       }
     }
   }
 }
 
 function raid(state, from, q, label) {
-  const civ = state.civs[q.owner], t = from.threat, wolves = t.kind === 'wolves';
+  const civ = state.civs[q.owner], t = from.threat, wolves = !!GROWTH[t.kind]?.eats;
   const notes = [];
   if (wolves) {
     const food = Math.min(civ.stock.food, Math.round(t.strength * 5));
@@ -83,5 +91,5 @@ function raid(state, from, q, label) {
   if (dead > 0) { q.pop.civilians -= dead; civ.stats.deaths += dead; notes.push(`${dead} people killed`); }
   (civ.mods ||= []).push({ key: 'happiness', amt: GROWTH.hate, until: state.day + GROWTH.hateMonths * 30, prov: q.id, src: 'Raided' });
   civ.lastRaid = { day: state.day, prov: q.id, from: from.id };
-  log(state, civ.id, `${wolves ? 'Wolves' : 'Raiders'} from the ${label} in ${from.name} struck ${q.name}${notes.length ? ': ' + notes.join(', ') : ''}. Clear them before they grow stronger.`);
+  log(state, civ.id, `${{ wolves: 'Wolves', beasts: 'Monsters', coven: 'Sorcerers', wyrm: 'The wyrm' }[t.kind] || 'Raiders'} from the ${label} in ${from.name} struck ${q.name}${notes.length ? ': ' + notes.join(', ') : ''}. Clear them before they grow stronger.`);
 }

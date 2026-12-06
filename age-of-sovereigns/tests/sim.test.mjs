@@ -1179,8 +1179,11 @@ console.log('The Weeping Forest (Prototype E: regional crisis)');
   newGame(6, { crisis: false }).state.crisis === null ? pass('the crisis can be switched off') : fail('crisis off');
   const quiet = newGame(6, { noEvents: true }).state; quiet.crisis.wake = 0; monthlyCrisis(quiet);
   quiet.crisis.stage === 'dormant' ? pass('calibration worlds stay quiet') : fail('noEvents crisis');
-  // wake it now
+  // it does not wake before the Age of Awakening, whatever the date
   c.wake = state.day; monthlyCrisis(state);
+  c.stage === 'dormant' ? pass('before the Age of Awakening the forest sleeps') : fail(`woke in the Age of Embers: ${c.stage}`);
+  // wake it now
+  state.age = 2; monthlyCrisis(state);
   c.stage === 'warning' ? pass('it wakes with a warning: the trees weep') : fail(`stage ${c.stage}`);
   state.day = c.warnUntil; monthlyCrisis(state);
   c.stage === 'spreading' ? pass('after the warning it spreads') : fail(`stage ${c.stage}`);
@@ -1851,30 +1854,62 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
   const Si = await import('../src/sim/sites.js');
   Dt.techCost(t3) === 720 && Si.discoveryCost({ tech: t3, costMult: 0.5 }) === 360 && Si.discoveryCost({ tech: t3, costMult: 0.2 }) === 288
     ? pass(`research bands: ${t3} 720, rediscovered 360, deepest discount floored at 288 (40%)`) : fail('research bands or work floor');
-  // world ages (ch. 2): windows scale with the campaign; each age brings a wave of anomalies
+  // world epochs: the world's ages begin by its own signs, within windows that scale with the campaign
   const A = await import('../src/sim/ages.js');
   const st = (y) => A.ageStarts({ closure: { targetYear: y } }).join('/');
   st(400) === '0/50/120/200/275' && st(300) === '0/38/90/150/206' && st(150) === '0/19/45/75/103' && st(0) === st(300)
-    ? pass(`age windows: reference 400 ${st(400)}, Standard 300 ${st(300)}, slice 150 ${st(150)}; endless follows Standard`) : fail(`age windows ${st(400)} | ${st(300)} | ${st(150)}`);
+    ? pass(`reference windows: 400 ${st(400)}, Standard 300 ${st(300)}, slice 150 ${st(150)}; endless follows Standard`) : fail(`age windows ${st(400)} | ${st(300)} | ${st(150)}`);
   {
+    const w = (y, n) => A.ageWindow({ closure: { targetYear: y } }, n);
+    w(100, 2).floor === 8 && w(100, 2).deadline === 18 && w(100, 5).deadline === 85 && w(400, 5).deadline === 340
+      ? pass(`each age has an earliest year and a deadline (100 years: Awakening ${w(100, 2).floor}–${w(100, 2).deadline}, Reckoning by ${w(100, 5).deadline})`) : fail(`windows ${JSON.stringify([w(100, 2), w(100, 5), w(400, 5)])}`);
     const g = newGame(3, { mapSize: 'vertical', campaignYears: 150 }).state;
     const before = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
     const caps = g.civs.every(c => { const near = new Set([c.capital]); let f = [c.capital]; for (let i = 0; i < 5; i++) { f = f.flatMap(id => g.provinces[id].neighbors).filter(id => !near.has(id)); f.forEach(id => near.add(id)); } return [...near].reduce((s, id) => s + g.provinces[id].anomalies.length, 0) >= 3; });
     caps ? pass('ANO-01: at least three anomalies within five provinces of every capital') : fail('a capital without nearby anomalies');
-    const wake = g.crisis ? g.crisis.wake / 365 : null;
-    wake === null || (wake >= 19 && wake <= 32) ? pass(`the hidden crisis wakes in the Age of Discovery (year ${wake?.toFixed(1)})`) : fail(`crisis wakes in year ${wake}`);
-    advanceDays(g, 365 * 20);
+    A.AGES[1].name === 'Age of Embers' && A.AGES[5].genre === 'Dark fantasy' ? pass(`five ages: ${A.AGES.slice(1).map(x => `${x.name} (${x.genre})`).join(', ')}`) : fail('age names');
+    // one realm alone does not move the world: a milestone needs breadth
     const me = g.civs[g.playerCiv];
+    me.known.ironworking = 1;
+    const p1 = A.epochProgress(g, 2).milestones.find(m => m.id === 'metal');
+    g.civs[1].known.ironworking = 1;
+    const p2 = A.epochProgress(g, 2).milestones.find(m => m.id === 'metal');
+    !p1.met && p2.met && p2.need === A.breadthNeed(g) ? pass(`a sign counts only when it has spread: iron in one realm does not count, in ${p2.need} it does`) : fail(`breadth ${JSON.stringify([p1, p2])}`);
+    // signs met early still wait for the earliest year; met signs begin the age at once after it
+    for (const c of g.civs) { c.known.ironworking = 1; c.known.public_archives = 1; c.discoveries = [{}, {}]; }
+    g.day = 365 * 5; A.monthlyAges(g);
+    const early = g.age;
+    const ms = A.epochProgress(g, 2);
+    g.day = 365 * (ms.earliest + 0.1); A.monthlyAges(g);
+    early === 1 && ms.met >= 3 && (ms.met < 4 ? g.age === 1 : g.age === 2) ? pass(`signs reached in year 5 wait for the earliest year (${ms.earliest}); ${ms.met} of 5 signs ${ms.met >= 4 ? 'then begin the Awakening' : 'are not yet enough'}`) : fail(`early ${early} → ${g.age}, met ${ms.met}`);
+    // by its deadline the age begins regardless
+    g.day = 365 * (ms.deadline + 0.1); A.monthlyAges(g);
+    g.age === 2 && g.ageCause[2] === (ms.met >= 4 ? 'signs' : 'time') && g.ageBegan[2] > 0 ? pass(`by year ${ms.deadline} the world has drifted on (${g.ageCause[2]})`) : fail(`deadline age ${g.age}`);
+    const me2 = g.civs[g.playerCiv];
     const after = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
-    g.age === 2 && after > before + 10 && (me.inbox || []).some(e => e.kind === 'age' && e.age === 2)
-      ? pass(`year 20 of 150: the Age of Discovery begins, ${after - before} new anomalies stir, the player is told`) : fail(`age ${g.age}, anomalies ${before} → ${after}`);
+    const lairs = g.provinces.filter(p => p.threat?.kind === 'beasts').length;
+    after > before + 10 && lairs > 0 && (me2.inbox || []).some(e => e.kind === 'age' && e.age === 2)
+      ? pass(`the Awakening stirs the world: ${after - before} new anomalies, ${lairs} monster lairs, the player is told`) : fail(`anomalies ${before} → ${after}, lairs ${lairs}`);
+    // the regional crisis wakes in the first half of the Awakening, counted from its start
+    const cw = g.crisis ? (g.crisis.wake - g.ageBegan[2]) / 365 : 0;
+    !g.crisis || (cw >= 0 && cw <= (A.ageWindow(g, 3).ref - A.ageWindow(g, 2).ref) / 2 + 0.01) ? pass(`the Weeping Forest wakes ${cw.toFixed(1)} years into the Awakening`) : fail(`forest wake ${cw}`);
+    // the Reckoning: a Grand Ambition set in motion begins it once the earliest year has passed
+    g.age = 4; g.ageBegan[4] = 0; g.day = 365 * A.ageWindow(g, 5).floor + 400;
+    g.ambitions.push({ civ: 1, kind: 'restoration', stage: 'heart', anchors: [] });
+    A.monthlyAges(g);
+    g.age === 5 ? pass('a Grand Ambition set in motion begins the Age of Reckoning') : fail(`reckoning ${g.age}`);
+    g.ambitions.pop();
+    // lairs grow stronger as the world ages
+    const T = await import('../src/sim/threats.js');
+    const q = g.provinces.find(p => p.threat?.kind === 'beasts');
+    if (q) { q.threat.strength = 699; for (let i = 0; i < 40; i++) T.monthlyThreats(g); q.threat && q.threat.strength > 700 ? pass(`in the Reckoning a monster lair grows past its old limit (${q.threat.strength})`) : fail('lair cap'); }
   }
   // an older save takes its age from the calendar, with no retroactive wave
   {
-    const g = newGame(4, { campaignYears: 150 }).state; g.day = 365 * 50; delete g.age;
+    const g = newGame(4, { campaignYears: 150 }).state; g.day = 365 * 50; delete g.age; delete g.ageBegan;
     const n = g.provinces.reduce((s, p) => s + p.anomalies.length, 0);
     const { state: l } = deserialize(serialize(g));
-    l.age === 3 && l.provinces.reduce((s, p) => s + p.anomalies.length, 0) === n ? pass('an old save reads its age (III) from the calendar without a retroactive wave') : fail(`loaded age ${l.age}`);
+    l.age === 3 && l.ageBegan[3] === 45 * 365 && l.provinces.reduce((s, p) => s + p.anomalies.length, 0) === n ? pass('an old save reads its age (III) from the calendar without a retroactive wave') : fail(`loaded age ${l.age}`);
   }
   // a 120-year grand campaign: no realm starves away; exhausted fields keep investigating
   {
@@ -1884,7 +1919,7 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
     const pops = g.civs.map(c => S.totalPopulation(g, c));
     pops.every(n => n > 5000) ? pass(`after 120 years every realm still holds over 5,000 people (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')}`);
     const leads = g.civs.reduce((s, c) => s + (c.leads || []).length, 0);
-    leads > leads60 + 50 && g.age === 5 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the Age of Reckoning has begun`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
+    leads > leads60 + 50 && g.age >= 4 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the world is in the ${['', 'Embers', 'Awakening', 'Wonders', 'Ascendancy', 'Reckoning'][g.age]}`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
   }
 }
 
