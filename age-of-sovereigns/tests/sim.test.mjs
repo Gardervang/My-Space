@@ -1736,7 +1736,7 @@ console.log('Specialized resources: coal, horses, mana crystals and soul essence
   SPECIAL_GOODS.length === 4 && SPECIAL_GOODS.every(g => GOODS.includes(g) && Dt.TECHS[DORMANT_GOODS[g]] && producers(g).length && (users(g).length || g === 'coal'))
     ? pass(`four specialized resources, each found by a technique, made somewhere and used somewhere: ${SPECIAL_GOODS.map(g => `${g} (${producers(g).join(', ')} → ${users(g).join(', ') || 'batteries'})`).join('; ')}`) : fail('special goods');
   const n = Object.keys(U.UNITS).length;
-  n + 2 <= 20 ? pass(`${n + 2} archetypes with battle mages and the bound dead (target 15–20)`) : fail(`${n + 2} archetypes`);
+  n + 2 <= 21 ? pass(`${n + 2} archetypes with battle mages and the bound dead (target 15–20, plus the dragon riders of the draconic branch)`) : fail(`${n + 2} archetypes`);
 
   const { state } = newGame(42, { established: true, noEvents: true });
   const [A] = state.civs;
@@ -1765,7 +1765,7 @@ console.log('Specialized resources: coal, horses, mana crystals and soul essence
   A.known.systematic_inquiry = 1; A.known.crystal_lore = 1; B.known.crystal_lore = 1;
   const v = veins.find(p => p.owner === A.id) || veins[0];
   const lib = Dt.BUILDINGS.library.methods.lenses;
-  lib.in.mana === 4 && lib.out.society > Dt.BUILDINGS.library.methods.traditional.out.society ? pass('crystal lenses: libraries trade 4 mana for more research') : fail('lenses');
+  lib.in.mana === 4 && lib.out.scholars > Dt.BUILDINGS.library.methods.traditional.out.scholars ? pass('crystal lenses: libraries trade 4 mana for more scholars') : fail('lenses');
   if (v.owner === A.id) slotCap(state, A, v, 'crystal') === v.deposits.mana ? pass(`${v.name}: room for ${v.deposits.mana} crystal delving(s)`) : fail('crystal cap');
   else (A.knowledge[v.id] = 2, slotCap(state, A, v, 'crystal') === v.deposits.mana ? pass(`a surveyed vein in ${v.name} has room for ${v.deposits.mana} delving(s)`) : fail('crystal cap'));
   const mana0 = A.stock.mana;
