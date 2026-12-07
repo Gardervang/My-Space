@@ -28,6 +28,9 @@ import { aiCrisis } from './crisis.js';
 import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
+import { whyNotDirect, directable, studyCost } from './knowledge.js';
+import { aiAscension } from './ascension.js';
+import { BRANCHES } from './data.js';
 import { aiCommanders } from './command.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 import { lessonTechs, aiDoctrine } from './doctrine.js';
@@ -78,13 +81,14 @@ function act(state, civ, cmd, reason) {
 
 const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'ironworking', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
   'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
-  'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour'];
+  'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour',
+  'navigation', 'field_surgery', 'liturgy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber'];
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
 // after the first two families each court leans toward its identity (vertical slice families)
 const FAMILY_LEAN = {
-  conventional: ['diplomacy', 'harmony', 'discovery', 'martial'], martial: ['martial', 'discovery', 'harmony', 'diplomacy'],
-  industrial: ['discovery', 'diplomacy', 'harmony', 'martial'], verdant: ['harmony', 'discovery', 'diplomacy', 'martial'],
-  deathly: ['discovery', 'harmony', 'diplomacy', 'martial'],
+  conventional: ['diplomacy', 'scholarship', 'devotion', 'harmony', 'discovery', 'ingenuity', 'martial'], martial: ['martial', 'devotion', 'discovery', 'harmony', 'ingenuity', 'diplomacy', 'scholarship'],
+  industrial: ['ingenuity', 'discovery', 'scholarship', 'diplomacy', 'harmony', 'martial', 'devotion'], verdant: ['harmony', 'devotion', 'discovery', 'scholarship', 'diplomacy', 'martial', 'ingenuity'],
+  deathly: ['discovery', 'scholarship', 'harmony', 'diplomacy', 'ingenuity', 'martial', 'devotion'],
 };
 function traditionOrder(civ) {
   const fams = FAMILY_LEAN[civ.path || 'conventional'] || FAMILY_LEAN.conventional;
@@ -101,15 +105,29 @@ export function planCiv(state, civ) {
     const r = civ.research[f];
     if (r.active) continue;
     // a discovery from the ruins takes the idle field first (rare knowledge, the road to the Grand Ambitions)
-    const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
+    const shunned = (id) => (BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[id]?.branch);
+    const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && !shunned(x.tech) && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
     if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`).ok) continue;
+    // what the age's crisis demands is pursued deliberately when chance does not offer it (EKP directed research)
+    const urgent = crisisTechs(state).find(id => TECHS[id]?.field === f && !r.offers.includes(id) && !whyNotDirect(state, civ, f, id));
+    if (urgent && act(state, civ, { type: 'directResearch', field: f, tech: urgent }, `Pursue ${TECHS[urgent].label} deliberately: the crisis demands it.`).ok) continue;
     if (!r.offers.length) continue;
     const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     // a long study counts against its rank: one deep project must not hold a field for decades
-    const score = (id) => rank(id) + techCost(id) / 300;
-    const choice = [...r.offers].sort((a, b) => score(a) - score(b))[0];
+    const score = (id) => rank(id) + studyCost(civ, id) / 300;
+    const shun = (id) => (BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[id]?.branch);
+    // a branch against the realm's identity is set aside, not studied (EKP)
+    for (let i = 0; i < 6 && r.offers.some(shun); i++) { const x = r.offers.find(shun); act(state, civ, { type: 'shelve', field: f, tech: x }, `Set aside ${TECHS[x].label}: the realm will not study ${BRANCHES[TECHS[x].branch].label}.`); }
+    if (!r.offers.length) continue;
+    const fair = r.offers.filter(id => !shun(id));
+    // only shunned branches on offer: pursue something else deliberately rather than stray from the realm's identity
+    if (!fair.length) {
+      const alt = directable(state, civ, f).filter(id => !shun(id)).sort((a, b) => score(a) - score(b))[0];
+      if (alt && civ.stock.gold > 0 && act(state, civ, { type: 'directResearch', field: f, tech: alt }, `Pursue ${TECHS[alt].label} deliberately: the realm will not study ${BRANCHES[TECHS[r.offers[0]].branch].label}.`).ok) continue;
+    }
+    const choice = [...(fair.length ? fair : r.offers)].sort((a, b) => score(a) - score(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
   // methods unlocked by research
@@ -131,6 +149,9 @@ export function planCiv(state, civ) {
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);
+
+  // --- ascension, once the realm has walked a road (EKP)
+  aiAscension(state, civ, act);
 
   // --- traditions
   // the later families wait while an ambition needs the Unity
@@ -362,6 +383,7 @@ function planAdventurers(state, civ) {
   autoTrain(state, civ);
   // discovered research opportunities take priority in their field
   for (const d of civ.discoveries || []) {
+    if ((BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[d.tech]?.branch)) continue;
     if (discoveryAvailable(state, civ, d)) act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${d.tech}.`);
   }
   // hire to cover missing professions
@@ -401,10 +423,16 @@ export function autoTrain(state, civ) {
 // Personalities lean toward a path; every action still passes the same validators.
 const PATH_TECHS = {
   conventional: [],
-  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'water_mills', 'steel_making', 'guild_charters'],
-  verdant: ['grove_rites', 'systematic_inquiry', 'crystal_lore', 'heartwood_pact'],
+  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'clockwork', 'automata', 'water_mills', 'steel_making', 'guild_charters'],
+  verdant: ['grove_rites', 'systematic_inquiry', 'herbalism', 'crystal_lore', 'heartwood_pact', 'living_timber'],
   deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding'],
-  martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics'],
+  martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics', 'field_surgery', 'sacred_orders'],
+};
+// branches a court leaves alone, by its identity: a martial realm rejects the supernatural (its road is Mortal Sovereignty),
+// industry distrusts the groves and the dead, the green realms the machine (EKP)
+const BRANCH_AVOID = {
+  conventional: ['deathly', 'verdant', 'leyline', 'planar'], martial: ['deathly', 'verdant', 'leyline', 'planar', 'divine', 'machine'],
+  industrial: ['deathly', 'verdant', 'divine'], verdant: ['deathly', 'machine'], deathly: ['verdant', 'divine'],
 };
 const AVOID = {
   conventional: ['grove_rites', 'death_lore', 'reanimation', 'coal_prospecting', 'blast_furnace', 'manufactories', 'soul_binding', 'heartwood_pact'],

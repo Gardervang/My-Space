@@ -331,7 +331,7 @@ export const WORLD_CRISIS = {
 const C_LABEL = { assault: 'Storm it', rite: { deathless: 'Consecrate the barrow', reclaimed: 'Perform the grove rite', sundering: 'Seal the rift' }, prune: 'Cut back the overgrowth' };
 export const riteLabel = (kind) => C_LABEL.rite[kind];
 const riteNeeds = {
-  deathless: (state, civ) => settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'temple')) ? null : 'Needs a temple in the realm',
+  deathless: (state, civ) => has(civ, 'grave_wardens') || settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'temple')) ? null : 'Needs a temple in the realm, or Grave wardens',
   reclaimed: (state, civ) => has(civ, 'grove_rites') || has(civ, 'heartwood_pact') || has(civ, 'ward_lore') || civ.path === 'verdant' ? null : 'Needs Grove rites, the Heartwood pact, Ward lore or a verdant realm',
   sundering: (state, civ) => has(civ, 'warding_circles') || has(civ, 'ward_lore') ? null : 'Needs Warding circles or Ward lore',
 };

@@ -54,6 +54,8 @@ import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, is
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
+import { whyNotAscend, ascend, monthlyAscension } from './ascension.js';
+import { weightedPick, whyNotDirect, directCost, monthlyBranches, studyCost, whyNotShelve, practiceGap, offerSlots } from './knowledge.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -624,6 +626,7 @@ export function whyNotTradition(state, civ, fam, nodeIdx) {
   if (nodeIdx === 'adopt') {
     if (t) return 'Already adopted';
     if (Object.keys(civ.traditions).length >= 6) return 'All six tradition slots are full';
+    const gap = practiceGap(state, civ, fam, 'adopt'); if (gap) return `Not yet practised: ${gap}`;
     const cost = traditionCost(civ, 'adopt');
     return civ.unity >= cost ? null : `Needs ${cost} Unity`;
   }
@@ -631,6 +634,7 @@ export function whyNotTradition(state, civ, fam, nodeIdx) {
   const node = TRADITIONS[fam].nodes[nodeIdx];
   if (t.nodes.includes(node.id)) return 'Already taken';
   if (nodeIdx > 0 && !t.nodes.includes(TRADITIONS[fam].nodes[nodeIdx - 1].id)) return 'Take the previous node first';
+  const gap = practiceGap(state, civ, fam, nodeIdx); if (gap) return `Not yet practised: ${gap}`;
   const cost = traditionCost(civ, nodeIdx);
   return civ.unity >= cost ? null : `Needs ${cost} Unity`;
 }
@@ -912,7 +916,7 @@ export function applyCommand(state, cmd) {
     case 'research': {
       why = whyNotResearch(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
-      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = techCost(cmd.tech);
+      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = studyCost(civ, cmd.tech);
       break;
     }
     case 'tradition': {
@@ -1046,6 +1050,26 @@ export function applyCommand(state, cmd) {
       if (c.attrPoints <= 0) { why = 'No attribute points to spend'; break; }
       if (c.attrs[cmd.attr] >= 20) { why = 'Already at 20'; break; }
       c.attrs[cmd.attr] += 1; c.attrPoints -= 1; c.attrSpent += 1;
+      break;
+    }
+    case 'ascend': {
+      why = whyNotAscend(state, civ, cmd.ascension); if (why) break;
+      ascend(state, civ, cmd.ascension);
+      break;
+    }
+    case 'shelve': {
+      why = whyNotShelve(state, civ, cmd.field, cmd.tech); if (why) break;
+      const r = civ.research[cmd.field];
+      r.offers = r.offers.filter(x => x !== cmd.tech); (r.shelved ||= []).push(cmd.tech);
+      drawOffers(state, civ, cmd.field);
+      break;
+    }
+    case 'directResearch': {
+      why = whyNotDirect(state, civ, cmd.field, cmd.tech); if (why) break;
+      const r = civ.research[cmd.field];
+      r.active = cmd.tech; r.progress = r.bank || 0; r.bank = 0; r.cost = directCost(civ, cmd.tech); r.directed = true;
+      civ.stats.directed = (civ.stats.directed || 0) + 1;
+      log(state, civ.id, `${civ.short} sets its scholars deliberately on ${TECHS[cmd.tech].label}, at greater cost.`);
       break;
     }
     case 'researchDiscovery': {
@@ -1431,6 +1455,7 @@ function resolveWyrm(state, civ, op, p) {
   (civ.creatureFights ||= []).push({ day: state.day, prov: p.id, win: r.win, landed: r.landedAt, lost: losses, notes: r.notes });
   if (civ.creatureFights.length > 10) civ.creatureFights.shift();
   if (r.win) {
+    (civ.feats ||= []).includes('wyrm_bane') || civ.feats.push('wyrm_bane');
     log(state, civ.id, `${civ.short}'s soldiers drove the wyrm from its roost in ${p.name}, losing ${losses}. ${r.notes.join(' ')}`, true);
     p.threat = null;
   } else {
@@ -1458,20 +1483,21 @@ export function techAvailable(civ, id) {
 }
 export function drawOffers(state, civ, field, after = null) {
   const r = civ.research[field];
-  const pool = Object.keys(TECHS).filter(id => TECHS[id].field === field && techAvailable(civ, id) && !r.offers.includes(id) && r.active !== id);
+  const pool = Object.keys(TECHS).filter(id => TECHS[id].field === field && techAvailable(civ, id) && !r.offers.includes(id) && r.active !== id && !(r.shelved || []).includes(id));
   // the next step in a line just finished suggests itself (one slot), the rest are drawn at random
   const next = after ? pool.filter(id => (TECHS[id].req || []).includes(after)) : [];
-  if (next.length && r.offers.length < 3) {
+  if (next.length && r.offers.length < offerSlots(civ)) {
     const i = next.length > 1 ? Math.floor(rand(state, `research:${civ.id}:${field}`) * next.length) : 0;
     r.offers.push(next[i]); pool.splice(pool.indexOf(next[i]), 1);
   }
   // a lesson of war puts what the officers urge among the offers (v1.8 adaptation)
   const urged = lessonTechs(state, civ).filter(id => pool.includes(id));
-  if (urged.length && r.offers.length < 3 && !r.offers.some(id => lessonTechs(state, civ).includes(id))) {
+  if (urged.length && r.offers.length < offerSlots(civ) && !r.offers.some(id => lessonTechs(state, civ).includes(id))) {
     r.offers.push(urged[0]); pool.splice(pool.indexOf(urged[0]), 1);
   }
-  while (r.offers.length < 3 && pool.length) {
-    const i = Math.floor(rand(state, `research:${civ.id}:${field}`) * pool.length);
+  // the rest are drawn at random, weighted by what the realm does (EKP: emergent knowledge)
+  while (r.offers.length < offerSlots(civ) && pool.length) {
+    const i = weightedPick(state, civ, pool, rand(state, `research:${civ.id}:${field}`));
     r.offers.push(pool.splice(i, 1)[0]);
   }
 }
@@ -1495,6 +1521,8 @@ function monthly(state) {
   monthlyEnvironment(state, dateOf(state.day).month);
   monthlyThreats(state);
   monthlyAges(state);
+  monthlyBranches(state);
+  monthlyAscension(state);
   monthlyLinks(state);
   monthlyCrisis(state);
   monthlyReckoning(state);
@@ -1674,7 +1702,7 @@ function settleCiv(state, civ) {
       civ.discoveries = (civ.discoveries || []).filter(d => d.tech !== r.active);
       r.offerHistory.push(r.active);
       const done = r.active;
-      r.active = null; r.progress = 0; r.cost = null; r.falseLead = false;
+      r.active = null; r.progress = 0; r.cost = null; r.falseLead = false; r.directed = false;
       drawOffers(state, civ, f, done);
     }
   }

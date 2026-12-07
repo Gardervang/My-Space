@@ -14,7 +14,7 @@ import { instBlocks } from './institutions.js';
 export function gainEvidence(state, civ, kind, where) {
   civ.magic ||= {};
   if (civ.magic[kind]) return null;
-  civ.magic[kind] = state.day;
+  civ.magic[kind] = state.day || 1;
   const tech = Object.keys(TECHS).find(id => TECHS[id].evidence === kind);
   if (tech) {
     const r = civ.research[TECHS[tech].field];

@@ -27,7 +27,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
@@ -55,6 +55,8 @@ import { biomeLabel } from './biome.js';
 import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
 import { endingFor, ackEnding } from '../sim/ambition.js';
 import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
+import { ascensionsOf, ascendCost, roadOf, whyNotAscend } from '../sim/ascension.js';
+import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap } from '../sim/knowledge.js';
 
 const $ = (s) => document.querySelector(s);
 function readMuster() {
@@ -949,6 +951,31 @@ function claimBlock(p) {
     <div class="row"><button class="btn solid" ${act('claim', { prov: p.id })} ${why ? 'disabled' : ''}>Open charter</button><span class="small muted">${charterCost(state, m)} Authority · 12 months · load ${adminLoad(state, m)}/${adminCapacity(m)}</span></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
 }
 
+const BONUS_WORDS = { combat: 'combat', defence: 'garrisons', tax: 'taxes', research: 'research work per field', legit: 'legitimacy', upkeep: 'military upkeep', buildUpkeep: 'building upkeep', happiness: 'happiness', unity: 'Unity a month', growth: 'growth', march: 'march time', survey: 'survey time', opinion: 'opinion of you' };
+const PCT_KEYS = ['combat', 'defence', 'tax', 'upkeep', 'buildUpkeep', 'growth', 'march', 'survey'];
+function bonusWords(b, v) {
+  const sign = v > 0 ? '+' : '';
+  if (b.startsWith('b_')) return `${BUILDINGS[b.slice(2)]?.label || b.slice(2)} output ${sign}${v}%`;
+  return `${BONUS_WORDS[b] || b} ${sign}${v}${PCT_KEYS.includes(b) ? '%' : ''}`;
+}
+// EKP: what the realm becomes. Roads with nothing walked stay folded away until a first step is taken.
+function ascensionBlock(m) {
+  const have = ascensionsOf(m), cost = ascendCost(m);
+  let h = `<h3>Ascension</h3><p class="small muted">What your realm ultimately becomes. Each ascension opens when your realm has walked its road: the branches it studied, the traditions it keeps, the deeds it has done. At most ${ASCEND.max}; the second costs more. Each needs upkeep every month, or its gifts fall silent.</p>`;
+  if (have.length) h += have.map(k => `<p class="small"><b>${esc(ASCENSIONS[k].label)}</b>${m.ascStrained?.[k] ? ' <span class="chip bad">unsustained</span>' : ''}: ${esc(ASCENSIONS[k].desc)} <span class="muted">Upkeep ${Object.entries(ASCENSIONS[k].upkeep || {}).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month.</span></p>`).join('');
+  const roads = Object.keys(ASCENSIONS).filter(k => !have.includes(k)).map(k => ({ k, road: roadOf(state, m, k) }));
+  const walked = roads.filter(r => r.road.some(x => x.ok)), unwalked = roads.filter(r => !r.road.some(x => x.ok));
+  for (const { k, road } of walked) {
+    const A = ASCENSIONS[k], why = whyNotAscend(state, m, k);
+    h += `<div class="field"><div class="field__h"><span>${esc(A.label)}</span><span class="num">${road.filter(x => x.ok).length}/${road.length}</span></div><p class="small">${esc(A.desc)}</p>
+      <p class="small">${road.map(x => `${x.ok ? '✓' : '·'} ${esc(x.text)}`).join('<br>')}</p>
+      <p class="small muted">${Object.entries(A.bonus).map(([b, v]) => esc(bonusWords(b, v))).join(', ')} · upkeep ${Object.entries(A.upkeep || {}).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month${(A.opposes || []).length ? ` · offends ${A.opposes.map(o => esc(ASCENSIONS[o].label)).join(', ')}` : ''}${A.exclusive ? ' · stands alone' : ''}</p>
+      <button class="btn" ${act('ascend', { ascension: k })} ${why ? 'disabled' : ''}>${why ? esc(why) : `Proclaim it · ${cost.unity} Unity, ${cost.authority} Authority`}</button></div>`;
+  }
+  if (unwalked.length) h += `<p class="small muted">Other roads, not yet begun: ${unwalked.map(r => esc(ASCENSIONS[r.k].label)).join(', ')}.</p>`;
+  return h;
+}
+
 function realmPanel() {
   const m = me();
   const ps = settledProvinces(state, m), own = ownedProvinces(state, m);
@@ -964,6 +991,7 @@ function realmPanel() {
   if (m.arrears > 0) h += `<p class="note bad">The treasury could not pay ${fmt(m.arrears)} gold of bills. Legitimacy is falling each month this continues.</p>`;
   h += governmentBlock(state, m);
   h += postsBlock(state, m) + institutionsBlock(state, m) + masteryBlock(state, m);
+  h += ascensionBlock(m);
 
   h += `<h3>Administration</h3><dl class="kv"><dt>Frontier load</dt><dd>${adminLoad(state, m)} / ${adminCapacity(m)}</dd><dt>Charter desks</dt><dd>${m.charters.length} busy / ${charterSlots(m)}</dd><dt>Next charter cost</dt><dd>${charterCost(state, m)} Authority</dd></dl>
   <p class="small muted">Above capacity, charters cost more. Each extra desk costs ${2} gold a month.</p>
@@ -1042,7 +1070,7 @@ function marketBlock() {
 
 function knowledgePanel() {
   const m = me();
-  let h = '<h2>Knowledge</h2><p class="small muted">Three separate fields, one project each. Offers are drawn when a project completes and never reshuffle. Age I has no reliable magic: Mysticism means inquiry and folklore.</p>';
+  let h = '<h2>Knowledge</h2><p class="small muted">Three separate fields, one project each. Offers are drawn when a project completes and never reshuffle; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Any technique you could learn can also be pursued deliberately, at half again the cost. Age I has no reliable magic: Mysticism means inquiry and folklore.</p>';
   for (const f of FIELDS) {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 8;
@@ -1062,6 +1090,13 @@ function knowledgePanel() {
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
     } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>`;
+    if (!r.active && r.offers.length) h += `<div class="row small shelve">Set aside: ${r.offers.map(id => `<button class="btn" ${act('shelve', { field: f, tech: id })} title="Not offered again; it can still be pursued deliberately">${esc(TECHS[id].label)}</button>`).join('')}</div>`;
+    if ((r.shelved || []).length) h += `<p class="small muted">Set aside: ${r.shelved.filter(id => !m.known[id]).map(id => esc(TECHS[id].label)).join(', ')}.</p>`;
+    if (!r.active) {
+      const dir = directable(state, m, f);
+      if (dir.length) h += `<label class="small row direct">Pursue deliberately (×${directMult(m)} cost): <select data-act="direct" data-field="${f}"><option value="">choose…</option>${dir.map(id => `<option value="${id}">${esc(TECHS[id].label)} · ${directCost(m, id)} work</option>`).join('')}</select></label>`;
+    }
+    if (r.active && r.directed) h += '<p class="small muted">Pursued deliberately, at half again the cost.</p>';
     const coming = diffusionView(state, m, f).slice(0, 3);
     if (coming.length) h += `<p class="small muted">Reaching you from abroad: ${coming.map(c => `${esc(TECHS[c.id].label)} ${Math.floor(c.pts)}/${DIFFUSION.threshold} (${c.from.map(x => esc(state.civs[x].short)).join(', ')})`).join(' · ')}</p>`;
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
@@ -1069,14 +1104,22 @@ function knowledgePanel() {
     h += '</div>';
   }
   {
+    const bv = branchView(state, m), found = bv.filter(b => b.found), hidden = bv.filter(b => !b.found);
+    h += `<h3>Branches of knowledge</h3><p class="small muted">Some knowledge is hidden until your realm finds it: in a barrow, a grove, a ruin, a priesthood, a crystal vein. Finding a branch opens its first technique; studying it is a choice, never a duty. Each other branch your scholars study makes a branch technique ${Math.round(BREADTH * 100)}% dearer.</p>`;
+    h += found.map(b => `<p class="small"><b>${esc(b.label)}</b> · ${b.known.length}/${b.techs.length} known${b.known.length ? `: ${b.known.map(id => esc(TECHS[id].label)).join(', ')}` : ''}</p>`).join('');
+    if (hidden.length) h += `<p class="small muted">${hidden.length === bv.length ? 'No branch found yet.' : `${hidden.length} more unknown.`} Rumours: ${hidden.map(b => esc(b.hint)).join(' ')}</p>`;
+  }
+  {
     const why = whyNotSecrecy(state, m, !m.secrecy);
     h += `<h3>Knowledge abroad</h3><p class="small muted">Realms you border, trade with or are allied to learn what you know, and you learn from them (5, 10 and 15 points a year; a town taken in war gives its archives, 20 at once). At ${DIFFUSION.threshold} points a foreign-route opportunity appears, 10% cheaper for each holder you are in contact with (at most 40%).</p>
       <div class="row"><button class="btn" ${act('secrecy', { on: !m.secrecy })} ${why ? 'disabled' : ''}>${m.secrecy ? 'Lift guild secrecy' : 'Keep guild secrets'}</button><span class="small muted">${m.secrecy ? 'Active: ' : ''}${DIFFUSION.secrecy.gold} gold a month; half as much leaks abroad${(m.stats.diffused || 0) ? ` · ${m.stats.diffused} techniques reached you from abroad` : ''}</span></div>`;
   }
-  h += `<h3>Traditions</h3><p class="small muted">Spend Unity (${Math.floor(m.unity)}) on lasting institutional habits.</p>`;
+  h += `<h3>Traditions</h3><p class="small muted">Spend Unity (${Math.floor(m.unity)}) on lasting institutional habits: at most six. A tradition is the habit of something your realm already does, so each needs practice first: battles for Martial, a library for Scholarship, temples for Devotion.</p>`;
   for (const [fam, def] of Object.entries(TRADITIONS)) {
     const t = m.traditions[fam];
-    h += `<div class="field"><div class="field__h"><span>${def.label}</span><span class="num">${t ? t.nodes.length + 1 : 0}/4</span></div><div class="trad">`;
+    const next = !t ? 'adopt' : def.nodes.findIndex(n => !t.nodes.includes(n.id));
+    const gap = next === -1 ? null : practiceGap(state, m, fam, next);
+    h += `<div class="field"><div class="field__h"><span>${def.label}</span><span class="num">${t ? t.nodes.length + 1 : 0}/4</span></div>${gap ? `<p class="small muted">Not yet practised: ${esc(gap)}.</p>` : ''}<div class="trad">`;
     const whyA = whyNotTradition(state, m, fam, 'adopt');
     h += `<button class="opt" ${act('tradition', { family: fam, node: 'adopt' })} ${t || whyA ? 'disabled' : ''} style="${t ? 'opacity:1;border-color:var(--brass)' : ''}"><b>${t ? '✓ ' : ''}${def.adopt.label}</b><span>${t ? 'Adopted' : traditionCost(m, 'adopt') + ' Unity'}</span><span style="font-family:var(--lore);font-size:12.5px">${esc(def.adopt.effect)}</span></button>`;
     def.nodes.forEach((n, i) => {
@@ -1090,8 +1133,8 @@ function knowledgePanel() {
 }
 
 function techOffer(f, id, rate) {
-  const T = TECHS[id], r = techRarity(id);
-  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${techCost(id)} work · ~${Math.ceil(techCost(id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span></button>`;
+  const T = TECHS[id], r = techRarity(id), why = offerReason(state, me(), id);
+  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
 const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title' };
@@ -1171,7 +1214,7 @@ function pathBlock(m) {
   let h = `<h3>Development</h3><p class="small"><b>${esc(pp.identity)}</b> · institutions: ${pp.counts.conventional} conventional, ${pp.counts.industrial} industrial, ${pp.counts.magical} magical</p>
     <p class="small muted">Identity follows what your realm actually runs. Industry pollutes; magic changes the land and, sometimes, the people.</p>`;
   const magic = Object.keys(m.magic || {});
-  h += `<p class="small">Magic: ${magic.length ? 'evidence of ' + magic.map(k => INFLUENCES[k].label.toLowerCase()).join(' and ') + ' power has been found' : 'dormant. No one in your service has seen anything folklore cannot explain.'}</p>`;
+  h += `<p class="small">Hidden knowledge: ${magic.length ? 'branches found: ' + magic.map(k => esc(BRANCHES[k]?.label || INFLUENCES[k]?.label || k)).join(', ') + ' (Knowledge screen)' : 'dormant. No one in your service has seen anything folklore cannot explain.'}</p>`;
   // the transformation state machine
   const stg = transformStage(state, m);
   if (stg >= 1) {
@@ -1347,6 +1390,7 @@ function bindGlobal() {
     if (a === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
+    if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
     if (a === 'tradeDraft') {

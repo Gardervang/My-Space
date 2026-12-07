@@ -1309,15 +1309,16 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
   const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
-  techs >= 40 && techs <= 60 ? pass(`${techs} techniques (coverage target 40–60)`) : fail(`${techs} techs`);
+  techs >= 40 && techs <= 70 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches of emergent knowledge)`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
-  trads === 6 ? pass('six tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
+  trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
   const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
     .concat(Object.entries(BUILDINGS).filter(([, b]) => b.needs && !TECHS[b.needs]).map(([k]) => k))
     .concat(Object.values(BUILDINGS).flatMap(b => Object.values(b.methods)).filter(m => m.needs && !TECHS[m.needs]).map(m => m.label));
   !broken.length ? pass('every prerequisite names a real technique') : fail(`broken prerequisites: ${broken.join(', ')}`);
   const keys = new Set(['tax', 'growth', 'happiness', 'research', 'authority', 'unity', 'upkeep', 'recruitExp', 'combat', 'defence', 'siege', 'march', 'survey', 'control', 'opinion', 'diploCap']);
-  const bad = [...Object.values(TECHS).map(t => t.bonus), ...Object.values(TRADITIONS).flatMap(t => [t.adopt.bonus, ...t.nodes.map(n => n.bonus)])].filter(Boolean).flatMap(b => Object.keys(b)).filter(k => !keys.has(k));
+  for (const k of ['legit', 'portGold', 'buildUpkeep']) keys.add(k); // read by government, ports and building upkeep
+  const bad = [...Object.values(TECHS).map(t => t.bonus), ...Object.values(TRADITIONS).flatMap(t => [t.adopt.bonus, ...t.nodes.map(n => n.bonus)])].filter(Boolean).flatMap(b => Object.keys(b)).filter(k => !keys.has(k) && !(k.startsWith('b_') && BUILDINGS[k.slice(2)]));
   !bad.length ? pass('every standing bonus is read by the simulation') : fail(`unread bonus keys ${bad}`);
   // headless speed on the reference map (target ≥ 30 days/sec)
   const t0 = performance.now();
@@ -3014,6 +3015,197 @@ console.log('Coherence: path identity, matchups, grievances, situational doctrin
   }
 }
 
+console.log('Emergent knowledge: activity-weighted offers, directed research, setting aside, hidden branches');
+{
+  const K = await import('../src/sim/knowledge.js');
+  const SM = await import('../src/sim/sim.js');
+  const D = await import('../src/sim/data.js');
+  const DF = await import('../src/sim/diffusion.js');
+  // what a realm does draws its study: mines toward metallurgy, and the offer says why
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0];
+    const w0 = K.offerWeight(state, m, 'deep_excavation');
+    const town = SM.settledProvinces(state, m)[0];
+    for (let i = 0; i < 4; i++) town.settlement.buildings.push({ id: 9000 + i, type: 'mine', method: 'traditional' });
+    const w1 = K.offerWeight(state, m, 'deep_excavation');
+    const why = K.offerReason(state, m, 'deep_excavation');
+    // over many draws from the same pool, the favoured technique is drawn far more often
+    const pool = ['deep_excavation', 'water_mills', 'surveying_tools', 'masonry'];
+    let hits = 0; for (let i = 0; i < 400; i++) if (pool[K.weightedPick(state, m, pool, (i + 0.5) / 400)] === 'deep_excavation') hits++;
+    w1 > w0 && w1 === 1 + K.AFFINITY && /your mines/.test(why || '') && hits > 400 / 4 * 1.3
+      ? pass(`a realm with four mines is offered metallurgy more often (weight ${w0} → ${w1}, drawn ${hits} times in 400 against 100 by chance alone): “${why}”`) : fail(`affinity ${w0} ${w1} ${why} ${hits}`);
+  }
+  // directed research: any eligible technique, at half again the cost; a hidden branch cannot be directed
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0], r = m.research.engineering;
+    const id = K.directable(state, m, 'engineering')[0];
+    const hidden = K.whyNotDirect(state, m, 'mysticism', 'death_lore');
+    const res = applyCommand(state, { civ: m.id, type: 'directResearch', field: 'engineering', tech: id });
+    id && res.ok && r.active === id && r.cost === Math.round(D.TECHS[id].cost * K.DIRECT_MULT) && /not been found/.test(hidden || '')
+      ? pass(`${D.TECHS[id].label} pursued deliberately for ${r.cost} work instead of ${D.TECHS[id].cost}; necromancy cannot be directed before it is found (“${hidden}”)`) : fail(`direct ${id} ${JSON.stringify(res)} ${r.cost} ${hidden}`);
+  }
+  // setting an offer aside: a new one is drawn, the old one is not offered again but can still be directed
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0], r = m.research.society;
+    const x = r.offers[0];
+    const res = applyCommand(state, { civ: m.id, type: 'shelve', field: 'society', tech: x });
+    let again = false; for (let i = 0; i < 20; i++) { r.offers = []; SM.drawOffers(state, m, 'society'); if (r.offers.includes(x)) again = true; }
+    res.ok && !again && K.directable(state, m, 'society').includes(x)
+      ? pass(`${D.TECHS[x].label} set aside: never offered again in 20 draws, still open to deliberate study`) : fail(`shelve ${JSON.stringify(res)} ${again}`);
+  }
+  // hidden branches: unseen until found, then the first technique is offered; breadth costs
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0];
+    const before = K.branchView(state, m).filter(b => b.found).length;
+    const avail0 = SM.techAvailable(m, 'clockwork');
+    m.discoveries.push({ tech: 'precursor_mechanics', evidence: 'test', costMult: 1, day: state.day });
+    K.monthlyBranches(state);
+    const avail1 = SM.techAvailable(m, 'clockwork');
+    const offered = m.research.engineering.offers.includes('clockwork');
+    const c0 = K.studyCost(m, 'liturgy');
+    m.known.clockwork = 1; m.known.death_lore = 1;
+    const c1 = K.studyCost(m, 'liturgy');
+    before === 0 && !avail0 && avail1 && offered && m.magic.machine && c1 === Math.round(c0 * (1 + 2 * K.BREADTH))
+      ? pass(`Ancient machinery stays hidden until precursor gearing is found, then Clockwork is offered; a realm already studying two other branches pays ×${1 + 2 * K.BREADTH} for Liturgy (${c0} → ${c1})`) : fail(`branch ${before} ${avail0} ${avail1} ${offered} ${c0} ${c1}`);
+    // papers on a hidden branch do not reach a realm that has not found it
+    const o = state.civs[1]; o.magic = {};
+    !DF.absorbable(o, 'liturgy') && (o.magic.divine = 1, DF.absorbable(o, 'liturgy'))
+      ? pass('foreign knowledge of a hidden branch reaches only realms that have found the branch') : fail('diffusion gate');
+  }
+  // over a long campaign realms deepen different branches, by identity
+  {
+    const { state } = newGame(1, { mapSize: 'small', allAI: true, established: true });
+    advanceDays(state, 365 * 60);
+    const by = (c) => { const o = {}; for (const id of Object.keys(c.known)) { const b = D.TECHS[id]?.branch; if (b) o[b] = (o[b] || 0) + 1; } return o; };
+    const sigs = state.civs.map(c => JSON.stringify(Object.keys(by(c)).sort()));
+    const conv = state.civs.filter(c => c.path === 'conventional' || c.path === 'martial');
+    new Set(sigs).size >= 2 && conv.every(c => !by(c).deathly && !by(c).verdant)
+      ? pass(`after 60 years the realms study different branches: ${state.civs.map(c => `${c.short} (${c.path}) ${Object.entries(by(c)).map(([k, n]) => `${D.BRANCHES[k].label} ${n}`).join(', ') || 'none'}`).join('; ')}`) : fail(`identity ${sigs}`);
+  }
+}
+
+console.log('Traditions need practice; Scholarship, Devotion and Ingenuity');
+{
+  const K = await import('../src/sim/knowledge.js');
+  const SM = await import('../src/sim/sim.js');
+  const W = await import('../src/sim/war.js');
+  // a court that has never fought cannot found war colleges, however much Unity it has
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0]; m.unity = 900;
+    state.armies = state.armies.filter(a => a.civ !== m.id); state.wars = [];
+    const w0 = SM.whyNotTradition(state, m, 'martial', 'adopt');
+    m.troops += 2000; W.muster(state, m, { men: 1000, dead: 0, guns: 0, units: { spearmen: 1000 } });
+    const r1 = applyCommand(state, { civ: m.id, type: 'tradition', family: 'martial', node: 'adopt' });
+    const r2 = applyCommand(state, { civ: m.id, type: 'tradition', family: 'martial', node: 0 });
+    const w3 = SM.whyNotTradition(state, m, 'martial', 1);
+    m.stats.battles = 1;
+    const r4 = applyCommand(state, { civ: m.id, type: 'tradition', family: 'martial', node: 1 });
+    const w5 = SM.whyNotTradition(state, m, 'martial', 2);
+    /Raise an army/.test(w0 || '') && r1.ok && r2.ok && /Fight a battle/.test(w3 || '') && r4.ok && /three battles/.test(w5 || '')
+      ? pass(`Martial needs practice: “${w0}”; with an army it is adopted, Iron Discipline waits for a battle and War Colleges for three`) : fail(`martial ${w0} ${JSON.stringify([r1, r2, r4])} ${w3} ${w5}`);
+  }
+  // the three new traditions, each with its own practice
+  {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0]; m.unity = 2000;
+    const town = SM.settledProvinces(state, m)[0];
+    const keep = (t) => town.settlement.buildings.some(b => b.type === t);
+    const w = ['scholarship', 'devotion', 'ingenuity'].map(f => SM.whyNotTradition(state, m, f, 'adopt'));
+    for (const t of ['library', 'temple', 'temple', 'workshop', 'smithy']) town.settlement.buildings.push({ id: 9100 + Math.random(), type: t, method: 'traditional' });
+    const ok = ['scholarship', 'devotion', 'ingenuity'].map(f => applyCommand(state, { civ: m.id, type: 'tradition', family: f, node: 'adopt' }).ok);
+    applyCommand(state, { civ: m.id, type: 'tradition', family: 'scholarship', node: 0 });
+    const s0 = K.offerSlots(m);
+    applyCommand(state, { civ: m.id, type: 'tradition', family: 'scholarship', node: 1 });
+    m.research.society.offers = []; SM.drawOffers(state, m, 'society');
+    applyCommand(state, { civ: m.id, type: 'tradition', family: 'ingenuity', node: 0 });
+    const id = K.directable(state, m, 'engineering')[0];
+    void keep;
+    ok.every(Boolean) && s0 === 3 && K.offerSlots(m) === 4 && m.research.society.offers.length === Math.min(4, Object.keys(TECHS).filter(t => TECHS[t].field === 'society' && SM.techAvailable(m, t)).length) && K.directCost(m, id) === Math.round(K.studyCost(m, id) * 1.25)
+      ? pass(`Scholarship, Devotion and Ingenuity need a library, two temples, a workshop and smithy (${w.filter(Boolean).length} of 3 were missing their practice); Open Inquiry gives four offers a field, Patent Rolls cut directed research to ×1.25`) : fail(`new trads ${w} ${ok} ${s0} ${K.offerSlots(m)} ${m.research.society.offers.length}`);
+  }
+}
+
+console.log('Ascension: identities that open from the road walked, combine, cost upkeep and clash');
+{
+  const AS = await import('../src/sim/ascension.js');
+  const D = await import('../src/sim/data.js');
+  const SM = await import('../src/sim/sim.js');
+  const BN = await import('../src/sim/bonus.js');
+  const DP = await import('../src/sim/diplo.js');
+  const setup = () => {
+    const { state } = newGame(11, { established: true });
+    const m = state.civs[0]; m.unity = 1000; m.authority = 500;
+    return { state, m };
+  };
+  // the road must be walked: necromancy studied and the dead permitted, then Eternal Dominion may be proclaimed
+  {
+    const { state, m } = setup();
+    const w0 = AS.whyNotAscend(state, m, 'eternal');
+    for (const id of ['death_lore', 'reanimation', 'grave_wardens']) m.known[id] = 1;
+    const w1 = AS.whyNotAscend(state, m, 'eternal');
+    m.laws.reanimation = 'permitted';
+    const u0 = BN.bonus(m, 'upkeep');
+    const r = applyCommand(state, { civ: m.id, type: 'ascend', ascension: 'eternal' });
+    /Necromancy studied three times/.test(w0 || '') && /law/.test(w1 || '') && r.ok && m.ascensions.includes('eternal') && BN.bonus(m, 'upkeep') === u0 - 15 && m.unity === 1000 - D.ASCEND.unity
+      ? pass(`Eternal Dominion opens only on its road (“${w0}”, then “${w1}”); proclaimed, it costs ${D.ASCEND.unity} Unity and cuts military upkeep 15%`) : fail(`eternal ${w0} ${w1} ${JSON.stringify(r)} ${BN.bonus(m, 'upkeep')} ${u0}`);
+    // a second ascension combines: the machine joins the dead (an undead industrial empire), but not the divine
+    for (const id of ['clockwork', 'automata', 'blast_furnace']) m.known[id] = 1;
+    for (const id of ['liturgy', 'consecration', 'sacred_orders']) m.known[id] = 1;
+    m.traditions.devotion = { adopted: true, nodes: [] };
+    const wd = AS.whyNotAscend(state, m, 'divine');
+    const c2 = AS.ascendCost(m);
+    const r2 = applyCommand(state, { civ: m.id, type: 'ascend', ascension: 'mechanical' });
+    const w3 = AS.whyNotAscend(state, m, 'veil');
+    /cannot be joined to Eternal Dominion/.test(wd || '') && r2.ok && c2.unity === Math.round(D.ASCEND.unity * D.ASCEND.secondMult) && /at most 2/.test(w3 || '')
+      ? pass(`ascensions combine: Eternal Dominion and the Mechanical Age (the second for ${c2.unity} Unity); Divine Apotheosis cannot join the dead (“${wd}”); a third is refused`) : fail(`combine ${wd} ${JSON.stringify(r2)} ${w3}`);
+  }
+  // Mortal Sovereignty stands alone and needs a realm that never touched the supernatural
+  {
+    const { state, m } = setup();
+    for (const id of Object.keys(D.TECHS).filter(t => !D.TECHS[t].branch && D.TECHS[t].path !== 'magical' && !D.TECHS[t].evidence && !D.TECHS[t].discovered).slice(0, 30)) m.known[id] = 1;
+    for (const f of ['expansion', 'prosperity', 'harmony']) m.traditions[f] = { adopted: true, nodes: D.TRADITIONS[f].nodes.map(n => n.id) };
+    const ok = AS.whyNotAscend(state, m, 'mortal');
+    m.known.liturgy = 1;
+    const no = AS.whyNotAscend(state, m, 'mortal');
+    !ok && /No supernatural/.test(no || '')
+      ? pass(`Mortal Sovereignty opens to a realm of thirty mundane techniques and three completed traditions, and closes the moment it studies a hidden branch (“${no}”)`) : fail(`mortal ${ok} ${no}`);
+  }
+  // upkeep: unpaid, the gifts fall silent; paid again, they return
+  {
+    const { state, m } = setup();
+    m.ascensions = ['divine']; m.stock.civgoods = 0;
+    const b0 = BN.bonus(m, 'combat');
+    AS.monthlyAscension(state);
+    const b1 = BN.bonus(m, 'combat');
+    m.stock.civgoods = 100; AS.monthlyAscension(state);
+    const b2 = BN.bonus(m, 'combat');
+    m.ascStrained.divine === false && b1 === b0 - D.ASCENSIONS.divine.bonus.combat && b2 === b0 && m.stock.civgoods === 100 - D.ASCENSIONS.divine.upkeep.civgoods
+      ? pass(`an unsustained ascension falls silent (combat ${b0}% → ${b1}%) and returns when its upkeep is paid`) : fail(`upkeep ${b0} ${b1} ${b2} ${m.stock.civgoods} ${JSON.stringify(m.ascStrained)}`);
+  }
+  // opposed ascensions turn realms against each other
+  {
+    const { state, m } = setup();
+    const o = state.civs[1];
+    m.ascensions = ['divine']; o.ascensions = ['eternal'];
+    const f = DP.opinionFactors(state, m, o).find(x => /offends/.test(x[0]));
+    f && f[1] < 0 ? pass(`opposed ascensions clash: “${f[0]}” ${f[1]}`) : fail('clash');
+  }
+  // the AI walks its own road: over a long campaign each path finds an ascension that fits it
+  {
+    const { state } = newGame(1, { mapSize: 'small', allAI: true, established: true });
+    advanceDays(state, 365 * 90);
+    const fits = { conventional: ['mortal', 'divine', 'mechanical', 'arcane', 'veil', 'draconic'], martial: ['mortal', 'divine', 'draconic', 'mechanical'], industrial: ['mechanical', 'arcane', 'veil', 'mortal'], verdant: ['primal', 'divine', 'arcane', 'veil'], deathly: ['eternal', 'mechanical', 'arcane', 'veil', 'draconic'] };
+    const asc = state.civs.filter(c => (c.ascensions || []).length);
+    asc.length >= 2 && asc.every(c => c.ascensions.every(k => fits[c.path || 'conventional'].includes(k)))
+      ? pass(`after 90 years: ${state.civs.map(c => `${c.short} (${c.path}) ${(c.ascensions || []).map(k => D.ASCENSIONS[k].label).join(' + ') || 'none yet'}`).join('; ')}`) : fail(`ai asc ${state.civs.map(c => c.path + ':' + c.ascensions)}`);
+  }
+}
+
 console.log('ATR-01 supply, the four causes of attrition, detection and eligibility (GDD v1.7 ch. 19)');
 {
   const AT = await import('../src/sim/attrition.js');
@@ -3308,7 +3500,7 @@ console.log('The Reckoning: three world crises, their sources, and the realms th
     let guard = 0; while (state.operations.includes(op) && guard++ < 2000) tick(state);
     !why && (src.power < p0 || !c.sources.includes(src)) && (c.contrib[me.id] || 0) > 0 && me.troopsAway === 0
       ? pass(`storming a barrow wears it down (${Math.round(p0)} → ${Math.max(0, Math.round(src.power))}); the survivors come home and the deed is recorded`) : fail(`assault ${why} ${p0} ${src.power}`);
-    RK.whyNotReckon(state, me, 'rite', src.prov) === 'Needs a temple in the realm' || settledProvinces(state, me).some(p => p.settlement.buildings.some(b => b.type === 'temple'))
+    /^Needs a temple in the realm/.test(RK.whyNotReckon(state, me, 'rite', src.prov) || '') || settledProvinces(state, me).some(p => p.settlement.buildings.some(b => b.type === 'temple'))
       ? pass('consecrating a barrow needs a temple in the realm') : fail('temple');
   }
   // the sundering: swords are useless; the seal breaks a rift; a crisis with no sources left wanes and ends

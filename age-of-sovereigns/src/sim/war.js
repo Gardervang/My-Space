@@ -585,6 +585,8 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
   }
   war.battles.push(rec);
   if (war.battles.length > 40) war.battles.shift();
+  // a battle fought is practice of arms (EKP: the Martial tradition needs it)
+  for (const id of new Set([...arm.att, ...arm.def].map(a => a.civ))) { const c = state.civs[id]; if (c) { c.stats ||= {}; c.stats.battles = (c.stats.battles || 0) + 1; } }
   // the survivors carry home what the battle taught (v1.8 adaptation)
   battleLessons(state, b, arm);
   // retreats

@@ -1101,6 +1101,44 @@ character at home may hold an office, and its power is the holder's proficiency 
 - New ruler classes: Engineer (+10% mines and quarries, +5% siege) and Alchemist (+10% workshops,
   +1 happiness).
 
+## Emergent Knowledge Progression
+
+Stellaris-style research cards, extended so that what a realm *does* shapes what it can learn, whole branches of knowledge stay hidden until found, traditions must be practised, and realms grow into ascensions that combine. Modules: `knowledge.js` (offers, directed research, branches, practice) and `ascension.js`.
+
+**Activity-weighted offers.** Each eligible technique is drawn with weight 1 + 3 × the strongest activity that draws toward it (`ACTIVITIES`): wars and lessons toward military study, coastal towns toward navigation and star-lore, mines toward metallurgy, ruins toward lost lore, temples toward faith, forests toward herbalism and the groves, encounters with the dead toward necromancy and its countermeasures, studs and cavalry toward breeding and logistics, trade toward guilds and roads, libraries toward scholarship, farms toward agriculture. Nothing is unlocked by activity; it only shifts the odds. An offer shows what drew it ("Drawn by your mines").
+
+**Never at the mercy of luck.** Any eligible ordinary technique can be *pursued deliberately* at ×1.5 cost (×1.25 with the Patent Rolls node). An offer can be *set aside*: it is not offered again, a new one is drawn, and when a field has nothing else its scholars turn to targeted investigation. Rediscovery and foreign acquisition work as before.
+
+**Hidden branches** (`BRANCHES`). Six branches are invisible until found; the Knowledge panel shows only rumours. Finding one puts its first technique among the offers; studying it is a choice.
+
+| Branch | Found by | Techniques |
+|---|---|---|
+| Necromancy | a barrow field or deathly land | Death lore, Reanimation, Soul binding, Grave wardens (lay the dead to rest: consecrate a barrow without a temple) |
+| Druidism | an ancient grove or verdant land | Grove rites, Druidic herbalism, Heartwood pact, Living timber |
+| Divine magic | two temples and a priest or paladin, or Ward lore | Liturgy, Sacred orders, Consecration |
+| Ancient machinery | precursor gearing found in a ruin | Clockwork, Automata |
+| Elemental magic | leyline crystal recognised | Elemental binding, Stormcalling |
+| Beyond the Veil | Ward lore or a ward-stone | Veil studies, Planar paths |
+
+Foreign knowledge of a hidden branch reaches only realms that have found it. *Breadth*: each other branch a realm has studied makes a branch technique 50% dearer, so realms deepen one or two. AI courts set aside branches that clash with their identity (a martial court rejects the supernatural altogether).
+
+**Traditions need practice** (`PRACTICE`). Unity buys the institution, but only a realm that practises it may adopt it: Martial needs an army or a war, Iron Discipline a battle and War Colleges three; Diplomacy needs two courts met and then a treaty; Expansion two settlements; Prosperity four settlements, a market hall or a trade contract; Discovery a company in a ruin or eight provinces surveyed; Harmony a temple. Three new families, still at most six held: **Scholarship** (library; Collegium, Preserved Texts, Open Inquiry = four offers a field, The Great Library), **Devotion** (two temples, then a priest or paladin; Organized Faith, Holy Orders, Pilgrimages, Sanctified Rule) and **Ingenuity** (a workshop and smithy or a mine, then ten Engineering techniques; Engineers' Guild, Patent Rolls, Standard Measures, Invention).
+
+**Ascension** (`ASCENSIONS`, Realm screen). What a realm becomes opens only on the road it walked, costs 400 Unity and 100 Authority (the second ×1.5), and needs monthly upkeep or its gifts fall silent. A realm holds at most two, so identities combine: an undead industrial empire (Eternal Dominion + Mechanical Age), holy knightly orders (Divine Apotheosis with the Martial tradition and Sacred orders). Mortal Sovereignty stands alone: the realm that rejected the supernatural. Opposed ascensions turn their realms against each other (−20 opinion).
+
+| Ascension | Road | Upkeep |
+|---|---|---|
+| Mortal Sovereignty (stands alone) | no supernatural study, three traditions completed, thirty techniques | 6 gold |
+| Arcane Ascendancy | Elemental magic ×2, Arcane theory and Warding circles, an academy | 3 mana |
+| Eternal Dominion | Necromancy ×3, raising the dead permitted | 2 essence |
+| The Mechanical Age | Ancient machinery ×2, blast furnaces or manufactories | 3 coal |
+| Divine Apotheosis | Divine magic ×3, the Devotion tradition | 4 civilian goods |
+| Primal Communion | Druidism ×3, the Harmony tradition | 3 gold |
+| Beyond the Veil | Beyond the Veil ×2, Astronomy | 4 mana |
+| Draconic Ascension | a wyrm driven from its roost, Elemental binding | 2,000 food |
+
+The AI ascends only when its road is walked and its economy can carry the upkeep. Measured over three grand campaigns of 120 years: conventional realms became Divine, martial ones Mortal, verdant ones Primal (some adding Divine or the Veil), deathly ones Eternal, industrial ones Mechanical and the Veil; at year 80 no realm knew every branch (martial and conventional ones studied two at most).
+
 ## Coherence: the systems serve each other
 
 An audit of eighty-year campaigns found systems working for themselves: battle mages never fielded, every realm raising the dead, wars declared and ended without a battle, a battle engine whose depth no player could see. These changes tie them together.

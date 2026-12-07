@@ -464,6 +464,63 @@ Object.assign(TECHS, {
   heartwood_pact:      { field: 'mysticism', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
 });
 
+// ---- Hidden branches of knowledge (EKP). Each branch stays out of sight until the realm finds it
+// (evidence: a barrow field, a grove, a priesthood, a precursor mechanism, a ward-stone, leyline
+// crystal). Finding a branch opens its first technique; deeper ones need their own prerequisites.
+// Studying a branch never commits the realm to it: necromancy can be learned only to fight the dead.
+export const BRANCHES = {
+  deathly: { label: 'Necromancy', hint: 'Old tales say the dead do not lie quiet in some barrows.', how: 'a barrow field or land touched by death' },
+  verdant: { label: 'Druidism', hint: 'Foresters speak of groves where the trees seem to listen.', how: 'an ancient grove or verdant land' },
+  divine: { label: 'Divine magic', hint: 'Your priests pray; whether anything answers is not yet known.', how: 'two temples and a priest or paladin in your hall, or Ward lore' },
+  machine: { label: 'Ancient machinery', hint: 'Smiths whisper of gears in the ruins finer than any they can make.', how: 'precursor gearing found in a ruin' },
+  leyline: { label: 'Elemental magic', hint: 'Some stones are warm in winter, and lightning strikes the same hills.', how: 'leyline crystal recognised in your land' },
+  planar: { label: 'Beyond the Veil', hint: 'Certain standing stones hum at dusk, as if something pressed against them.', how: 'Ward lore or a ward-stone of the Sundering' },
+};
+Object.assign(TECHS, {
+  // ordinary study the activities of a realm draw toward
+  navigation:        { field: 'engineering', cost: 300, label: 'Navigation', req: ['cartography'], bonus: { portGold: 2, march: -5 }, effect: 'Pilots, charts and lodestones: +2 gold a month from each port, armies march 5% faster.' },
+  field_surgery:     { field: 'society', cost: 300, label: 'Field surgery', req: ['folk_remedies', 'drill_regulations'], bonus: { combat: 4 }, effect: 'Barber-surgeons with the regiments: the wounded return to the line, +4% combat strength.' },
+  // Necromancy: understood, the dead can also be laid to rest
+  grave_wardens:     { field: 'mysticism', cost: 300, label: 'Grave wardens', req: ['death_lore'], branch: 'deathly', bonus: { defence: 8 }, effect: 'Necromancy learned to unbind the dead: wardens can consecrate a barrow of the Long Night without a temple, and garrisons hold 8% stronger.' },
+  // Druidism: the living land, toward living cities
+  herbalism:         { field: 'society', cost: 300, label: 'Druidic herbalism', req: ['grove_rites'], branch: 'verdant', path: 'magical', bonus: { growth: 3, happiness: 2 }, effect: 'Druids teach the herb-lore of the groves: +3% population growth and +2 happiness.' },
+  living_timber:     { field: 'engineering', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10 }, effect: 'Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
+  // Divine magic: liturgy, sacred orders and consecrated ground
+  liturgy:           { field: 'mysticism', cost: 300, label: 'Liturgy of the answered prayer', evidence: 'divine', branch: 'divine', path: 'magical', bonus: { unity: 1, legit: 5 }, effect: 'Prayer that is answered: +1 Unity a month and +5 legitimacy.' },
+  sacred_orders:     { field: 'society', cost: 720, label: 'Sacred orders', req: ['liturgy', 'drill_regulations'], branch: 'divine', path: 'magical', bonus: { combat: 6, recruitExp: 10 }, effect: 'Knightly orders sworn to the faith: +6% combat strength, recruits join with 10 more experience.' },
+  consecration:      { field: 'mysticism', cost: 720, label: 'Consecration', req: ['liturgy'], branch: 'divine', path: 'magical', bonus: { b_temple: 40, happiness: 2 }, effect: 'Ground made holy: temples give 40% more, +2 happiness.' },
+  // Ancient machinery: from precursor gearing to automata
+  clockwork:         { field: 'engineering', cost: 300, label: 'Clockwork', evidence: 'machine', branch: 'machine', path: 'industrial', bonus: { b_workshop: 20 }, effect: 'The precursors\' gearing understood and copied: workshops yield 20% more.' },
+  automata:          { field: 'engineering', cost: 720, label: 'Automata', req: ['clockwork', 'mechanical_principles'], branch: 'machine', path: 'industrial', bonus: { b_mine: 25, b_smithy: 15 }, effect: 'Bronze automata work the deep seams and the bellows: mines yield 25% more, smithies 15%.' },
+  // Elemental magic: the leylines bound
+  elemental_binding: { field: 'mysticism', cost: 300, label: 'Elemental binding', evidence: 'leyline', branch: 'leyline', path: 'magical', bonus: { b_crystal: 30 }, effect: 'The forces in leyline crystal bound to a purpose: crystal delvings yield 30% more.' },
+  stormcalling:      { field: 'mysticism', cost: 720, label: 'Stormcalling', req: ['elemental_binding', 'arcane_theory'], branch: 'leyline', path: 'magical', bonus: { siege: 20, combat: 3 }, effect: 'Lightning called down on walls and lines: sieges 20% faster, +3% combat strength.' },
+  // Beyond the Veil: planar knowledge
+  veil_studies:      { field: 'mysticism', cost: 720, label: 'Veil studies', evidence: 'planar', branch: 'planar', path: 'magical', bonus: { research: 2 }, effect: 'What presses against the ward-stones, measured: +2 research work in every field.' },
+  planar_paths:      { field: 'engineering', cost: 720, label: 'Planar paths', req: ['veil_studies', 'astronomy'], branch: 'planar', path: 'magical', bonus: { march: -15, survey: -20 }, effect: 'Short ways between places that should be far apart: armies march 15% faster and surveys take 20% less time.' },
+});
+// the existing magical lines belong to their branches
+for (const id of ['death_lore', 'reanimation', 'soul_binding']) TECHS[id].branch = 'deathly';
+for (const id of ['grove_rites', 'heartwood_pact']) TECHS[id].branch = 'verdant';
+
+// ---- Ascensions (EKP): what a realm ultimately becomes. Not chosen at the start: each opens
+// only to a realm that has walked its road (branches studied, traditions kept, deeds done), and
+// costs Unity and Authority to proclaim. A realm may hold two, so identities combine: an undead
+// industrial empire, holy knightly orders. Mortal Sovereignty stands alone: the realm that
+// rejected the supernatural. Each costs upkeep every month; unpaid, its gifts fall silent.
+// Opposed ascensions turn their realms against each other.
+export const ASCENSIONS = {
+  mortal: { label: 'Mortal Sovereignty', desc: 'Institutions, craft and arms perfected without magic.', bonus: { combat: 8, tax: 8, research: 2, legit: 10 }, upkeep: { gold: 6 }, exclusive: true },
+  arcane: { label: 'Arcane Ascendancy', desc: 'A realm built on the mastery of magical knowledge.', bonus: { research: 3, b_academy: 30, b_crystal: 20 }, upkeep: { mana: 3 }, opposes: [] },
+  eternal: { label: 'Eternal Dominion', desc: 'Mastery over mortality: the dead serve, and death is no end.', bonus: { upkeep: -15, buildUpkeep: -15, defence: 10 }, upkeep: { essence: 2 }, opposes: ['divine', 'primal'] },
+  mechanical: { label: 'The Mechanical Age', desc: 'Industry, automation and the first artificial life.', bonus: { b_factory: 30, b_mine: 15, b_smithy: 15 }, upkeep: { coal: 3 }, opposes: ['primal'] },
+  divine: { label: 'Divine Apotheosis', desc: 'Celestial favour made into institutions and sworn orders.', bonus: { legit: 10, combat: 6, happiness: 3, unity: 1 }, upkeep: { civgoods: 4 }, opposes: ['eternal'] },
+  primal: { label: 'Primal Communion', desc: 'The realm and its living land grown into one.', bonus: { growth: 8, b_farm: 15, b_forest: 25, happiness: 2 }, upkeep: { gold: 3 }, opposes: ['mechanical', 'eternal'] },
+  veil: { label: 'Beyond the Veil', desc: 'Mastery of other planes and of the ways between places.', bonus: { research: 3, march: -15, survey: -20 }, upkeep: { mana: 4 }, opposes: [] },
+  draconic: { label: 'Draconic Ascension', desc: 'A pact with the great wyrms, or something of them in the blood.', bonus: { combat: 10, defence: 10, opinion: -10 }, upkeep: { food: 2000 }, opposes: [] },
+};
+export const ASCEND = { unity: 400, authority: 100, max: 2, secondMult: 1.5 };
+
 // ---- Traditions (ch. 11, TRD-01 fixtures: adoption 50, nodes 50/75/100) ----
 export const TRADITIONS = {
   expansion: {
@@ -521,6 +578,34 @@ Object.assign(TRADITIONS, {
       { id: 'shared_rites', label: 'Shared Rites', effect: '+1 Unity a month.', bonus: { unity: 1 } },
       { id: 'open_doors', label: 'Open Doors', effect: '+5% population growth.', bonus: { growth: 5 } },
       { id: 'peace_of_the_land', label: 'Peace of the Land', effect: '+3 happiness and +4% taxes.', bonus: { happiness: 3, tax: 4 } },
+    ],
+  },
+  // EKP: three traditions of how a realm keeps knowledge, faith and invention
+  scholarship: {
+    label: 'Scholarship',
+    adopt: { label: 'Collegium', effect: '+1 research work in every field.', bonus: { research: 1 } },
+    nodes: [
+      { id: 'preserved_texts', label: 'Preserved Texts', effect: 'Libraries yield 25% more.', bonus: { b_library: 25 } },
+      { id: 'open_inquiry', label: 'Open Inquiry', effect: 'Four research offers in every field instead of three.' },
+      { id: 'great_library', label: 'The Great Library', effect: '+2 research work in every field.', bonus: { research: 2 } },
+    ],
+  },
+  devotion: {
+    label: 'Devotion',
+    adopt: { label: 'Organized Faith', effect: 'Temples yield 20% more, +5 legitimacy.', bonus: { b_temple: 20, legit: 5 } },
+    nodes: [
+      { id: 'holy_orders', label: 'Holy Orders', effect: '+4% combat strength, recruits join with 5 more experience.', bonus: { combat: 4, recruitExp: 5 } },
+      { id: 'pilgrimages', label: 'Pilgrimages', effect: '+2 happiness and +1 Unity a month.', bonus: { happiness: 2, unity: 1 } },
+      { id: 'sanctified_rule', label: 'Sanctified Rule', effect: '+5 legitimacy and +0.3 Authority a month.', bonus: { legit: 5, authority: 0.3 } },
+    ],
+  },
+  ingenuity: {
+    label: 'Ingenuity',
+    adopt: { label: "Engineers' Guild", effect: 'Workshops yield 10% more.', bonus: { b_workshop: 10 } },
+    nodes: [
+      { id: 'patent_rolls', label: 'Patent Rolls', effect: 'Directed research costs ×1.25 instead of ×1.5.' },
+      { id: 'standard_measures', label: 'Standard Measures', effect: 'Buildings cost 10% less upkeep.', bonus: { buildUpkeep: -10 } },
+      { id: 'invention', label: 'Invention', effect: 'Smithies yield 15% more and mines 10% more.', bonus: { b_smithy: 15, b_mine: 10 } },
     ],
   },
 });

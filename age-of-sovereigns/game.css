@@ -338,6 +338,9 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .dock button.on{background:var(--slate-3);border-color:var(--brass);color:var(--brass-hi)}
 .dock button.alert::after{content:'';position:absolute;top:4px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px rgba(27,26,22,.94)}
 .dock button[hidden]{display:none}
+.shelve{flex-wrap:wrap;gap:4px;align-items:center;margin:4px 0}
+.shelve .btn{font-size:11px;padding:2px 7px;letter-spacing:.02em}
+.direct{gap:6px;align-items:center;margin:4px 0}
 
 /* alerts */
 .alerts{position:absolute;top:10px;left:86px;right:390px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}

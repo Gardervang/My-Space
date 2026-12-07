@@ -12,6 +12,7 @@ import {
   atWar, warsOf, hasTreaty, truceUntil, bordering, realmPower, controller, sideOf, warBetween,
 } from './war.js';
 import { permits, pathProfile } from './paths.js';
+import { ascensionClash } from './ascension.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -69,6 +70,8 @@ export function opinionFactors(state, civ, other) {
   const amb = ambitionOpinion(state, civ, other);
   if (amb) f.push(amb);
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
+  const clash = ascensionClash(civ, other);
+  if (clash) f.push([`Their ${clash[1]} offends our ${clash[0]}`, -20]);
   if ((civ.pacts || {})[b] > state.day) f.push(['Secret understanding', 15]);
   const envoys = bonus(other, 'opinion');
   if (envoys) f.push([envoys > 0 ? 'Envoys and good name' : 'Distrusted institutions', envoys]);
@@ -204,6 +207,7 @@ export function makeTreaty(state, civ, other, o) {
     log(state, civ.id, `${civ.short} and ${other.short} sign a ${T.label.toLowerCase()}.`, true);
     log(state, other.id, `${civ.short} and ${other.short} sign a ${T.label.toLowerCase()}.`);
   }
+  for (const c of [civ, other]) { c.stats ||= {}; c.stats.treaties = (c.stats.treaties || 0) + 1; }
   state.treaties.push(t);
   return t;
 }
