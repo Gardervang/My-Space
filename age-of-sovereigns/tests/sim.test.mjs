@@ -2315,6 +2315,99 @@ console.log('NOD-01 migration: journeys, bounded moves, refugees, rerouting, pol
   }
 }
 
+console.log('NOD-01 money: household purses, wages and taxes, dues, private building, the levy, nothing from nowhere');
+{
+  const Mo = await import('../src/sim/money.js');
+  const Dt0 = await import('../src/sim/data.js');
+  const fmt0 = (x) => Math.round(x).toLocaleString('en');
+  const Pol = await import('../src/sim/politics.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  for (let i = 0; i < 12 * 4; i++) month(state);
+  const civ = state.civs.slice().sort((a, b) => settledProvinces(state, b).length - settledProvinces(state, a).length || a.id - b.id)[0];
+  // taxes come out of the households' purse: the treasury receives exactly what they pay
+  {
+    const s1 = clone(state), c1 = s1.civs[civ.id];
+    const pre = Object.fromEntries(settledProvinces(s1, c1).map(p => [p.id, p.purse || 0]));
+    month(s1);
+    const M = c1.money, towns = settledProvinces(s1, c1).filter(p => p.hh && p.occupier == null);
+    const taxFlow = c1.lastLedger.flows.gold.taxes || 0;
+    const ok = towns.every(p => p.hh.paid <= p.hh.due + 1e-6);
+    Math.abs(taxFlow - M.taxPaid) < 0.05 && M.earned > M.taxPaid && ok ? pass(`taxes are paid by households: ${fmt0(M.taxPaid)} paid of ${fmt0(M.taxDue)} due, out of ${fmt0(M.earned)} earned; the treasury's tax line is exactly what they paid`) : fail(`tax ${taxFlow} vs paid ${M.taxPaid}, earned ${M.earned}`);
+    const savers = towns.filter(p => (p.purse || 0) > 0).length;
+    savers === towns.length ? pass(`every town keeps its own savings (${towns.length} purses, ${fmt0(Mo.savingsOf(s1, c1))} gold in all)`) : fail(`${savers}/${towns.length} towns with savings`);
+  }
+  // a town without work or food earns too little: it pays what it can, is poor and unhappy
+  {
+    const s2 = clone(state), c2 = s2.civs[civ.id];
+    const T = settledProvinces(s2, c2).find(p => p.id !== c2.capital && p.occupier == null) || s2.provinces[c2.capital];
+    T.purse = 0;
+    const due = 100, earned = Mo.wagesOf(T, 1, 0);
+    const fake = { money: { earned: 0, taxDue: 0, taxPaid: 0, poor: [] } };
+    const paid = Mo.householdsPayTax(fake, T, Math.max(due, earned * 2), 1, 0);
+    paid < Math.max(due, earned * 2) && T.hh.poor && T.purse === 0 && fake.money.poor.includes(T.id) ? pass(`a starving town earns ${fmt0(earned)} and pays only that: poor, and the treasury gets no more than it has (−${Mo.MONEY.poorHappiness} happiness)`) : fail(`poor town paid ${paid}, purse ${T.purse}`);
+  }
+  // dues: members pay from their purses, the crown only the rest
+  {
+    const s3 = clone(state), c3 = s3.civs[civ.id];
+    for (const p of settledProvinces(s3, c3)) p.purse = 1000;
+    Mo.startMoneyMonth(s3, c3);
+    const before = Mo.savingsOf(s3, c3), got = Mo.householdsPay(s3, c3, 37.5);
+    Math.abs(got - 37.5) < 0.05 && Math.abs(before - Mo.savingsOf(s3, c3) - got) < 0.05 ? pass(`dues of 37.5 are paid by the households (${got}), shared by their purses; nothing created or lost`) : fail(`dues ${got}, purses ${before} -> ${Mo.savingsOf(s3, c3)}`);
+  }
+  // private building: savings beyond the reserve buy what the town lacks; materials are sold by the realm
+  {
+    const s4 = clone(state), c4 = s4.civs[civ.id];
+    const T = settledProvinces(s4, c4).find(p => p.occupier == null && p.settlement.buildings.filter(b => b.type === 'well').length < 2);
+    T.purse = 5000; T.water = { ...(T.water || {}), fH: 0.5, fI: 0.5, fW: 1, H: 1000, I: 1000, W: 0 };
+    c4.stock.stone = Math.max(c4.stock.stone, 50);
+    const g0 = c4.stock.gold, st0 = c4.stock.stone, pu0 = T.purse;
+    Mo.monthlyInvestment(s4, c4, settledProvinces(s4, c4));
+    const c = T.settlement.construction.find(x => x.private);
+    const sold = c ? c.private.goodsGold : 0;
+    c && c.type === 'well' && Math.abs(pu0 - T.purse - (c.private.gold + sold)) < 0.05 && Math.abs(c4.stock.gold - g0 - sold) < 0.05 && c4.stock.stone < st0
+      ? pass(`the townsfolk of ${T.name} buy a well with their savings: ${fmt0(pu0 - T.purse)} gold, ${fmt0(sold)} of it to the treasury for the stone it sold them`) : fail(`private build ${JSON.stringify(c)} purse ${pu0}->${T.purse} gold ${g0}->${c4.stock.gold}`);
+    const r = applyCommand(s4, { civ: c4.id, type: 'cancelBuild', prov: T.id, id: c?.id });
+    !r.ok ? pass(`the crown cannot cancel what the townsfolk build (“${r.reason}”)`) : fail('private construction cancelled');
+    if (c) { c.daysLeft = 1; advanceDays(s4, 1); }
+    const b = T.settlement.buildings.find(x => x.id === c?.id);
+    T.purse = 0;
+    const pre = settledProvinces(s4, c4).reduce((s, p) => s + (p.purse || 0), 0);
+    Mo.startMoneyMonth(s4, c4);
+    const stateShare = Mo.privateUpkeep(c4, settledProvinces(s4, c4), 1);
+    b && b.private && stateShare >= Dt0.BUILDINGS.well.upkeep - 0.01 ? pass(`finished, the well is the townsfolk's; when they cannot keep it up, the crown pays the ${stateShare} they lack`) : fail(`private building ${JSON.stringify(b)} state share ${stateShare}`);
+    applyCommand(s4, { civ: c4.id, type: 'setPrivateBuilding', value: 'forbidden' });
+    T.purse = 5000; T.settlement.construction = T.settlement.construction.filter(x => !x.private);
+    Mo.startMoneyMonth(s4, c4); Mo.monthlyInvestment(s4, c4, settledProvinces(s4, c4));
+    !T.settlement.construction.some(x => x.private) ? pass('with building the crown\'s alone, the townsfolk keep their savings') : fail('forbidden private building happened');
+  }
+  // the levy: a quarter of every purse, exactly, into the treasury; once a year
+  {
+    const s5 = clone(state), c5 = s5.civs[civ.id];
+    for (const p of settledProvinces(s5, c5)) p.purse = 800;
+    const sv = Mo.savingsOf(s5, c5), g0 = c5.stock.gold;
+    const r = applyCommand(s5, { civ: c5.id, type: 'levy' });
+    const r2b = applyCommand(s5, { civ: c5.id, type: 'levy' });
+    r.ok && Math.abs(c5.stock.gold - g0 - sv * Mo.LEVY.share) < 0.05 && Math.abs(Mo.savingsOf(s5, c5) - sv * (1 - Mo.LEVY.share)) < 0.05 && !r2b.ok && c5.mods.some(m => m.src === 'Levy on savings')
+      ? pass(`a levy moves ${fmt0(sv * Mo.LEVY.share)} of ${fmt0(sv)} saved into the treasury, exactly; resented for a year, and not again this year (“${r2b.reason}”)`) : fail(`levy ${JSON.stringify(r)} gold ${g0}->${c5.stock.gold}`);
+  }
+  // estates' purses are full: what they cannot hold stays with the crown (it used to vanish)
+  {
+    const bl = { id: 1, held: [7], purse: 1990 };
+    const fakeCiv = { pol: { kind: 'moot', blocs: [bl] } };
+    const k = Pol.blocTake(fakeCiv, 7, 1000), k2 = Pol.blocTake(fakeCiv, 7, 1000);
+    k === 10 && bl.purse === 2000 && k2 === 0 ? pass('a full estate purse takes no more than it can hold; the rest stays in the treasury') : fail(`bloc purse took ${k}, then ${k2}; purse ${bl.purse}`);
+  }
+  // saves keep the purses and replay exactly
+  {
+    const s6 = clone(state), s7 = clone(s6);
+    month(s6); month(s7);
+    stateHash(s6) === stateHash(s7) && settledProvinces(s6, s6.civs[civ.id]).some(p => p.purse > 0) ? pass('household purses survive a save and replay exactly') : fail('money replay');
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

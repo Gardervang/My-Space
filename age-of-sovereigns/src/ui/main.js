@@ -8,6 +8,7 @@ import { rc, RC } from './input.js';
 import { shortage } from '../sim/supply.js';
 import { waterReport, basinName, droughtOf } from '../sim/water.js';
 import { peopleReport, MOBILITY, onTheRoad } from '../sim/migration.js';
+import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf } from '../sim/money.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -541,7 +542,7 @@ function provInspector(p) {
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
-      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
+      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + householdsBlock(p) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
       k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
@@ -584,6 +585,17 @@ function waterBlock(p) {
     h += '</div>';
   } else h += `<p class="small muted">${d ? `Drought in ${esc(basinName(state, p.id))} (water at ${Math.round(d.f * 100)}%), but the town still has enough. ` : ''}${esc(basinName(state, p.id)).replace(/^t/, 'T')}: water runs from the headwaters down, and every town on the way draws its share first.</p>`;
   return h;
+}
+
+// NOD-01: the town's households and their purse
+function householdsBlock(p) {
+  const h = p.hh;
+  if (!h) return '<h3>Households</h3><p class="small muted">The households\' accounts are reckoned at the end of the month.</p>';
+  const row = (k, v, t, cls) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b${cls ? ` class="${cls}"` : ''}>${v}</b></div>`;
+  const own = p.settlement.buildings.filter(b => b.private).map(b => BUILDINGS[b.type].label);
+  let out = `<h3>Households</h3><div class="stats">${row('Savings', fmt(p.purse || 0), `They keep ${MONEY.reserveMonths} months of taxes in reserve (${fmt(MONEY.reserveMonths * h.due)}); beyond it they invest, and beyond ${MONEY.comfortMonths} months they spend on comfort.`)}${row('Earned', '+' + fmt(h.earned), 'Wages for work, and a living from their own plots and crafts when idle (less when hungry)')}${row('Taxes paid', `${fmt(h.paid)} of ${fmt(h.due)}`, 'Paid to the treasury out of their earnings and savings', h.poor ? 'bad' : '')}${row('Dues', fmt(h.dues || 0), 'Paid to the realm\'s institutions')}${row('Upkeep', fmt(h.upkeep || 0), 'Of the buildings they own')}${row('Comfort', fmt(h.comfort || 0), `Spent on better living: +${MONEY.comfortHappiness} happiness`)}</div>`;
+  out += `<p class="small muted">${h.poor ? '<b>Too poor to pay their taxes in full</b> (−' + MONEY.poorHappiness + ' happiness). ' : ''}${own.length ? `They own: ${esc(own.join(', '))}. ` : ''}The treasury is not the town's wealth: what households earn, save and build is theirs.</p>`;
+  return out;
 }
 
 // NOD-01: who came, who left, who is on the road, and why
@@ -1018,8 +1030,8 @@ function settlementBlock(p) {
       </div><button class="x" title="Demolish" ${act('demolish', { prov: p.id, id: b.id })}>×</button></div>`;
   }
   for (const c of s.construction) {
-    h += `<div class="bitem"><span class="ico">${BUILDINGS[c.type].icon}</span><div><div class="nm">${BUILDINGS[c.type].label} <span class="muted small">under construction</span></div>
-      <div class="sub">${c.daysLeft} days left</div>${bar(1 - c.daysLeft / c.total)}</div><button class="x" title="Cancel (unused materials return)" ${act('cancelBuild', { prov: p.id, id: c.id })}>×</button></div>`;
+    h += `<div class="bitem"><span class="ico">${BUILDINGS[c.type].icon}</span><div><div class="nm">${BUILDINGS[c.type].label} <span class="muted small">under construction${c.private ? ', by the townsfolk' : ''}</span></div>
+      <div class="sub">${c.daysLeft} days left</div>${bar(1 - c.daysLeft / c.total)}</div>${c.private ? '' : `<button class="x" title="Cancel (unused materials return)" ${act('cancelBuild', { prov: p.id, id: c.id })}>×</button>`}</div>`;
   }
   if (!s.buildings.length && !s.construction.length) h += '<p class="small muted">No buildings yet.</p>';
   h += '</div>';
@@ -1167,6 +1179,14 @@ function economyPanel() {
   }
   h += '</table>';
   h += `<h3>Needs met last month</h3><dl class="kv"><dt>Food</dt><dd>${Math.round(lm.foodFulfil * 100)}% of ${fmt(lm.foodNeed)}</dd><dt>Civilian goods</dt><dd>${Math.round(lm.cgFulfil * 100)}% of ${fmt(lm.cgNeed)}</dd><dt>Army equipment</dt><dd>${Math.round(lm.eqFulfil * 100)}% of ${fmt(lm.eqNeed)}</dd></dl>`;
+  // NOD-01: the households' money, what they built, and the crown's claims on it
+  const mn = m.money;
+  if (mn) {
+    const sv = savingsOf(state, m), lv = whyNotLevy(state, m), pb = m.privateBuilding || 'allowed';
+    h += `<h3>Households</h3><dl class="kv"><dt>Savings in your towns</dt><dd>${fmt(sv)}</dd><dt>Earned last month</dt><dd>+${fmt(mn.earned)}</dd><dt>Taxes paid</dt><dd>${fmt(mn.taxPaid)} of ${fmt(mn.taxDue)} due</dd><dt>Dues to institutions</dt><dd>${fmt(mn.dues || 0)}</dd><dt>Upkeep of their buildings</dt><dd>${fmt(mn.upkeep)}${mn.upkeepState ? ` (the crown paid ${fmt(mn.upkeepState)} they could not)` : ''}</dd><dt>Invested</dt><dd>${fmt(mn.invested)}${mn.sold ? ` (${fmt(mn.sold)} to the treasury for materials)` : ''}</dd><dt>Spent on comfort</dt><dd>${fmt(mn.comfort || 0)}</dd>${mn.poor.length ? `<dt>Too poor to pay</dt><dd>${mn.poor.map(id => esc(state.provinces[id].name)).join(', ')}</dd>` : ''}</dl>`;
+    h += `<label class="small row">Private building: <select data-act="privateBuilding" aria-label="Private building">${Object.entries(PRIVATE).map(([k, v]) => `<option value="${k}" ${k === pb ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(PRIVATE[pb].desc)}</p>`;
+    h += `<p><button class="btn" ${act('levy')} ${lv ? 'disabled' : ''} title="${esc(lv || `Take a quarter of every town's savings (about ${fmt(sv * LEVY.share)} gold). ${LEVY.happiness} happiness everywhere for ${LEVY.months} months, −${LEVY.legitimacy} legitimacy. Once a year at most.`)}">Levy on savings</button> <span class="small muted">${esc(lv || `about ${fmt(sv * LEVY.share)} gold, at a price in goodwill`)}</span></p>`;
+  }
   // NOD-01: who may move, and how many are on the road
   const mg = m.migration, mob = m.mobility || 'free';
   h += `<h3>Movement of people</h3><label class="small row">Policy: <select data-act="mobility" aria-label="Movement policy">${Object.entries(MOBILITY).map(([k, v]) => `<option value="${k}" ${k === mob ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(MOBILITY[mob].desc)}</p>`;
@@ -1529,6 +1549,7 @@ function bindGlobal() {
     if (a === 'polSelect' && s.value !== '') { const g = JSON.parse(s.dataset.arg); cmd({ type: 'politics', action: g.action, bloc: g.bloc, [g.field]: +s.value }); panelDirty = true; return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
+    if (a === 'privateBuilding') { cmd({ type: 'setPrivateBuilding', value: s.value }); panelDirty = true; return; }
     if (a === 'mobility') { cmd({ type: 'setMobility', value: s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
@@ -1585,6 +1606,7 @@ function setMode(mode) {
 function handle(a, arg) {
   switch (a) {
     case 'clear': cmd({ type: 'clear', prov: arg.prov, troops: parseInt($('#clear-n')?.value, 10) || 0 }); break;
+    case 'levy': cmd({ type: 'levy' }); break;
     case 'method': cmd({ type: 'setMethod', prov: arg.prov, id: arg.id, method: arg.method }); break;
     case 'save': setSpeed(0); openSlots('save'); break;
     case 'export': {

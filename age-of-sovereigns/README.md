@@ -1265,7 +1265,7 @@ Water is the second resource the contract puts on the land rather than in a nati
 - **Food carriage, two fixes found on the way.** A neighbouring granary holding crumbs (under one food) was taken as the nearest source; the load rounded to nothing and stopped every delivery to that town. Sources now need at least one. When no road into a short town is full, the explanation names the nearest full road further along the way, or says the realm's food lies farther than carts go in a month (naming the slowest stretch to raise).
 - **Saves.** Water and droughts are saved and replay exactly; an older save starts with full water and is reckoned at the end of its first month.
 
-Measured: on Standard maps over 30 years, under 1% of town-months are short in normal years; shortages come with droughts and in dry land without a river, and the AI answers them with wells. Next: migration (below), then household and institutional money.
+Measured: on Standard maps over 30 years, under 1% of town-months are short in normal years; shortages come with droughts and in dry land without a river, and the AI answers them with wells. Next: migration, then household and institutional money (both below).
 
 ## Living nodes, third slice (NOD-01): migration and displacement
 
@@ -1281,6 +1281,7 @@ People no longer jump between towns: they travel (`src/sim/migration.js`). This 
 
   The journey counts against moving, and a destination must be clearly better. Only a bounded share moves in a month: 10% of a town's idle workers with their families, plus 1% per point of hardship, never more than 5% of the town. A town takes no more than its housing room and its job vacancies (or 5% of itself) in a month, counting people already on the way, so towns do not equalise at once.
 - **Forced displacement.** A besieged or occupied town, one with an enemy army in it, or one whose households get under 60% of their water or food sends up to 4% of its people a month to the nearest safe town of the realm, crowded or not. The court is told when a town begins to empty. Refugees remain people: they arrive, crowd their hosts and work like anyone else.
+- **Identity travels.** A journey carries the share of its people counted in the Long Night's baseline (the End of Mortality), so moving neither erases nor creates anyone the rite counts. Before this, leavers lost their tag, and the test campaign's rite stalled above its threshold.
 - **Rerouting.** If a destination is occupied, besieged or lost while people are on the way, they turn to the nearest safe town. If the realm has none, they settle in the town they reached, whoever holds it now.
 - **Policy** (Economy screen, *Movement of people*):
   - **Free movement** (the default).
@@ -1292,6 +1293,36 @@ People no longer jump between towns: they travel (`src/sim/migration.js`). This 
 - **Not yet:** moving between realms (admission policies, foreign refugees and gradual change of identity) waits for the next slices. A town keeps one people: newcomers of another people join it.
 
 Measured: on Standard maps over 20 years, about 500–750 people a year move between towns in peace. Populations and town counts stay close to before.
+
+## Living nodes, fourth slice (NOD-01): households and institutions hold their own money
+
+*The national treasury is not the wealth of the civilization* (`src/sim/money.js`). Each town's households keep a purse (`p.purse`), and institutions keep their treasuries.
+
+| Flow | Payer → recipient | Rule |
+| --- | --- | --- |
+| Wages | the month's work → households | per employed worker, 1.25× the tax due on a person (scaled by productivity and by tax bonuses); the idle earn 85% of a wage from their own plots and crafts; a hungry town earns up to half less. This is the one recorded source of household money. |
+| Taxes | households → treasury | the same tax as before, paid out of the purse: a town that cannot pay in full pays what it has and is **poor** (−5 happiness). The treasury's tax line is exactly what households paid. |
+| Dues | households → institutions | institution dues come from the members' purses (shared by their savings); the crown pays only what they cannot. |
+| Purchases | households → treasury | townsfolk buy the materials for what they build from the realm's stores at merchant reference prices. |
+| Construction | households → (sink) | the gold part of a building's cost. |
+| Upkeep | households → (sink) | what townsfolk own, they keep up; the crown pays only what they cannot. |
+| Comfort | households → (sink) | savings beyond 24 months of taxes are spent, 5% of the excess a month: +2 happiness. |
+| Levy | households → treasury | the crown may take a quarter of every free town's savings once a year: −8 happiness for 12 months, −3 legitimacy. |
+
+- **Private building.** Households keep six months of taxes in reserve. Beyond that they fund what their town lacks most:
+  - a well when water is short;
+  - a farm when food is;
+  - a workshop when civilian goods are;
+  - a temple when the town is unhappy;
+  - otherwise a workshop, a forest camp or a market.
+
+  They only build when there are idle hands to staff it. They also pay for the town to grow to its next tier when it is out of building slots and qualifies. The crown cannot cancel what they build. *Building is the crown's alone* (Economy screen) forbids it.
+- **Property stays with its owner.** A purse belongs to the town: it stays with the province when the province changes hands. An occupied town neither earns nor pays.
+- **A leak closed.** When an estate's or clan's purse was full (2,000), the share of tax it kept still left the treasury and vanished. Now a full purse takes no more, and the rest stays with the crown.
+- **Explained.** The *Settlement* tab has a **Households** section: savings, earned, taxes paid of due, dues, upkeep, comfort, and what they own. The Economy screen sums the realm's households and offers the private-building policy and the levy.
+- **The AI** levies savings when its treasury is empty in wartime, and leaves private building allowed.
+
+Measured: over 30 years on a Standard map, treasuries are as before. Each realm's towns hold about 1,500–2,000 gold in savings, and taxes go unpaid only in hungry or workless towns. Private building is rare, because AI towns usually fill their slots. Not yet: wages paid by named employers (guilds, estates), prices that move, and credit.
 
 ## World generation: geography first (WGN-01, stage one)
 

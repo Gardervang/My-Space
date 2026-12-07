@@ -90,9 +90,12 @@ const safeTown = (state, civ, q, hostile, memo) => q.owner === civ.id && q.settl
 export const onTheRoad = (state, civId) => (state.journeys || []).reduce((s, j) => s + (j.civ === civId ? j.people : 0), 0);
 
 function depart(state, civ, p, to, people, cost, kind, M) {
+  // identity travels with them: the share of the leavers counted in the Long Night's baseline
+  const base = p.pop.base ? Math.min(p.pop.base, Math.round(people * Math.min(1, p.pop.base / Math.max(1, p.pop.civilians)))) : 0;
+  if (base) p.pop.base -= base;
   p.pop.civilians -= people;
   const days = Math.max(MIGRATION.minDays, Math.round(cost * MIGRATION.daysPerCost));
-  state.journeys.push({ id: state.nextId++, civ: civ.id, from: p.id, to, people, kind, ancestry: p.pop.ancestry, depart: state.day, arrive: state.day + days });
+  state.journeys.push({ id: state.nextId++, civ: civ.id, from: p.id, to, people, kind, ancestry: p.pop.ancestry, ...(base ? { base } : {}), depart: state.day, arrive: state.day + days });
   const a = (M.byProv[p.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 }), b = (M.byProv[to] ||= { out: 0, in: 0, fled: 0, sheltered: 0 });
   if (kind === 'refugee') { a.fled += people; M.fled += people; } else { a.out += people; M.moved += people; }
   b.coming = (b.coming || 0) + people;
@@ -112,11 +115,12 @@ function arrivals(state, civ, M, hostile, memo) {
       if (best) { j.to = best[0]; j.arrive = Math.max(j.arrive, state.day + Math.max(MIGRATION.minDays, Math.round(best[1] * MIGRATION.daysPerCost))); j.rerouted = true; keep.push(j); continue; }
       // nowhere safe of their own: they stay with the town they reached, whoever holds it now
       const home = q.settlement && q.pop ? q : P.find(x => x.settlement && x.pop && x.owner != null);
-      if (home) { home.pop.civilians += j.people; (M.byProv[home.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 }).sheltered += j.people; continue; }
+      if (home) { home.pop.civilians += j.people; if (j.base) home.pop.base = (home.pop.base || 0) + j.base; (M.byProv[home.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 }).sheltered += j.people; continue; }
       keep.push(j); continue;
     }
     if (j.arrive > state.day) { keep.push(j); continue; }
     q.pop.civilians += j.people;
+    if (j.base) q.pop.base = (q.pop.base || 0) + j.base;
     const b = (M.byProv[q.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 });
     if (j.kind === 'refugee') b.sheltered += j.people; else b.in += j.people;
     M.arrived += j.people;

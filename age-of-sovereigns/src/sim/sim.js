@@ -16,6 +16,7 @@ import { TOPOLOGIES, crossTravel } from './geography.js';
 import { granaryPost, syncGranary, feedRealm } from './supply.js';
 import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
 import { monthlyMigration, onTheRoad, MOBILITY } from './migration.js';
+import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy } from './money.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -561,7 +562,7 @@ export function buildCost(p, type, civ = null) {
   for (const k in base) out[k] = k === 'civgoods' ? base[k] : Math.ceil(base[k] * m);
   return out;
 }
-export function whyNotBuild(state, civ, p, type) {
+export function whyNotBuild(state, civ, p, type, opts = null) {
   if (p.owner !== civ.id) return 'Not your province';
   if (!p.settlement) return 'No settlement here yet';
   const def = BUILDINGS[type];
@@ -578,10 +579,11 @@ export function whyNotBuild(state, civ, p, type) {
     if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
     return `Limit of ${cap} here`;
   }
+  if (opts?.private) return def.unityCost || def.path ? 'Not for townsfolk to build' : null; // they pay their own way (NOD-01)
   if (def.unityCost && civ.unity < def.unityCost) return `Needs ${def.unityCost} Unity`;
   return missingText(civ, buildCost(p, type, civ));
 }
-export function whyNotUpgrade(state, civ, p) {
+export function whyNotUpgrade(state, civ, p, opts = null) {
   if (p.owner !== civ.id || !p.settlement) return 'No settlement';
   const s = p.settlement;
   if (s.upgrade) return 'Already being upgraded';
@@ -590,6 +592,7 @@ export function whyNotUpgrade(state, civ, p) {
   if (p.pop.civilians < next.needPop) return `Needs ${next.needPop.toLocaleString('en')} residents`;
   if (next.needBuilding && !s.buildings.some(b => b.type === next.needBuilding)) return `Needs a ${BUILDINGS[next.needBuilding].label.toLowerCase()}`;
   const links = whyNotLinks(state, p, s.tier + 1); if (links) return links;
+  if (opts?.private) return null; // townsfolk pay their own way (NOD-01)
   return missingText(civ, next.cost);
 }
 export function whyNotClaim(state, civ, p) {
@@ -873,6 +876,7 @@ export function applyCommand(state, cmd) {
     case 'cancelBuild': {
       const s = p?.settlement; const i = s ? s.construction.findIndex(c => c.id === cmd.id) : -1;
       if (p?.owner !== civ.id || i < 0) { why = 'Nothing to cancel'; break; }
+      if (s.construction[i].private) { why = 'The townsfolk are building it with their own money'; break; }
       // Work already done is spent; materials not yet used return in proportion.
       const c = s.construction[i]; const share = c.daysLeft / c.total;
       for (const k in c.paid) post(civ, k, Math.floor(c.paid[k] * share * 100) / 100, 'construction refund');
@@ -883,6 +887,16 @@ export function applyCommand(state, cmd) {
       const s = p?.settlement; const i = s ? s.buildings.findIndex(b => b.id === cmd.id) : -1;
       if (p?.owner !== civ.id || i < 0) { why = 'Nothing to demolish'; break; }
       s.buildings.splice(i, 1);
+      break;
+    }
+    case 'levy': {
+      why = whyNotLevy(state, civ); if (why) break;
+      detail = { gold: levy(state, civ) };
+      break;
+    }
+    case 'setPrivateBuilding': {
+      if (!PRIVATE[cmd.value]) { why = 'Unknown policy'; break; }
+      civ.privateBuilding = cmd.value;
       break;
     }
     case 'setMobility': {
@@ -1384,7 +1398,7 @@ export function tick(state) {
       const c = s.construction[i];
       if (--c.daysLeft <= 0) {
         s.construction.splice(i, 1);
-        s.buildings.push({ id: c.id, type: c.type, method: c.type === 'mine' && p.owner !== null ? defaultMineMethod(state.civs[p.owner], p) : 'traditional' });
+        s.buildings.push({ id: c.id, type: c.type, method: c.type === 'mine' && p.owner !== null ? defaultMineMethod(state.civs[p.owner], p) : 'traditional', ...(c.private ? { private: true } : {}) });
         if (p.owner !== null) log(state, p.owner, `${BUILDINGS[c.type].label} completed in ${p.name}.`);
       }
     }
@@ -1599,6 +1613,7 @@ function monthly(state) {
 
 function settleCiv(state, civ) {
   const provs = settledProvinces(state, civ);
+  startMoneyMonth(state, civ); // NOD-01: the households' accounts for the month
   // Governance talents apply only for a character at home in the realm's service.
   const home = state.characters.filter(c => c.civ === civ.id && c.status === 'home' && c.health !== 'dead');
   civ.steward = home.some(c => hasTalent(c, 'governance_a'));
@@ -1716,7 +1731,10 @@ function settleCiv(state, civ) {
   // 3. Treasury: taxes, then expenses paid in priority order; unpaid becomes arrears.
   let tax = 0, kept = 0;
   for (const p of provs) if (p.occupier == null) {
-    const t = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
+    const taxMult = Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
+    const due = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * taxMult;
+    // NOD-01: households earn their wages and pay the tax out of their own purse
+    const t = householdsPayTax(civ, p, due, taxMult, fulfilAt(p));
     tax += t;
     if (civ.pol) kept += blocTake(civ, p.id, t, p); // GOV-01: estates and clan lands keep a share
   }
@@ -1729,7 +1747,8 @@ function settleCiv(state, civ) {
   const expenses = [
     ['administration', (ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * (civ.offices - 1)) * (civ.budgetReview ? 0.9 : 1)],
     ['military upkeep', soldiers * ECON.troopUpkeep * pct(civ, 'upkeep') * (1 - 0.05 * Math.min(3, civ.barracks))],
-    ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0) * pct(civ, 'buildUpkeep')],
+    ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + (b.private ? 0 : BUILDINGS[b.type].upkeep), 0), 0) * pct(civ, 'buildUpkeep')
+      + privateUpkeep(civ, provs, pct(civ, 'buildUpkeep'))], // what townsfolk own, they keep up (what they cannot, the crown does)
   ];
   let unpaid = 0;
   for (const [cat, amt] of expenses) {
@@ -1819,12 +1838,13 @@ function settleCiv(state, civ) {
     const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const ff = fulfilAt(p);
     const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) - 25 * (1 - waterHome(p)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
+      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - (p.hh?.poor ? MONEY.poorHappiness : 0) + (p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));
     p.stability = r2(p.stability + (target - p.stability) * 0.2);
   }
+  monthlyInvestment(state, civ, provs); // NOD-01: savings beyond the reserve become buildings
   civ.lastMonth = { foodNeed, foodFulfil: r2(foodFulfil), cgNeed, cgFulfil: r2(cgFulfil), eqNeed, eqFulfil: r2(eqFulfil), tax: r2(tax), expenses: expenses.map(([c, a]) => [c, r2(a)]), unpaid: r2(unpaid) };
 
   if (civ.ai) state._aiQueue = (state._aiQueue || []).concat(civ.id);

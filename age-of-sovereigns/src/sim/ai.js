@@ -4,6 +4,7 @@
 
 import { shortage } from './supply.js';
 import { WATER } from './water.js';
+import { whyNotLevy } from './money.js';
 import { aiGovernment } from './government.js';
 import { aiPolitics } from './politics.js';
 import { anomaliesLeft } from './decisions.js';
@@ -243,6 +244,9 @@ export function planCiv(state, civ) {
   const sprov = settledProvinces(state, civ);
   const idleOf = (p) => Math.max(0, workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0));
   let pool = sprov.reduce((s, p) => s + idleOf(p), 0);
+  // NOD-01: an empty treasury at war taps the townsfolk's savings (once a year at most)
+  if (civ.stock.gold < 60 && state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && !whyNotLevy(state, civ))
+    act(state, civ, { type: 'levy' }, 'Levy the townsfolk\'s savings: the treasury is empty in wartime.');
   // NOD-01: with many idle hands and gold to spare the court pays for carts and land grants
   const wantMob = pool > 2500 && civ.stock.gold > 300 && sprov.length > 1 ? 'directed' : 'free';
   if ((civ.mobility || 'free') !== wantMob && civ.mobility !== 'bound') act(state, civ, { type: 'setMobility', value: wantMob }, wantMob === 'directed' ? `Direct settlement: ${Math.round(pool)} idle hands while towns lack workers.` : 'Let people move freely again.');

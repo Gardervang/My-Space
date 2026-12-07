@@ -19,6 +19,7 @@
 // Court offices. A character at home may serve as Master of works (an engineer or artificer) or as
 // Court alchemist (an alchemist); the office's power is the holder's proficiency in their class.
 
+import { householdsPay } from './money.js';
 import { INSTITUTIONS, INST, PILLARS, MASTERY, POSTS, TECHS, CIVICS } from './data.js';
 import { post, log, has, settledProvinces, staffing } from './sim.js';
 import { makeLocalRng, hashString } from './rng.js';
@@ -186,8 +187,12 @@ export function monthlyInstitutions(state) {
       else {
         const dues = r2(i.influence * INST.dues);
         if (i.treasury >= i.influence * 15) { /* its coffers are full: it asks no dues */ }
-        else if (dues > 0 && civ.stock.gold >= dues) { post(civ, 'gold', -dues, 'institutions'); i.treasury = r2(i.treasury + dues); }
-        else if (dues > 0) i.loyalty = clamp(i.loyalty - 1, 0, 100);
+        else if (dues > 0) {
+          // NOD-01: members pay their dues from their own purses; the crown makes up the rest
+          const own = householdsPay(state, civ, dues), rest = r2(dues - own);
+          if (rest <= 0 || civ.stock.gold >= rest) { if (rest > 0) post(civ, 'gold', -rest, 'institutions'); i.treasury = r2(i.treasury + dues); }
+          else { i.treasury = r2(i.treasury + own); i.loyalty = clamp(i.loyalty - 1, 0, 100); }
+        }
       }
       // demands
       if (i.demand && state.day >= i.demand.due) {

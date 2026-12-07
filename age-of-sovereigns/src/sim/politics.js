@@ -362,8 +362,9 @@ export function holdingShare(civ, pid, prov = null) {
 export function blocTake(civ, pid, tax, prov = null) {
   const [b, s] = holdingShare(civ, pid, prov);
   if (!b || !s) return 0;
-  const k = r2(tax * s);
-  b.purse = r2(Math.min(2000, b.purse + k));
+  // a full purse takes no more: what it cannot hold stays with the crown (it used to vanish)
+  const k = r2(Math.max(0, Math.min(tax * s, 2000 - b.purse)));
+  b.purse = r2(b.purse + k);
   return k;
 }
 
