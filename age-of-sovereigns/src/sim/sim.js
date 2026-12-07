@@ -59,7 +59,8 @@ import { weightedPick, whyNotDirect, directCost, monthlyBranches, revealBranch, 
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
-export const lastFulfil = new Map();
+// how fully each building's inputs were met last month (shown in the UI, read by influence pressure)
+export const fulfilOf = (b) => b.fulfil ?? 1;
 
 // ------------------------------------------------------------------ calendar
 export function dateOf(day) {
@@ -1610,7 +1611,7 @@ function settleCiv(state, civ) {
     const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type)
       * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1);
     for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env * inst;
-    lastFulfil.set(run.b.id, f);
+    run.b.fulfil = f; // kept on the building, so saves replay exactly (a module cache was shared between games)
   }
   let authExtra = 0;
   for (const k in out) {

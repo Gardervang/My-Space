@@ -133,7 +133,7 @@ table.ledger tr.total td{border-top:1px solid var(--line);font-weight:700}
 .mkt .btn{padding:3px 8px;font-size:12px}
 
 .field{background:var(--slate-2);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin-bottom:8px}
-.field__h{display:flex;justify-content:space-between;font-family:var(--display);text-transform:uppercase;letter-spacing:.08em;font-size:13px}
+.field__h{display:flex;justify-content:space-between;font-family:var(--display);text-transform:uppercase;letter-spacing:.08em;font-size:13px;gap:10px}
 .offer{width:100%;margin-top:6px}
 .trad{display:flex;flex-direction:column;gap:5px}
 

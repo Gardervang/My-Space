@@ -417,7 +417,7 @@ export const MILITARY = {
 export const TECHS = {
   // Society
   crop_rotation:       { field: 'nature', cost: 120, label: 'Crop rotation', effect: 'Farms may switch to the Improved method: 9,000 food for 3 equipment a month.' },
-  public_archives:     { field: 'society', cost: 120, label: 'Public archives', effect: 'Libraries keep records: +2 work per field from each staffed library.' },
+  public_archives:     { field: 'society', cost: 120, label: 'Public archives', effect: 'Libraries keep records: each staffed library keeps 6 more scholars.' },
   road_building:       { field: 'society', cost: 300, label: 'Road building', req: ['public_archives'], effect: 'Frontier provinces next to connected land aim for 80 control instead of 70.' },
   irrigation:          { field: 'nature', cost: 300, label: 'Irrigation management', req: ['crop_rotation'], effect: '+1 farm district in river provinces.' },
   frontier_law:        { field: 'society', cost: 300, label: 'Frontier law', req: ['public_archives'], effect: 'Charter offices hold 2 more load before overextension.' },

@@ -18,7 +18,7 @@ import {
   settleCost, settleSource, staffing, productivity, housingCap, workers, jobs, slotsUsed, slotCap, countType,
   adminLoad, adminCapacity, charterSlots, nationalStability, totalPopulation, netFlow, threatOdds,
   marketPrice, marketRoom, traditionCost, has, roundStrength, routeDays, findPath, surveyDays, whyNotMethod, tinAccess,
-  storageCaps, lastFulfil, isConnected, buildCost, threatStrength, discoveryPrereq, whyNotExplore, whyNotCompanyExpedition,
+  storageCaps, fulfilOf, isConnected, buildCost, threatStrength, discoveryPrereq, whyNotExplore, whyNotCompanyExpedition,
   seaCharted,
 } from '../sim/sim.js';
 import {
@@ -887,7 +887,7 @@ function settlementBlock(p) {
     // methods from discovered (ruin) techs stay hidden until the realm has found them
     const methods = Object.entries(def.methods).filter(([, mm]) => !mm.needs || !(TECHS[mm.needs].discovered || TECHS[mm.needs].evidence) || has(m, mm.needs) || (m.discoveries || []).some(d => d.tech === mm.needs) || m.research[TECHS[mm.needs].field]?.active === mm.needs);
     const envOff = !methodEnvOk(p, def.methods[b.method] || def.methods.traditional);
-    const f = lastFulfil.get(b.id);
+    const f = b.fulfil;
     const staff = st.get(b.id) ?? 0;
     const m0 = def.methods[b.method];
     const io = [Object.entries(m0.in).map(([k, v]) => `−${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(' ') + (m0.tin && !tinAccess(state, m) ? ` −${METAL.tinImportGold} gold (merchant tin)` : ''), Object.entries(m0.out).map(([k, v]) => `+${v} ${k === 'civgoods' ? 'goods' : goodName(k)}`).join(' ')].filter(Boolean).join(' → ');

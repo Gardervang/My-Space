@@ -7,7 +7,7 @@
 
 import { longNightAt, MORTALITY } from './victories.js';
 import { INFLUENCES, INFLUENCE_ORDER, OPPOSED, STAGES, HYBRIDS, ENV, ENV_ACTORS, BUILDINGS } from './data.js';
-import { staffing, lastFulfil, log, post } from './sim.js';
+import { staffing, fulfilOf, log, post } from './sim.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
 
@@ -43,7 +43,7 @@ export function envSources(state, p) {
       const def = BUILDINGS[b.type];
       const m = def.methods[b.method] || def.methods.traditional;
       const env = { ...(def.env || {}), ...(m.env || {}) };
-      const f = Math.min(1, (st.get(b.id) ?? 0) * (lastFulfil.get(b.id) ?? 1));
+      const f = Math.min(1, (st.get(b.id) ?? 0) * fulfilOf(b));
       for (const k in env) if (f > 0.05) out.push({ kind: k, pressure: r1(env[k] * f), label: m.env ? `${def.label} (${m.label})` : def.label, owner: p.owner });
     }
     const undead = p.pop?.undead || 0;
