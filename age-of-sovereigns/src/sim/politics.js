@@ -19,9 +19,21 @@
 //    war host. A clan that loses faith withdraws (keeps all its taxes); a strong withdrawn clan
 //    challenges for the chief's seat.
 //
+//  Trade Assembly (merchant republic). Four trading companies hold shares of the Assembly by their
+//    capital, their charters and what the realm owes them. Charters over towns send a fifth of their
+//    taxes to the company. A rejected measure is carried by a loan: the opposed companies take the
+//    realm's bonds, which pay 1% a month until repaid, and debt is influence. The realm may borrow
+//    from a company's purse. At every term the company with the most shares gives the doge. A
+//    company that holds half the Assembly and has lost faith in the republic captures it: a cartel.
+//  Holy Synod (theocracy). Four orders (orthodox, charitable, zealous, mystic) keep the realm's
+//    temples and a share of their towns' tithes. The Synod sets a doctrine in council (orthodoxy,
+//    charity, crusade, contemplation: each a standing effect, each one order's wish); a rejected
+//    measure is carried by an edict of the Hierarch, at a price in legitimacy. The largest order
+//    gives the Hierarch; a strong order long denied breaks away in a schism.
+//
 // Other forms of rule keep the older, simpler government (no blocs, no votes) for now.
 // Everything here is derived from deterministic streams and lives in `civ.pol` (plain JSON).
-import { AUTHORITIES, CIVICS, ANCESTRIES, RULER_CLASS } from './data.js';
+import { AUTHORITIES, CIVICS, ANCESTRIES, RULER_CLASS, DOCTRINES } from './data.js';
 import { succeed, imposeAuthority as impose } from './government.js';
 import { warsOf } from './war.js';
 import { chronicle } from './legacy.js';
@@ -34,11 +46,16 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const r2 = (x) => Math.round(x * 100) / 100;
 
 export const POL = {
-  kinds: { hereditary_monarchy: 'court', civic_republic: 'senate', tribal_confederation: 'moot' },
-  body: { court: 'the great houses', senate: 'the Senate', moot: 'the Great Moot' },
-  window: { court: 'Royal Court', senate: 'Senate', moot: 'Great Moot' },
+  kinds: { hereditary_monarchy: 'court', civic_republic: 'senate', tribal_confederation: 'moot', merchant_republic: 'assembly', theocracy: 'synod' },
+  body: { court: 'the great houses', senate: 'the Senate', moot: 'the Great Moot', assembly: 'the Trade Assembly', synod: 'the Holy Synod' },
+  window: { court: 'Royal Court', senate: 'Senate', moot: 'Great Moot', assembly: 'Trade Assembly', synod: 'Holy Synod' },
+  loan: { base: 60, perShare: 6, cap: 3000, interest: 0.01, borrow: 0.8, minPurse: 100 },
+  edict: { base: 4, perDeficit: 0.25, anger: 10 },
+  council: { every: 5 * YEAR, unity: 80 },
+  schism: { loyalty: 25, influence: 25, chance: 1 / 12 },
+  capture: { influence: 50, loyalty: 35, rate: 6 },
   drift: 2,                 // loyalty moves this far towards its target each month
-  share: { court: 0.25, moot: 0.2, rights: 0.1 }, // of a holding's taxes kept by its bloc
+  share: { court: 0.25, moot: 0.2, rights: 0.1, assembly: 0.2, synod: 0.1 }, // a synod tithes double where its order keeps a temple // of a holding's taxes kept by its bloc
   crownWeight: 0.6,         // the crown's legitimacy as its own vote at court
   decree: { base: 20, perDeficit: 0.5, anger: 8 },
   persuade: { base: 40, perSeat: 10, anger: 5 },
@@ -74,6 +91,18 @@ const SENATE = {
   scholars: { name: 'Lyceum', desc: 'Libraries and academies: want learning, distrust war.' },
 };
 const TRAITS = ['martial', 'pious', 'mercantile'];
+export const COMPANY = {
+  bankers: { label: 'bankers', desc: 'Lenders to princes: want the realm solvent and in their debt.' },
+  shipowners: { label: 'shipowners', desc: 'Hulls and harbours: want open seas and quiet neighbours.' },
+  venturers: { label: 'venturers', desc: 'Adventurers in trade: a war that opens markets is a good war.' },
+  guildmasters: { label: 'guildmasters', desc: 'Crafts and workshops: want order, charters and no levies.' },
+};
+export const ORDERS = {
+  orthodox: { name: 'Order of the Lantern', desc: 'Keepers of rite and law: want an orthodox realm and a respected Hierarch.' },
+  charitable: { name: 'Mendicant Brothers', desc: 'Alms and hospitals: want charity, fear war.' },
+  zealous: { name: 'Hammer of the Faith', desc: 'Militant zealots: want a crusade.' },
+  mystic: { name: 'Circle of Stars', desc: 'Seers and scholars: want contemplation and learning.' },
+};
 const TRAIT_LABEL = { martial: 'martial', pious: 'pious', mercantile: 'mercantile' };
 
 export const polKind = (civ) => POL.kinds[civ.authorityType || 'hereditary_monarchy'] || null;
@@ -108,6 +137,18 @@ export function ensurePolitics(state, civ) {
     for (const id of Object.keys(SENATE)) pol.blocs.push({ id, name: SENATE[id].name, loyalty: 55, influence: 0, seats: 0, purse: 0, held: [], last: {} });
     seatSenate(state, civ, pol);
     pol.consul = [...pol.blocs].sort((a, b) => b.seats - a.seats)[0].id;
+  } else if (kind === 'assembly') {
+    const traits = Object.keys(COMPANY);
+    for (let i = 0; i < 4; i++) pol.blocs.push({ id: `t${i}`, name: `The ${famName(pick())} Company`, trait: traits[i], loyalty: 55 + Math.floor(r() * 15), influence: 25, purse: 120, debt: 0, held: [], last: {} });
+    others.forEach((pid, i) => pol.blocs[i % 4].held.push(pid)); // the old charters
+    shareOut(state, civ, pol);
+    pol.leader = [...pol.blocs].sort((a, b) => b.influence - a.influence || (a.id < b.id ? -1 : 1))[0].id;
+  } else if (kind === 'synod') {
+    for (const [i, t] of Object.keys(ORDERS).entries()) pol.blocs.push({ id: `o${i}`, name: ORDERS[t].name, trait: t, loyalty: 55 + Math.floor(r() * 15), influence: 25, purse: 60, held: [], last: {} });
+    if (capital != null) pol.blocs[0].held.push(capital); // the Hierarch's see
+    others.forEach((pid, i) => pol.blocs[(i + 1) % 4].held.push(pid)); // every town is some order's parish
+    shareOut(state, civ, pol);
+    pol.leader = 'o0'; pol.doctrine = 'orthodoxy'; pol.council = state.day;
   } else {
     const n = 4;
     for (let i = 0; i < n; i++) pol.blocs.push({ id: `c${i}`, name: `Clan ${famName(pick())}`, loyalty: 55 + Math.floor(r() * 15), influence: 0, purse: 30, held: [], rights: 0, withdrawn: false, out: 0, last: {} });
@@ -126,6 +167,14 @@ function newHeir(state, civ, r = rngFor(state, civ, 'heir')) {
 export const heirAge = (state, civ) => civ.pol?.heir ? Math.floor((state.day - civ.pol.heir.born) / YEAR) : null;
 
 // ------------------------------------------------------------------ strength of the blocs
+const hasTemple = (p) => p.settlement?.buildings.some(b => b.type === 'temple' || b.type === 'shrine');
+// shares of a trading Assembly (capital, charters, credit) or a Synod (temples, alms): out of 100
+function shareOut(state, civ, pol = civ.pol) {
+  const w = pol.blocs.map(b => pol.kind === 'assembly' ? 10 + b.purse / 40 + 8 * b.held.length + (b.debt || 0) / 30 : 15 + 6 * b.held.length + 8 * b.held.filter(id => hasTemple(state.provinces[id])).length + b.purse / 60);
+  const tot = w.reduce((s, x) => s + x, 0) || 1;
+  pol.blocs.forEach((b, i) => { b.influence = Math.round((w[i] / tot) * 100); });
+}
+export const totalDebt = (civ) => (civ.pol?.blocs || []).reduce((s, b) => s + (b.debt || 0), 0);
 function seatSenate(state, civ, pol = civ.pol) {
   const provs = settledProvinces(state, civ);
   const people = provs.reduce((s, p) => s + p.pop.civilians, 0);
@@ -158,6 +207,8 @@ function interest(state, civ, b, m) {
     case 'war': {
       let v = k === 'court' ? { martial: 15, pious: -5, mercantile: -10 }[b.trait] || 0
         : k === 'senate' ? { military: 20, merchant: -15, popular: -10, traditional: 0, scholars: -10 }[b.id]
+        : k === 'assembly' ? ({ bankers: -10, shipowners: -5, venturers: 15, guildmasters: -10 }[b.trait] || 0) - (state.treaties.some(t => t.kind === 'trade' && ((t.a === civ.id && t.b === m.target) || (t.b === civ.id && t.a === m.target))) ? 20 : 0)
+        : k === 'synod' ? ({ orthodox: 0, charitable: -15, zealous: 20, mystic: -5 }[b.trait] || 0) + (civ.pol.doctrine === 'crusade' ? 10 : 0)
         : 10;
       const grudge = (civ.lost || []).some(id => state.provinces[id]?.owner === m.target);
       if (grudge) v += 20;
@@ -171,6 +222,8 @@ function interest(state, civ, b, m) {
       if (m.civic === 'regional_autonomy') return k === 'moot' ? 25 : k === 'court' ? 10 : 0;
       if (m.civic === 'rule_of_law') return k === 'court' ? -10 : k === 'senate' ? (b.id === 'popular' ? 20 : 5) : -5;
       if (m.civic === 'court_intrigue') return k === 'senate' && b.id === 'popular' ? -15 : 0;
+      if (k === 'assembly') return fam === 'Economic' ? 15 : fam === 'Military' ? (b.trait === 'venturers' ? 5 : -10) : 0;
+      if (k === 'synod') return fam === 'Religious' ? 15 : fam === 'Knowledge' ? (b.trait === 'mystic' ? 15 : -5) : fam === 'Military' ? (b.trait === 'zealous' ? 10 : -5) : 0;
       const lean = fam === 'Military' ? { martial: 15, military: 15, popular: -5 }
         : fam === 'Economic' ? { mercantile: 15, merchant: 15 }
         : fam === 'Religious' ? { pious: 15, traditional: 15, scholars: -5 }
@@ -186,13 +239,17 @@ function interest(state, civ, b, m) {
       if (m.to === 'theocracy' && (b.id === 'traditional' || b.trait === 'pious')) v += 30;
       if (m.to === 'warchief' && k === 'moot') v += 10;
       if (m.to === 'civic_republic' && k === 'court') v -= 15;
+      if (m.to === 'cartel' && b.trait === 'bankers') v += 30;
+      if (k === 'synod' || k === 'assembly') v -= 10; // an established body loses most
       return v;
     }
     case 'law': {
       const s = m.value === 'permitted' ? 1 : -1;
-      return s * (k === 'court' ? (b.trait === 'pious' ? -25 : -5) : k === 'senate' ? ({ traditional: -25, scholars: 10, popular: -10 }[b.id] || 0) : -15);
+      return s * (k === 'court' ? (b.trait === 'pious' ? -25 : -5) : k === 'senate' ? ({ traditional: -25, scholars: 10, popular: -10 }[b.id] || 0)
+        : k === 'synod' ? (b.trait === 'mystic' ? -10 : -30) : k === 'assembly' ? -5 : -15);
     }
     case 'emergency': return { military: 25, popular: -15, traditional: 5, merchant: -5, scholars: -10 }[b.id] ?? 0;
+    case 'doctrine': return DOCTRINES[m.d]?.order === b.trait ? 25 : -5;
     case 'mobilise': return 10 - (civ.pol.feud && (civ.pol.feud.a === b.id || civ.pol.feud.b === b.id) ? 15 : 0);
   }
   return 0;
@@ -205,6 +262,7 @@ export function measureLabel(state, m) {
     case 'law': return m.value === 'permitted' ? 'Permit the raising of the dead' : 'Forbid the raising of the dead';
     case 'emergency': return 'Grant the consul emergency powers';
     case 'mobilise': return 'Raise the war host';
+    case 'doctrine': return `Proclaim the doctrine of ${DOCTRINES[m.d]?.label || m.d}`;
   }
   return m.kind;
 }
@@ -214,10 +272,12 @@ export function tally(state, civ, m) {
   const pol = ensurePolitics(state, civ);
   if (!pol) return { pass: true, yes: 0, no: 0, votes: [] };
   if (pol.kind === 'moot') clanStrength(state, civ);
+  if (pol.kind === 'assembly' || pol.kind === 'synod') shareOut(state, civ);
   const votes = pol.blocs.map(b => {
     let stance = (b.loyalty - 50) / 2 + interest(state, civ, b, m);
     if (pol.kind === 'senate' && b.id === pol.consul) stance += 10;
     if (pol.kind === 'moot' && b.id === pol.chief) stance += 10;
+    if ((pol.kind === 'assembly' || pol.kind === 'synod') && b.id === pol.leader) stance += 10;
     const w = pol.kind === 'senate' ? b.seats : b.influence;
     const away = pol.kind === 'moot' && b.withdrawn;
     return { bloc: b.id, name: b.name, w, stance: Math.round(stance), yes: !away && stance >= 0, away };
@@ -227,7 +287,7 @@ export function tally(state, civ, m) {
   if (pol.kind === 'court') { out.crown = Math.round(civ.legitimacy * POL.crownWeight); yes += out.crown; }
   if (pol.kind === 'senate' && pol.emergency > state.day && m.kind !== 'emergency') out.emergency = true;
   out.yes = Math.round(yes); out.no = Math.round(no);
-  out.pass = out.emergency || (pol.kind === 'senate' ? out.yes > 50 : out.yes >= out.no);
+  out.pass = out.emergency || (pol.kind === 'senate' || pol.kind === 'assembly' ? out.yes > 50 : out.yes >= out.no);
   return out;
 }
 // The price of carrying a measure the vote rejected: Authority by decree, gold for votes, Unity by the chief's demand.
@@ -235,13 +295,15 @@ export function overrideCost(state, civ, t) {
   const k = civ.pol?.kind;
   if (k === 'court') return { authority: Math.round(POL.decree.base + (t.no - t.yes) * POL.decree.perDeficit) };
   if (k === 'senate') return { gold: POL.persuade.base + POL.persuade.perSeat * Math.max(0, 51 - t.yes) };
+  if (k === 'assembly') return { debt: POL.loan.base + POL.loan.perShare * Math.max(0, 51 - t.yes) };
+  if (k === 'synod') return { legitimacy: Math.round(POL.edict.base + Math.max(0, t.no - t.yes) * POL.edict.perDeficit) };
   if (k === 'moot') { const tot = t.yes + t.no || 1; return { unity: Math.round(POL.demand.base + POL.demand.perPct * Math.max(0, 50 - (100 * t.yes) / tot)) }; }
   return {};
 }
-const OVERRIDE = { court: 'a royal decree', senate: 'bought votes', moot: "the chief's demand" };
+const OVERRIDE = { court: 'a royal decree', senate: 'bought votes', moot: "the chief's demand", assembly: 'a loan from the companies', synod: 'an edict of the Hierarch' };
 export const overrideName = (civ) => OVERRIDE[civ.pol?.kind] || 'decree';
-const costText = (c) => Object.entries(c).map(([k, v]) => `${v} ${k === 'unity' ? 'Unity' : k === 'authority' ? 'Authority' : k}`).join(', ');
-const short = (civ, c) => Object.entries(c).some(([k, v]) => (k === 'unity' ? civ.unity : k === 'authority' ? civ.authority : civ.stock[k] ?? 0) < v);
+export const costText = (c) => Object.entries(c).map(([k, v]) => k === 'debt' ? `${v} gold in bonds (1% a month)` : `${v} ${k === 'unity' ? 'Unity' : k === 'authority' ? 'Authority' : k}`).join(', ');
+const short = (civ, c) => Object.entries(c).some(([k, v]) => k === 'debt' ? totalDebt(civ) + v > POL.loan.cap : (k === 'unity' ? civ.unity : k === 'authority' ? civ.authority : k === 'legitimacy' ? civ.legitimacy : civ.stock[k] ?? 0) < v);
 
 // The political gate for a consequential measure: null when it may go ahead (paying for an override
 // if `force` and the vote failed), else the reason. `dry` only checks.
@@ -262,8 +324,14 @@ export function politicalGate(state, civ, m, force = false, dry = false) {
     return `${body[0].toUpperCase() + body.slice(1)} ${pol.kind === 'court' ? 'reject' : 'rejects'} it (${tallyText}); ${overrideName(civ)} needs ${costText(cost)}`;
   }
   if (dry) return null;
-  for (const [k, v] of Object.entries(cost)) post(civ, k, -v, 'politics');
-  const anger = pol.kind === 'court' ? POL.decree.anger : pol.kind === 'senate' ? POL.persuade.anger : POL.demand.anger;
+  for (const [k, v] of Object.entries(cost)) {
+    if (k === 'legitimacy') civ.legitimacy = Math.max(0, civ.legitimacy - v);
+    else if (k === 'debt') { // the opposed companies are paid in the realm's bonds
+      const opp = t.votes.filter(x => !x.yes), tot = opp.reduce((a, x) => a + x.w, 0);
+      for (const x of opp) { const b = blocOf(civ, x.bloc); b.debt = r2((b.debt || 0) + v * (tot ? x.w / tot : 1 / opp.length)); }
+    } else post(civ, k, -v, 'politics');
+  }
+  const anger = pol.kind === 'court' ? POL.decree.anger : pol.kind === 'senate' ? POL.persuade.anger : pol.kind === 'synod' ? POL.edict.anger : pol.kind === 'assembly' ? -3 : POL.demand.anger;
   for (const v of t.votes) if (!v.yes) { const b = blocOf(civ, v.bloc); b.loyalty = clamp(b.loyalty - anger, 0, 100); }
   if (pol.kind === 'senate') { const p = blocOf(civ, 'popular'); if (p) p.loyalty = clamp(p.loyalty - POL.persuade.anger, 0, 100); }
   record(state, civ, m, t, 'override', cost);
@@ -281,17 +349,18 @@ function record(state, civ, m, t, how, cost = null) {
 
 // ------------------------------------------------------------------ holdings and the purse
 // A province's tax kept by the bloc that holds it (the rest goes to the crown).
-export function holdingShare(civ, pid) {
+export function holdingShare(civ, pid, prov = null) {
   const pol = civ.pol; if (!pol || pol.kind === 'senate') return [null, 0];
   for (const b of pol.blocs) if (b.held.includes(pid)) {
     if (pol.strife?.bloc === b.id || b.withdrawn) return [b, 1];
-    return [b, pol.kind === 'court' ? POL.share.court : POL.share.moot + POL.share.rights * (b.rights || 0)];
+    if (pol.kind === 'synod') return [b, prov && hasTemple(prov) ? 2 * POL.share.synod : POL.share.synod];
+    return [b, pol.kind === 'moot' ? POL.share.moot + POL.share.rights * (b.rights || 0) : POL.share[pol.kind]];
   }
   return [null, 0];
 }
 // called from the treasury step with each province's tax; returns the part kept by blocs
-export function blocTake(civ, pid, tax) {
-  const [b, s] = holdingShare(civ, pid);
+export function blocTake(civ, pid, tax, prov = null) {
+  const [b, s] = holdingShare(civ, pid, prov);
   if (!b || !s) return 0;
   const k = r2(tax * s);
   b.purse = r2(Math.min(2000, b.purse + k));
@@ -312,7 +381,7 @@ export function whyNotPolitics(state, civ, cmd) {
       if (k === 'senate') return 'The Senate holds no land';
       if (!b || !p) return 'Choose a holder and a province';
       if (p.owner !== civ.id || !p.settlement) return 'Not one of your towns';
-      if (k === 'court' && p.id === civ.capital) return 'The capital stays with the crown';
+      if ((k === 'court' || k === 'assembly') && p.id === civ.capital) return 'The capital stays with the crown';
       if (b.held.includes(p.id)) return 'They already hold it';
       if (pol.strife?.bloc === b.id) return 'Not to a bloc in arms against you';
       if (civ.authority < POL.grant.authority) return `Needs ${POL.grant.authority} Authority`;
@@ -324,7 +393,7 @@ export function whyNotPolitics(state, civ, cmd) {
       return null;
     }
     case 'contribution': {
-      if (!b || k === 'senate') return 'Choose a house or clan';
+      if (!b || k === 'senate') return 'Choose a house, company, order or clan';
       if (b.purse < POL.contribution.min) return `Their purse is too thin (${Math.floor(b.purse)} gold)`;
       if (state.day - lastDone(b, 'contribution') < POL.contribution.every) return 'Asked too recently (once a year)';
       if (b.withdrawn || pol.strife?.bloc === b.id) return 'They will not pay';
@@ -382,6 +451,26 @@ export function whyNotPolitics(state, civ, cmd) {
       if (k !== 'moot' || !pol.feud) return 'There is no feud';
       if (cmd.side == null) return civ.stock.gold < POL.bloodPrice ? `The blood-price needs ${POL.bloodPrice} gold` : null;
       if (cmd.side !== pol.feud.a && cmd.side !== pol.feud.b) return 'Not one of the feuding clans';
+      return null;
+    }
+    case 'borrow': {
+      if (k !== 'assembly' || !b) return 'Only a trading company lends to the realm';
+      if (b.purse < POL.loan.minPurse) return `Their purse is too thin (${Math.floor(b.purse)} gold)`;
+      if (totalDebt(civ) + b.purse * POL.loan.borrow > POL.loan.cap) return `The realm already owes ${Math.round(totalDebt(civ))} gold`;
+      if (pol.strife?.bloc === b.id) return 'They will not lend';
+      return null;
+    }
+    case 'repay': {
+      if (k !== 'assembly' || !b || !(b.debt > 0)) return 'Nothing is owed to them';
+      if (civ.stock.gold < b.debt) return `Needs ${Math.ceil(b.debt)} gold`;
+      return null;
+    }
+    case 'council': {
+      if (k !== 'synod') return 'Only a Synod sits in council';
+      if (!DOCTRINES[cmd.d]) return 'Unknown doctrine';
+      if (pol.doctrine === cmd.d) return 'Already the doctrine of the faith';
+      if (state.day - (pol.council ?? -1e9) < POL.council.every) return `The Synod sat in council too recently (every five years; next ${Math.ceil((pol.council + POL.council.every - state.day) / YEAR)} years)`;
+      if (civ.unity < POL.council.unity) return `Needs ${POL.council.unity} Unity`;
       return null;
     }
     case 'crush': {
@@ -476,6 +565,22 @@ export function doPolitics(state, civ, cmd) {
       pol.feud = null;
       break;
     }
+    case 'borrow': {
+      const g = Math.floor(b.purse * POL.loan.borrow);
+      b.purse = r2(b.purse - g); b.debt = r2((b.debt || 0) + g); post(civ, 'gold', g, 'loans');
+      log(state, civ.id, `${b.name} lends the realm ${g} gold at 1% a month.`);
+      break;
+    }
+    case 'repay': {
+      const g = r2(b.debt); post(civ, 'gold', -g, 'loans'); b.purse = r2(Math.min(2000, b.purse + g)); b.debt = 0; bump(b, 5);
+      log(state, civ.id, `The realm repays ${b.name} (${Math.round(g)} gold).`);
+      break;
+    }
+    case 'council':
+      post(civ, 'unity', -POL.council.unity, 'politics');
+      pol.doctrine = cmd.d; pol.council = state.day;
+      log(state, civ.id, `The Holy Synod of ${civ.short} proclaims the doctrine of ${DOCTRINES[cmd.d].label}: ${DOCTRINES[cmd.d].desc}`, true);
+      break;
     case 'crush':
       post(civ, 'authority', -POL.strife.crush.authority, 'politics');
       pol.strife.progress += POL.strife.crush.push;
@@ -513,6 +618,17 @@ function target(state, civ, b) {
       : bcount(state, civ, ['library', 'academy']) >= 2 ? 10 : 0;
     return 45 + (b.id === pol.consul ? 20 : 0) + sat;
   }
+  const over = b.id !== pol.leader ? Math.max(0, (b.influence - POL.overmighty) / 2) : 0;
+  if (pol.kind === 'assembly') {
+    const n = b.held.length;
+    return 50 + (civ.legitimacy - 50) / 5 + 5 * Math.min(3, n) - (n === 0 && lands ? 6 : 0) + (b.id === pol.leader ? 15 : 0)
+      - (civ.arrears > 0 ? 10 : 0) + (b.debt > 0 ? 5 : 0) - (b.unpaid ? 15 : 0) - over;
+  }
+  if (pol.kind === 'synod') {
+    const own = DOCTRINES[pol.doctrine]?.order === b.trait;
+    const dead = civ.laws?.reanimation === 'permitted' ? (b.trait === 'mystic' ? 5 : 20) : 0;
+    return 50 + (civ.legitimacy - 50) / 4 + (own ? 12 : -4) + 4 * Math.min(3, b.held.length) + (b.id === pol.leader ? 15 : 0) - dead - over;
+  }
   const peace = state.day - (civ.lastWar ?? 0);
   return 50 + 8 * (b.rights || 0) + Math.min(10, 4 * b.held.length) - (b.held.length === 0 && lands ? 10 : 0)
     + (b.id === pol.chief ? 20 : 0) + (peace < 2 * YEAR ? 5 : peace > 6 * YEAR ? -10 : 0)
@@ -536,6 +652,12 @@ export function monthlyPolitics(state) {
     if (pol.kind === 'court') {
       for (const b of pol.blocs) b.influence = Math.round(clamp(15 + 10 * b.held.length + b.purse / 50, 5, 60));
     }
+    if (pol.kind === 'synod') {
+      // every new town becomes a parish of an order: the one with fewest
+      const held = new Set(pol.blocs.flatMap(b => b.held));
+      for (const p of settledProvinces(state, civ)) if (!held.has(p.id)) [...pol.blocs].sort((a, c) => a.held.length - c.held.length || (a.id < c.id ? -1 : 1))[0].held.push(p.id);
+    }
+    if (pol.kind === 'assembly' || pol.kind === 'synod') shareOut(state, civ);
     for (const b of pol.blocs) {
       if (b.purse > 50) b.purse = r2(b.purse - (b.purse - 50) * POL.purseSpend); // purses are spent, not hoarded
       const t = clamp(target(state, civ, b), 0, 100);
@@ -543,6 +665,8 @@ export function monthlyPolitics(state) {
     }
     if (pol.kind === 'senate') senateMonth(state, civ);
     if (pol.kind === 'moot') mootMonth(state, civ);
+    if (pol.kind === 'assembly') assemblyMonth(state, civ);
+    if (pol.kind === 'synod') synodMonth(state, civ);
     if (pol.strife) strifeMonth(state, civ);
   }
 }
@@ -584,13 +708,43 @@ function mootMonth(state, civ) {
   } else post(civ, 'unity', -Math.min(civ.unity, 1), 'politics');
 }
 
+function assemblyMonth(state, civ) {
+  const pol = civ.pol;
+  // the realm's bonds pay 1% a month; unpaid interest is added to the debt and sours the creditor
+  for (const b of pol.blocs) {
+    if (!(b.debt > 0)) { b.unpaid = false; continue; }
+    const due = r2(b.debt * POL.loan.interest);
+    if (civ.stock.gold >= due) { post(civ, 'gold', -due, 'interest'); b.purse = r2(Math.min(2000, b.purse + due)); b.unpaid = false; }
+    else { b.debt = r2(b.debt + due); b.unpaid = true; }
+  }
+  // a company that holds half the Assembly and has lost faith in the republic captures it
+  const top = [...pol.blocs].sort((a, b) => b.influence - a.influence)[0];
+  const capturing = top.influence >= POL.capture.influence && top.loyalty < POL.capture.loyalty;
+  const p0 = pol.plot || 0;
+  pol.plot = clamp(p0 + (capturing ? POL.capture.rate : -10), 0, 100);
+  if (pol.plot > 0 && p0 === 0) log(state, civ.id, `${top.name} buys up the Assembly's seats: the republic is being bought.`, true);
+  if (pol.plot >= 100) {
+    pol.plot = 0;
+    chronicle(state, civ, 'coup', `The Capture of the Republic`, `${top.name} buys the Trade Assembly of ${civ.short} outright: the republic becomes a cartel.`, {});
+    log(state, civ.id, `${top.name} has bought the republic: ${civ.short} is now a cartel.`, true);
+    imposeAuthority(state, civ, 'cartel');
+  }
+}
+function synodMonth(state, civ) {
+  const pol = civ.pol;
+  if (pol.strife) return;
+  // a strong order that has lost faith breaks away
+  const sour = pol.blocs.filter(b => b.id !== pol.leader && b.loyalty < POL.schism.loyalty && b.influence >= POL.schism.influence).sort((a, b) => b.influence - a.influence)[0];
+  if (sour && rngFor(state, civ, 'schism')() < POL.schism.chance) startStrife(state, civ, sour, 'schism');
+}
+
 // ------------------------------------------------------------------ strife: a bloc in arms
 function startStrife(state, civ, b, why) {
   const pol = civ.pol;
   pol.strife = { bloc: b.id, why, start: state.day, progress: 0 };
-  const what = why === 'claim' ? `${b.name} presses its claim to the throne: a war of succession` : `${b.name} challenges for the chief's seat: a war of the clans`;
+  const what = why === 'claim' ? `${b.name} presses its claim to the throne: a war of succession` : why === 'schism' ? `${b.name} breaks with the Synod and names its own Hierarch: a schism` : `${b.name} challenges for the chief's seat: a war of the clans`;
   log(state, civ.id, `${what} begins in ${civ.short}.`, true);
-  chronicle(state, civ, 'strife', why === 'claim' ? `The War of the ${b.name.replace(/^House /, '')} Succession` : `The Rising of ${b.name}`, `${what} begins.`, {});
+  chronicle(state, civ, 'strife', why === 'claim' ? `The War of the ${b.name.replace(/^House /, '')} Succession` : why === 'schism' ? `The Schism of the ${b.name}` : `The Rising of ${b.name}`, `${what} begins.`, {});
 }
 function strifeMonth(state, civ) {
   const pol = civ.pol, s = pol.strife, b = blocOf(civ, s.bloc);
@@ -616,6 +770,8 @@ function strifeMonth(state, civ) {
 function usurp(state, civ, b) {
   const old = civ.ruler;
   if (civ.pol.kind === 'moot') civ.pol.chief = b.id;
+  if (civ.pol.kind === 'assembly' || civ.pol.kind === 'synod') civ.pol.leader = b.id;
+  if (civ.pol.kind === 'synod') { const d = Object.keys(DOCTRINES).find(k => DOCTRINES[k].order === b.trait); if (d) civ.pol.doctrine = d; }
   succeed(state, civ, 'usurped');
   civ.legitimacy = Math.min(civ.legitimacy, 35);
   log(state, civ.id, `${b.name} wins: ${old} is cast down and ${civ.ruler} takes the seat.`, true);
@@ -643,6 +799,20 @@ export function onSuccession(state, civ, why) {
       if (claimant) startStrife(state, civ, claimant, 'claim');
     }
     return note;
+  }
+  if ((pol.kind === 'assembly' || pol.kind === 'synod') && why !== 'usurped') {
+    shareOut(state, civ);
+    const ranked = [...pol.blocs].sort((a, b) => b.influence - a.influence || (a.id < b.id ? -1 : 1));
+    if (pol.kind === 'synod' && !pol.strife) {
+      const sour = ranked.find(b => b.id !== pol.leader && b.loyalty < POL.schism.loyalty && b.influence >= POL.schism.influence);
+      if (sour) { startStrife(state, civ, sour, 'schism'); return ''; }
+    }
+    const top = ranked.find(b => pol.strife?.bloc !== b.id) || ranked[0];
+    const changed = top.id !== pol.leader; pol.leader = top.id;
+    top.loyalty = clamp(top.loyalty + 10, 0, 100);
+    return pol.kind === 'assembly'
+      ? ` The Assembly's shares fall to ${top.name} (${top.influence}%): ${changed ? 'its man is the new doge' : 'it keeps the dogeship'}.`
+      : ` The Synod raises a Hierarch of the ${top.name}.`;
   }
   if (pol.kind === 'moot' && why !== 'usurped') {
     clanStrength(state, civ);
@@ -712,6 +882,26 @@ export function aiPolitics(state, civ, act) {
     }
     const sour = pol.blocs.filter(b => b.loyalty < 35 && b.seats >= 15).sort((a, b) => b.seats - a.seats)[0];
     if (sour && civ.stock.gold >= POL.winOver.base + POL.winOver.perSeat * sour.seats + 200 && try1({ action: 'winover', bloc: sour.id }, `Court the ${sour.name}: ${sour.seats} seats grow sour.`)) return;
+  } else if (pol.kind === 'assembly') {
+    const debt = totalDebt(civ);
+    const owed = [...pol.blocs].filter(b => b.debt > 0).sort((a, b) => (b.unpaid - a.unpaid) || (b.debt - a.debt))[0];
+    if (owed && civ.stock.gold >= owed.debt + 600 && try1({ action: 'repay', bloc: owed.id }, `Repay ${owed.name}: the treasury can bear it.`)) return;
+    if (civ.stock.gold < 50 && debt < POL.loan.cap / 2) {
+      const lender = pol.blocs.filter(b => b.purse >= 200 && b.loyalty >= 40).sort((a, b) => b.purse - a.purse)[0];
+      if (lender && try1({ action: 'borrow', bloc: lender.id }, `Borrow from ${lender.name}: the treasury is empty.`)) return;
+    }
+    const restless = pol.blocs.filter(b => b.influence < POL.overmighty).sort((a, b) => a.loyalty - b.loyalty)[0];
+    if (restless && restless.loyalty < 40 && civ.authority >= POL.grant.authority + 60) {
+      const held = new Set(pol.blocs.flatMap(b => b.held));
+      const free = settledProvinces(state, civ).find(p => p.id !== civ.capital && !held.has(p.id));
+      if (free && try1({ action: 'grant', bloc: restless.id, province: free.id }, `Charter ${free.name} to ${restless.name}.`)) return;
+    }
+  } else if (pol.kind === 'synod') {
+    // the council follows the strongest order's wish, if the Synod will carry it
+    const top = [...pol.blocs].sort((a, b) => b.influence - a.influence || (a.id < b.id ? -1 : 1))[0];
+    const want = Object.keys(DOCTRINES).find(k => DOCTRINES[k].order === top.trait);
+    if (want && want !== pol.doctrine && civ.unity >= POL.council.unity + 150 && !whyNotPolitics(state, civ, { action: 'council', d: want })
+      && !politicalGate(state, civ, { kind: 'doctrine', d: want }, false, true) && try1({ action: 'council', d: want }, `Sit in council: the ${top.name} wants ${DOCTRINES[want].label.toLowerCase()}.`)) return;
   } else {
     if (pol.feud) { if (try1({ action: 'feud' }, 'Pay the blood-price to end the feud.')) return; }
     const sour = pol.blocs.filter(b => b.loyalty < 35).sort((a, b) => a.loyalty - b.loyalty)[0];
@@ -722,6 +912,10 @@ export function aiPolitics(state, civ, act) {
       const rich = pol.blocs.filter(b => b.loyalty >= 50 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
       if (rich && try1({ action: 'contribution', bloc: rich.id }, `Ask ${rich.name} for a contribution.`)) { pol.asked = state.day; return; }
     }
+  }
+  if ((pol.kind === 'assembly' || pol.kind === 'synod') && (civ.stock.gold < 100 || pol.blocs.some(b => b.purse >= 500)) && state.day - (pol.asked ?? -1e9) >= YEAR) {
+    const rich = pol.blocs.filter(b => b.loyalty >= 50 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
+    if (rich && try1({ action: 'contribution', bloc: rich.id }, `Ask ${rich.name} for a contribution.`)) pol.asked = state.day;
   }
 }
 export { TRAIT_LABEL, SENATE };

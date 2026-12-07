@@ -163,7 +163,7 @@ export function succeed(state, civ, why) {
       const g = Math.min(civ.stock.gold, 60);
       post(civ, 'gold', -g, 'government');
       civ.legitimacy = Math.min(100, civ.legitimacy + 8);
-      note = `The guilds vote (${Math.round(g)} gold in election costs).`;
+      note = `The Assembly votes (${Math.round(g)} gold in election costs).`;
       break;
     }
     case 'senate': // GOV-01: an election re-deals the seats

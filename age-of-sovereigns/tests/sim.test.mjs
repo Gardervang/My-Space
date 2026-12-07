@@ -1583,7 +1583,7 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   const t0 = T.reign.termEnd, n0 = T.rulers.length;
   T.reign.born = state.day - 30 * 365;
   while (state.day < t0 + 31) advanceDays(state, 30);
-  T.rulers.length > n0 && T.rulers.at(-1).why === 'term' ? pass(`after six years the doge's term ends and the guilds vote (${T.rulers.at(-1).name} → ${T.ruler})`) : fail(`term ${JSON.stringify(T.rulers.slice(-2))}`);
+  T.rulers.length > n0 && T.rulers.at(-1).why === 'term' ? pass(`after six years the doge's term ends and the Assembly votes (${T.rulers.at(-1).name} → ${T.ruler})`) : fail(`term ${JSON.stringify(T.rulers.slice(-2))}`);
   G.deathChance(60 / G.LIFESPAN.elf) < G.deathChance(60) / 5 ? pass('elves live long: an elf of sixty is in no danger a human of sixty is') : fail('lifespan');
   // the fixture's direct grants close outside the ledger: rebase the books, then run on
   advanceDays(state, 31); state.violations.length = 0;
@@ -1596,7 +1596,7 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   stateHash(back) === stateHash(state) && back.civs[R.id].authorityType === 'merchant_republic' ? pass('government and rulers survive save and load') : fail('save');
 }
 
-console.log('GOV-01 asymmetric governance: the Royal Court, the Senate and the Great Moot');
+console.log('GOV-01 asymmetric governance: the Royal Court, the Senate, the Great Moot, the Trade Assembly and the Holy Synod');
 {
   const P = await import('../src/sim/politics.js');
   const G = await import('../src/sim/government.js');
@@ -1610,8 +1610,8 @@ console.log('GOV-01 asymmetric governance: the Royal Court, the Senate and the G
     && settledProvinces(sm, M).every(p => M.pol.blocs.some(b => b.held.includes(p.id)))
     ? pass(`three forms, three bodies: ${C.pol.blocs.map(b => b.name).join(', ')} (heir ${C.pol.heir.name}); a Senate of ${R.pol.blocs.map(b => `${b.name} ${b.seats}`).join(', ')}; ${M.pol.blocs.map(b => b.name).join(', ')} holding every town`)
     : fail(`bodies ${C.pol?.kind} ${R.pol?.kind} ${M.pol?.kind} ${sumSeats(R.pol || { blocs: [] })}`);
-  const T = game('theocracy');
-  !T.civs[0].pol && P.politicalGate(T, T.civs[0], { kind: 'civic', civic: 'monastic_society' }) === null ? pass('other forms of rule keep the older government: no blocs, no vote') : fail('theocracy has politics');
+  const T = game('elective_monarchy');
+  !T.civs[0].pol && P.politicalGate(T, T.civs[0], { kind: 'civic', civic: 'monastic_society' }) === null ? pass('other forms of rule keep the older government: no blocs, no vote') : fail('elective monarchy has politics');
   // --- the same rejected measure, three different prices
   const hostile = (civ) => { for (const b of civ.pol.blocs) b.loyalty = 0; };
   for (const [state, civ, res] of [[sc, C, 'authority'], [sr, R, 'gold'], [sm, M, 'unity']]) {
@@ -1748,6 +1748,66 @@ console.log('GOV-01 asymmetric governance: the Royal Court, the Senate and the G
     for (const x of pol.blocs) x.loyalty = 0;
     const tw = P.tally(s, O, { kind: 'war', target: 1 });
     !tw.pass ? pass('clans who have lost faith vote down a war') : fail('war passes');
+  }
+  // --- the Trade Assembly: shares, charters, the realm's bonds, capture
+  {
+    const s = game('merchant_republic', 21), V = s.civs[0], pol = V.pol;
+    pol.kind === 'assembly' && pol.blocs.length === 4 && pol.blocs.reduce((t, b) => t + b.influence, 0) >= 99 && pol.leader ? pass(`a Trade Assembly of four companies holding its shares: ${pol.blocs.map(b => `${b.name} (${b.trait}) ${b.influence}`).join(', ')}`) : fail(`assembly ${pol.kind}`);
+    for (const b of pol.blocs) b.loyalty = 0;
+    V.civics = V.civics.slice(0, 1); V.civicChanged = null; V.unity = 900;
+    const id = ['efficient_bureaucracy', 'scholarly_society'].find(x => !V.civics.includes(x));
+    const g0 = V.stock.gold, no = applyCommand(s, { civ: V.id, type: 'civic', civic: id });
+    const yes = applyCommand(s, { civ: V.id, type: 'civic', civic: id, force: true });
+    const debt = P.totalDebt(V);
+    !no.ok && /Trade Assembly rejects it/.test(no.reason) && yes.ok && debt > 0 && V.stock.gold === g0 ? pass(`carried by a loan: the companies that said no take ${Math.round(debt)} gold of the realm's bonds, and the treasury pays nothing now`) : fail(`loan ${no.reason} ${yes.reason} ${debt} ${g0} ${V.stock.gold}`);
+    const owed = pol.blocs.find(b => b.debt > 0); owed.purse = 50; owed.held = []; // no spending above 50, no charter income: only the bonds
+    const p0 = owed.purse, d0 = owed.debt;
+    V.stock.gold = 1000; advanceDays(s, 31);
+    owed.purse > p0 && owed.debt === d0 ? pass(`the bonds pay 1% a month into the creditor's purse (${Math.round(owed.purse - p0)} gold)`) : fail(`interest ${p0} ${owed.purse} ${d0} ${owed.debt}`);
+    owed.debt = 60000; V.stock.gold = 0; advanceDays(s, 31); // 600 gold due: more than a month's taxes
+    owed.debt > 60000 && owed.unpaid ? pass('unpaid interest is added to the debt, and the creditor is soured') : fail('unpaid');
+    V.stock.gold = owed.debt + 10;
+    applyCommand(s, { civ: V.id, type: 'politics', action: 'repay', bloc: owed.id }).ok && !owed.debt ? pass('the realm repays a company in full') : fail('repay');
+    const lender = pol.blocs[0]; lender.purse = 500; lender.loyalty = 60; const gb = V.stock.gold;
+    applyCommand(s, { civ: V.id, type: 'politics', action: 'borrow', bloc: lender.id }).ok && lender.debt === 400 && V.stock.gold === gb + 400 ? pass('the realm borrows 400 gold from a company\'s purse') : fail(`borrow ${lender.debt}`);
+    // the term ends: the company with most shares gives the doge
+    for (const b of pol.blocs) { b.debt = 0; b.purse = 50; } lender.purse = 1500;
+    const note = G.succeed(s, V, 'term');
+    pol.leader === lender.id && /doge/.test(note) ? pass(`at the end of a term the shares decide: ${note.trim()}`) : fail(`doge ${pol.leader} ${note}`);
+    // capture: a company with half the Assembly that has lost faith buys the republic
+    const cap = pol.blocs[1]; pol.leader = pol.blocs[2].id;
+    for (let i = 0; i < 24 && V.authorityType === 'merchant_republic'; i++) { cap.purse = 2000; cap.debt = 2000; cap.loyalty = 10; advanceDays(s, 30); }
+    V.authorityType === 'cartel' ? pass(`a company holding half the shares and no faith in the republic buys it: ${cap.name} makes ${V.short} a cartel`) : fail(`capture ${V.authorityType} ${cap.influence} ${pol?.plot}`);
+  }
+  // --- the Holy Synod: orders, parishes, doctrine, edicts, schism
+  {
+    const s = game('theocracy', 22), H = s.civs[0], pol = H.pol;
+    pol.kind === 'synod' && pol.blocs.length === 4 && pol.doctrine === 'orthodoxy' && settledProvinces(s, H).every(p => pol.blocs.some(b => b.held.includes(p.id))) ? pass(`a Holy Synod of four orders keeping every parish: ${pol.blocs.map(b => b.name).join(', ')}; the doctrine is Orthodoxy`) : fail('synod');
+    const legit0 = bonus(H, 'legit');
+    for (const b of pol.blocs) b.loyalty = 0;
+    H.legitimacy = 80; H.reanimationKnown = true;
+    const t = P.tally(s, H, { kind: 'law', value: 'permitted' });
+    !t.pass && t.votes.find(v => v.name === 'Circle of Stars').stance > t.votes.find(v => v.name === 'Order of the Lantern').stance - 10 ? pass('the orders vote down raising the dead; the mystics least fiercely') : fail('law synod');
+    H.civics = H.civics.slice(0, 1); H.civicChanged = null; H.unity = 900;
+    const id = ['efficient_bureaucracy', 'scholarly_society'].find(x => !H.civics.includes(x));
+    const l0 = H.legitimacy;
+    const ok = applyCommand(s, { civ: H.id, type: 'civic', civic: id, force: true });
+    ok.ok && H.legitimacy < l0 && pol.votes[0].how === 'override' ? pass(`an edict of the Hierarch carries what the orders refuse, paid in legitimacy (${l0} → ${H.legitimacy})`) : fail(`edict ${ok.reason}`);
+    // council: a new doctrine, a new standing effect
+    for (const b of pol.blocs) b.loyalty = 70;
+    pol.council = s.day - 6 * 365; H.unity = 500;
+    const h0 = bonus(H, 'happiness');
+    applyCommand(s, { civ: H.id, type: 'politics', action: 'council', d: 'charity' }).ok && pol.doctrine === 'charity' && bonus(H, 'happiness') === h0 + 3 && bonus(H, 'legit') === legit0 - 10
+      ? pass('the Synod sits in council and proclaims Charity: +3 happiness replaces Orthodoxy\'s +10 legitimacy') : fail(`council ${pol.doctrine} ${bonus(H, 'happiness')} ${h0}`);
+    !applyCommand(s, { civ: H.id, type: 'politics', action: 'council', d: 'crusade' }).ok ? pass('the next council must wait five years') : fail('council cooldown');
+    // schism: a strong order that has lost faith breaks away; if it wins, its doctrine reigns
+    const z = pol.blocs.find(b => b.trait === 'zealous');
+    pol.leader = pol.blocs[0].id;
+    for (let i = 0; i < 40 && !pol.strife; i++) { z.loyalty = 5; z.purse = 1500; for (const pid of settledProvinces(s, H).map(p => p.id)) if (!z.held.includes(pid)) { for (const b of pol.blocs) b.held = b.held.filter(x => x !== pid); z.held.push(pid); } advanceDays(s, 30); }
+    pol.strife?.why === 'schism' && pol.strife.bloc === z.id ? pass(`a strong order that has lost faith breaks away: the schism of the ${z.name}`) : fail(`schism ${JSON.stringify(pol.strife)} ${z.influence}`);
+    H.troops = 0; H.legitimacy = 5; for (const b of pol.blocs) if (b !== z) b.loyalty = 10;
+    for (let i = 0; i < 30 && pol.strife; i++) { H.troops = 0; z.loyalty = 5; for (const b of pol.blocs) if (b !== z) b.loyalty = Math.min(b.loyalty, 10); advanceDays(s, 30); }
+    pol.leader === z.id && pol.doctrine === 'crusade' ? pass(`the schismatics win: a Hierarch of the ${z.name}, and the doctrine is now Crusade`) : fail(`schism end ${pol.leader} ${pol.doctrine}`);
   }
   // --- reform rebuilds the body; royal marriage abroad; the AI plays its politics; saves
   {

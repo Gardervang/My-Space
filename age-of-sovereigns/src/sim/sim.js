@@ -1197,6 +1197,7 @@ export function applyCommand(state, cmd) {
       why = whyNotPolitics(state, civ, cmd); if (why) break;
       if (cmd.action === 'emergency') { why = politicalGate(state, civ, { kind: 'emergency' }, cmd.force || civ.ai); if (why) break; }
       if (cmd.action === 'host') { why = politicalGate(state, civ, { kind: 'mobilise' }, cmd.force || civ.ai); if (why) break; }
+      if (cmd.action === 'council') { why = politicalGate(state, civ, { kind: 'doctrine', d: cmd.d }, cmd.force || civ.ai); if (why) break; }
       detail = doPolitics(state, civ, cmd) || null;
       break;
     }
@@ -1681,7 +1682,7 @@ function settleCiv(state, civ) {
   for (const p of provs) if (p.occupier == null) {
     const t = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
     tax += t;
-    if (civ.pol) kept += blocTake(civ, p.id, t); // GOV-01: estates and clan lands keep a share
+    if (civ.pol) kept += blocTake(civ, p.id, t, p); // GOV-01: estates and clan lands keep a share
   }
   post(civ, 'gold', tax, 'taxes');
   if (kept > 0) post(civ, 'gold', -Math.min(kept, civ.stock.gold), 'estates and clans');

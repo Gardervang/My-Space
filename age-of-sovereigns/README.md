@@ -1165,7 +1165,7 @@ Agriculture, medicine, breeding, astronomy, cartography, navigation, alchemy and
 
 ## Asymmetric governance (GOV-01)
 
-A form of rule is not a set of modifiers: it decides **who must agree**, **who controls the money** and **what can go wrong**. One political engine (`politics.js`) carries it: blocs with influence, loyalty, a purse and land; a vote on consequential measures; an override with its own price; crises raised by real actors. The three prototype forms each have their own window (**Politics**, P; the title is the body's name).
+A form of rule is not a set of modifiers: it decides **who must agree**, **who controls the money** and **what can go wrong**. One political engine (`politics.js`) carries it: blocs with influence, loyalty, a purse and land; a vote on consequential measures; an override with its own price; crises raised by real actors. The five forms with politics each have their own window (**Politics**, P; the title is the body's name).
 
 Only consequential measures go to a vote: **declaring war, adopting a civic, changing a law, reforming the realm**, plus each form's extraordinary acts (emergency powers, the war host). Everyday work is never put to the body. A bloc's stance is its loyalty plus its interest in the measure (a martial house wants war, the merchant party fears it, the old families oppose raising the dead, a war over land taken from us pleases everyone).
 
@@ -1180,7 +1180,18 @@ Only consequential measures go to a vote: **declaring war, adopting a civic, cha
 
 **Strife** (a war of succession or a clan rising) is fought inside the realm: the rebels' strength is their influence, purse and claim, the crown's is the loyal blocs, the army and legitimacy; the rebel land pays the rebels everything and the realm loses 2 Unity a month. The crown may crush it (60 Authority) or come to terms (200 gold, −10 legitimacy). Crushed, the bloc loses its land and purse to the crown; victorious, its claimant takes the throne (or its chief the seat).
 
-AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. Other forms of rule keep the older government for now; the merchant republic's Trade Assembly and the theocracy's Holy Synod are the next stage.
+**Second stage: the Trade Assembly and the Holy Synod.**
+
+| | Trade Assembly (merchant republic) | Holy Synod (theocracy) |
+|---|---|---|
+| Body | four trading companies (bankers, shipowners, venturers, guildmasters) | four orders: Order of the Lantern (orthodox), Mendicant Brothers (charitable), Hammer of the Faith (zealous), Circle of Stars (mystic) |
+| Vote | more than half the shares; shares are capital, charters and what the realm owes the company | each order by its influence (parishes, temples, alms) |
+| Override | **a loan**: the opposed companies take the realm's bonds (60 gold + 6 per missing share), paying 1% a month until repaid | **an edict of the Hierarch**: legitimacy (4 + a quarter of the deficit); opposed orders lose 10 loyalty |
+| Money | charters send a fifth of a town's taxes to its company; the realm may borrow 80% of a company's purse; unpaid interest compounds and sours the creditor | every town is some order's parish and tithes a tenth of its taxes, a fifth where the order keeps a temple |
+| Own acts | charter and revoke towns, borrow, repay; at each term the company with most shares gives the doge | sit in **council** every five years (80 Unity and a vote) to proclaim a doctrine: Orthodoxy (+10 legitimacy), Charity (+3 happiness), Crusade (+5% combat, +5 recruit experience), Contemplation (+1 research per field, +1 Unity) |
+| What goes wrong | debt is influence: a company with **half the shares** and loyalty under 35 buys up the Assembly, and a finished purchase makes the republic a **cartel** | orders whose doctrine is not proclaimed lose faith, and raising the dead appals them; a strong order under 25 loyalty breaks away in a **schism**, and if it wins its Hierarch and doctrine rule |
+
+AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. AI Assemblies repay debt when they can and borrow when the treasury is empty; AI Synods sit in council for the doctrine their strongest order wants. The other forms of rule (elective monarchy, military autocracy, warchief, cartel, hivemind) keep the older government for now.
 
 ## Coherence: the systems serve each other
 

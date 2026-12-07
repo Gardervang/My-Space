@@ -1029,6 +1029,13 @@ export const RULER_CLASS = {
   necromancer: { label: 'Necromancer', desc: 'A ruler served by the dead: the realm costs less to keep, and few love it.', bonus: { buildUpkeep: -15, upkeep: -10, opinion: -5 } },
 };
 export const AUTHORITY_ORDER = Object.keys(AUTHORITIES);
+// GOV-01: the doctrine a theocracy's Holy Synod proclaims in council; each is one order's wish.
+export const DOCTRINES = {
+  orthodoxy: { label: 'Orthodoxy', order: 'orthodox', desc: 'rite and law above all: the Hierarch is trusted.', bonus: { legit: 10 } },
+  charity: { label: 'Charity', order: 'charitable', desc: 'alms and hospitals in every town: the people are content.', bonus: { happiness: 3 } },
+  crusade: { label: 'Crusade', order: 'zealous', desc: 'the faith goes to war: soldiers fight harder and recruits come hardened.', bonus: { combat: 5, recruitExp: 5 } },
+  contemplation: { label: 'Contemplation', order: 'mystic', desc: 'the cloisters study the heavens: learning and Unity grow.', bonus: { research: 1, unity: 1 } },
+};
 
 // Civics: how its institutions work. Two slots, a third with Civil service. `excl`: cannot stand
 // together; `auth`: allowed only under these authorities.

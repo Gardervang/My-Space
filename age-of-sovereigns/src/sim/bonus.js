@@ -9,17 +9,18 @@
 // Sources: known techniques, ascensions, adopted tradition nodes, the realm's authority, its civics, the ruler's class, its origin
 // and the standing pillars of conventional mastery (MAT-01).
 // Bonuses are derived from state, never stored, so saves and the ledger are unaffected.
-import { TECHS, TRADITIONS, AUTHORITIES, CIVICS, RULER_CLASS, ORIGINS, PILLARS, ASCENSIONS } from './data.js';
+import { TECHS, TRADITIONS, AUTHORITIES, CIVICS, RULER_CLASS, ORIGINS, PILLARS, ASCENSIONS, DOCTRINES } from './data.js';
 
 const cache = new WeakMap();
 function table(civ) {
-  const sig = (civ.ascensions || []).map(k => k + (civ.ascStrained?.[k] ? '!' : '')).join(',') + '|' + (civ.pillars || []).join(',') + '|' + (civ.origin || '') + '|' + (civ.authorityType || '') + '|' + (civ.rulerClass || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
+  const sig = (civ.ascensions || []).map(k => k + (civ.ascStrained?.[k] ? '!' : '')).join(',') + '|' + (civ.pillars || []).join(',') + '|' + (civ.origin || '') + '|' + (civ.authorityType || '') + '|' + (civ.pol?.kind === 'synod' ? civ.pol.doctrine || '' : '') + '|' + (civ.rulerClass || '') + '|' + (civ.civics || []).join(',') + '|' + Object.keys(civ.known).length + '|' + Object.entries(civ.traditions || {}).map(([k, t]) => k + (t.adopted ? 1 : 0) + t.nodes.join(',')).join(';');
   const hit = cache.get(civ);
   if (hit && hit.sig === sig) return hit.t;
   const t = {};
   const add = (b) => { if (b) for (const k in b) t[k] = (t[k] || 0) + b[k]; };
   for (const id in civ.known) add(TECHS[id]?.bonus);
   add(AUTHORITIES[civ.authorityType || 'hereditary_monarchy']?.bonus);
+  if (civ.pol?.kind === 'synod') add(DOCTRINES[civ.pol.doctrine]?.bonus); // GOV-01: the Synod's doctrine
   for (const id of civ.civics || []) add(CIVICS[id]?.bonus);
   add(RULER_CLASS[civ.rulerClass || 'warrior']?.bonus);
   if (civ.origin) add(ORIGINS[civ.origin]?.bonus); // an origin's lasting mark
