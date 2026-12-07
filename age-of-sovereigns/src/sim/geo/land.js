@@ -7,7 +7,7 @@
 // drawn as ridge paths with gaps, so they are continuous and their passes are real. Procedural
 // noise then varies everything.
 
-import { fbm, quantile, components, rootName } from './util.js';
+import { fbm, quantile, components, distanceField, rootName } from './util.js';
 
 export const TOPOLOGIES = {
   pangaea: { label: 'Pangaea', land: 0.44, text: 'One great landmass: long land borders, overland trade and continental wars.' },
@@ -71,9 +71,10 @@ function basePotential(rng, topo, W, H, P) {
     for (const s of [0.25, 0.75]) for (let i = 0; i < 2; i++) centers.push({ u: s + (rng() - 0.5) * 0.2, v: 0.5 + (rng() - 0.5) * 0.5, r: 0.2 + rng() * 0.08 });
   }
   const theta = rng() * Math.PI * 2, cx = Math.cos(theta), cy = Math.sin(theta);
+  const warp = topo === 'archipelago' ? 0.34 : 0.24;
   const V = new Float32Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const u = x / W + (qx(x, y) - 0.5) * 0.22, v = y / H + (qy(x, y) - 0.5) * 0.22;
+    const u = x / W + (qx(x, y) - 0.5) * warp, v = y / H + (qy(x, y) - 0.5) * warp;
     let B;
     if (topo === 'inland') {
       const du = (u - 0.5) * A * 0.72, dv = v - 0.5, d = Math.hypot(du, dv);
@@ -177,21 +178,27 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
       for (let k = 0; k < n; k++) {
         if (x < W * 0.06 || y < H * 0.06 || x > W * 0.94 || y > H * 0.94) break;
         const r = W * (0.012 + rng() * 0.012);
-        stampSegment(V, W, H, x, y, x + 0.01, y, r, (v, d, c) => Math.max(v, thr + 0.5 * (1 - d) - 0.25 * Math.abs(n1(c % W, (c / W) | 0) - 0.5)));
+        { const e = 0.6 + rng() * 0.8, ang = rng() * Math.PI; stampSegment(V, W, H, x - Math.cos(ang) * r * e, y - Math.sin(ang) * r * e, x + Math.cos(ang) * r * e, y + Math.sin(ang) * r * e, r, (v, d, c) => Math.max(v, thr - 0.35 + 0.7 * (1 - d) + 0.9 * (n1(((c % W) * 3.3) % W, (((c / W) | 0) * 3.3) % H) - 0.5))); }
         isl.push({ x, y }); h += bend; x += Math.cos(h) * W * 0.04; y += Math.sin(h) * W * 0.04;
       }
       if (isl.length >= 3) features.push({ kind, x: isl[0].x, y: isl[0].y, pts: isl });
     } else if (kind === 'inlandsea') {
       const p = pickCell(interior(0.45)) || pickCell(interior(0.3)); if (!p) continue;
-      const r = W * (0.045 + rng() * 0.03);
-      stampSegment(V, W, H, p.x, p.y, p.x + 0.01, p.y, r, (v, d, c) => Math.min(v, thr - 0.6 * (1 - d) + 0.3 * Math.abs(n1(c % W, (c / W) | 0) - 0.5)));
+      // a few overlapping lobes along an axis, their shores bent by noise
+      const r = W * (0.04 + rng() * 0.025), ax = rng() * Math.PI, lobes = 2 + Math.floor(rng() * 3);
+      for (let k = 0; k < lobes; k++) {
+        const off = (k - (lobes - 1) / 2) * r * 0.9, lx = p.x + Math.cos(ax) * off + (rng() - 0.5) * r * 0.5, ly = p.y + Math.sin(ax) * off + (rng() - 0.5) * r * 0.5;
+        const rr = r * (0.65 + rng() * 0.45);
+        stampSegment(V, W, H, lx, ly, lx + 0.01, ly, rr * 1.4, (v, d, c) => Math.min(v, thr + 0.3 - 0.9 * (1 - d) + 0.9 * (n1(((c % W) * 3.1) % W, ((c / W) | 0) * 3.1 % H) - 0.5)));
+      }
       let strait = false;
       if (rng() < 0.6) {
         const a = outward(p.x, p.y);
-        const pts = walk(rng, p.x, p.y, a, W * 0.01, W * 0.5, (x, y) => at(x, y) > -8, 0.1);
+        const pts = walk(rng, p.x, p.y, a, W * 0.01, W * 0.5, (x, y) => at(x, y) > -8, 0.35);
         let cut = [];
         for (const q of pts) { cut.push(q); if (cut.length > r / (W * 0.01) + 2 && at(q.x, q.y) < thr - 0.05) break; }
-        stampPath(V, W, H, cut, W * 0.006, (v) => Math.min(v, thr - 0.4)); strait = true;
+        const sw = W * (0.004 + rng() * 0.003);
+        stampPath(V, W, H, cut, (t) => sw * (0.7 + 0.9 * Math.abs(Math.sin(t * 9.4 + ax))), (v) => Math.min(v, thr - 0.4)); strait = true;
       }
       features.push({ kind, x: p.x, y: p.y, strait });
     } else if (kind === 'isthmus') {
@@ -238,8 +245,10 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   }
   // the map's edge stays sea, whatever the stamps did
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
-    if (e < 0.05) V[y * W + x] = Math.min(V[y * W + x], thr - (0.05 - e) * 8);
+    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H), lim = Math.max(0.025, Math.min(0.14, 0.02 + 0.45 * (n1(x * 2.7, y * 2.7) - 0.35)));
+    if (e < lim) V[y * W + x] = Math.min(V[y * W + x], thr - (lim - e) * 8);
+    // twin worlds stay far apart: no stamp may bridge the ocean between them
+    if (topo === 'twin' && Math.abs(x / W - 0.5) < 0.07) V[y * W + x] = Math.min(V[y * W + x], thr - 0.3);
   }
   // ordinary ranges: ridges that wander across the larger lands
   const nR = Math.round((2 + P / 30) * (params.mountains ?? 1));
@@ -265,21 +274,10 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   lc = components(land, W, H, 1);
   landArea = lc.sizes.reduce((a, b) => a + b, 0);
 
-  // distance from the coast, inland
-  const coastD = new Uint16Array(N).fill(65535), q = new Int32Array(N);
-  let qh = 0, qt = 0;
-  for (let c = 0; c < N; c++) {
-    if (!land[c]) continue;
-    const x = c % W, y = (c / W) | 0;
-    if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !land[c - 1] || !land[c + 1] || !land[c - W] || !land[c + W]) { coastD[c] = 1; q[qt++] = c; }
-  }
-  while (qh < qt) {
-    const c = q[qh++], x = c % W, y = (c / W) | 0, d = coastD[c] + 1;
-    if (x > 0 && land[c - 1] && coastD[c - 1] > d) { coastD[c - 1] = d; q[qt++] = c - 1; }
-    if (x < W - 1 && land[c + 1] && coastD[c + 1] > d) { coastD[c + 1] = d; q[qt++] = c + 1; }
-    if (y > 0 && land[c - W] && coastD[c - W] > d) { coastD[c - W] = d; q[qt++] = c - W; }
-    if (y < H - 1 && land[c + W] && coastD[c + W] > d) { coastD[c + W] = d; q[qt++] = c + W; }
-  }
+  // distance from the coast, inland (Euclidean, so slopes and rivers do not follow the grid)
+  const cdf = distanceField(W, H, (c) => !land[c], Infinity);
+  const coastD = new Float32Array(N);
+  for (let c = 0; c < N; c++) if (land[c]) coastD[c] = Math.max(1, Math.min(4000, cdf.dist[c]));
 
   // ridge paths → uplift: every segment of every range raises the land around it (a ridge profile
   // that falls away with distance, narrowing and widening along the range); a gap lowers the ridge
@@ -323,7 +321,7 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     }
     upl[c] = u;
     const hills = Math.max(0, hil(x, y) - 0.58) * 0.9;
-    elev[c] = 0.08 + 0.28 * Math.min(1, Math.sqrt(coastD[c] / inl)) + u + hills + (det(x, y) - 0.5) * 0.16 - tr[c];
+    elev[c] = 0.08 + 0.22 * Math.min(1, Math.sqrt(coastD[c] / inl)) * (0.6 + 0.8 * hil(x * 0.5, y * 0.5)) + u + hills + (det(x, y) - 0.5) * 0.24 + (det(x * 4.3, y * 4.3) - 0.5) * 0.05 - tr[c];
   }
   const ls0 = [];
   for (let c = 0; c < N; c += 3) if (land[c]) ls0.push(elev[c]);

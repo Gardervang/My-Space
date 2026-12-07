@@ -5,6 +5,8 @@
 
 import { Heap, cellNoise, nb4 } from './util.js';
 
+const D8X = [-1, 1, 0, 0, -1, 1, -1, 1], D8Y = [0, 0, -1, 1, -1, -1, 1, 1];
+
 function bfsNear(W, H, land, isSrc, maxD) {
   const N = W * H, d = new Uint8Array(N).fill(255), q = new Int32Array(N), o = [0, 0, 0, 0];
   let qh = 0, qt = 0;
@@ -31,8 +33,13 @@ export function makeHydrology(rng, W, H, L, C, meanArea, params = {}) {
   }
   while (heap.size) {
     const c = heap.pop(); flow[fo++] = c;
-    for (const n of nb4(c, W, H, o)) {
-      if (n < 0 || !land[n] || seen[n]) continue;
+    // eight directions, so rivers run at any angle instead of along the grid
+    const x = c % W, y = (c / W) | 0;
+    for (let k = 0; k < 8; k++) {
+      const dx = D8X[k], dy = D8Y[k];
+      if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H) continue;
+      const n = c + dy * W + dx;
+      if (!land[n] || seen[n]) continue;
       // across a filled hollow the water wanders (a jittered rise) instead of running in ruled lines
       seen[n] = 1; down[n] = c; fill[n] = Math.max(elev[n], fill[c] + 2e-5 * (0.2 + cellNoise(n))); heap.push(fill[n], n);
     }
