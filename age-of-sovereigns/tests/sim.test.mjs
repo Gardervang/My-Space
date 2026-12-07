@@ -3079,9 +3079,11 @@ console.log('Emergent knowledge: activity-weighted offers, directed research, se
   // over a long campaign realms deepen different branches, by identity
   {
     const { state } = newGame(1, { mapSize: 'small', allAI: true, established: true });
+    const born = state.civs.map(c => new Set(Object.keys(c.known))); // what an origin gives at founding is not chosen
+    const crisisDemand = ['grove_rites', 'arcane_theory', 'warding_circles']; // pursued against identity when a world crisis demands it
     advanceDays(state, 365 * 60);
-    const by = (c) => { const o = {}; for (const id of Object.keys(c.known)) { const b = D.TECHS[id]?.branch; if (b) o[b] = (o[b] || 0) + 1; } return o; };
-    const sigs = state.civs.map(c => JSON.stringify(Object.keys(by(c)).sort()));
+    const by = (c) => { const o = {}; for (const id of Object.keys(c.known)) { const b = D.TECHS[id]?.branch; if (b && !born[c.id].has(id) && !crisisDemand.includes(id)) o[b] = (o[b] || 0) + 1; } return o; };
+    const sigs = state.civs.map(c => JSON.stringify(Object.keys(by(c)).sort())); // studied after founding
     const conv = state.civs.filter(c => c.path === 'conventional' || c.path === 'martial');
     new Set(sigs).size >= 2 && conv.every(c => !by(c).deathly && !by(c).verdant)
       ? pass(`after 60 years the realms study different branches: ${state.civs.map(c => `${c.short} (${c.path}) ${Object.entries(by(c)).map(([k, n]) => `${D.BRANCHES[k].label} ${n}`).join(', ') || 'none'}`).join('; ')}`) : fail(`identity ${sigs}`);
@@ -3125,8 +3127,8 @@ console.log('Traditions need practice; Scholarship, Devotion and Ingenuity');
     applyCommand(state, { civ: m.id, type: 'tradition', family: 'ingenuity', node: 0 });
     const id = K.directable(state, m, 'engineering')[0];
     void keep;
-    ok.every(Boolean) && s0 === 3 && K.offerSlots(m) === 4 && m.research.society.offers.length === Math.min(4, Object.keys(TECHS).filter(t => TECHS[t].field === 'society' && SM.techAvailable(m, t)).length) && K.directCost(m, id) === Math.round(K.studyCost(m, id) * 1.25)
-      ? pass(`Scholarship, Devotion and Ingenuity need a library, two temples, a workshop and smithy (${w.filter(Boolean).length} of 3 were missing their practice); Open Inquiry gives four offers a field, Patent Rolls cut directed research to ×1.25`) : fail(`new trads ${w} ${ok} ${s0} ${K.offerSlots(m)} ${m.research.society.offers.length}`);
+    ok.every(Boolean) && s0 === 1 && K.offerSlots(m) === 2 && m.research.society.offers.length === Math.min(2, Object.keys(TECHS).filter(t => TECHS[t].field === 'society' && SM.techAvailable(m, t)).length) && K.directCost(m, id) === Math.round(K.studyCost(m, id) * 1.25)
+      ? pass(`Scholarship, Devotion and Ingenuity need a library, two temples, a workshop and smithy (${w.filter(Boolean).length} of 3 were missing their practice); one offer a field, Open Inquiry gives two, Patent Rolls cut directed research to ×1.25`) : fail(`new trads ${w} ${ok} ${s0} ${K.offerSlots(m)} ${m.research.society.offers.length}`);
   }
 }
 

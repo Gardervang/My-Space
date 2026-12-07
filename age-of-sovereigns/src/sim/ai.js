@@ -119,7 +119,7 @@ export function planCiv(state, civ) {
     const score = (id) => rank(id) + studyCost(civ, id) / 300;
     const shun = (id) => (BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[id]?.branch);
     // a branch against the realm's identity is set aside, not studied (EKP)
-    for (let i = 0; i < 6 && r.offers.some(shun); i++) { const x = r.offers.find(shun); act(state, civ, { type: 'shelve', field: f, tech: x }, `Set aside ${TECHS[x].label}: the realm will not study ${BRANCHES[TECHS[x].branch].label}.`); }
+    for (let i = 0; i < 30 && r.offers.some(shun); i++) { const x = r.offers.find(shun); act(state, civ, { type: 'shelve', field: f, tech: x }, `Set aside ${TECHS[x].label}: the realm will not study ${BRANCHES[TECHS[x].branch].label}.`); }
     if (!r.offers.length) continue;
     const fair = r.offers.filter(id => !shun(id));
     // only shunned branches on offer: pursue something else deliberately rather than stray from the realm's identity
@@ -127,7 +127,8 @@ export function planCiv(state, civ) {
       const alt = directable(state, civ, f).filter(id => !shun(id)).sort((a, b) => score(a) - score(b))[0];
       if (alt && civ.stock.gold > 0 && act(state, civ, { type: 'directResearch', field: f, tech: alt }, `Pursue ${TECHS[alt].label} deliberately: the realm will not study ${BRANCHES[TECHS[r.offers[0]].branch].label}.`).ok) continue;
     }
-    const choice = [...(fair.length ? fair : r.offers)].sort((a, b) => score(a) - score(b))[0];
+    if (!fair.length) continue; // nothing but shunned study left: the field turns to investigation instead
+    const choice = [...fair].sort((a, b) => score(a) - score(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
   // methods unlocked by research

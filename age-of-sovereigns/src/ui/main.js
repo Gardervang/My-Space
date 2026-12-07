@@ -1070,7 +1070,7 @@ function marketBlock() {
 
 function knowledgePanel() {
   const m = me();
-  let h = '<h2>Knowledge</h2><p class="small muted">Three separate fields, one project each. Offers are drawn when a project completes and never reshuffle; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Any technique you could learn can also be pursued deliberately, at half again the cost. Age I has no reliable magic: Mysticism means inquiry and folklore.</p>';
+  let h = '<h2>Knowledge</h2><p class="small muted">Three separate fields, one project each and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. Age I has no reliable magic: Mysticism means inquiry and folklore.</p>';
   for (const f of FIELDS) {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 8;
@@ -1090,7 +1090,7 @@ function knowledgePanel() {
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
     } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>`;
-    if (!r.active && r.offers.length) h += `<div class="row small shelve">Set aside: ${r.offers.map(id => `<button class="btn" ${act('shelve', { field: f, tech: id })} title="Not offered again; it can still be pursued deliberately">${esc(TECHS[id].label)}</button>`).join('')}</div>`;
+    if (!r.active && r.offers.length) h += `<div class="row small shelve">Set aside and draw another: ${r.offers.map(id => `<button class="btn" ${act('shelve', { field: f, tech: id })} title="Not offered again; it can still be pursued deliberately">${esc(TECHS[id].label)}</button>`).join('')}</div>`;
     if ((r.shelved || []).length) h += `<p class="small muted">Set aside: ${r.shelved.filter(id => !m.known[id]).map(id => esc(TECHS[id].label)).join(', ')}.</p>`;
     if (!r.active) {
       const dir = directable(state, m, f);

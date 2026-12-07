@@ -586,7 +586,7 @@ Object.assign(TRADITIONS, {
     adopt: { label: 'Collegium', effect: '+1 research work in every field.', bonus: { research: 1 } },
     nodes: [
       { id: 'preserved_texts', label: 'Preserved Texts', effect: 'Libraries yield 25% more.', bonus: { b_library: 25 } },
-      { id: 'open_inquiry', label: 'Open Inquiry', effect: 'Four research offers in every field instead of three.' },
+      { id: 'open_inquiry', label: 'Open Inquiry', effect: 'Two research offers in every field instead of one.' },
       { id: 'great_library', label: 'The Great Library', effect: '+2 research work in every field.', bonus: { research: 2 } },
     ],
   },

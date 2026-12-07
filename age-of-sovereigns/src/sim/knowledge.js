@@ -80,8 +80,8 @@ export function breadthMult(civ, id) {
 export const studyCost = (civ, id) => Math.round(TECHS[id].cost * breadthMult(civ, id));
 export const directMult = (civ) => (hasNode(civ, 'ingenuity', 'patent_rolls') ? 1.25 : DIRECT_MULT);
 export function directCost(civ, id) { return Math.round(studyCost(civ, id) * directMult(civ)); }
-// research offers per field (Open Inquiry adds one)
-export const offerSlots = (civ) => 3 + (hasNode(civ, 'scholarship', 'open_inquiry') ? 1 : 0);
+// research offers per field: one, so each field's next study is a single opportunity (Open Inquiry adds a second)
+export const offerSlots = (civ) => 1 + (hasNode(civ, 'scholarship', 'open_inquiry') ? 1 : 0);
 export function directable(state, civ, field) {
   const r = civ.research[field];
   return Object.keys(TECHS).filter(id => TECHS[id].field === field && techAvailable(civ, id) && !r.offers.includes(id) && r.active !== id);
