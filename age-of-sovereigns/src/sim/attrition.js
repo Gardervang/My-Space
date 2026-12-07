@@ -26,7 +26,7 @@ import { killFrom, hasTreaty } from './war.js';
 import { commanderOf } from './command.js';
 
 export const ATR = {
-  localSupply: { plains: 1, hills: 0.75, forest: 0.8, marsh: 0.45, mountains: 0.5 },
+  localSupply: { plains: 1, hills: 0.75, forest: 0.8, marsh: 0.45, mountains: 0.5, desert: 0.35, tundra: 0.45 },
   forage: 2500,        // soldiers the land itself can feed at 100% local supply
   sustain: 3000,       // the realm's own sustainment where the army is connected (× link throughput)
   perTier: 1500,       // stores of a friendly settlement, per tier
@@ -35,7 +35,7 @@ export const ATR = {
   stores: 30, refill: 15,
   daily: 0.002, deathShare: 0.4,
   env: { cold: 0.004, fever: 0.005, taint: 0.004, raids: 0.01 },
-  move: { mountains: 0.004, marsh: 0.003, forest: 0.001, hills: 0.001, plains: 0 },
+  move: { mountains: 0.004, marsh: 0.003, forest: 0.001, hills: 0.001, plains: 0, desert: 0.004, tundra: 0.003 },
   gunBreak: 0.02,
 };
 

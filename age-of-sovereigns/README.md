@@ -1193,6 +1193,39 @@ Only consequential measures go to a vote: **declaring war, adopting a civic, cha
 
 AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. AI Assemblies repay debt when they can and borrow when the treasury is empty; AI Synods sit in council for the doctrine their strongest order wants. The other forms of rule (elective monarchy, military autocracy, warchief, cartel, hivemind) keep the older government for now.
 
+## World generation: geography first (WGN-01, stage one)
+
+*Generate a world with a history, not a randomized map with civilizations placed on it.* A new world (`geography.js`) is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.
+
+| Step | What happens |
+| --- | --- |
+| 01 Continental structure | one of six **shapes of the world** (World options → *Shape of the world*); the land is drawn on warped coordinates so coasts wander, specks are sunk and small enclosed water filled |
+| 02 Elevation | 10–16 drifting plates; where they press together the land rises into ranges, broken by passes; the land rises gently away from the coast |
+| 03 Hydrology | every land cell drains to the water (priority flood); rivers are where enough rain gathers; across a filled basin the water wanders |
+| 04 Climate | cold north, hot south, colder with height; westerly winds carry rain from the sea and drop it on rising ground (rain shadows); a dry belt in the south |
+| 05 Biomes | mountains, hills, tundra, desert, marsh, forest, plains, cell by cell; **desert** (no farms but by a river: an *oasis*) and **tundra** are new terrains in every table (march, battle, supply, attrition, habitability of each people) |
+| 06 Provinces | a variable-radius scatter: dense where the land can feed many (river valleys, coasts, plains), sparse over desert, ice and mountains; borders grow along the land and are costly across ridges and rivers. Every landmass holds at least one province. A desert, tundra or mountain province is about 1.6 times the size of a plains or forest one |
+| 07 Crossings | the link between two provinces is a strategic asset: a **river crossing** or a **mountain pass** read from the shared border, a **strait** where water between landmasses is narrow (×1.5 march days, ferries cost 1.5× to build), a **sea lane** joining what would otherwise be apart (×3 days, packet routes 2×). The same links carry INF-01 roads, armies, surveyors and trade |
+| 08 Regions and landmasses | provinces grouped by geography into named regions (*the Emerald Weald*, *the Copper Downs*, *the Northern Reach*) that cross political borders; continents and isles are named. A war takes the name of the region it is fought over: *The War of the Copper Downs*, then *The Second War of…* |
+| 09 Starting realms | capitals that can feed themselves (never mountains, desert or tundra), apart by **travel time** (not straight-line distance), each with two provinces of its own and at least three nearer to it than to any rival, no threat next door; each people is matched to the homeland that suits its habitability (dwarves to hills where the world has them, but not by decree) |
+| 10 Validation | 24 bounded attempts; a world that cannot be made says why (*"No valid Archipelago world of this size for seed 5 in 24 attempts: too few fertile heartlands (24)"*) |
+
+| Shape | What it does to a campaign |
+| --- | --- |
+| Pangaea | one great landmass: long land borders, overland trade, continental wars |
+| Great Continents (default) | two or three continents joined by sea lanes: regional powers, then competition across the sea |
+| Archipelago | eight or more islands: sea lanes everywhere, isolated peoples |
+| Inland Sea | land wrapped round one shared sea, with a strait out to the ocean |
+| Twin Worlds | two worlds far apart, joined by one long sea lane: each grows alone until first contact |
+| Shattered World | land broken by the Sundering into shards, rifts and many straits |
+| Classic | the original one-landmass generator, unchanged (and still what old saves and the reference test worlds use) |
+
+Deposits follow geology: iron where plates raised the land, each plate richer or poorer in iron and coal, so seams cluster. The province panel gains a **Land** section: region and landmass, climate, how much the land can carry, and the crossings that lead out. The map draws the real elevation, rivers traced from the drainage, and straits and sea lanes as dashed lines over the water.
+
+A geography-first world is a pure function of its seed, size, shape and attempt; the save stores the shape and the attempt, and the raster is rebuilt on load. Measured: about 1.1 s to make a Standard world and 2.2 s a Grand one.
+
+Later stages, from the same review: the ancient civilizations and their footprint under the modern map, the hidden crisis made with the world, kinds of unclaimed land (tribal, nomadic, abandoned, dangerous), geographical knowledge levels, ecosystems for wildlife and independent actors, and setup sliders (ocean, mountains, density, danger).
+
 ## Coherence: the systems serve each other
 
 An audit of eighty-year campaigns found systems working for themselves: battle mages never fielded, every realm raising the dead, wars declared and ended without a battle, a battle engine whose depth no player could see. These changes tie them together.
@@ -1209,7 +1242,7 @@ Measured over five seeds × 80 years (AI-only): battle mages went from never fie
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, politics, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, geography, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, politics, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```

@@ -10,6 +10,7 @@ import { effectText } from './gov_ui.js';
 import { armsSVG, drawArms } from './heraldry.js';
 import { newGame } from '../sim/sim.js';
 import { CIV_DEFS, civCountFor } from '../sim/worldgen.js';
+import { TOPOLOGIES, TOPOLOGY_ORDER } from '../sim/geography.js';
 import { companiesOf } from '../sim/ops.js';
 
 const $ = (s) => document.querySelector(s);
@@ -83,12 +84,15 @@ function openCreate() {
   renderCreate();
 }
 
+// WGN-01: the shape of the world (Classic is the original single landmass)
+const TOPO_CHOICES = [...TOPOLOGY_ORDER.map(k => [k, TOPOLOGIES[k].label, TOPOLOGIES[k].text]), ['classic', 'Classic', 'The original world: one landmass, terrain scattered by province, as in the first chronicles.']];
+const topoOf = (d) => d.topology || 'continents';
 const SIZE_CHOICES = [['small', 'Small', '30 provinces, 4 realms: a quick game.'], ['standard', 'Standard', '64 provinces, 16 seas, 4 realms.'], ['vertical', 'Grand', '150 provinces, 25 seas, 8 realms: the full campaign, around 150 years.']];
 const sizeOf = (d) => d.size || opts.mapSize() || 'standard';
 const courtsFor = (d) => CIV_DEFS.slice(0, civCountFor(sizeOf(d)));
 function renderCreate() {
   const d = draft;
-  if (d.slot >= courtsFor(d).length) { const keep = d; draft = presetDraft(0); Object.assign(draft, { seed: keep.seed, origin: keep.origin, size: keep.size, years: keep.years, crisis: keep.crisis, sandbox: keep.sandbox, peoples: keep.peoples }); return renderCreate(); }
+  if (d.slot >= courtsFor(d).length) { const keep = d; draft = presetDraft(0); Object.assign(draft, { seed: keep.seed, origin: keep.origin, size: keep.size, years: keep.years, crisis: keep.crisis, sandbox: keep.sandbox, peoples: keep.peoples, topology: keep.topology }); return renderCreate(); }
   const A = ANCESTRIES[d.ancestry];
   $('#create-form').innerHTML = `
     <div class="fset"><h4>Start position</h4>
@@ -129,6 +133,9 @@ function renderCreate() {
       <p class="sub">Size</p>
       <div class="presets">${SIZE_CHOICES.map(([k, l, t]) => `<button class="${sizeOf(d) === k ? 'on' : ''}" data-size="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="small muted">${SIZE_CHOICES.find(x => x[0] === sizeOf(d))[2]}</p>
+      <p class="sub">Shape of the world</p>
+      <div class="presets">${TOPO_CHOICES.map(([k, l, t]) => `<button class="${topoOf(d) === k ? 'on' : ''}" data-topo="${k}" title="${esc(t)}" type="button">${l}</button>`).join('')}</div>
+      <p class="small muted">${esc(TOPO_CHOICES.find(x => x[0] === topoOf(d))[2])}</p>
       <p class="sub">Rival peoples</p>
       <div class="presets">${[['mixed', 'Mixed peoples', 'Each rival court may be of any people: elves, orcs, halflings, lizardfolk, gnomes, goblins, centaurs, minotaurs, humans or dwarves.'], ['classic', 'Classic', 'Two human and two dwarven courts, as in the first chronicles.']].map(([k, l, t]) => `<button class="${(d.peoples || 'mixed') === k ? 'on' : ''}" data-peoples="${k}" title="${t}" type="button">${l}</button>`).join('')}</div>
       <p class="sub">Closing year</p>
@@ -163,8 +170,9 @@ function onCreateClick(e) {
   if (!b) return;
   const d = draft;
   if (b.id === 'create-begin') return begin();
-  if (b.dataset.preset !== undefined) { draft = presetDraft(+b.dataset.preset); Object.assign(draft, { seed: d.seed, origin: d.origin, size: d.size, years: d.years, crisis: d.crisis, sandbox: d.sandbox, peoples: d.peoples }); return renderCreate(); }
+  if (b.dataset.preset !== undefined) { draft = presetDraft(+b.dataset.preset); Object.assign(draft, { seed: d.seed, origin: d.origin, size: d.size, years: d.years, crisis: d.crisis, sandbox: d.sandbox, peoples: d.peoples, topology: d.topology }); return renderCreate(); }
   if (b.dataset.size) { d.size = b.dataset.size; if (d.size === 'vertical' && (d.years ?? 100) === 100) d.years = 150; return renderCreate(); }
+  if (b.dataset.topo) { d.topology = b.dataset.topo; return renderCreate(); }
   if (b.dataset.years) { d.years = +b.dataset.years; return renderCreate(); }
   if (b.dataset.sandbox) { d.sandbox = b.dataset.sandbox === 'true'; return renderCreate(); }
   if (b.dataset.crisis) { d.crisis = b.dataset.crisis === 'true'; return renderCreate(); }
@@ -210,7 +218,14 @@ function begin() {
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
-  const g = newGame(seed, { mapSize: sizeOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, sandbox: !!d.sandbox, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
+  let g;
+  try {
+    g = newGame(seed, { mapSize: sizeOf(d), topology: topoOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, sandbox: !!d.sandbox, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
+  } catch (e) {
+    // the generator gives up after a bounded number of attempts and says why
+    window.alert(`${e.message}\n\nTry another seed, size or shape of world.`);
+    return;
+  }
   hideAll();
   opts.onNew(g);
 }

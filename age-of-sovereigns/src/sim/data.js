@@ -52,7 +52,7 @@ export const ANCESTRIES = {
     classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Human', plural: 'Humans', growth: 0.014, food: 1.0,
     note: 'Adaptable, relatively short-lived, quick to grow.',
-    hab: { plains: 85, forest: 70, hills: 60, mountains: 40, marsh: 45 },
+    hab: { plains: 85, forest: 70, hills: 60, mountains: 40, marsh: 45, desert: 35, tundra: 30 },
     home: { cap: 'plains', a: 'forest', b: 'hills' }, attrs: {},
     rulers: ['Queen Aldis', 'King Haldor', 'Queen Merewen', 'Lord Protector Osric', 'Queen Ysolde', 'King Bertram', 'Lady Regent Elswyth', 'King Cedric'],
     forms: ['Kingdom of', 'Principality of', 'March of', 'Free Realm of'],
@@ -63,7 +63,7 @@ export const ANCESTRIES = {
     classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Dwarf', plural: 'Dwarves', growth: 0.009, food: 1.0,
     note: 'Enduring and at home underground; slower to grow.',
-    hab: { plains: 65, forest: 50, hills: 85, mountains: 90, marsh: 30 },
+    hab: { plains: 65, forest: 50, hills: 85, mountains: 90, marsh: 30, desert: 30, tundra: 45 },
     home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { sta: 1, dex: -1 },
     rulers: ['High Thane Brokk', 'Thane Hilda Ironvein', 'Lord of Halls Durin', 'Thane Magna Stonehand', 'High Thane Orri', 'Thane Sigrun Deepdelve', 'Forge-Lord Thrain', 'Thane Ylva Coalbeard'],
     forms: ['Holds of', 'Thanedom of', 'Deepholds of', 'Compact of'],
@@ -74,7 +74,7 @@ export const ANCESTRIES = {
     classes: ['ranger', 'rogue'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Elf', plural: 'Elves', growth: 0.007, food: 0.9,
     note: 'Long-lived and keen-sensed, at home in old woods; few children, so every life counts.',
-    hab: { plains: 70, forest: 90, hills: 60, mountains: 40, marsh: 50 },
+    hab: { plains: 70, forest: 90, hills: 60, mountains: 40, marsh: 50, desert: 20, tundra: 30 },
     home: { cap: 'forest', a: 'plains', b: 'forest', aRiver: true }, attrs: { dex: 1, wis: 1, sta: -1 },
     rulers: ['Queen Ithrielle', 'Lord Caelwyn', 'Lady Sereth of the Boughs', 'High Warden Aerion', 'Queen Nimloth', 'Lord Thalanor', 'Lady Ellisande', 'Prince Faelar'],
     forms: ['Sylvan Court of', 'Woodland Realm of', 'Glades of', 'Elder Court of'],
@@ -85,7 +85,7 @@ export const ANCESTRIES = {
     classes: ['warrior', 'rogue'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Orc', plural: 'Orcs', growth: 0.016, food: 1.2,
     note: 'Strong and resilient, quick to grow; hungry, with a greater need for food.',
-    hab: { plains: 75, forest: 65, hills: 85, mountains: 60, marsh: 55 },
+    hab: { plains: 75, forest: 65, hills: 85, mountains: 60, marsh: 55, desert: 50, tundra: 45 },
     home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true }, attrs: { str: 1, sta: 1, cha: -1 },
     rulers: ['Warchief Grukka', 'Chieftain Morra Bonebreaker', 'High Chief Ulgar', 'Warmother Shagra', 'Chief Dorgash', 'Khan Vrakka', 'Chieftain Brugga', 'Warchief Thokk'],
     forms: ['Clans of', 'Horde of', 'Warbands of', 'Blood Pact of'],
@@ -96,7 +96,7 @@ export const ANCESTRIES = {
     classes: ['rogue', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Halfling', plural: 'Halflings', growth: 0.017, food: 0.8,
     note: 'Small and nimble, at home in green hills and fields; eat little and grow fast.',
-    hab: { plains: 90, forest: 70, hills: 85, mountains: 30, marsh: 45 },
+    hab: { plains: 90, forest: 70, hills: 85, mountains: 30, marsh: 45, desert: 30, tundra: 25 },
     home: { cap: 'plains', a: 'hills', b: 'plains' }, attrs: { dex: 1, cha: 1, str: -1 },
     rulers: ['Mayor Bramble Goodbarrow', 'Thain Rosie Underhill', 'Elder Tobold Greenhand', 'Mayor Lily Puddifoot', 'Thain Fosco Brandybank', 'Elder Mirabel Tunnelly', 'Mayor Pip Hayward', 'Thain Daisy Bolger'],
     forms: ['Shire of', 'Free Hamlets of', 'Burrows of', 'Downs of'],
@@ -107,7 +107,7 @@ export const ANCESTRIES = {
     classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Lizardfolk', plural: 'Lizardfolk', growth: 0.012, food: 0.9,
     note: 'Cold-blooded and patient, at home in fens and warm marshes; hardy, keen-nosed hunters.',
-    hab: { plains: 60, forest: 70, hills: 45, mountains: 25, marsh: 90 },
+    hab: { plains: 60, forest: 70, hills: 45, mountains: 25, marsh: 90, desert: 55, tundra: 10 },
     home: { cap: 'marsh', a: 'forest', b: 'plains', aRiver: true }, attrs: { sta: 1, wis: 1, cha: -1 },
     rulers: ['Elder Ssyrith', 'Matriarch Kesh-Ka', 'Sun-Speaker Thoss', 'Elder Ixali', 'Clutch-Mother Zhessa', 'First Hunter Rakash', 'Elder Ossik', 'Sun-Speaker Ylith'],
     forms: ['Fen-Clutches of', 'Mire Kingdom of', 'Sunscale Tribes of', 'Reed Courts of'],
@@ -118,7 +118,7 @@ export const ANCESTRIES = {
     classes: ['rogue', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Gnome', plural: 'Gnomes', growth: 0.011, food: 0.8,
     note: 'Small, clever and long-lived tinkerers of wooded hills; eat little, ask much of their tools.',
-    hab: { plains: 70, forest: 80, hills: 85, mountains: 60, marsh: 35 },
+    hab: { plains: 70, forest: 80, hills: 85, mountains: 60, marsh: 35, desert: 35, tundra: 30 },
     home: { cap: 'hills', a: 'forest', b: 'mountains', aRiver: true, capStone: true }, attrs: { int: 1, dex: 1, str: -1 },
     rulers: ['Grand Tinker Fizzwick', 'Lady Brenna Cogsworth', 'Provost Nim Wobbletop', 'Archivist Pell Gearhart', 'Grand Tinker Tilly Sprocket', 'Provost Dabbin Quillfeather', 'Lady Orla Brasswhistle', 'Master Fennick Turnkey'],
     forms: ['Burrow-Guilds of', 'Clockwork Commonwealth of', 'Warrens of', 'Tinkerholds of'],
@@ -129,7 +129,7 @@ export const ANCESTRIES = {
     classes: ['rogue', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Goblin', plural: 'Goblins', growth: 0.020, food: 0.9,
     note: 'Quick, sly and many: they breed fast in damp woods and fens and live short, busy lives.',
-    hab: { plains: 60, forest: 80, hills: 75, mountains: 50, marsh: 80 },
+    hab: { plains: 60, forest: 80, hills: 75, mountains: 50, marsh: 80, desert: 40, tundra: 30 },
     home: { cap: 'forest', a: 'marsh', b: 'hills', aRiver: true }, attrs: { dex: 1, cha: -1, str: -1, int: 1 },
     rulers: ['Boss Snaggit', 'Big Mother Grisla', 'King Nubbin the Clever', 'Boss Rikka Ratfang', 'Chief Skulk', 'Queen Wartha', 'Boss Zibbit', 'Big Mother Nagga'],
     forms: ['Warrens of', 'Rabble of', 'Gang-Holds of', 'Sneakwood of'],
@@ -140,7 +140,7 @@ export const ANCESTRIES = {
     classes: ['ranger', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Centaur', plural: 'Centaurs', growth: 0.010, food: 1.3,
     note: 'Swift and proud riders of the open steppe; hungry, few, and ill at ease in close country.',
-    hab: { plains: 95, forest: 60, hills: 70, mountains: 20, marsh: 30 },
+    hab: { plains: 95, forest: 60, hills: 70, mountains: 20, marsh: 30, desert: 55, tundra: 35 },
     home: { cap: 'plains', a: 'plains', b: 'hills', aRiver: true }, attrs: { sta: 1, wis: 1, dex: -1 },
     rulers: ['Herd-Lord Kaelos', 'Matriarch Ilyana Swiftmane', 'Stargazer Orrin', 'Herd-Lord Varrak', 'Matriarch Selene Windrunner', 'Stargazer Thessaly', 'Herd-Lord Doran Ironhoof', 'Matriarch Aeris'],
     forms: ['Herds of', 'Steppe-Moot of', 'Open Range of', 'Starlit Herds of'],
@@ -151,7 +151,7 @@ export const ANCESTRIES = {
     classes: ['warrior', 'ranger'], // the two callings its first adventurers follow (the first founds the realm)
     label: 'Minotaur', plural: 'Minotaurs', growth: 0.010, food: 1.2,
     note: 'Massive horned folk of the high crags and labyrinth-halls; very strong, slow to multiply.',
-    hab: { plains: 60, forest: 50, hills: 85, mountains: 80, marsh: 30 },
+    hab: { plains: 60, forest: 50, hills: 85, mountains: 80, marsh: 30, desert: 60, tundra: 35 },
     home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { str: 2, int: -1, dex: -1, sta: 1 },
     rulers: ['Horn-King Asterion', 'Labyrinth-Queen Pasha', 'Horn-King Bovran', 'High Horn Mekra', 'Horn-Queen Tauressa', 'Labyrinth-King Krothos', 'High Horn Dagra', 'Horn-King Orvus'],
     forms: ['Labyrinth-Realm of', 'Horn-Kingdom of', 'Crag Halls of', 'Herd-Thrones of'],
@@ -168,6 +168,9 @@ export const TERRAIN = {
   hills:     { label: 'Hills',     move: 15, farm: 1, forest: 1, quarry: 2 },
   mountains: { label: 'Mountains', move: 24, farm: 0, forest: 1, quarry: 3 },
   marsh:     { label: 'Marsh',     move: 20, farm: 1, forest: 1, quarry: 0 },
+  // WGN-01: dry and frozen land of geography-first worlds (an oasis is a desert on a river)
+  desert:    { label: 'Desert',    move: 16, farm: 0, forest: 0, quarry: 1 },
+  tundra:    { label: 'Tundra',    move: 14, farm: 1, forest: 0, quarry: 0 },
 };
 
 // ---- Settlement tiers (ch. 7) ----
@@ -197,7 +200,7 @@ export const INFRA = {
   cost: [null, { gold: 20, timber: 20 }, { gold: 40, timber: 30, stone: 30 }, { gold: 80, timber: 30, stone: 60 },
     { gold: 150, timber: 40, stone: 100, iron: 20 }, { gold: 300, stone: 120, iron: 60 }],
   days: [0, 60, 120, 180, 270, 365],
-  feature: { river: 1.25, pass: 1.5 },  // bridges and pass roads cost more
+  feature: { river: 1.25, pass: 1.5, strait: 1.5, sea: 2 },  // bridges, pass roads, ferries and packet routes cost more
   // settlement promotion (ch. 7 thresholds): the town's best links, by the tier it would become
   promotion: [null, null, { level: 1, count: 1 }, { level: 2, count: 1 }, { level: 3, count: 2 }, { level: 4, count: 2 }],
   specialized: [{ tech: 'manufactories', name: 'railway' }, { tech: 'arcane_theory', name: 'leyroad' }, { tech: 'heartwood_pact', name: 'living road' }],
@@ -699,14 +702,14 @@ export const REANIMATION = {
 export const WAR = {
   maxArmies: 3, minArmy: 100,
   // Frontage: how many can fight at once (terrain constrains deployment).
-  frontage: { plains: 3000, hills: 2200, forest: 1800, marsh: 1600, mountains: 1200 },
+  frontage: { plains: 3000, hills: 2200, forest: 1800, marsh: 1600, mountains: 1200, desert: 2800, tundra: 2600 },
   // Defender's ground (prepared positions on difficult terrain).
-  defTerrain: { plains: 1, hills: 1.15, forest: 1.1, marsh: 1.1, mountains: 1.3 },
+  defTerrain: { plains: 1, hills: 1.15, forest: 1.1, marsh: 1.1, mountains: 1.3, desert: 1, tundra: 1 },
   settlementDefence: 1.15,
   rate: 0.03,          // casualties inflicted per engaged soldier per day, before modifiers
   deadRate: 0.022,     // reanimated soldiers: clumsy but tireless
   gunDamage: 25,       // per working battery per day
-  gunTerrain: { plains: 1, hills: 0.8, forest: 0.5, marsh: 0.6, mountains: 0.5 },
+  gunTerrain: { plains: 1, hills: 0.8, forest: 0.5, marsh: 0.6, mountains: 0.5, desert: 1, tundra: 0.9 },
   variation: 0.1, maxDays: 20, idleDaysToStalemate: 2,
   moraleLoss: 3, moraleFatigue: 1, outmatched: 4, pursuit: 0.05,
   reanimateShare: 0.12,  // share of the day's fallen a deathly host raises, unless denied
@@ -723,7 +726,7 @@ export const WAR = {
   siegeDays: [0, 30, 75, 150], garrisonPerTier: 300, gunSiege: 0.15, frontierDays: 5, liberateDays: 10,
   // Attrition in hostile places (monthly share of soldiers), scaled by terrain and winter.
   hostileAttrition: 0.015, threatAttrition: 0.01, winterAttrition: 1.5,
-  terrainAttrition: { plains: 1, forest: 1.3, hills: 1.3, mountains: 2, marsh: 1.8 },
+  terrainAttrition: { plains: 1, forest: 1.3, hills: 1.3, mountains: 2, marsh: 1.8, desert: 1.8, tundra: 1.6 },
   // Sea lanes: armies embark at a settled coastal province they hold and land on the same sea.
   sail: { embark: 6, cellsPerDay: 9 },
   // Fleets: built at a port, crewed from the reserve; they hold seas, fight, intercept and blockade.

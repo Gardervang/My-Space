@@ -59,7 +59,7 @@ export const RAISED = { label: 'Raised dead', size: 'standard', run: 0.25, role:
 export const BATTERY = { label: 'Batteries', size: 'large', role: 'support', ranged: { B: 1300, acc: 0.6, pen: 0.5, del: 'ballistic', area: true, ch: { blunt: 0.5, piercing: 0.35, fire: 0.15 } } };
 export const profileOf = (k) => (k === 'dead' ? RAISED : k === 'guns' ? BATTERY : UNITS[k]);
 // cavalry in close country
-export const CAV_TERRAIN = { plains: 1, hills: 0.85, forest: 0.6, marsh: 0.5, mountains: 0.5 };
+export const CAV_TERRAIN = { plains: 1, hills: 0.85, forest: 0.6, marsh: 0.5, mountains: 0.5, desert: 0.9, tundra: 0.85 };
 
 const per100 = (o, n) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, Math.ceil(v * n / 100)]).filter(([, v]) => v > 0));
 export function unitCost(units) {

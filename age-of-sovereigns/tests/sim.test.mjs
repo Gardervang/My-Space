@@ -1833,6 +1833,116 @@ console.log('GOV-01 asymmetric governance: the Royal Court, the Senate, the Grea
 }
 
 // ---------------------------------------------------------------- classes and peoples
+console.log('WGN-01 geography-first worlds: topologies, terrain-shaped provinces, crossings, regions and viable starts');
+{
+  const W = await import('../src/sim/worldgen.js');
+  const Gg = await import('../src/sim/geography.js');
+  const { TERRAIN: TT } = await import('../src/sim/data.js');
+  const { linkCost, edgeFeature, featureLabel } = await import('../src/sim/links.js');
+  const worlds = [], errs = [], sig = {}, areaBy = {}, seenTerr = new Set();
+  const tGen = Date.now();
+  for (const topo of Gg.TOPOLOGY_ORDER) for (const seed of quick ? [1, 2, 3] : [1, 2, 3, 4, 5, 6]) {
+    const w = W.generateWorld(seed, null, 'standard', topo);
+    worlds.push([topo, seed, w]);
+    const P = w.provinces, N = P.length, label = `${topo}/${seed}`;
+    if (N !== 64) errs.push(`${label}: ${N} provinces`);
+    // the graph: symmetric neighbours and crossings, one connected world
+    for (const p of P) {
+      if (!(p.area > 0)) errs.push(`${label}: ${p.name} has no land`);
+      seenTerr.add(p.terrain); (areaBy[p.terrain] ||= []).push(p.area);
+      for (const n of p.neighbors) if (!P[n].neighbors.includes(p.id)) errs.push(`${label}: ${p.name}–${P[n].name} one-way`);
+      for (const [n, k] of Object.entries(p.cross)) {
+        if (P[n].cross[p.id] !== k || !p.neighbors.includes(+n)) errs.push(`${label}: crossing ${p.name}–${P[n].name} not mutual`);
+        if ((k === 'strait' || k === 'sea') === (P[n].landmass === p.landmass)) errs.push(`${label}: ${k} between ${p.name} and ${P[n].name} on landmasses ${p.landmass}/${P[n].landmass}`);
+      }
+      if (p.region == null || !w.regions[p.region].provinces.includes(p.id)) errs.push(`${label}: ${p.name} outside its region`);
+    }
+    const seen = new Set([0]), q = [0];
+    for (let i = 0; i < q.length; i++) for (const n of P[q[i]].neighbors) if (!seen.has(n)) { seen.add(n); q.push(n); }
+    if (seen.size !== N) errs.push(`${label}: only ${seen.size} provinces reachable`);
+    if (new Set(w.regions.map(r => r.name)).size !== w.regions.length) errs.push(`${label}: two regions share a name`);
+    // starts: fertile, apart, two private provinces each, no danger next door
+    for (const [cap, a, b] of w.realms) {
+      const c = P[cap];
+      if (TT[c.terrain].farm + (c.river ? 2 : 0) < 3 || ['mountains', 'desert', 'tundra'].includes(c.terrain)) errs.push(`${label}: capital ${c.name} cannot feed itself (${c.terrain})`);
+      if (!c.neighbors.includes(a) || !c.neighbors.includes(b)) errs.push(`${label}: ${c.name}'s land is not next door`);
+      if (c.neighbors.some(n => P[n].threat)) errs.push(`${label}: a threat beside ${c.name}`);
+      if (!c.deposits.copper || !c.deposits.iron) errs.push(`${label}: ${c.name} lacks its starting ores`);
+    }
+    const caps = w.realms.map(r => r[0]);
+    if (caps.some((x, i) => caps.some((y, j) => i < j && P[x].neighbors.includes(y)))) errs.push(`${label}: neighbouring capitals`);
+    const lm = {}; for (const p of P) lm[p.landmass] = (lm[p.landmass] || 0) + 1;
+    const sizes = Object.values(lm).sort((x, y) => y - x), cross = {};
+    for (const p of P) for (const k of Object.values(p.cross)) cross[k] = (cross[k] || 0) + 0.5;
+    const ok = topo === 'pangaea' ? sizes[0] >= N * 0.8
+      : topo === 'continents' ? w.landmasses.filter(l => l.kind === 'continent').length >= 2
+      : topo === 'archipelago' ? sizes.length >= 8 && sizes[0] <= N * 0.35
+      : topo === 'twin' ? sizes[0] >= N * 0.3 && sizes[1] >= N * 0.3 && (cross.sea || 0) >= 1
+      : topo === 'inland' ? sizes[0] >= N * 0.8 && w.seas.some(z => !z.ocean)
+      : (cross.strait || 0) >= 10;
+    if (!ok) errs.push(`${label}: does not have the shape of its topology (landmasses ${sizes.join('/')}, crossings ${JSON.stringify(cross)})`);
+    (sig[topo] ||= []).push(`${sizes.length} landmass${sizes.length > 1 ? 'es' : ''}`);
+    // rivers on about two provinces in five
+    const riv = P.filter(p => p.river).length;
+    if (riv < N * 0.05 || riv > N * 0.6) errs.push(`${label}: ${riv} river provinces`);
+  }
+  errs.length ? fail(`geography-first worlds: ${errs.slice(0, 6).join('; ')}${errs.length > 6 ? ` … (${errs.length})` : ''}`)
+    : pass(`${worlds.length} worlds over six topologies (${((Date.now() - tGen) / worlds.length / 1000).toFixed(1)} s each): 64 provinces, one connected graph, mutual crossings, regions covering all, fertile capitals apart with land of their own (${Object.entries(sig).map(([k, v]) => `${k} ${v[0]}`).join(', ')})`);
+  const mean = (k) => (areaBy[k] || []).reduce((a, b) => a + b, 0) / Math.max(1, (areaBy[k] || []).length);
+  const sparse = (mean('desert') + mean('tundra') + mean('mountains')) / 3, dense = (mean('plains') + mean('forest')) / 2;
+  ['desert', 'tundra', 'plains', 'forest', 'hills', 'mountains', 'marsh'].every(t => seenTerr.has(t)) && sparse > dense * 1.3
+    ? pass(`provinces follow the land: deserts ${Math.round(mean('desert'))}, tundra ${Math.round(mean('tundra'))} and mountains ${Math.round(mean('mountains'))} cells against plains ${Math.round(mean('plains'))} and forest ${Math.round(mean('forest'))}; all seven terrains occur`)
+    : fail(`province sizes do not follow the land: sparse ${sparse} dense ${dense}, terrains ${[...seenTerr]}`);
+  // a pure function of the seed, and the raster rebuilt from the attempt alone
+  const again = W.generateWorld(2, null, 'standard', 'shattered'), first = worlds.find(([t, s]) => t === 'shattered' && s === 2)[2];
+  const geo2 = W.geographicGeo(2, 'standard', 'shattered', first.attempt);
+  JSON.stringify(again.provinces) === JSON.stringify(first.provinces) && geo2.cells.every((c, i) => c === first.geo.cells[i])
+    ? pass('the same seed makes the same world, and the stored attempt rebuilds the same map') : fail('geography-first world not reproducible');
+  // each province is one piece of land
+  {
+    const g = first.geo, Wd = g.w, cnt = new Map();
+    for (let i = 0; i < g.cells.length; i++) if (g.cells[i] >= 0) cnt.set(g.cells[i], (cnt.get(g.cells[i]) || 0) + 1);
+    let broken = 0;
+    for (const p of first.provinces) {
+      const start = g.cells.indexOf(p.id), seenC = new Set([start]), qq = [start];
+      for (let i = 0; i < qq.length; i++) { const c = qq[i]; for (const n of [c - 1, c + 1, c - Wd, c + Wd]) if (n >= 0 && n < g.cells.length && g.cells[n] === p.id && !seenC.has(n) && Math.abs((n % Wd) - (c % Wd)) <= 1) { seenC.add(n); qq.push(n); } }
+      if (seenC.size !== cnt.get(p.id)) broken++;
+    }
+    broken === 0 ? pass('every province is one contiguous piece of land') : fail(`${broken} provinces in pieces`);
+  }
+  // bounded generation: an impossible request says why instead of trying for ever
+  W.SIZES.wgnTiny = { w: 240, h: 160, provinces: 30, seas: 4, civs: 8 };
+  let msg = '';
+  try { W.generateWorld(5, null, 'wgnTiny', 'archipelago'); } catch (e) { msg = e.message; }
+  delete W.SIZES.wgnTiny;
+  /No valid Archipelago world/.test(msg) && /\(\d+\)/.test(msg) ? pass(`an impossible world is refused with its reasons: "${msg.slice(0, 110)}…"`) : fail(`impossible world: ${msg || 'generated'}`);
+  // in play: crossings slow the march and need their own works; saves keep the world
+  const { state: gs, geo: gg } = newGame(4, { topology: 'shattered', mapSize: 'standard' });
+  const sp = gs.provinces.find(p => Object.values(p.cross).includes('strait')), sn = +Object.keys(sp.cross).find(n => sp.cross[n] === 'strait');
+  const land = moveDays(gs, sn), over = moveDays(gs, sn, sp.id);
+  const back = deserialize(serialize(gs));
+  gs.topology === 'shattered' && gs.regions.length >= 4 && over > land && edgeFeature(gs, sp.id, sn) === 'strait' && featureLabel('strait', 1) === 'ferry'
+    && linkCost(gs, sp.id, sn, 1).gold > 20 && stateHash(back.state) === stateHash(gs) && back.geo.cells.every((c, i) => c === gg.cells[i])
+    ? pass(`a strait from ${sp.name} to ${gs.provinces[sn].name}: ${over} days against ${land} by land, a ferry costs ${linkCost(gs, sp.id, sn, 1).gold} gold; the save restores the world and its map`)
+    : fail(`strait in play: ${over}/${land} ${edgeFeature(gs, sp.id, sn)} ${stateHash(back.state) === stateHash(gs)}`);
+  // wars take the name of the land they are fought over
+  {
+    const A = gs.civs[0], B = gs.civs[1], obj = gs.provinces[B.capital];
+    const war = declareWar(gs, A, B.id, obj.id);
+    const R = gs.regions[obj.region];
+    war.name === `The War of ${R.name.replace(/^The /, 'the ')}` ? pass(`a war over ${obj.name}: "${war.name}"`) : fail(`war name ${war.name}`);
+  }
+  // AI realms live on every shape of world: invariants hold
+  for (const topo of quick ? ['archipelago', 'twin'] : ['archipelago', 'twin', 'inland', 'shattered']) {
+    const { state } = newGame(9, { topology: topo, mapSize: 'standard', allAI: true });
+    for (const c of state.civs) c._startPop = totalPopulation(state, c);
+    advanceDays(state, 365 * (quick ? 12 : 25));
+    const inv = checkInvariants(state, topo);
+    const held = state.civs.map(c => ownedProvinces(state, c).length);
+    inv.length === 0 && held.every(n => n >= 3) ? pass(`AI realms on ${/^[AEIOU]/.test(Gg.TOPOLOGIES[topo].label) ? 'an' : 'a'} ${Gg.TOPOLOGIES[topo].label} world: ${held.join('/')} provinces after ${quick ? 12 : 25} years, invariants hold`) : fail(`${topo}: ${inv.slice(0, 3).join('; ')} held ${held}`);
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

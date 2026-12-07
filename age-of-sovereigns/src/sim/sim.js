@@ -11,7 +11,8 @@ import {
 } from './data.js';
 import { orderPlan, whyNotCommand, setCommander } from './command.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
-import { generateWorld, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
+import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
+import { TOPOLOGIES, crossTravel } from './geography.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -129,9 +130,12 @@ export function newGame(seed, opts = {}) {
       if (g) { d.authority = g.authority; d.civics = g.civics; }
     }
   }
-  const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize);
+  // WGN-01: a geography-first world unless the classic generator is asked for (the reference worlds)
+  const topology = TOPOLOGIES[opts.topology] ? opts.topology : 'classic';
+  const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize, topology);
   const state = {
     version: 5, vocations: 2, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
+    ...(topology !== 'classic' ? { topology, worldAttempt: world.attempt, regions: world.regions, landmasses: world.landmasses } : {}),
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
@@ -336,6 +340,7 @@ export function migrate(state) {
 }
 
 export function attachGeo(state) {
+  if (state.topology && state.topology !== 'classic') return geographicGeo(state.seed, state.mapSize || 'standard', state.topology, state.worldAttempt || 0);
   return generateWorld(state.seed, null, state.mapSize || 'small').geo;
 }
 
@@ -1254,7 +1259,7 @@ export function termsText(state, terms) {
 export function moveDays(state, toId, fromId = null) {
   const p = state.provinces[toId];
   let d = Math.max(5, Math.min(25, TERRAIN[p.terrain].move - (p.river ? 2 : 0)));
-  if (fromId != null && fromId !== toId) d = Math.max(2, Math.round(d * travelFactor(state, fromId, toId)));
+  if (fromId != null && fromId !== toId) d = Math.max(2, Math.round(d * travelFactor(state, fromId, toId) * crossTravel(state.provinces[fromId], toId))); // WGN-01: straits and sea lanes are slower
   return isOvergrown(state, p) ? Math.round(d * CRISIS.roads) : d; // roots close the roads
 }
 // Days along a whole path of neighbouring provinces.

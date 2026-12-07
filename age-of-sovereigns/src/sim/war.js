@@ -323,8 +323,15 @@ export function declareWar(state, civ, targetId, objective) {
   state.treaties = state.treaties.filter(t => !((war.att.includes(t.a) && war.def.includes(t.b)) || (war.att.includes(t.b) && war.def.includes(t.a))));
   const sideSoldiers = (side) => war[side].reduce((s, id) => s + soldiersOf(state, state.civs[id]), 0);
   war.base = Math.max(500, Math.round(0.5 * Math.min(sideSoldiers('att'), sideSoldiers('def'))));
+  // WGN-01: in a world of regions a war takes the name of the land it is fought over
+  const R = state.regions && state.regions[state.provinces[objective].region];
+  if (R) {
+    const n = state.wars.filter(w => w.region === R.id).length;
+    war.region = R.id;
+    war.name = `The ${['', 'Second ', 'Third ', 'Fourth ', 'Fifth '][n] ?? `${n + 1}th `}War of ${R.name.replace(/^The /, 'the ')}`;
+  }
   state.wars.push(war);
-  log(state, civ.id, `${civ.short} declares war on ${target.short}, claiming ${state.provinces[objective].name}.`, true);
+  log(state, civ.id, `${civ.short} declares war on ${target.short}, claiming ${state.provinces[objective].name}${war.name ? `: ${war.name} begins` : ''}.`, true);
   return war;
 }
 

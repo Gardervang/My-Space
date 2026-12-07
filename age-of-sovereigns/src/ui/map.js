@@ -14,7 +14,7 @@ import { BIOMES, biomeOf } from './biome.js';
 import { anchorAt } from '../sim/ambition.js';
 
 const TERRAIN_TONE = {
-  plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66],
+  plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66], desert: [170, 146, 98], tundra: [140, 140, 128],
 };
 const SEA = [17, 24, 29];
 const FOG = [24, 23, 20];
@@ -124,6 +124,15 @@ export class MapView {
           const snow = Math.max(0, Math.min(1, (hh - line) * 6 + (rock - 0.5) * 1.5));
           if (b === 'redrock') c = mix(c, rock > 0.5 ? [150, 92, 62] : [96, 70, 58], Math.abs(rock - 0.5) * 1.4);
           c = mix(c, [222, 224, 226], snow * 0.85);
+        } else if (t === 'desert') {
+          // dune ripples, or bare stone
+          const dn = fbm(X / 7, Y / 3.5, 91, 2), st = fbm(X / 4, Y / 4, 93, 2);
+          c = mix(c, dn > 0.5 ? [206, 178, 120] : [150, 122, 84], Math.abs(dn - 0.5) * 1.4);
+          if (biome[p] === 'stony') c = mix(c, [120, 104, 86], Math.max(0, st - 0.45) * 0.9);
+          if (biome[p] === 'oasis') { const pool = fbm(X / 4, Y / 4, 95, 2); if (pool > 0.56) c = mix(c, [74, 110, 60], Math.min(0.8, (pool - 0.56) * 6)); }
+        } else if (t === 'tundra') {
+          const sn = fbm(X / 4, Y / 4, 97, 3);
+          c = mix(c, [224, 228, 230], Math.max(0, Math.min(0.85, (sn - (biome[p] === 'frost' ? 0.35 : 0.55)) * 3)));
         } else if (t === 'marsh') {
           const pool = fbm(X / 5, Y / 5, 43, 3), reed = fbm(X / 2.2, Y / 2.2, 47, 1);
           c = mix(c, [76, 92, 60], (reed - 0.5) * 0.8);
@@ -411,6 +420,18 @@ export class MapView {
         }
       }
       ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    }
+    // WGN-01: straits and sea lanes, the crossings over water between landmasses
+    if (this.geo.lanes) {
+      ctx.save(); ctx.lineCap = 'round';
+      for (const ln of this.geo.lanes) {
+        if (me.knowledge[ln.a] === 0 || me.knowledge[ln.b] === 0) continue;
+        ctx.setLineDash(ln.kind === 'sea' ? [Math.max(3, s * 2.2), Math.max(3, s * 2.2)] : [Math.max(2, s * 1.1), Math.max(2, s * 0.9)]);
+        ctx.beginPath(); ctx.moveTo(X(ln.x1), Y(ln.y1)); ctx.lineTo(X(ln.x2), Y(ln.y2));
+        ctx.strokeStyle = 'rgba(12,18,24,.6)'; ctx.lineWidth = Math.max(1.5, s * 0.55); ctx.stroke();
+        ctx.strokeStyle = ln.kind === 'sea' ? 'rgba(214,226,236,.75)' : 'rgba(236,214,150,.9)'; ctx.lineWidth = Math.max(1, s * 0.3); ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // INF-01 roads: every built link between provinces your realm knows, wider and brighter with its level

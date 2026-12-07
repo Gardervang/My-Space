@@ -88,7 +88,7 @@ const producing = (m, g) => settledProvinces(state, m).some(p => p.settlement.bu
 const goodVisible = (m, g) => !DORMANT_GOODS[g] || m.stock[g] > 0 || (g === 'coal' && has(m, DORMANT_GOODS[g])) || (has(m, DORMANT_GOODS[g]) && producing(m, g));
 function act(a, arg = {}) { return `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`; }
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
-const TERRAIN_GLYPH = { plains: '≈', forest: '♣', hills: '◠', mountains: '▲', marsh: '≋' };
+const TERRAIN_GLYPH = { plains: '≈', forest: '♣', hills: '◠', mountains: '▲', marsh: '≋', desert: '∴', tundra: '❄' };
 
 const SCREENS = {
   realm: { label: 'Realm', key: 'KeyR', fn: () => realmPanel() },
@@ -538,6 +538,19 @@ const freeSlots = (p) => TIERS[p.settlement.tier].slots - slotsUsed(p);
 const idleWorkers = (p) => workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0);
 
 // The one-glance summary: what this place is, what is happening there and what you can do.
+// WGN-01: where a province lies, what the land can carry, and the crossings that lead out of it
+const CROSS_WORD = { river: 'river crossing', pass: 'mountain pass', strait: 'strait', sea: 'sea lane' };
+function geographyBlock(p) {
+  if (!state.regions || p.region == null) return '';
+  const m = me(), R = state.regions[p.region], L = state.landmasses?.[p.landmass];
+  const clim = p.temp < 20 ? 'cold' : p.temp > 70 ? 'hot' : 'temperate', wet = p.rain < 25 ? 'dry' : p.rain > 60 ? 'wet' : 'mild';
+  const cap = p.capacity >= 14 ? 'rich land, able to feed many' : p.capacity >= 8 ? 'land of ordinary means' : p.capacity >= 4 ? 'thin land that feeds few' : 'land that barely feeds anyone';
+  const out = Object.entries(p.cross || {}).filter(([n]) => m.knowledge[n] > 0)
+    .map(([n, kind]) => `${CROSS_WORD[kind] || kind} to ${esc(state.provinces[n].name)}`);
+  return `<h3>Land</h3><ul class="facts"><li><i>⛰</i><span>${esc(R.name)}${L ? `, ${L.kind === 'continent' ? 'on' : 'in'} ${esc(L.name)}` : ''}</span></li>
+    <li><i>☁</i><span>A ${clim}, ${wet} climate; ${cap}${p.oasis ? ' (an oasis)' : ''}.</span></li>
+    ${out.length ? `<li><i>⇄</i><span>${out.join('; ')}</span></li>` : ''}</ul>`;
+}
 function provOverview(p) {
   const m = me(), k = m.knowledge[p.id];
   const owner = p.owner !== null ? state.civs[p.owner] : null;
@@ -585,6 +598,7 @@ function provOverview(p) {
   } else if (k === 1) {
     h += '<p class="small muted">You know its terrain, but not its resources, dangers or ruins. Survey it to find out.</p>';
   }
+  h += geographyBlock(p);
 
   // what is happening here
   const notes = [];

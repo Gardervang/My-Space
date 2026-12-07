@@ -43,8 +43,8 @@ function rasterUp(w, h) {
   };
 }
 
-const BASE_H = { plains: 0.18, marsh: 0.08, forest: 0.28, hills: 0.5, mountains: 0.82 };
-const ROUGH = { plains: 0.06, marsh: 0.03, forest: 0.1, hills: 0.28, mountains: 0.55 };
+const BASE_H = { plains: 0.18, marsh: 0.08, forest: 0.28, hills: 0.5, mountains: 0.82, desert: 0.22, tundra: 0.2 };
+const ROUGH = { plains: 0.06, marsh: 0.03, forest: 0.1, hills: 0.28, mountains: 0.55, desert: 0.08, tundra: 0.05 };
 
 function blur(src, w, h, r) {
   const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
@@ -76,7 +76,7 @@ export function buildRelief(geo, provinces) {
     const p = cells[i];
     if (p < 0) { bh[i] = -0.1; br[i] = 0; continue; }
     const t = provinces[p].terrain;
-    bh[i] = BASE_H[t]; br[i] = ROUGH[t];
+    bh[i] = geo.elev ? BASE_H[t] * 0.5 + (0.04 + geo.elev[i] * 0.8) * 0.5 : BASE_H[t]; br[i] = ROUGH[t]; // WGN-01: the real elevation where the world has one
   }
   const sh = blur(blur(bh, w, h, 5), w, h, 4), sr = blur(br, w, h, 4);
   // height at painting resolution: smooth base + ridged detail scaled by roughness
@@ -140,8 +140,21 @@ export function buildRelief(geo, provinces) {
   };
 
   // rivers: from each river province, downhill through its neighbours to the nearest sea coast
-  const rivers = [];
-  for (const q of provinces) {
+  // WGN-01: rivers that drain the land, their stair-steps softened (two passes of corner cutting)
+  const soften = (pts) => {
+    let out = pts;
+    for (let k = 0; k < 2; k++) {
+      const nx = [out[0]];
+      for (let i = 0; i < out.length - 1; i++) {
+        const a = out[i], b = out[i + 1];
+        nx.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25, p: a.p }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75, p: b.p });
+      }
+      nx.push(out[out.length - 1]); out = nx;
+    }
+    return out;
+  };
+  const rivers = geo.rivers ? geo.rivers.map(r => ({ from: r.from, pts: soften(r.pts), provs: r.provs })) : [];
+  if (!geo.rivers) for (const q of provinces) {
     if (!q.river) continue;
     const prev = new Map([[q.id, -1]]), queue = [q.id];
     let end = (q.seas && q.seas.length) ? q.id : -1;

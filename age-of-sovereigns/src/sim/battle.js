@@ -41,7 +41,7 @@ import { noteMageLoss } from './specialists.js';
 // ambusher, exposed for the rest of the day).
 export const DETECT = {
   states: ['undetected', 'suspected', 'located', 'identified', 'exposed'],
-  conceal: { plains: 0, hills: 15, forest: 35, marsh: 25, mountains: 25 },
+  conceal: { plains: 0, hills: 15, forest: 35, marsh: 25, mountains: 25, desert: 0, tundra: 5 },
   at: { identified: 60, located: 40, suspected: 20 },
   base: 80, ambush: 1.25, surprise: 10, exposed: 1.1, variation: 10,
 };

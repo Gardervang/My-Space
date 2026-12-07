@@ -16,6 +16,12 @@ export const BIOMES = {
   redrock:    { label: 'Red rock',        terrain: 'mountains', tone: [142, 98, 72] },
   bog:        { label: 'Peat bog',        terrain: 'marsh',     tone: [72, 72, 56] },
   fen:        { label: 'Reed fen',        terrain: 'marsh',     tone: [64, 86, 64] },
+  // WGN-01: dry and frozen land
+  dunes:      { label: 'Sand sea',        terrain: 'desert',    tone: [184, 156, 102] },
+  stony:      { label: 'Stony desert',    terrain: 'desert',    tone: [158, 132, 96] },
+  oasis:      { label: 'Oasis',           terrain: 'desert',    tone: [150, 150, 92] },
+  frost:      { label: 'Frozen tundra',   terrain: 'tundra',    tone: [150, 152, 146] },
+  lichen:     { label: 'Lichen barrens',  terrain: 'tundra',    tone: [128, 130, 112] },
 };
 
 function hash(a, b) {
@@ -26,8 +32,11 @@ function hash(a, b) {
 
 // t: 0 in the far north, 1 in the far south
 export function biomeOf(p, mapH, seed) {
-  const t = p.ly / mapH + (hash(seed, p.id) - 0.5) * 0.24;
+  // a geography-first world knows its own climate (temp 0 cold … 100 hot)
+  const t = p.temp != null ? p.temp / 100 + (hash(seed, p.id) - 0.5) * 0.1 : p.ly / mapH + (hash(seed, p.id) - 0.5) * 0.24;
   switch (p.terrain) {
+    case 'desert': return p.oasis ? 'oasis' : (p.rain ?? 20) < 12 || hash(seed + 1, p.id) < 0.4 ? 'dunes' : 'stony';
+    case 'tundra': return t < 0.08 ? 'frost' : 'lichen';
     case 'plains': return t < 0.2 ? 'tundra' : t > 0.72 ? 'steppe' : 'grassland';
     case 'forest': return t < 0.4 ? 'taiga' : 'broadleaf';
     case 'hills': return t < 0.3 ? 'heath' : t > 0.7 ? 'dryhills' : 'greenhills';

@@ -34,6 +34,7 @@ export function linksAtLeast(state, pid, level) {
 // edge features: a river crossing (ford, then bridge) or a mountain pass (pass road)
 export function edgeFeature(state, a, b) {
   const p = state.provinces[a], q = state.provinces[b];
+  if (p.cross) return p.cross[b] || null; // WGN-01: crossings read from the land itself
   if (p.terrain === 'mountains' || q.terrain === 'mountains') return 'pass';
   if (p.river && q.river) return 'river';
   return null;
@@ -41,6 +42,8 @@ export function edgeFeature(state, a, b) {
 export function featureLabel(f, level) {
   if (f === 'river') return level >= 2 ? 'stone bridge' : level === 1 ? 'wooden bridge' : 'ford';
   if (f === 'pass') return level >= 1 ? 'pass road' : 'mountain pass';
+  if (f === 'strait') return level >= 3 ? 'harbour ferries' : level >= 1 ? 'ferry' : 'strait';
+  if (f === 'sea') return level >= 1 ? 'packet route' : 'sea lane';
   return '';
 }
 export function specializedName(civ) {
