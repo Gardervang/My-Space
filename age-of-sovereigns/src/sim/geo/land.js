@@ -7,7 +7,7 @@
 // drawn as ridge paths with gaps, so they are continuous and their passes are real. Procedural
 // noise then varies everything.
 
-import { fbm, quantile, components, distanceField, rootName } from './util.js';
+import { fbm, gridField, quantile, components, distanceField, rootName } from './util.js';
 
 export const TOPOLOGIES = {
   pangaea: { label: 'Pangaea', land: 0.44, text: 'One great landmass: long land borders, overland trade and continental wars.' },
@@ -27,6 +27,7 @@ export const ARCHETYPES = {
   islands: { label: 'Island chain', text: 'A string of islands offshore: naval bases and stepping stones.' },
   isthmus: { label: 'Continental crossroads', text: 'A narrow neck of land between two larger ones, contested by both.' },
   basin: { label: 'Defensible basin', text: 'A lowland ringed by hills and mountains, entered through gaps.' },
+  heartland: { label: 'Heartland', text: 'A fertile river lowland with room to grow: where a realm is born. One for each realm, far apart.' },
 };
 // which archetypes each shape of world reaches for first
 const PLAN = {
@@ -57,7 +58,9 @@ function spread(rng, k, u0, u1, v0, v1, r0, r1, A) {
 // the large structure: a potential field whose upper part becomes land
 function basePotential(rng, topo, W, H, P) {
   const A = W / H, N = W * H;
-  const n1 = fbm(rng, 5, W, H), n2 = fbm(rng, 3, W, H), n3 = fbm(rng, 4, W, H, 6), qx = fbm(rng, 3, W, H, 3), qy = fbm(rng, 3, W, H, 3);
+  const n1 = fbm(rng, 5, W, H), n2f = fbm(rng, 3, W, H), n3 = fbm(rng, 4, W, H, 6), qxf = fbm(rng, 3, W, H, 3), qyf = fbm(rng, 3, W, H, 3);
+  const qx = gridField(qxf, W, H, 4), qy = gridField(qyf, W, H, 4), n2s = gridField(n2f, W, H, 3, 1.7);
+  const n1s = gridField(n1, W, H, 2);
   let centers = [], chan = 0, chanW = 0.08, noiseW = 0.55;
   if (topo === 'pangaea' || topo === 'shattered') {
     centers = [{ u: 0.5 + (rng() - 0.5) * 0.1, v: 0.5 + (rng() - 0.5) * 0.1, r: 0.6 }];
@@ -91,7 +94,7 @@ function basePotential(rng, topo, W, H, P) {
       if (chan) B -= chan * Math.max(0, 1 - (d2 - d1) / chanW);
       if (topo === 'twin') B -= 1.4 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.12);
     }
-    let val = B + (n1(x, y) - 0.5) * noiseW * 1.6 + (n2(x * 1.7, y * 1.7) - 0.5) * 0.3;
+    let val = B + (n1s(x, y) - 0.5) * noiseW * 1.6 + (n2s(x, y) - 0.5) * 0.3;
     if (topo === 'shattered') { const r = Math.abs(n3(x, y) - 0.5); if (r < 0.028) val -= (0.028 - r) / 0.028 * 1.1; }
     const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
     if (e < 0.07) val -= (0.07 - e) * 12;
@@ -156,6 +159,23 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     return `The ${rootName(rng, usedNames)} ${rng.pick(RANGE_NOUN)}`;
   };
   const gapsFor = (n) => Array.from({ length: n }, () => 0.15 + rng() * 0.7);
+  // heartlands first: one fertile lowland for each realm, as far apart as the world allows, so a
+  // fair start is planned into the land rather than hoped for (on an archipelago each makes its home island)
+  const civs = params.civs ?? 4, HR = Math.sqrt((4 * N * landShare / P) / Math.PI), hearts = [];
+  for (let i = 0; i < civs; i++) {
+    let best = null, bd = -1;
+    for (let t = 0; t < 80; t++) {
+      const x = W * (0.1 + rng() * 0.8), y = H * (0.24 + rng() * 0.58);
+      if (topo !== 'archipelago' && at(x, y) < thr + 0.04) continue;
+      if (topo === 'twin' && Math.abs(x / W - 0.5) < 0.12) continue;
+      const d = hearts.length ? Math.min(...hearts.map(h => Math.hypot(h.x - x, h.y - y))) : W;
+      if (d > bd) { bd = d; best = { x, y }; }
+    }
+    if (!best) continue;
+    hearts.push(best);
+    stampSegment(V, W, H, best.x, best.y, best.x + 0.01, best.y, HR * 1.15, (v, d, c) => Math.max(v, thr - 0.12 + 0.45 * (1 - d) + 0.3 * (n1(((c % W) * 2.9), (((c / W) | 0) * 2.9)) - 0.5)));
+    features.push({ kind: 'heartland', x: best.x, y: best.y, r: HR, pts: [{ x: best.x, y: best.y }] });
+  }
   const nStamps = Math.max(2, Math.round((params.archetypes ?? (P >= 120 ? 7 : P >= 50 ? 5 : 3))));
   const plan = params.plan || PLAN[topo];
   for (let i = 0; i < nStamps; i++) {
@@ -245,8 +265,11 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   }
   // the map's edge stays sea, whatever the stamps did
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H), lim = Math.max(0.025, Math.min(0.14, 0.02 + 0.45 * (n1(x * 2.7, y * 2.7) - 0.35)));
-    if (e < lim) V[y * W + x] = Math.min(V[y * W + x], thr - (lim - e) * 8);
+    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
+    if (e < 0.14) {
+      const lim = Math.max(0.025, Math.min(0.14, 0.02 + 0.45 * (n1(x * 2.7, y * 2.7) - 0.35)));
+      if (e < lim) V[y * W + x] = Math.min(V[y * W + x], thr - (lim - e) * 8);
+    }
     // twin worlds stay far apart: no stamp may bridge the ocean between them
     if (topo === 'twin' && Math.abs(x / W - 0.5) < 0.07) V[y * W + x] = Math.min(V[y * W + x], thr - 0.3);
   }
@@ -307,8 +330,12 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   const dryF = new Float32Array(N);
   for (const D of dry) for (let i = 1; i < D.pts.length; i++) stampSegment(dryF, W, H, D.pts[i - 1].x, D.pts[i - 1].y, D.pts[i].x, D.pts[i].y, D.width, (v, d) => Math.max(v, D.amount * (1 - d * d)));
 
-  const rid = fbm(rng, 4, W, H, 16), det = fbm(rng, 4, W, H, 6), hil = fbm(rng, 3, W, H, 5);
+  const rid = fbm(rng, 4, W, H, 16), det = fbm(rng, 4, W, H, 6), hilf = fbm(rng, 3, W, H, 5);
+  const detS = gridField(det, W, H, 2), hil = gridField(hilf, W, H, 3), hilHalf = gridField(hilf, W, H, 4, 0.5);
   const inl = 0.05 * W;
+  // the heartlands stay low and gentle: ranges and hills fade out over them
+  const heart = new Float32Array(N);
+  for (const h of hearts) stampSegment(heart, W, H, h.x, h.y, h.x + 0.01, h.y, HR * 1.2, (v, d) => Math.max(v, 1 - d));
   const elev = new Float32Array(N), upl = new Float32Array(N), range = new Int16Array(N).fill(-1);
   for (let c = 0; c < N; c++) {
     if (!land[c]) continue;
@@ -316,12 +343,12 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     let u = 0;
     if (rU[c] > 0) {
       const n = rid(x, y), ridged = 1 - Math.abs(2 * n - 1);
-      u = rU[c] * (0.5 + 0.65 * ridged + 0.35 * n);
+      u = rU[c] * (0.5 + 0.65 * ridged + 0.35 * n) * (1 - 0.85 * heart[c]);
       if (u > 0.08) range[c] = rId[c];
     }
     upl[c] = u;
-    const hills = Math.max(0, hil(x, y) - 0.58) * 0.9;
-    elev[c] = 0.08 + 0.22 * Math.min(1, Math.sqrt(coastD[c] / inl)) * (0.6 + 0.8 * hil(x * 0.5, y * 0.5)) + u + hills + (det(x, y) - 0.5) * 0.24 + (det(x * 4.3, y * 4.3) - 0.5) * 0.05 - tr[c];
+    const hills = Math.max(0, hil(x, y) - 0.58) * 0.9 * (1 - heart[c]);
+    elev[c] = 0.08 + 0.22 * Math.min(1, Math.sqrt(coastD[c] / inl)) * (0.6 + 0.8 * hilHalf(x, y)) + u + hills + (detS(x, y) - 0.5) * 0.24 + (det(x * 4.3, y * 4.3) - 0.5) * 0.05 - tr[c] - 0.06 * heart[c];
   }
   const ls0 = [];
   for (let c = 0; c < N; c += 3) if (land[c]) ls0.push(elev[c]);
@@ -332,5 +359,5 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     eMin: ls[0], eMax: ls[ls.length - 1],
   };
   T.peakT = T.mtT + 0.3 * (T.eMax - T.mtT);
-  return { land, lc, landArea, coastD, elev, upl, range, ranges, troughs, dryF, trough: tr, features, T, det };
+  return { land, lc, landArea, coastD, elev, upl, range, ranges, troughs, dryF, trough: tr, features, T, det, heart };
 }

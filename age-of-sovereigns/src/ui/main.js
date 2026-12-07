@@ -44,7 +44,9 @@ import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays } from '../sim/sim.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
-import { initFront, showHome, showIntro, frontOpen } from './front.js';
+import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
+import { prepareGeo, storeGeo } from './prebuild.js';
+import { clearGeoCache } from '../sim/geocache.js';
 import { decisionView, mysteryLine, dangers } from './decide_ui.js';
 import { settings, loadSettings, writeSlot, latestSlot } from './prefs.js';
 import { initMenus, openSlots, openSettings } from './menu.js';
@@ -368,12 +370,21 @@ function autosave() {
   if (!state || settings.autosave === 'off') return;
   writeSlot('auto', serialize(state), saveInfo());
 }
-function loadText(text) {
+async function loadText(text) {
   try {
+    // the map of a geography-first world: from the map store, or rebuilt in a worker
+    let meta = null;
+    try { meta = JSON.parse(text); } catch (e) { /* deserialize reports it */ }
+    if (meta && meta.topology && meta.topology !== 'classic') {
+      busy('Unrolling the map…');
+      await prepareGeo({ seed: meta.seed, mapSize: meta.mapSize, topology: meta.topology, worldAttempt: meta.worldAttempt, worldGen: meta.worldGen });
+    }
+    meta = null;
     const g = deserialize(text);
+    busy(null); clearGeoCache(); storeGeo(g.state, g.geo);
     $('#home').hidden = true; $('#create').hidden = true; $('#gamemenu').hidden = true;
     start(g.state, g.geo); toast('Game loaded.');
-  } catch (e) { toast('That save could not be read: ' + e.message, true); }
+  } catch (e) { busy(null); clearGeoCache(); toast('That save could not be read: ' + e.message, true); }
 }
 
 function importFile() {
@@ -1738,6 +1749,7 @@ window.__aos = {
   order(pid) { orderAt(pid); },
   cmd(c) { return cmd(c); },
   screen(id) { openScreen(id); },
+  load(text) { return loadText(text); },
 };
 
 boot();

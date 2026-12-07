@@ -9,6 +9,8 @@ import { sanitizeGovernment } from '../sim/government.js';
 import { effectText } from './gov_ui.js';
 import { armsSVG, drawArms } from './heraldry.js';
 import { newGame } from '../sim/sim.js';
+import { prebuildWorld, storeGeo } from './prebuild.js';
+import { clearGeoCache } from '../sim/geocache.js';
 import { CIV_DEFS, civCountFor } from '../sim/worldgen.js';
 import { TOPOLOGIES, TOPOLOGY_ORDER } from '../sim/geography.js';
 import { companiesOf } from '../sim/ops.js';
@@ -213,19 +215,45 @@ function onCreateInput(e) {
   renderPreview();
 }
 
-function begin() {
+// a quiet overlay while the world is made (the page stays responsive: the work is in workers)
+export function busy(text) {
+  let el = document.getElementById('busy');
+  if (!text) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div'); el.id = 'busy'; el.setAttribute('role', 'status');
+    el.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:rgba(10,9,7,.62);color:#e9dfc8;font:500 18px Spectral,Georgia,serif;letter-spacing:.02em';
+    document.body.append(el);
+  }
+  el.textContent = text;
+}
+const SHAPING = ['Raising the mountains…', 'Filling the seas…', 'Tracing the rivers…', 'Drawing the provinces…', 'Finding the passes…', 'Weighing the land…'];
+
+let beginning = false;
+async function begin() {
+  if (beginning) return;
   const d = draft;
   const name = d.name.trim() || 'New Realm';
   const short = (d.short.trim() || name.split(' ').pop()).slice(0, 16);
   const seed = parseInt(d.seed, 10) || 1;
   let g;
+  beginning = true;
   try {
+    const topo = topoOf(d);
+    if (topo && topo !== 'classic') {
+      busy(SHAPING[0]);
+      await prebuildWorld(seed, sizeOf(d), topo, (n) => busy(SHAPING[Math.min(SHAPING.length - 1, n)]));
+      busy('Founding the realms…');
+      await new Promise(r => setTimeout(r, 20));
+    }
     g = newGame(seed, { mapSize: sizeOf(d), topology: topoOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, sandbox: !!d.sandbox, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
   } catch (e) {
     // the generator gives up after a bounded number of attempts and says why
+    busy(null); clearGeoCache(); beginning = false;
     window.alert(`${e.message}\n\nTry another seed, size or shape of world.`);
     return;
   }
+  busy(null); clearGeoCache(); beginning = false;
+  storeGeo(g.state, g.geo);
   hideAll();
   opts.onNew(g);
 }

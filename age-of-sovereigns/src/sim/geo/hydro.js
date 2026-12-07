@@ -49,9 +49,9 @@ export function makeHydrology(rng, W, H, L, C, meanArea, params = {}) {
   for (let c = 0; c < N; c++) if (land[c]) { acc[c] = Math.max(0.05, rain[c]); rainSum += acc[c]; }
   const avgRain = rainSum / landArea, T0 = meanArea * avgRain;
   // a river civilization's river is fed from far-off wet highlands
-  for (const f of features) if (f.kind === 'rivervalley') {
+  for (const f of features) if (f.kind === 'rivervalley' || f.kind === 'heartland') {
     const c = Math.round(f.pts[0].y) * W + Math.round(f.pts[0].x);
-    if (land[c]) acc[c] += T0 * (3 + rng() * 2);
+    if (land[c]) acc[c] += T0 * (f.kind === 'heartland' ? 1.2 : 3 + rng() * 2);
   }
   for (let i = fo - 1; i >= 0; i--) { const c = flow[i], d = down[c]; if (d >= 0 && land[d]) acc[d] += acc[c]; }
 

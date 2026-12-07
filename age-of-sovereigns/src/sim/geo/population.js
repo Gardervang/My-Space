@@ -4,7 +4,7 @@
 
 import { makeLocalRng, hashString } from '../rng.js';
 import { ANCESTRIES, TERRAIN } from '../data.js';
-import { Heap, fbm, components, rootName, nb4 as nb4u } from './util.js';
+import { Heap, fbm, gridField, components, rootName, nb4 as nb4u } from './util.js';
 import { crossTravel } from './connections.js';
 
 export function nameLandmasses(rng, provinces, count, P) {
@@ -142,8 +142,8 @@ export function makeSeas(rng, W, H, cells, provinces, target, meanArea) {
   if (seeds.length > 120) seeds.length = 120;
   const zone = new Int8Array(N).fill(-1), dd = new Float32Array(N).fill(Infinity), hp = new Heap();
   seeds.forEach((s, i) => { dd[s.c] = 0; hp.push(0, s.c * 128 + i); });
-  const roughF = fbm(rng, 3, W, H), rough = new Float32Array(N);
-  for (let c = 0; c < N; c++) if (wmask[c]) rough[c] = roughF((c % W) * 2, ((c / W) | 0) * 2);
+  const roughF = gridField(fbm(rng, 3, W, H), W, H, 2, 2), rough = new Float32Array(N);
+  for (let c = 0; c < N; c++) if (wmask[c]) rough[c] = roughF(c % W, (c / W) | 0);
   while (hp.size) {
     const packed = hp.pop(), d = hp.lastKey, c = Math.floor(packed / 128), z = packed % 128;
     if (zone[c] >= 0) continue;

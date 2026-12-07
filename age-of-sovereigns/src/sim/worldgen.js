@@ -5,6 +5,7 @@ import { makeLocalRng, hashString } from './rng.js';
 import { ANCESTRIES } from './data.js';
 import { buildGeography, placeRealms, placeFacts, scoreWorld, TOPOLOGIES, WORLD_GEN } from './geography.js';
 import { buildGeography as buildGeographyV1 } from './geography_v1.js';
+import { geoKey, getGeo } from './geocache.js';
 
 // World sizes. 'small' is the first prototype map (old saves without a size use it, so their
 // geography regenerates exactly); 'standard' is larger with about twice the provinces.
@@ -375,7 +376,7 @@ function generateAttempt(seed, attempt, ancestries) {
   return { provinces, realms: bestSet, geo, seas: seaInfo.seas };
 }
 
-const GEO_ATTEMPTS = 24;
+export const GEO_ATTEMPTS = 24;
 // WGN-02: several valid candidates are made and scored by the validator; the best is kept. Not
 // more than a few: the generator should pick a good world, not polish one look to death.
 export const GEO_CANDIDATES = 2;
@@ -412,6 +413,8 @@ function generateGeographic(seed, ancestries, size, topology, fixed, params = {}
 // (worlds from before WGN-02 have no worldGen and are rebuilt by the stage-one generator)
 export function geographicGeo(seed, size, topology, attempt, worldGen = 0) {
   useSize(size);
+  const cached = getGeo(geoKey(seed, SIZES[size] || SIZES.small, TOPOLOGIES[topology] ? topology : 'continents', attempt, worldGen >= 2 ? 2 : 1));
+  if (cached) return cached;
   const build = worldGen >= 2 ? buildGeography : buildGeographyV1;
   return build(seed, SIZES[size] || SIZES.small, topology, attempt).geo;
 }

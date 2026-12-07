@@ -1218,7 +1218,18 @@ The game makes **two valid candidates** and keeps the better-scoring one. That i
 - a province inspector (click: moves vs. borders, values, feature, river);
 - a batch view of twelve seeds with their scores and weakest measure.
 
-Saves: a new world has `state.worldGen = 2` and carries `strategy` and `landmarks`; a stage-one world (no `worldGen`) is rebuilt by `geography_v1.js`, a frozen copy of the stage-one generator, so old saves load unchanged. Measured: about 1.2 s per candidate at Standard size and 3 s at Grand, so a new Grand world takes about 6 s (two candidates) and reloading one about 3 s; on Small maps an Archipelago or Shattered World rejects about half its attempts (too few fertile heartlands for four realms, or capitals too crowded).
+Saves: a new world has `state.worldGen = 2` and carries `strategy` and `landmarks`; a stage-one world (no `worldGen`) is rebuilt by `geography_v1.js`, a frozen copy of the stage-one generator, so old saves load unchanged.
+
+**Heartlands.** Besides the seven archetypes, every world is given one lowland heartland per realm: a wide, far-apart stretch of open farmland, about four provinces across, kept clear of hills, forest, marsh and desert. Realms are founded there, so a world no longer fails for want of somewhere to start. They are listed as landmarks (*The Osdal Heartland*).
+
+**Speed.** World building is a pure function of seed, size, shape and attempt, so it can run anywhere and still give the same world:
+
+- *early rejection*: an attempt that cannot hold its realms (too few fertile provinces, too few heartlands) is dropped right after the provinces are drawn, before rivers are named, connections weighed or anything scored;
+- *background workers*: a new world's attempts are built in two Web Workers in parallel (`src/sim/geoworker.js`, `src/sim/geojob.js`, `src/ui/prebuild.js`) while the page shows what is being shaped. They are handed to the game through `src/sim/geocache.js`, and the game's own world creation then finds them ready, so the world is exactly the one it would have built alone (a test checks this). Without workers the game simply builds the world itself;
+- *map store*: the map of the last three worlds played is kept in the browser (IndexedDB `aos-maps`), so loading a save of one of them does not rebuild the map; any other save has its map rebuilt in a worker;
+- *coarse noise*: smooth noise fields are sampled on a coarse grid and interpolated (`gridField`), which is about a seventh of the cost and looks the same.
+
+Measured: an attempt takes about 1 s at Standard size and 2.5 s at Grand on one core. A new Standard world is ready in 3 to 5 s with the page responsive throughout, apart from a pause of about 1.5 s while the realms are founded; after the workers have done their part, the game needs a few tens of milliseconds for the world itself. Reloading a stored world takes about 1.4 s in all, mostly drawing the map. Small Archipelago worlds still reject about half their attempts (capitals too crowded on small islands); the rejects are now cheap.
 
 The design's later phases (civilizations, ages that change what land is worth, gameplay built on the strategic layer) wait until the maps themselves are good to look at; the Forge is there to judge that.
 

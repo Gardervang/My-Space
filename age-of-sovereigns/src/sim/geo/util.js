@@ -148,3 +148,20 @@ export function rootName(rng, used) {
   }
   return 'Nameless' + used.size;
 }
+
+// A smooth field sampled once on a coarse grid (every `step` cells) and read back by bilinear
+// interpolation: for low-frequency noise evaluated at every cell of the map, the same picture at a
+// fraction of the cost. fn(x, y) is evaluated at (x * scale, y * scale).
+export function gridField(fn, W, H, step, scale = 1) {
+  const gw = Math.ceil(W / step) + 2, gh = Math.ceil(H / step) + 2, g = new Float32Array(gw * gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) g[j * gw + i] = fn(i * step * scale, j * step * scale);
+  return (x, y) => {
+    const fx = x / step, fy = y / step;
+    let i = Math.floor(fx), j = Math.floor(fy);
+    if (i < 0) i = 0; else if (i > gw - 2) i = gw - 2;
+    if (j < 0) j = 0; else if (j > gh - 2) j = gh - 2;
+    const tx = fx - i, ty = fy - j, o = j * gw + i;
+    const a = g[o], b = g[o + 1], c = g[o + gw], d = g[o + gw + 1];
+    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
+  };
+}

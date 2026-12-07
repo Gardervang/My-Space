@@ -2018,6 +2018,28 @@ console.log('WGN-02 guided procedural geography: ranges and passes, movement apa
     const again = W.geographicGeo(3, 'standard', 'continents', a, undefined);
     v1.ok && again.cells.every((c, i) => c === v1.geo.cells[i]) && !again.walls ? pass(`a stage-one world (attempt ${a}) still rebuilds exactly from geography_v1`) : fail('stage-one world not rebuilt');
   }
+  // the background workers' maps: built off the main thread, handed over, the same world
+  {
+    const J = await import('../src/sim/geojob.js'), C = await import('../src/sim/geocache.js');
+    const fresh = W.generateWorld(7, null, 'small', 'archipelago');
+    const outs = [];
+    for (let a = 0, ok = 0; ok < W.GEO_CANDIDATES && a < W.GEO_ATTEMPTS; a++) { const o = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: a, gen: 2 }); outs.push(o); if (o.valid) ok++; }
+    for (const o of structuredClone(outs)) C.putBuilt(o.key, o.result);
+    const t0 = Date.now(), cached = W.generateWorld(7, null, 'small', 'archipelago'), dt = Date.now() - t0;
+    C.clearGeoCache();
+    const g = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: fresh.attempt, gen: 2 });
+    C.putGeo(g.key, g.result.geo);
+    const back = W.geographicGeo(7, 'small', 'archipelago', fresh.attempt, 2);
+    C.clearGeoCache();
+    JSON.stringify(cached.provinces) === JSON.stringify(fresh.provinces) && cached.attempt === fresh.attempt && back.cells.every((c, i) => c === fresh.geo.cells[i])
+      ? pass(`maps built by background workers give the very same world (${outs.length} attempts handed over; the main thread then takes ${dt} ms), and a stored map reloads it`)
+      : fail('worker-built world differs');
+  }
+  // heartlands: every world has lowland farm country to found realms in
+  {
+    const hs = worlds.map(w => (w.landmarks || []).filter(l => l.kind === 'heartland').length);
+    hs.every(n => n >= 1) ? pass(`every world has heartlands of open farmland (${hs.join(', ')})`) : fail(`heartlands ${hs}`);
+  }
   // in play: the new state fields survive a save, and armies cannot walk over a closed crest
   {
     const { state: gs } = newGame(11, { topology: 'continents', mapSize: 'standard' });

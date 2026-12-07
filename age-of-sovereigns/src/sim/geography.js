@@ -15,6 +15,8 @@
 // Worlds made by the stage-one generator (no state.worldGen) are rebuilt by geography_v1.js.
 
 import { makeLocalRng, hashString } from './rng.js';
+import { TERRAIN } from './data.js';
+import { geoKey, takeBuilt } from './geocache.js';
 import { components, rootName } from './geo/util.js';
 import { TOPOLOGIES, TOPOLOGY_ORDER, ARCHETYPES, makeLand } from './geo/land.js';
 import { makeClimate, makeBiomes, TN } from './geo/climate.js';
@@ -34,12 +36,15 @@ const DEF_BASE = { mountains: 55, hills: 35, marsh: 30, forest: 20, desert: 15, 
 // Returns { ok: false, why, stage } when this attempt is unusable.
 export function buildGeography(seed, dims, topology, attempt, params = {}) {
   const topo = TOPOLOGIES[topology] ? topology : 'continents';
+  // built already (by a background worker): the same result, without the wait
+  if (!params || !Object.keys(params).length) { const hit = takeBuilt(geoKey(seed, dims, topo, attempt)); if (hit) return hit; }
   const W = dims.w, H = dims.h, N = W * H, P = dims.provinces;
   const rng = makeLocalRng(hashString(`geo2:${topo}:${seed}:${attempt}`));
   const fail = (why, stage) => ({ ok: false, why, stage });
 
   // 01 land
-  const L = makeLand(rng, topo, W, H, P, params);
+  const civs = dims.civs || 4;
+  const L = makeLand(rng, topo, W, H, P, { civs, ...params });
   if (L.landArea < N * (params.land ?? TOPOLOGIES[topo].land) * 0.6) return fail('too little land', 'land');
   if (L.lc.count > P / 2) return fail('the land breaks into too many pieces', 'land');
   // 03a climate (the rain the rivers need)
@@ -66,6 +71,12 @@ export function buildGeography(seed, dims, topology, attempt, params = {}) {
   const Pv = makeProvinces(rng, W, H, P, L, Hy, C, ter, isSea);
   if (!Pv.ok) return { ...Pv, stage: 'provinces' };
   const { provinces, cells, border, Tr } = Pv;
+  // early rejection: a world without room for the realms' capitals is dropped before the costly steps
+  {
+    const lmS = {}; for (const p of provinces) lmS[p.landmass] = (lmS[p.landmass] || 0) + 1;
+    const fertile = provinces.filter(p => TERRAIN[p.terrain].farm + (p.river ? 2 : 0) >= 3 && !['mountains', 'desert', 'tundra'].includes(p.terrain) && lmS[p.landmass] >= Math.min(5, Math.ceil(P / 10))).length;
+    if (fertile < civs * 2) return fail('too few fertile heartlands', 'provinces');
+  }
   for (const f of L.features) {
     if (f.kind === 'basin') { f.provs = []; for (const p of provinces) if (Math.hypot(p.lx - f.x, p.ly - f.y) < f.r * 0.8 && p.terrain !== 'mountains') { p._basin = true; f.provs.push(p.id); } }
     if (f.kind === 'isthmus') { const c = Math.round(f.y) * W + Math.round(f.x); if (cells[c] >= 0) provinces[cells[c]]._isthmus = true; }
@@ -130,7 +141,7 @@ export function buildGeography(seed, dims, topology, attempt, params = {}) {
   for (const f of L.features) {
     if (f.kind === 'barrier') continue; // the range itself is listed
     const id = near(f.x, f.y), nm = rootName(rng, roots);
-    const name = { peninsula: `The ${nm} Peninsula`, islands: `The ${nm} Isles`, inlandsea: f.strait ? `The ${nm} Sea` : `Lake ${nm}`, basin: `The ${nm} Basin`, isthmus: `The Isthmus of ${nm}`, rivervalley: `The ${nm} Valley` }[f.kind];
+    const name = { peninsula: `The ${nm} Peninsula`, islands: `The ${nm} Isles`, inlandsea: f.strait ? `The ${nm} Sea` : `Lake ${nm}`, basin: `The ${nm} Basin`, isthmus: `The Isthmus of ${nm}`, rivervalley: `The ${nm} Valley`, heartland: `The ${nm} Heartland` }[f.kind];
     if (!name) continue;
     const ps = f.kind === 'basin' ? f.provs || [] : f.kind === 'islands' ? [...new Set(f.pts.map(q => cells[Math.round(q.y) * W + Math.round(q.x)]).filter(v => v >= 0))] : [id];
     landmarks.push({ kind: f.kind, scale: 'regional', name, provinces: ps.length ? ps : [id], x: f.x, y: f.y });

@@ -3,7 +3,7 @@
 // mountains; provinces grow cell by cell, and a ridge crest is costly to grow across, so borders
 // follow the mountains and rivers. Every province then gets the reason it exists (its feature).
 
-import { Heap, quantile, fbm, nb4, makeName } from './util.js';
+import { Heap, quantile, fbm, gridField, nb4, makeName } from './util.js';
 import { TN, TI } from './climate.js';
 
 // settlement potential of each kind of land: how densely provinces are drawn over it
@@ -98,8 +98,8 @@ export function makeProvinces(rng, W, H, P, L, Hy, C, ter, isSea) {
 
   // growth: costly up a ridge and across a river, cheap across land that supports few
   const cells = new Int16Array(N).fill(-1);
-  const roughF = fbm(rng, 4, W, H), rough = new Float32Array(N);
-  for (let c = 0; c < N; c++) if (land[c]) rough[c] = roughF((c % W) * 2.2, ((c / W) | 0) * 2.2);
+  const roughF = gridField(fbm(rng, 4, W, H), W, H, 2, 2.2), rough = new Float32Array(N);
+  for (let c = 0; c < N; c++) if (land[c]) rough[c] = roughF(c % W, (c / W) | 0);
   const dist = new Float32Array(N).fill(Infinity);
   const gh = new Heap(), Kp = 256;
   seeds.forEach((s, i) => { dist[s.c] = 0; gh.push(0, s.c * Kp + i); });
