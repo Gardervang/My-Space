@@ -14,6 +14,7 @@ import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { TOPOLOGIES, crossTravel } from './geography.js';
 import { granaryPost, syncGranary, feedRealm } from './supply.js';
+import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -432,6 +433,7 @@ export function slotCap(state, civ, p, type) {
     case 'colliery': return civ.knowledge[p.id] === 2 && has(civ, 'coal_prospecting') ? (p.deposits.coal || 0) : 0;
     case 'crystal': return civ.knowledge[p.id] === 2 && has(civ, 'crystal_lore') ? (p.deposits.mana || 0) : 0;
     case 'stud': return p.terrain === 'plains' || p.terrain === 'hills' ? b.max : 0;
+    case 'aqueduct': return p.neighbors.some(n => state.provinces[n].river) ? b.max : 0;
     case 'smithy': case 'workshop': return (b.max || 99) + (hasNode(civ, 'prosperity', 'guild_halls') ? 1 : 0);
     default: return b.max || 99;
   }
@@ -479,7 +481,8 @@ export function countType(p, type) {
   return s.buildings.filter(b => b.type === type).length + s.construction.filter(c => c.type === type).length;
 }
 export function slotsUsed(p) {
-  const s = p.settlement; return s ? s.buildings.length + s.construction.length : 0;
+  // wells and aqueducts are works of the town, not districts: they take no building slot (NOD-01)
+  const s = p.settlement; return s ? s.buildings.filter(b => !BUILDINGS[b.type].free).length + s.construction.filter(c => !BUILDINGS[c.type].free).length : 0;
 }
 // amenities and local effects of staffed-or-not institutions other than the temple (vertical slice)
 function localSum(p, key) {
@@ -563,13 +566,14 @@ export function whyNotBuild(state, civ, p, type) {
   const def = BUILDINGS[type];
   if (def.needs && !has(civ, def.needs)) return `Requires ${TECHS[def.needs].label}`;
   if (def.needTier && p.settlement.tier < def.needTier) return `Needs a ${TIERS[def.needTier].name.toLowerCase()} or larger`;
-  if (slotsUsed(p) >= TIERS[p.settlement.tier].slots) return `All ${TIERS[p.settlement.tier].slots} building slots are used`;
+  if (!def.free && slotsUsed(p) >= TIERS[p.settlement.tier].slots) return `All ${TIERS[p.settlement.tier].slots} building slots are used`;
   const cap = slotCap(state, civ, p, type);
   if (countType(p, type) >= cap) {
     if (type === 'mine' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known iron deposit' : 'Province not surveyed';
     if (type === 'colliery' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known coal seam' : 'Province not surveyed';
     if (type === 'crystal' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known crystal vein' : 'Province not surveyed';
     if (type === 'stud' && cap === 0) return 'Horses need open grass: plains or hills';
+    if (type === 'aqueduct' && cap === 0) return 'No neighbouring river to draw from';
     if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
     return `Limit of ${cap} here`;
   }
@@ -1545,6 +1549,7 @@ export function researchRate(state, civ, field) {
 
 // ------------------------------------------------------------------ monthly settlement
 function monthly(state) {
+  monthlyWater(state); // NOD-01: rivers are worked from the headwaters down, before any realm settles
   for (const civ of state.civs) { expireMods(state, civ); settleCiv(state, civ); }
   // frontier control & ownership hygiene
   for (const p of state.provinces) {
@@ -1633,8 +1638,9 @@ function settleCiv(state, civ) {
     // institutions (civics, authority, INS-01 guilds and orders) and court offices that favour this work
     const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type)
       * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1);
+    const wet = run.b.type === 'farm' ? waterFarm(run.p) : waterWork(run.p, run.b.type); // NOD-01: dry fields, idle wheels
     for (const k in run.m.out) {
-      const q = run.m.out[k] * run.scale * f * run.env * inst;
+      const q = run.m.out[k] * run.scale * f * run.env * inst * wet;
       if (k === 'food') harvest[run.p.id] = (harvest[run.p.id] || 0) + q; // NOD-01: the harvest stays where it grew
       else out[k] = (out[k] || 0) + q;
     }
@@ -1787,6 +1793,7 @@ function settleCiv(state, civ) {
     if (ff < 0.999) delta = -n * (1 - ff) * ECON.starvation * famineFactor;
     else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil) * envGrowth(p) * Math.max(0, 1 + (modSum(civ, 'growth', p.id) + localSum(p, 'growth')) / 100);
     else delta = -(n - K) * 0.02;
+    delta -= n * (1 - waterHome(p)) * 0.02; // NOD-01: without enough water people sicken and leave
     const exact = delta + p.pop.frac;
     const whole = exact >= 0 ? Math.floor(exact) : -Math.floor(-exact);
     p.pop.frac = r2(exact - whole);
@@ -1805,7 +1812,7 @@ function settleCiv(state, civ) {
     const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
     const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const ff = fulfilAt(p);
-    const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
+    const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) - 25 * (1 - waterHome(p)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
       envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));

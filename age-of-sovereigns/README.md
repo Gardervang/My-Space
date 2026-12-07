@@ -1247,7 +1247,25 @@ The first step of the *Living Node Architecture* contract: **ownership is not de
 - **The AI reads the same account.** It raises a road named as too narrow before other roads, and favours a farm (or a granary) in a town short for a local reason.
 - **Saves.** Older saves load with all their food in the capital's granary, and it spreads out with the first month's carriage.
 
-Measured: about 12% more simulation time on a Grand map; over 30 years on a Standard map, populations and town counts are close to those under the national stockpile. Next in the contract: water by river basin, then migration, then household and institutional money.
+Measured: about 12% more simulation time on a Grand map; over 30 years on a Standard map, populations and town counts are close to those under the national stockpile. Next: water by river basin (below).
+
+## Living nodes, second slice (NOD-01): water by river basin
+
+Water is the second resource the contract puts on the land rather than in a national total (`src/sim/water.js`). It is reckoned once a month for the whole world, before any realm settles its accounts.
+
+- **Basins from the map.** Each province drains to its lowest lower neighbour on the same landmass; one that has none is an outlet. A basin is everything that drains to one outlet, named after its main river (*the Ister basin*). Maps without heights (classic) make each province its own basin, and a river there brings 8,000 a month from beyond.
+- **Supply.** Rain on a province runs off in proportion to rain and area, and with the season (thaw and spring rain high, late summer low). Land the map calls farmland or forest holds water whatever the rain gauge says (a floor by terrain: heartland lowlands are farmland by design). A river town may draw 80% of the river plus its own runoff; a town without a river catches 60% of its streams and has springs (+3,000). Every town has groundwater (+4,000); lakes (+10,000) and oases (+4,000) add.
+- **Headwaters first.** Provinces are worked from the highest down. What a town draws and does not consume flows on, with what it did not draw: households consume 30% of what they draw, fields 80%, workshops 20%. So a crowded or thirsty town upstream leaves less for the land below, across borders too.
+- **Households first.** Demand is 0.8 per resident; irrigation 3,000 per staffed farm district in fully dry land (none in wet land); 1,500 per workshop or smithy, 3,000 per factory, 800 per mine or colliery. Households are served in full before fields and workshops share what is left in proportion to need (in a drought, 700 against 400 + 350 + 150 leaves 200 unmet, none of it at home).
+- **Effects.** A dry field without water yields in proportion to how dry the land is (a field in land that is half dry yields 50% unwatered); a workshop without water works at half pace. A town whose households go short loses happiness (up to −25) and people (up to 2% a month).
+- **Droughts are conditions of a basin**, not single-month dice: about once in 28 years for each basin, lasting 6–18 months, with water at 50–70% everywhere in it. Their own random stream: no other dice change. The realms with towns in the basin are told when it begins and when it breaks.
+- **Wells and aqueducts.** A *well* (20 gold, 10 stone, two at most) adds 3,000 a month whatever the river does. An *aqueduct* (Masonry; 80 gold, 80 stone) brings water from the strongest neighbouring river: up to 8,000 a month, never more than 30% of its flow, and the river below has that much less. Both are works, not districts: they take no building slot, and wells serve unstaffed.
+- **Explained.** The province's *Settlement* tab has a **Water** section: available (river or streams, what came down from upstream, groundwater, wells, aqueduct), households, irrigation and workshops served, and what flows on. A town short of water says why (drought, towns upstream, no river, dry fields) and what could help. A thirsty town gets an alert; so do fields drying out.
+- **The AI** digs a well in a thirsty town even when its slots are full or it has no idle hands, and builds an aqueduct where the gap is larger than a well can fill.
+- **Food carriage, two fixes found on the way.** A neighbouring granary holding crumbs (under one food) was taken as the nearest source; the load rounded to nothing and stopped every delivery to that town. Sources now need at least one. When no road into a short town is full, the explanation names the nearest full road further along the way, or says the realm's food lies farther than carts go in a month (naming the slowest stretch to raise).
+- **Saves.** Water and droughts are saved and replay exactly; an older save starts with full water and is reckoned at the end of its first month.
+
+Measured: on Standard maps over 30 years, under 1% of town-months are short in normal years; shortages come with droughts and in dry land without a river, and the AI answers them with wells. Next in the contract: migration, then household and institutional money.
 
 ## World generation: geography first (WGN-01, stage one)
 

@@ -6,6 +6,7 @@ import { rc, RC } from './input.js';
 // validated commands; the simulation lives in ../sim.
 
 import { shortage } from '../sim/supply.js';
+import { waterReport, basinName, droughtOf } from '../sim/water.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -539,7 +540,7 @@ function provInspector(p) {
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
-      mine && { id: 'settlement', label: 'Settlement', html: () => (shortage(m, p.id) ? foodBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p)), dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) },
+      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
       k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
@@ -559,6 +560,28 @@ function foodBlock(p) {
     if (s.actions.length) h += `<p class="small"><b>What could help</b> (estimates, not promises)</p><ul class="small">${s.actions.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>`;
     h += '</div>';
   } else h += `<p class="small muted">Food lies in the granaries of your towns and is carried between them over roads, passes and sea lanes. A town that is besieged or cut off lives on its own store.</p>`;
+  return h;
+}
+
+// NOD-01: water by river basin: where it comes from, who draws on it, and what is short
+function waterBlock(p) {
+  const w = p.water, m = me();
+  if (!w || w.fH == null) return '<h3>Water</h3><p class="small muted">The rivers are reckoned at the end of the month.</p>';
+  const r = waterReport(state, m, p), pc = (x) => Math.round(100 * x) + '%';
+  const row = (k, v, t, cls) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b${cls ? ` class="${cls}"` : ''}>${v}</b></div>`;
+  const tone = (f) => (f >= 0.999 ? 'good' : f >= 0.8 ? '' : 'bad');
+  let h = `<h3>Water</h3><div class="stats">${row('Available', fmt(w.sup) + '/mo', `${p.river ? 'River' : 'Springs and streams'} ${fmt(w.river)}${w.up ? ` (of which ${fmt(w.up)} came down from upstream)` : ''}; groundwater and wells ${fmt(w.extra - (w.aq || 0))}${w.aq ? `; aqueduct ${fmt(w.aq)}` : ''}`)}`
+    + `${row('Households', pc(w.fH), `${fmt(w.H)} needed: drink, washing, cooking. Served first.`, tone(w.fH))}`
+    + `${row('Irrigation', w.I ? pc(w.fI) : '—', w.I ? `${fmt(w.I)} needed: farm districts in ${w.dry >= 0.5 ? 'dry' : w.dry > 0 ? 'fairly dry' : 'wet'} land. A dry field without water yields ${Math.round(100 * (1 - w.dry))}%.` : 'The land here is wet enough: farms need no watering.', w.I ? tone(w.fI) : '')}`
+    + `${row('Workshops', w.W ? pc(w.fW) : '—', w.W ? `${fmt(w.W)} needed by workshops, smithies, mines and factories; without it they work at half pace.` : 'No water-hungry works here.', w.W ? tone(w.fW) : '')}`
+    + `${row('Flows on', fmt(w.flow) + '/mo', 'What leaves for the towns downstream, after this town has drawn its share and returned what it did not consume.')}</div>`;
+  const d = droughtOf(state, p.id);
+  if (r && r.short) {
+    h += `<div class="note ${w.fH < 0.999 ? 'bad' : ''}"><b>${w.fH < 0.999 ? `Thirsty: households get ${pc(w.fH)} of their water` : 'Not enough water for fields and workshops'}</b>`;
+    if (r.causes.length) h += `<ul class="small">${r.causes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`;
+    if (r.actions.length) h += `<p class="small"><b>What could help</b></p><ul class="small">${r.actions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    h += '</div>';
+  } else h += `<p class="small muted">${d ? `Drought in ${esc(basinName(state, p.id))} (water at ${Math.round(d.f * 100)}%), but the town still has enough. ` : ''}${esc(basinName(state, p.id)).replace(/^t/, 'T')}: water runs from the headwaters down, and every town on the way draws its share first.</p>`;
   return h;
 }
 
@@ -858,6 +881,13 @@ function renderAlerts() {
   // NOD-01: hunger is local; each town going short is named, with its first cause
   const shorts = m.foodNet?.short || [];
   for (const sh of shorts.slice(0, 3)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, tone: sh.got < sh.need ? 'bad' : 'warn' });
+  // NOD-01: thirsty towns (households short) and fields left dry
+  for (const p of settledProvinces(state, m)) {
+    const w = p.water;
+    if (!w || w.fH == null) continue;
+    if (w.fH < 0.999) A.push({ i: '💧', t: `${p.name} is short of water (${Math.round(100 * w.fH)}%)`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'bad' });
+    else if (w.I && w.fI < 0.7) A.push({ i: '💧', t: `${p.name}: fields are drying out`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'warn' });
+  }
   if (lm && lm.foodFulfil < 1 && !shorts.length) A.push({ i: '🌾', t: 'Famine: your people are starving', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
   if (m.arrears > 0) A.push({ i: '¤', t: 'The treasury cannot pay its bills', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
   for (const p of settledProvinces(state, m)) if (p.pop.civilians > housingCap(p)) A.push({ i: '⌂', t: `${p.name} is overcrowded`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'bad' });

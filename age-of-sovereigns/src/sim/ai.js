@@ -3,6 +3,7 @@
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
 import { shortage } from './supply.js';
+import { WATER } from './water.js';
 import { aiGovernment } from './government.js';
 import { aiPolitics } from './politics.js';
 import { anomaliesLeft } from './decisions.js';
@@ -246,11 +247,12 @@ export function planCiv(state, civ) {
     const own = idleOf(p);
     const room = Math.max(0, housingCap(p) - p.pop.civilians) * ECON.workerShare;
     const idle = Math.floor(own + Math.min(pool - own, room));
-    if (slotsUsed(p) >= TIERS[p.settlement.tier].slots || idle < 100) continue;
+    const thirsty = localWater(p, 'well') > 0; // wells and cisterns serve unstaffed: a thirsty town digs one anyway
+    if ((slotsUsed(p) >= TIERS[p.settlement.tier].slots && !thirsty) || (idle < 100 && !thirsty)) continue;
     const options = Object.keys(BUILDINGS)
-      .filter(t => idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path ? 0.25 : BUILDINGS[t].special ? 0.6 : 0.9)) // staff what is built: an empty building only costs upkeep
+      .filter(t => (slotsUsed(p) < TIERS[p.settlement.tier].slots || BUILDINGS[t].free) && ((t === 'well' && thirsty) || idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path ? 0.25 : BUILDINGS[t].special ? 0.6 : 0.9))) // staff what is built: an empty building only costs upkeep
       // (a path institution draws its hands from humbler work: staffing is shared, and it makes more with them)
-      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) + localFood(civ, p, t) }))
+      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) + localFood(civ, p, t) + localWater(p, t) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
     if (options.length) {
@@ -347,6 +349,16 @@ function localFood(civ, p, t) {
   if (t === 'farm') return ['cut', 'capacity', 'local', 'siege', 'occupied'].includes(cause) ? 2.5 : 1;
   if (t === 'granary') return ['cut', 'siege'].includes(cause) ? 1.2 : 0;
   return 0;
+}
+
+// NOD-01: a thirsty town digs wells, then brings a river in by aqueduct
+function localWater(p, t) {
+  const w = p.water;
+  if (!w || w.fH == null || (t !== 'well' && t !== 'aqueduct')) return 0;
+  const gap = w.H + w.I + w.W - (w.H * w.fH + w.I * w.fI + w.W * w.fW);
+  if (gap < 300 && w.fH >= 0.999) return 0;
+  if (t === 'well') return w.fH < 0.999 ? 2.8 : 1.6;
+  return gap > WATER.well ? (w.fH < 0.999 ? 3 : 1.8) : 0;
 }
 
 function buildNeeds(state, civ, lm) {

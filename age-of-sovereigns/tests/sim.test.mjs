@@ -2081,6 +2081,9 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
   const T = bare.find(p => p.id !== civ.capital && p.occupier == null && p.neighbors.some(n => state.provinces[n].owner === civ.id));
   const other = state.civs.find(c => c.id !== civ.id).id;
   const saved = T.neighbors.map(n => [n, state.provinces[n].occupier]);
+  // its store kept short (the rest goes to the capital, nothing created or lost), so it must go hungry soon
+  { const keep = (civ.foodNet.prov[T.id]?.need || 500) * 1.2, have = civ.granary[T.id] || 0;
+    if (have > keep) { civ.granary[civ.capital] = (civ.granary[civ.capital] || 0) + have - keep; civ.granary[T.id] = keep; } }
   for (const n of T.neighbors) state.provinces[n].occupier = other;
   month(state);
   const s1 = Sp.shortage(civ, T.id), a1 = civ.foodNet.prov[T.id];
@@ -2089,9 +2092,12 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
   s1 && s1.causes[0].kind === 'cut' && a1.in === 0 && a3.got < a3.need && capFed.got >= capFed.need
     ? pass(`a town cut off by occupation (${T.name}) is named as cut off (“${s1.causes[0].text}”), eats its own store and then goes hungry while the capital is fed`) : fail(`cut-off ${JSON.stringify(s1?.causes)} ${JSON.stringify(a3)}`);
   for (const [n, o] of saved) state.provinces[n].occupier = o;
+  // a neighbouring granary down to crumbs (under one) must not stop the carts (it once did)
+  const crumbs = T.neighbors.find(n => state.provinces[n].owner === civ.id && n !== civ.capital);
+  if (crumbs != null) { const c0 = civ.granary[crumbs] || 0; civ.granary[civ.capital] += c0 - 0.43; civ.granary[crumbs] = 0.43; }
   month(state);
   const a4 = civ.foodNet.prov[T.id];
-  a4.in > 0 && a4.got >= a4.need ? pass(`reopened, ${T.name} is fed again (${a4.in.toLocaleString('en')} brought in)`) : fail(`not resupplied ${JSON.stringify(a4)}`);
+  a4.in > 0 && a4.got >= a4.need ? pass(`reopened, ${T.name} is fed again (${a4.in.toLocaleString('en')} brought in${crumbs != null ? `, though ${state.provinces[crumbs].name} next door holds only crumbs` : ''})`) : fail(`not resupplied ${JSON.stringify(a4)}`);
   // a hostile siege stops deliveries too
   {
     const foe = state.civs.find(c => c.id !== civ.id);
@@ -2112,12 +2118,13 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
   // a road too narrow: the cause names it, the estimate shows what a better road would carry, and a better road feeds the town
   {
     for (const n of T.neighbors) { T.cross ||= {}; T.cross[n] = 'pass'; (state.provinces[n].cross ||= {})[T.id] = 'pass'; const k = T.id < n ? `${T.id}-${n}` : `${n}-${T.id}`; if (state.links?.[k]) state.links[k].level = 0; }
-    T.pop.civilians = 20000;
+    const bigTown = Math.ceil(T.neighbors.length * Sp.SUPPLY.base * Sp.SUPPLY.kind.pass * 2.5 / ANCESTRIES[civ.ancestry].food);
+    T.pop.civilians = bigTown;
     month(state);
     const s = Sp.shortage(civ, T.id), a = civ.foodNet.prov[T.id];
     const road = s && s.actions.find(x => x.kind === 'road');
     for (const n of T.neighbors) { const k = T.id < n ? `${T.id}-${n}` : `${n}-${T.id}`; (state.links ||= {})[k] = { ...(state.links[k] || {}), level: 3 }; }
-    T.pop.civilians = 20000;
+    T.pop.civilians = bigTown;
     month(state);
     const b = civ.foodNet.prov[T.id];
     s && s.causes.some(c => c.kind === 'capacity') && road && b.in > a.in * 1.5
@@ -2141,6 +2148,77 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
     const back = deserialize(serialize(s0)).state;
     back.civs.every(c => Math.abs((c.granary[c.capital] || 0) - c.stock.food) < 0.01) ? pass('a save from before NOD-01 loads with its food in the capital\'s granary') : fail('old save granary');
   }
+}
+
+console.log('NOD-01 water by river basin: headwaters first, households first, droughts by basin, wells and aqueducts');
+{
+  const Wt = await import('../src/sim/water.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  // allocation: households first, the rest shared by fields and workshops
+  const a1 = Wt.allocate(1000, 400, 350, 150), a2 = Wt.allocate(700, 400, 350, 150);
+  a1.unmet === 0 && a2.H === 400 && Math.abs(a2.I + a2.W - 300) < 1e-9 && Math.abs(a2.unmet - 200) < 1e-9 && Math.abs(a2.I / 350 - a2.W / 150) < 1e-9
+    ? pass('allocation: 1,000 meets 400 + 350 + 150; in drought 700 serves households in full and leaves 200 unmet, shared by fields and workshops') : fail(`allocate ${JSON.stringify(a2)}`);
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard', allAI: true });
+  const P = state.provinces, B = Wt.basins(state);
+  const pos = new Map(B.order.map((i, k) => [i, k]));
+  const badDown = P.filter((p, i) => B.down[i] >= 0 && !(P[B.down[i]].elev < p.elev && pos.get(B.down[i]) > pos.get(i)));
+  !badDown.length && B.down.some(d => d >= 0) ? pass(`basins: ${Object.keys(B.members).length} basins; every province drains strictly downhill, and headwaters are worked before the land below`) : fail(`${badDown.length} bad drains`);
+  month(state); month(state);
+  const towns = state.civs.flatMap(c => settledProvinces(state, c));
+  towns.every(p => p.water && p.water.fH != null && p.water.sup > 0) ? pass(`every town reckons its water: ${towns.length} towns, all with a supply`) : fail('town without water reckoning');
+  // what an upstream town consumes, the land below lacks
+  const U = towns.find(p => B.down[p.id] >= 0 && p.river);
+  if (U) {
+    const s1 = clone(state), s2 = clone(state);
+    s2.provinces[U.id].pop.civilians += 60000;
+    Wt.monthlyWater(s1); Wt.monthlyWater(s2);
+    const D = B.down[U.id];
+    s2.provinces[D].water.flow < s1.provinces[D].water.flow ? pass(`upstream use is felt downstream: a crowded ${U.name} leaves ${s1.provinces[D].water.flow - s2.provinces[D].water.flow} less a month flowing out of ${P[D].name}`) : fail('upstream withdrawal not felt downstream');
+  } else fail('no upstream river town found');
+  // a drought cuts a whole basin, hurts, is answered with a well, and ends
+  const civ = state.civs.find(c => c.ai);
+  const cap = civ.capital, root = B.root[cap];
+  const s3 = clone(state), s4 = clone(state);
+  s4.droughts[root] = { f: 0.02, start: s4.day, until: s4.day + 120 };
+  month(s3); month(s4);
+  const w3 = s3.provinces[cap].water, w4 = s4.provinces[cap].water;
+  const sameBasin = B.members[root].filter(i => s4.provinces[i].water?.fH != null);
+  w4.sup < w3.sup && w4.fH < 1 && sameBasin.every(i => s4.provinces[i].water.sup <= s3.provinces[i].water.sup + 1)
+    ? pass(`drought by basin: ${P[cap].name} falls from ${w3.sup.toLocaleString('en')} to ${w4.sup.toLocaleString('en')} a month (households ${Math.round(100 * w4.fH)}%), as does all of ${Wt.basinName(state, cap)}`) : fail(`drought ${w3.sup} -> ${w4.sup} fH ${w4.fH}`);
+  s4.provinces[cap].happiness < s3.provinces[cap].happiness ? pass(`thirst is felt: happiness in ${P[cap].name} ${s3.provinces[cap].happiness} → ${s4.provinces[cap].happiness}`) : fail('thirst not felt');
+  month(s4);
+  const dug = s4.provinces[cap].settlement.construction.some(c => c.type === 'well') || s4.provinces[cap].settlement.buildings.some(b => b.type === 'well');
+  dug ? pass(`${civ.short} (AI) digs a well in its thirsty capital, slot or no slot`) : fail('AI did not dig a well');
+  for (let i = 0; i < 6; i++) month(s4);
+  !s4.droughts[root] && s4.chronicle.some(e => /drought in .* has broken/i.test(e.text || '')) ? pass('the drought breaks on its own date, and the realms of the basin are told') : fail(`drought still ${JSON.stringify(s4.droughts[root])}`);
+  // a well adds its water; an aqueduct brings a river's share from next door, and the river below lacks it
+  const s5 = clone(state), s6 = clone(state), cp = s6.provinces[cap];
+  cp.settlement.buildings.push({ id: s6.nextId++, type: 'well', method: 'traditional' });
+  Wt.monthlyWater(s5); Wt.monthlyWater(s6);
+  const dWell = s6.provinces[cap].water.sup - s5.provinces[cap].water.sup;
+  Math.abs(dWell - Wt.WATER.well) <= 1 ? pass(`a well adds ${dWell.toLocaleString('en')} a month`) : fail(`well added ${dWell}`);
+  const A = towns.find(p => !p.river && p.neighbors.some(n => P[n].river)) || towns.find(p => p.neighbors.some(n => P[n].river));
+  if (A) {
+    const s7 = clone(state), s8 = clone(state);
+    s8.provinces[A.id].settlement.buildings.push({ id: s8.nextId++, type: 'aqueduct', method: 'traditional' });
+    Wt.monthlyWater(s7); Wt.monthlyWater(s8); Wt.monthlyWater(s7); Wt.monthlyWater(s8);
+    const got = s8.provinces[A.id].water.aq;
+    const src = A.neighbors.filter(n => P[n].river).find(n => s8.provinces[n].water.flow < s7.provinces[n].water.flow - 1);
+    got > 0 && got <= Wt.WATER.aqueduct && src != null ? pass(`an aqueduct brings ${got.toLocaleString('en')} a month to ${A.name} from the river in ${P[src].name}, which flows on that much the poorer`) : fail(`aqueduct got ${got}, src ${src}`);
+  } else fail('no town beside a river for the aqueduct check');
+  // effects and the explanation
+  Wt.waterFarm({ water: { fI: 0, dry: 0.5 } }) === 0.5 && Wt.waterWork({ water: { fW: 0 } }, 'smithy') === 0.5 && Wt.waterWork({ water: { fW: 0 } }, 'temple') === 1
+    ? pass('dry fields without water yield in proportion to the rain; workshops without water work at half pace') : fail('water effects');
+  const rep = Wt.waterReport(s4, s4.civs[civ.id], s4.provinces[cap]);
+  rep && Array.isArray(rep.causes) ? pass('the province panel can explain any town\'s water') : fail('no water report');
+  // saves keep rivers and droughts, and replay exactly
+  const s9 = clone(s4), s10 = clone(s4);
+  s9.droughts[root] = { f: 0.6, start: s9.day, until: s9.day + 200 }; s10.droughts[root] = { f: 0.6, start: s10.day, until: s10.day + 200 };
+  const s11 = clone(s10);
+  month(s9); month(s11);
+  stateHash(s9) === stateHash(s11) ? pass('water and droughts survive a save and replay exactly') : fail('water replay differs after save');
 }
 
 console.log('Classes and peoples: every people begins with two of the three basic callings');

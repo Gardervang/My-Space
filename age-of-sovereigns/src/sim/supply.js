@@ -157,7 +157,7 @@ export function feedRealm(state, civ, needs, harvest, realmNeed) {
       const u = open.splice(bi, 1)[0];
       if (done.has(u)) continue;
       done.add(u);
-      if (u !== to && nodes.has(u) && give(u) > 0) {
+      if (u !== to && nodes.has(u) && give(u) >= 1) { // crumbs (under one) would round to nothing and stop the carts
         const path = [u];
         while (path[path.length - 1] !== to) path.push(prev.get(path[path.length - 1]));
         return { from: u, path, cost: dist.get(u) };
@@ -239,6 +239,33 @@ export function feedRealm(state, civ, needs, harvest, realmNeed) {
 }
 
 // why a town is short, and what could be done (conditional, not promises)
+// the realm's largest store and the cheapest way from it to `to`, ignoring what roads have left
+function farthestStore(state, ctx, to) {
+  const P = state.provinces;
+  let src = null;
+  for (const k of ctx.nodes) if (k !== to && (ctx.g[k] || 0) > 0 && (src == null || ctx.g[k] > ctx.g[src] || (ctx.g[k] === ctx.g[src] && k < src))) src = k;
+  if (src == null) return null;
+  const dist = new Map([[to, 0]]), prev = new Map(), done = new Set(), open = [to];
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++) if (dist.get(open[i]) < dist.get(open[bi]) || (dist.get(open[i]) === dist.get(open[bi]) && open[i] < open[bi])) bi = i;
+    const u = open.splice(bi, 1)[0];
+    if (done.has(u)) continue;
+    done.add(u);
+    if (u === src) break;
+    for (const n of P[u].neighbors) {
+      if (done.has(n) || !ctx.usable(n)) continue;
+      const c = ctx.edge(u, n);
+      if (c.cost === Infinity) continue;
+      const d = dist.get(u) + c.cost;
+      if (!dist.has(n) || d < dist.get(n)) { dist.set(n, d); prev.set(n, u); open.push(n); }
+    }
+  }
+  if (!dist.has(src) || !done.has(src)) return null;
+  let slow = null;
+  for (let v = src; v !== to; v = prev.get(v)) { const u = prev.get(v), c = ctx.edge(u, v); if (!slow || c.cost > slow.c.cost) slow = { a: u, b: v, c }; }
+  return { from: src, cost: dist.get(src), slow };
+}
 function explain(state, civ, p, a, months, needK, ctx) {
   const P = state.provinces, causes = [], actions = [];
   const name = (id) => P[id].name, civName = (id) => state.civs[id]?.short || 'the enemy';
@@ -248,7 +275,7 @@ function explain(state, civ, p, a, months, needK, ctx) {
   else if (own === 'enemy') { causes.push({ kind: 'enemy', text: 'An enemy army stands in the province: carts cannot reach it.' }); actions.push({ kind: 'drive', prov: p.id, text: `Drive the enemy out of ${p.name}.` }); }
   else {
     // reachable at all, ignoring how much the roads carry?
-    const seen = new Set([p.id]), q = [p.id], blockers = new Map();
+    const seen = new Set([p.id]), q = [p.id], blockers = new Map(), dist = new Map([[p.id, 0]]);
     let reach = false;
     while (q.length) {
       const u = q.shift();
@@ -260,7 +287,7 @@ function explain(state, civ, p, a, months, needK, ctx) {
           if (['occupied', 'enemy', 'besieged'].includes(ctx.pass[n]) || c.why) blockers.set(n, c.why === 'blockade' ? 'blockade' : ctx.pass[n]);
           continue;
         }
-        seen.add(n); q.push(n);
+        seen.add(n); q.push(n); dist.set(n, dist.get(u) + 1);
       }
     }
     if (!reach && ctx.nodes.size > 1) {
@@ -272,13 +299,33 @@ function explain(state, civ, p, a, months, needK, ctx) {
       let worst = null;
       for (const n of P[p.id].neighbors) {
         const c = ctx.conn.get(p.id < n ? `${p.id}-${n}` : `${n}-${p.id}`);
-        if (c && c.cap > 0 && c.left <= 0.5 && (!worst || c.cap < worst.c.cap)) worst = { n, c };
+        if (c && c.cap > 0 && c.left <= 0.5 && (!worst || c.cap < worst.c.cap)) worst = { n, c, a: p.id };
+      }
+      // none of its own roads is full: the nearest full one on the way in (the narrowest of those)
+      if (!worst) {
+        let bd = Infinity;
+        for (const [key, c] of ctx.conn) {
+          if (!(c.cap > 0 && c.left <= 0.5 && c.used > 0)) continue;
+          const [x, y] = key.split('-').map(Number);
+          if (!dist.has(x) || !dist.has(y)) continue;
+          const d = Math.max(dist.get(x), dist.get(y));
+          if (d < bd || (d === bd && c.cap < worst.c.cap)) { bd = d; const near = dist.get(x) <= dist.get(y) ? x : y; worst = { n: near === x ? y : x, c, a: near }; }
+        }
       }
       if (worst && ctx.realmMonths >= 1) {
         const c = worst.c, kind = c.kind === 'land' ? 'road' : c.kind === 'river' ? 'river crossing' : c.kind === 'pass' ? 'pass' : c.kind === 'strait' ? 'strait' : 'sea lane';
-        causes.push({ kind: 'capacity', text: `The ${kind} from ${name(worst.n)} carries only ${c.cap.toLocaleString('en')} food a month${c.unsafe ? ', halved by a threat on the way' : ''}.` });
-        if (c.level < 5) actions.push({ kind: 'road', a: p.id, b: worst.n, text: `Raise the link ${p.name}–${name(worst.n)} to level ${c.level + 1} (carries ${Math.round(SUPPLY.base * INFRA.supply[c.level + 1] * SUPPLY.kind[c.kind] * (c.unsafe ? SUPPLY.threatCap : 1)).toLocaleString('en')}).` });
+        causes.push({ kind: 'capacity', text: `The ${kind} from ${name(worst.n)}${worst.a !== p.id ? ` to ${name(worst.a)}` : ''} carries only ${c.cap.toLocaleString('en')} food a month${c.unsafe ? ', halved by a threat on the way' : ''}.` });
+        if (c.level < 5) actions.push({ kind: 'road', a: worst.a, b: worst.n, text: `Raise the link ${name(worst.a)}–${name(worst.n)} to level ${c.level + 1} (carries ${Math.round(SUPPLY.base * INFRA.supply[c.level + 1] * SUPPLY.kind[c.kind] * (c.unsafe ? SUPPLY.threatCap : 1)).toLocaleString('en')}).` });
         if (c.unsafe) { const t = [p.id, worst.n].find(id => P[id].threat); if (t != null) actions.push({ kind: 'clear', prov: t, text: `Clear the threat in ${name(t)}.` }); }
+      }
+      if (!worst && ctx.realmMonths >= 1) {
+        // no road is full: the food lies farther than carts go in a month (slow passes, straits, sea)
+        const far = farthestStore(state, ctx, p.id);
+        if (far && far.cost > SUPPLY.maxCost) {
+          causes.push({ kind: 'distance', text: `The realm's food lies too far away: ${name(far.from)} is ${far.cost.toFixed(1)} days' carting by the best way, and carts go no farther than ${SUPPLY.maxCost} in a month.` });
+          const slow = far.slow;
+          if (slow && slow.c.level < 5) actions.push({ kind: 'road', a: slow.a, b: slow.b, text: `Raise the link ${name(slow.a)}–${name(slow.b)} to level ${slow.c.level + 1}: it is the slowest stretch of the way (${slow.c.cost.toFixed(1)} → ${(SUPPLY.cost[slow.c.kind] * INFRA.travel[slow.c.level + 1] * (slow.c.unsafe ? SUPPLY.threatCost : 1)).toFixed(1)}).` });
+        }
       }
       if (ctx.realmMonths < 1) causes.push({ kind: 'realm', text: 'The realm itself has too little food: its granaries hold less than a month.' });
     }

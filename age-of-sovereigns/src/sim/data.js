@@ -332,6 +332,18 @@ Object.assign(BUILDINGS, {
     store: 1,
     desc: 'Dry stores: the realm may keep one more month of food before it rots, and spoilage falls.',
   },
+  well: {
+    label: 'Well', icon: '🪣', jobs: 50, upkeep: 1, days: 60, max: 2, free: true,
+    cost: { gold: 20, stone: 10 },
+    methods: { traditional: { label: 'Wells and cisterns', in: {}, out: {} } },
+    desc: 'Deep wells and cisterns: +3,000 water a month for the town, whatever the river does (two at most; works, not districts: no building slot).',
+  },
+  aqueduct: {
+    label: 'Aqueduct', icon: '🌉', jobs: 100, upkeep: 2, days: 300, max: 1, needs: 'masonry', free: true,
+    cost: { gold: 80, stone: 80 },
+    methods: { traditional: { label: 'Channel and arches', in: {}, out: {} } },
+    desc: 'Brings water from the strongest neighbouring river: up to 8,000 a month, never more than 30% of its flow (what it takes, the river below lacks). Takes no building slot.',
+  },
   walls: {
     label: 'Walls', icon: '🧱', jobs: 100, upkeep: 2, days: 360, max: 1, needs: 'fortification',
     cost: { gold: 60, stone: 80 },
@@ -376,7 +388,7 @@ BUILDINGS.smithy.methods.steel = { label: 'Steel forging', in: { iron: 18, timbe
 BUILDINGS.mine.methods.coke = { label: 'Coke smelting', in: { coal: 15 }, out: { iron: 65 }, ore: 'iron', needs: 'blast_furnace', env: { industrial: 1 } };
 BUILDINGS.farm.methods.arcane = { label: 'Arcane cultivation', in: { civgoods: 1 }, out: { food: 11000 }, needs: 'grove_rites', envNeeds: { verdant: 20 } };
 BUILDINGS.forest.methods.living = { label: 'Living timber', in: {}, out: { timber: 80 }, needs: 'grove_rites', envNeeds: { verdant: 40 } };
-export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary', 'stud', 'crystal'];
+export const BUILDING_ORDER = ['farm', 'forest', 'quarry', 'mine', 'smithy', 'workshop', 'temple', 'library', 'market', 'granary', 'well', 'aqueduct', 'courthouse', 'infirmary', 'watchtower', 'barracks', 'walls', 'academy', 'colliery', 'factory', 'grove', 'ossuary', 'stud', 'crystal'];
 
 // ---- Economy fixtures (ch. 9, 29) ----
 export const ECON = {
