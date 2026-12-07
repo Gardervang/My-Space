@@ -32,6 +32,7 @@ import { aiCrisis } from './crisis.js';
 import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
+import { aiCredit } from './credit.js';
 import { whyNotDirect, directable, studyCost, focusOf } from './knowledge.js';
 import { aiAscension } from './ascension.js';
 import { BRANCHES } from './data.js';
@@ -245,7 +246,9 @@ export function planCiv(state, civ) {
   const idleOf = (p) => Math.max(0, workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0));
   let pool = sprov.reduce((s, p) => s + idleOf(p), 0);
   // NOD-01: an empty treasury at war taps the townsfolk's savings (once a year at most)
-  if (civ.stock.gold < 60 && state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && !whyNotLevy(state, civ))
+  const warNow = state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id)));
+  aiCredit(state, civ, act, warNow); // NOD-01: borrow from townsfolk and institutions before levying them
+  if (civ.stock.gold < 60 && warNow && !whyNotLevy(state, civ))
     act(state, civ, { type: 'levy' }, 'Levy the townsfolk\'s savings: the treasury is empty in wartime.');
   // NOD-01: with many idle hands and gold to spare the court pays for carts and land grants
   const wantMob = pool > 2500 && civ.stock.gold > 300 && sprov.length > 1 ? 'directed' : 'free';

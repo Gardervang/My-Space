@@ -10,6 +10,7 @@ import { waterReport, basinName, droughtOf } from '../sim/water.js';
 import { peopleReport, MOBILITY, ADMISSION, FOREIGN, onTheRoad } from '../sim/migration.js';
 import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf, employersOf } from '../sim/money.js';
 import { PRICES } from '../sim/prices.js';
+import { CREDIT, standingOf, rateOf, debtOf, debtCap, borrowRoom, whyNotBorrow, whyNotRepay } from '../sim/credit.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -1195,6 +1196,7 @@ function economyPanel() {
     h += `<label class="small row">Private building: <select data-act="privateBuilding" aria-label="Private building">${Object.entries(PRIVATE).map(([k, v]) => `<option value="${k}" ${k === pb ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(PRIVATE[pb].desc)}</p>`;
     h += `<p><button class="btn" ${act('levy')} ${lv ? 'disabled' : ''} title="${esc(lv || `Take a quarter of every town's savings (about ${fmt(sv * LEVY.share)} gold). ${LEVY.happiness} happiness everywhere for ${LEVY.months} months, −${LEVY.legitimacy} legitimacy. Once a year at most.`)}">Levy on savings</button> <span class="small muted">${esc(lv || `about ${fmt(sv * LEVY.share)} gold, at a price in goodwill`)}</span></p>`;
   }
+  h += creditBlock(m);
   // NOD-01: who may move, and how many are on the road
   const mg = m.migration, mob = m.mobility || 'free';
   h += `<h3>Movement of people</h3><label class="small row">Policy: <select data-act="mobility" aria-label="Movement policy">${Object.entries(MOBILITY).map(([k, v]) => `<option value="${k}" ${k === mob ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(MOBILITY[mob].desc)}</p>`;
@@ -1217,6 +1219,21 @@ function priceTip(m, g) {
   const v = m.prices?.[g];
   if (!v) return 'Reference price';
   return `Price ×${v.idx} of the reference (${PRICE_WHY[v.why] || v.why}${v.cover != null ? `: ${v.cover} months in store at last month's use` : ''}); heading for ×${v.target}`;
+}
+// NOD-01: credit from the realm's own townsfolk and institutions
+function creditBlock(m) {
+  const st = standingOf(m), rate = rateOf(m), debt = debtOf(m), room = borrowRoom(state, m), C = m.credit || {};
+  const stWord = st >= 80 ? 'excellent' : st >= 60 ? 'good' : st >= 40 ? 'doubtful' : st >= CREDIT.minStanding ? 'poor' : 'ruined';
+  let h = `<h3>Credit</h3><p class="small muted">The crown borrows from its townsfolk's savings and its institutions' treasuries, never more than half of what they could spare, and at most ${CREDIT.capMonths} months of taxes in all. Interest is paid first each month, out of the taxes; the principal falls due after ${CREDIT.term} months. ${CREDIT.miss} months without interest is a default: the lenders lose everything.</p>`;
+  h += `<dl class="kv"><dt>Standing with lenders</dt><dd>${Math.round(st)} (${stWord})${C.defaults ? ` · ${C.defaults} default${C.defaults > 1 ? 's' : ''}` : ''}</dd><dt>Rate offered</dt><dd>${(rate * 100).toFixed(2)}% a month${(m.pillars || []).includes('banks') ? ' (banking houses)' : ''}</dd><dt>Owed</dt><dd>${fmt(debt)} of at most ${fmt(debtCap(m))}${C.interest ? ` · interest last month ${C.interest.toFixed(1)}` : ''}${C.missed ? ` · <b class="down">${C.missed} payment${C.missed > 1 ? 's' : ''} missed</b>` : ''}</dd><dt>Could borrow now</dt><dd>${fmt(room)}</dd></dl>`;
+  const sizes = [...new Set([100, 250, room].filter(a => a >= CREDIT.minLoan && a <= room).map(a => Math.floor(a)))];
+  if (sizes.length) h += `<p>${sizes.map(a => { const w = whyNotBorrow(state, m, a); return `<button class="btn" ${act('borrow', { amount: a })} ${w ? 'disabled' : ''} title="${esc(w || `Borrow ${a} gold at ${(rate * 100).toFixed(2)}% a month: ${(a * rate).toFixed(1)} gold interest a month`)}">Borrow ${fmt(a)}</button>`; }).join(' ')}</p>`;
+  else h += `<p class="small muted">${esc(whyNotBorrow(state, m, CREDIT.minLoan) || 'Nothing to borrow now.')}</p>`;
+  for (const l of (m.loans || []).slice().sort((a, b) => a.id - b.id)) {
+    const w = whyNotRepay(state, m, l.id, l.principal);
+    h += `<p class="small">${fmt(l.principal)} gold at ${(l.rate * 100).toFixed(2)}%, due ${formatDate(l.due)}${l.missed ? ` · <b class="down">${l.missed} of ${CREDIT.miss} months unpaid</b>` : ''} <button class="btn" ${act('repay', { id: l.id, amount: l.principal })} ${w ? 'disabled' : ''} title="${esc(w || 'Repay in full: the money goes back to those who lent it')}">Repay</button></p>`;
+  }
+  return h;
 }
 function marketBlock() {
   const m = me();
@@ -1631,6 +1648,8 @@ function handle(a, arg) {
   switch (a) {
     case 'clear': cmd({ type: 'clear', prov: arg.prov, troops: parseInt($('#clear-n')?.value, 10) || 0 }); break;
     case 'levy': cmd({ type: 'levy' }); break;
+    case 'borrow': cmd({ type: 'borrow', amount: arg.amount }); break;
+    case 'repay': cmd({ type: 'repay', id: arg.id, amount: arg.amount }); break;
     case 'method': cmd({ type: 'setMethod', prov: arg.prov, id: arg.id, method: arg.method }); break;
     case 'save': setSpeed(0); openSlots('save'); break;
     case 'export': {

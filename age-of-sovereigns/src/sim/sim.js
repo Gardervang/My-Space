@@ -18,6 +18,7 @@ import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
 import { monthlyMigration, onTheRoad, MOBILITY, ADMISSION, FOREIGN } from './migration.js';
 import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy, privateMade, buyFromTownsfolk } from './money.js';
 import { monthlyPrices, priceIdx } from './prices.js';
+import { monthlyCredit, whyNotBorrow, borrow, whyNotRepay, repay } from './credit.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -890,6 +891,17 @@ export function applyCommand(state, cmd) {
       s.buildings.splice(i, 1);
       break;
     }
+    case 'borrow': {
+      const amt = Math.floor(+cmd.amount || 0);
+      why = whyNotBorrow(state, civ, amt); if (why) break;
+      detail = { loan: borrow(state, civ, amt).id };
+      break;
+    }
+    case 'repay': {
+      why = whyNotRepay(state, civ, cmd.id, +cmd.amount); if (why) break;
+      detail = { gold: repay(state, civ, cmd.id, +cmd.amount) };
+      break;
+    }
     case 'levy': {
       why = whyNotLevy(state, civ); if (why) break;
       detail = { gold: levy(state, civ) };
@@ -1759,6 +1771,7 @@ function settleCiv(state, civ) {
     ['building upkeep', provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + (b.private ? 0 : BUILDINGS[b.type].upkeep), 0), 0) * pct(civ, 'buildUpkeep')
       + privateUpkeep(civ, provs, pct(civ, 'buildUpkeep'))], // what townsfolk own, they keep up (what they cannot, the crown does)
   ];
+  monthlyCredit(state, civ); // NOD-01: the crown's lenders are paid first, out of the month's taxes
   let unpaid = 0;
   for (const [cat, amt] of expenses) {
     const paid = Math.min(r2(amt), civ.stock.gold);

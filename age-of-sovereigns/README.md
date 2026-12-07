@@ -1340,7 +1340,7 @@ Measured: on Standard maps over 20 years, about 500–750 people a year move bet
 - **Explained.** The *Settlement* tab has a **Households** section: savings, earned, taxes paid of due, dues, upkeep, comfort, and what they own. The Economy screen sums the realm's households and offers the private-building policy and the levy.
 - **The AI** levies savings when its treasury is empty in wartime, and leaves private building allowed.
 
-Measured: over 30 years on a Standard map, treasuries are as before. Each realm's towns hold about 1,500–2,000 gold in savings, and taxes go unpaid only in hungry or workless towns. Private building is rare, because AI towns usually fill their slots. Employers and prices came in the next slice; credit is still to come.
+Measured: over 30 years on a Standard map, treasuries are as before. Each realm's towns hold about 1,500–2,000 gold in savings, and taxes go unpaid only in hungry or workless towns. Private building is rare, because AI towns usually fill their slots. Employers and prices, and credit, came in later slices.
 
 ## Living nodes, fifth slice (NOD-01): employers, wages and prices that move
 
@@ -1364,6 +1364,23 @@ Every worker has an employer, or is idle, and every realm has its own prices (`s
   Prices are what merchants charge and pay, what townsfolk pay for materials and goods, and what the crown pays for their output. Trade contracts keep the reference price they were signed at. The Merchants list in the Economy screen marks each price that has moved, with the reason in its tooltip.
 
 Measured: over 30 years on Standard maps, treasuries stay within the usual spread. Food is usually plentiful (about ×0.6–×0.8), and timber and metal are often in glut. Civilian goods and equipment go dear where they are short.
+
+## Living nodes, sixth slice (NOD-01): credit
+
+The crown may borrow, but only from those who have money (`src/sim/credit.js`): the households of its towns (their savings beyond their reserve) and its institutions (their treasuries). A loan moves real gold from the lenders to the treasury. Interest and principal move it back to the same lenders, in proportion to what each lent. Nothing is created: the realm's money only changes hands.
+
+- **How much:** lenders put up at most half of what they could spare. A realm may owe at most 24 months of its tax income. The smallest loan is 50 gold.
+- **What it costs:** 0.6% a month at the best standing (about 7% a year). A poor standing adds up to 1.2% more, and banking houses (a pillar of conventional mastery) take 0.2% off. A loan keeps the rate it was taken at.
+- **Paying:** interest is paid first each month, out of the month's taxes, before any other expense. The principal falls due after 36 months, and can be repaid early, in part or in full. A loan that cannot be repaid when due runs on another 12 months at the current rate, for −5 standing.
+- **Standing** (0–100, starting at 70) rises by 0.5 in each month all interest is paid, up to 90. Each missed month costs 5. Below 25, nobody lends.
+- **Default:** three months without interest on a loan is a default. The lenders lose everything they lent:
+  - standing −40 and legitimacy −10;
+  - −10 happiness for two years in each town whose savings were lost;
+  - −20 loyalty for each institution that lent.
+- **The AI** borrows when its treasury runs low (at war or empty), but only as much as its monthly surplus can carry in interest. It repays its dearest loan when it has gold to spare, and it borrows before it levies.
+- **Economy screen, *Credit*:** standing, the rate offered, what is owed and the limit, what could be borrowed now, Borrow buttons, and each loan with its rate, due date, missed months and a Repay button.
+
+Measured: over 30 years on Standard maps, AI realms borrow seldom and repay, with no defaults. Treasuries and savings are as before.
 
 ## World generation: geography first (WGN-01, stage one)
 

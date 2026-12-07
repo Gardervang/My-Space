@@ -2585,6 +2585,91 @@ console.log('NOD-01 employers and prices: who pays the workers, what the townsfo
   }
 }
 
+console.log('NOD-01 credit: the crown borrows from townsfolk and institutions, pays interest, may default');
+{
+  const Cr = await import('../src/sim/credit.js');
+  const Mo = await import('../src/sim/money.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  for (let i = 0; i < 12 * 6; i++) month(state);
+  const civ = state.civs.slice().sort((a, b) => Mo.savingsOf(state, b) - Mo.savingsOf(state, a) || a.id - b.id)[0];
+  const money = (st, c) => r2c(c.stock.gold + Mo.savingsOf(st, c) + Object.values(c.institutions || {}).reduce((s, i) => s + (i?.treasury || 0), 0));
+  function r2c(x) { return Math.round(x * 100) / 100; }
+  const book = (c, amt) => { c.stock.gold += amt; c.ledger.opening.gold += amt; }; // set the treasury, on the books
+  // borrowing moves money from lenders to the treasury; nobody lends what they lack
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    const room = Cr.borrowRoom(s, c), m0 = money(s, c), g0 = c.stock.gold;
+    const amt = Math.max(Cr.CREDIT.minLoan, Math.floor(room / 2));
+    const why = applyCommand(s, { civ: c.id, type: 'borrow', amount: amt });
+    const loan = (c.loans || [])[0];
+    loan && Math.abs(money(s, c) - m0) < 0.05 && c.stock.gold > g0 && settledProvinces(s, c).every(p => (p.purse || 0) >= 0)
+      ? pass(`${c.short} borrows ${Math.round(loan.principal)} gold at ${(loan.rate * 100).toFixed(2)}% a month from ${Object.keys(loan.from.town).length} towns and ${Object.keys(loan.from.inst).length} institutions; the realm's money is unchanged (${Math.round(m0)}), it only changed hands`) : fail(`borrow ${JSON.stringify(why)} loan ${JSON.stringify(loan)} money ${m0} -> ${money(s, c)}`);
+    // interest goes to the same lenders, in proportion
+    if (loan) {
+      const towns = Object.keys(loan.from.town).map(Number), pre = towns.map(id => s.provinces[id].purse);
+      const m1 = money(s, c);
+      Cr.monthlyCredit(s, c);
+      const gained = towns.reduce((x, id, k) => x + s.provinces[id].purse - pre[k], 0);
+      Math.abs(money(s, c) - m1) < 0.05 && c.credit.interest > 0 && gained > 0 ? pass(`a month's interest, ${c.credit.interest.toFixed(2)} gold, goes back to the lenders (${gained.toFixed(2)} to the towns); still nothing created`) : fail(`interest ${c.credit.interest} gained ${gained}`);
+      // repay in full: the lenders have their money back
+      book(c, Math.max(0, loan.principal + 10 - c.stock.gold));
+      const m2 = money(s, c);
+      applyCommand(s, { civ: c.id, type: 'repay', id: loan.id, amount: loan.principal });
+      !(c.loans || []).length && Math.abs(money(s, c) - m2) < 0.05 ? pass('repaid in full: the loan is gone and the money is back with those who lent it') : fail(`repay left ${JSON.stringify(c.loans)}`);
+    }
+  }
+  // limits: two years of taxes, what lenders can spare, standing
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    const big = Cr.debtCap(c) + 100;
+    const w1 = Cr.whyNotBorrow(s, c, big);
+    for (const p of settledProvinces(s, c)) p.purse = 0;
+    for (const i of Object.values(c.institutions || {})) if (i) i.treasury = 0;
+    const w2 = Cr.whyNotBorrow(s, c, Cr.CREDIT.minLoan);
+    c.credit = { standing: 10 };
+    const w3 = Cr.whyNotBorrow(s, c, Cr.CREDIT.minLoan);
+    /months of taxes/.test(w1 || '') && /could lend only/.test(w2 || '') && /Nobody will lend/.test(w3 || '') ? pass(`refused: “${w1}”; “${w2}”; “${w3}”`) : fail(`limits ${w1} | ${w2} | ${w3}`);
+    const lo = Cr.rateOf(c); c.credit.standing = 90; const hi = Cr.rateOf(c); c.pillars = ['banks']; const bk = Cr.rateOf(c);
+    lo > hi && bk < hi ? pass(`standing sets the rate: ${(lo * 100).toFixed(2)}% at standing 10, ${(hi * 100).toFixed(2)}% at 90, ${(bk * 100).toFixed(2)}% with banking houses`) : fail(`rates ${lo} ${hi} ${bk}`);
+  }
+  // three months without interest: default. Lenders lose it all; the towns and institutions that lent remember
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    const amt = Math.max(Cr.CREDIT.minLoan, Math.floor(Cr.borrowRoom(s, c) / 2));
+    const iid = Object.keys(c.institutions || {}).find(k => c.institutions[k] && !c.institutions[k].autonomy && c.institutions[k].treasury > 4);
+    const loy0 = iid ? c.institutions[iid].loyalty : null;
+    applyCommand(s, { civ: c.id, type: 'borrow', amount: amt });
+    const loan = c.loans[0], st0 = Cr.standingOf(c), leg0 = c.legitimacy;
+    const lost = Object.values(loan.from.town).reduce((x, v) => x + v, 0);
+    for (let k = 0; k < Cr.CREDIT.miss; k++) { book(c, -c.stock.gold); Cr.monthlyCredit(s, c); }
+    const town = Object.keys(loan.from.town)[0];
+    const sad = (c.mods || []).some(m => m.key === 'happiness' && m.prov === Number(town) && m.amt < 0);
+    !(c.loans || []).length && c.credit.defaults === 1 && Cr.standingOf(c) <= st0 - Cr.CREDIT.def.standing && c.legitimacy < leg0 && sad && (iid == null || !loan.from.inst[iid] || c.institutions[iid].loyalty < loy0)
+      ? pass(`after ${Cr.CREDIT.miss} months unpaid ${c.short} defaults: ${Math.round(loan.principal)} gold lost (${Math.round(lost)} of it townsfolk's savings), standing ${Math.round(st0)} → ${Math.round(Cr.standingOf(c))}, legitimacy −${Cr.CREDIT.def.legitimacy}, the lenders' towns embittered${iid && loan.from.inst[iid] ? ', the ' + iid.replace('_', ' ') + ' less loyal' : ''}`)
+      : fail(`default: loans ${c.loans?.length} defaults ${c.credit.defaults} standing ${Cr.standingOf(c)} legit ${leg0}->${c.legitimacy} sad ${sad}`);
+  }
+  // when it falls due and cannot be paid, it runs on, at a cost in standing
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    applyCommand(s, { civ: c.id, type: 'borrow', amount: Math.max(Cr.CREDIT.minLoan, Math.floor(Cr.borrowRoom(s, c) / 2)) });
+    const loan = c.loans[0]; loan.due = s.day;
+    book(c, -c.stock.gold + loan.principal * loan.rate + 1);
+    const st0 = Cr.standingOf(c);
+    Cr.monthlyCredit(s, c);
+    c.loans.length === 1 && loan.due > s.day && Cr.standingOf(c) < st0 ? pass(`a loan that falls due unpaid runs on ${Cr.CREDIT.rollover} months more (standing ${Math.round(st0)} → ${Math.round(Cr.standingOf(c))})`) : fail(`rollover ${JSON.stringify(loan)}`);
+  }
+  // a long run: the books balance, and AI realms that borrow pay their way
+  {
+    const s = clone(state);
+    for (let i = 0; i < 12 * 10; i++) month(s);
+    const d = s.civs.reduce((x, c) => x + (c.credit?.defaults || 0), 0), debt = s.civs.reduce((x, c) => x + Cr.debtOf(c), 0);
+    s.violations.length === 0 && d <= 1 ? pass(`ten more years: ledgers balance; ${d} defaults; ${Math.round(debt)} gold owed now`) : fail(`violations ${s.violations.slice(0, 2)} defaults ${d}`);
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');
