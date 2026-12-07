@@ -94,7 +94,8 @@ export function transferGranary(state, p, from, to) {
 // ------------------------------------------------------------------ the network
 // can this realm's carts pass through province p?
 // (unclaimed wilderness is open to carts; another realm's land only by alliance or access treaty)
-function passState(state, civ, p, hostile) {
+export const hostileArmies = (state, civ) => new Set(state.armies.filter(a => a.men > 0 && a.civ !== civ.id && atWar(state, a.civ, civ.id)).map(a => a.prov));
+export function passState(state, civ, p, hostile) {
   if (p.occupier != null && p.occupier !== civ.id) return 'occupied';
   if (p.owner != null && p.owner !== civ.id && !hasTreaty(state, 'alliance', civ.id, p.owner) && !hasTreaty(state, 'access', civ.id, p.owner)) return 'foreign';
   if (p.siege && p.siege.civ !== civ.id && atWar(state, p.siege.civ, civ.id)) return 'besieged';

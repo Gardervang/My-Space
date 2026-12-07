@@ -1265,7 +1265,33 @@ Water is the second resource the contract puts on the land rather than in a nati
 - **Food carriage, two fixes found on the way.** A neighbouring granary holding crumbs (under one food) was taken as the nearest source; the load rounded to nothing and stopped every delivery to that town. Sources now need at least one. When no road into a short town is full, the explanation names the nearest full road further along the way, or says the realm's food lies farther than carts go in a month (naming the slowest stretch to raise).
 - **Saves.** Water and droughts are saved and replay exactly; an older save starts with full water and is reckoned at the end of its first month.
 
-Measured: on Standard maps over 30 years, under 1% of town-months are short in normal years; shortages come with droughts and in dry land without a river, and the AI answers them with wells. Next in the contract: migration, then household and institutional money.
+Measured: on Standard maps over 30 years, under 1% of town-months are short in normal years; shortages come with droughts and in dry land without a river, and the AI answers them with wells. Next: migration (below), then household and institutional money.
+
+## Living nodes, third slice (NOD-01): migration and displacement
+
+People no longer jump between towns: they travel (`src/sim/migration.js`). This replaces the old monthly *people follow work* transfer.
+
+- **Journeys are records.** Each move has a count, origin, destination, kind (settlers or refugees), people and arrival day. The source loses them once when they set out; the destination gains them once when they arrive. Journeys use the food network's roads, passes, straits and sea lanes, about six days per unit of carting effort, never through land an enemy holds. People on the road are counted in the realm's population and fed from the capital. **A town's people plus everyone on the road always add up:** no move creates or loses anyone.
+- **Voluntary migration** compares each town with the realm's others on what people know of them:
+  - work (vacancies against idle hands);
+  - housing room;
+  - food and water received;
+  - safety (siege, occupation, an enemy army, a threat nearby);
+  - contentment.
+
+  The journey counts against moving, and a destination must be clearly better. Only a bounded share moves in a month: 10% of a town's idle workers with their families, plus 1% per point of hardship, never more than 5% of the town. A town takes no more than its housing room and its job vacancies (or 5% of itself) in a month, counting people already on the way, so towns do not equalise at once.
+- **Forced displacement.** A besieged or occupied town, one with an enemy army in it, or one whose households get under 60% of their water or food sends up to 4% of its people a month to the nearest safe town of the realm, crowded or not. The court is told when a town begins to empty. Refugees remain people: they arrive, crowd their hosts and work like anyone else.
+- **Rerouting.** If a destination is occupied, besieged or lost while people are on the way, they turn to the nearest safe town. If the realm has none, they settle in the town they reached, whoever holds it now.
+- **Policy** (Economy screen, *Movement of people*):
+  - **Free movement** (the default).
+  - **Directed settlement:** the court pays carts and land grants, 1 gold per 100 movers. Twice as many idle hands move (up to 10% of a town in a month), and smaller gains are worth the journey.
+  - **Bound to the land:** nobody leaves but refugees, and towns people would leave lose 3 happiness.
+
+  The AI directs settlement when it has more than 2,500 idle hands and gold to spare.
+- **Explained.** The *Settlement* tab has a **People on the move** section: arrived, sheltered, left, fled, on the way here and on the way out (with origins, destinations and days), what drives people away and what draws them. Towns being fled get an alert.
+- **Not yet:** moving between realms (admission policies, foreign refugees and gradual change of identity) waits for the next slices. A town keeps one people: newcomers of another people join it.
+
+Measured: on Standard maps over 20 years, about 500–750 people a year move between towns in peace. Populations and town counts stay close to before.
 
 ## World generation: geography first (WGN-01, stage one)
 

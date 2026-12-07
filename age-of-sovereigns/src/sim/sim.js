@@ -15,6 +15,7 @@ import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './wo
 import { TOPOLOGIES, crossTravel } from './geography.js';
 import { granaryPost, syncGranary, feedRealm } from './supply.js';
 import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
+import { monthlyMigration, onTheRoad, MOBILITY } from './migration.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -884,6 +885,11 @@ export function applyCommand(state, cmd) {
       s.buildings.splice(i, 1);
       break;
     }
+    case 'setMobility': {
+      if (!MOBILITY[cmd.value]) { why = 'Unknown policy'; break; }
+      civ.mobility = cmd.value;
+      break;
+    }
     case 'setMethod': {
       const b = p?.settlement?.buildings.find(x => x.id === cmd.id);
       const m = b && BUILDINGS[b.type].methods[cmd.method];
@@ -1663,7 +1669,7 @@ function settleCiv(state, civ) {
   // 2. Consumption: food for everyone once (civilians, soldiers, settlers in transit).
   let civilians = 0;
   for (const p of provs) civilians += p.pop.civilians;
-  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0);
+  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0) + onTheRoad(state, civ.id);
   const soldiers = civ.troops + civ.troopsAway;
   const named = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead').length;
   const foodNeed = Math.round((civilians + transit + soldiers + named) * ANCESTRIES[civ.ancestry].food);
@@ -1801,7 +1807,7 @@ function settleCiv(state, civ) {
     p.pop.civilians = n + change;
     if (change > 0) civ.stats.births += change; else civ.stats.deaths += -change;
   }
-  migrateForWork(civ, provs);
+  monthlyMigration(state, civ, provs); // NOD-01: people move as journeys; refugees flee danger, thirst and hunger
 
   // 7. Happiness and stability (ch. 10 prototype formula)
   for (const p of provs) {
@@ -1813,7 +1819,7 @@ function settleCiv(state, civ) {
     const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const ff = fulfilAt(p);
     const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) - 25 * (1 - waterHome(p)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
+      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));
@@ -1826,29 +1832,7 @@ function settleCiv(state, civ) {
 
 // Storage: food keeps for about eight months of demand; other goods in warehouses
 // sized by settlement tiers. Stock above the cap decays (rot, theft, weathering).
-// People follow work: each month a share of the idle workers in a settlement moves, with their
-// families, to settlements of the same realm that have unfilled jobs and room to house them.
-// Farms are staffed first wherever people arrive, so a granary province drained by settlers
-// fills again from the realm's idle towns. Occupied land neither sends nor receives.
-export function migrateForWork(civ, provs) {
-  if (provs.length < 2) return 0;
-  const free = provs.filter(p => p.occupier == null);
-  const civOf = (w) => Math.floor(w / ECON.workerShare * ECON.migrateShare);
-  // only the living move: idle undead stay where they were raised
-  const src = free.map(p => ({ p, n: Math.min(p.pop.civilians, civOf(Math.min(Math.floor(p.pop.civilians * ECON.workerShare), workers(p) - jobs(p)))) })).filter(x => x.n > 0);
-  const dst = free.map(p => ({ p, n: Math.min(Math.ceil(Math.max(0, jobs(p) - workers(p)) / ECON.workerShare), Math.max(0, housingCap(p) - p.pop.civilians)) })).filter(x => x.n > 0);
-  const out = src.reduce((s, x) => s + x.n, 0), room = dst.reduce((s, x) => s + x.n, 0);
-  const total = Math.min(out, room);
-  if (total < 1) return 0;
-  let moved = 0;
-  for (const x of src) { const k = Math.floor(x.n * total / out); x.p.pop.civilians -= k; moved += k; }
-  let left = moved;
-  dst.sort((a, b) => b.n - a.n || a.p.id - b.p.id);
-  for (const x of dst) { const k = Math.min(left, Math.ceil(x.n * moved / room)); x.p.pop.civilians += k; left -= k; if (!left) break; }
-  civ.stats.migrated = (civ.stats.migrated || 0) + moved;
-  return moved;
-}
-
+// People follow work (and flee danger) as journeys: see migration.js (NOD-01).
 export function storageCaps(state, civ, foodNeed) {
   const tiers = settledProvinces(state, civ).reduce((s, p) => s + p.settlement.tier, 0);
   const need = foodNeed ?? civ.lastMonth?.foodNeed ?? 25000;
@@ -1874,7 +1858,7 @@ export function nationalStability(state, civ) {
 export function totalPopulation(state, civ) {
   const civilians = settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
   // settlers and recruits on the road; soldiers away (clearing, pruning, burning) are in troopsAway
-  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0);
+  const transit = state.operations.filter(o => o.civ === civ.id && (o.type === 'settle' || o.type === 'recruit')).reduce((s, o) => s + o.people, 0) + onTheRoad(state, civ.id);
   const named = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead').length;
   return civilians + transit + civ.troops + civ.troopsAway + named;
 }

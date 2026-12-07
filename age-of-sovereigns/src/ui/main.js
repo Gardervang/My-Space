@@ -7,6 +7,7 @@ import { rc, RC } from './input.js';
 
 import { shortage } from '../sim/supply.js';
 import { waterReport, basinName, droughtOf } from '../sim/water.js';
+import { peopleReport, MOBILITY, onTheRoad } from '../sim/migration.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -540,7 +541,7 @@ function provInspector(p) {
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
-      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
+      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
       k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
@@ -582,6 +583,19 @@ function waterBlock(p) {
     if (r.actions.length) h += `<p class="small"><b>What could help</b></p><ul class="small">${r.actions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     h += '</div>';
   } else h += `<p class="small muted">${d ? `Drought in ${esc(basinName(state, p.id))} (water at ${Math.round(d.f * 100)}%), but the town still has enough. ` : ''}${esc(basinName(state, p.id)).replace(/^t/, 'T')}: water runs from the headwaters down, and every town on the way draws its share first.</p>`;
+  return h;
+}
+
+// NOD-01: who came, who left, who is on the road, and why
+const WHY_WORD = { 'no work': 'no work', overcrowded: 'overcrowding', hunger: 'hunger', thirst: 'thirst', siege: 'the siege', occupation: 'the occupation', 'enemy army': 'an enemy army', 'a threat nearby': 'a threat nearby', discontent: 'discontent' };
+function peopleBlock(p) {
+  const m = me(), { r, toward, away } = peopleReport(state, m, p);
+  if (!r) return '<h3>People on the move</h3><p class="small muted">Movement between your towns is reckoned at the end of the month.</p>';
+  const row = (k, v, t) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b>${v}</b></div>`;
+  const tw = toward.reduce((s, j) => s + j.people, 0), aw = away.reduce((s, j) => s + j.people, 0);
+  let h = `<h3>People on the move</h3><div class="stats">${row('Arrived', fmt(r.in), 'Settlers who reached this town last month')}${row('Sheltered', fmt(r.sheltered), 'Refugees who reached this town last month')}${row('Left', fmt(r.out), 'Moved to another of your towns')}${row('Fled', fmt(r.fled), 'Refugees who left last month')}${row('On the way here', fmt(tw), toward.map(j => `${fmt(j.people)} from ${state.provinces[j.from].name}, about ${Math.max(0, j.arrive - state.day)} days`).join('; '))}${row('On the way out', fmt(aw), away.map(j => `${fmt(j.people)} to ${state.provinces[j.to].name}`).join('; '))}</div>`;
+  const push = (r.why || []).map(w => WHY_WORD[w] || w), pull = r.draw || [];
+  h += `<p class="small muted">${push.length ? `What drives people away: ${esc(push.join(', '))}. ` : 'Nothing much drives people away. '}${pull.length ? `What draws them here: ${esc(pull.join(', '))}.` : ''}${r.held ? ` ${fmt(r.held)} would leave this month but are bound to the land.` : ''}${r.cause ? ` They flee ${esc(r.cause)}.` : ''}</p>`;
   return h;
 }
 
@@ -881,6 +895,8 @@ function renderAlerts() {
   // NOD-01: hunger is local; each town going short is named, with its first cause
   const shorts = m.foodNet?.short || [];
   for (const sh of shorts.slice(0, 3)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, tone: sh.got < sh.need ? 'bad' : 'warn' });
+  // NOD-01: people fleeing a town
+  for (const [pid, r] of Object.entries(m.migration?.byProv || {})) if (r.fled > 0) A.push({ i: '⇢', t: `${fmt(r.fled)} flee ${state.provinces[pid].name}${r.cause ? ` (${r.cause})` : ''}`, a: 'goto', arg: { prov: +pid, tab: 'settlement' }, tone: 'bad' });
   // NOD-01: thirsty towns (households short) and fields left dry
   for (const p of settledProvinces(state, m)) {
     const w = p.water;
@@ -1151,6 +1167,10 @@ function economyPanel() {
   }
   h += '</table>';
   h += `<h3>Needs met last month</h3><dl class="kv"><dt>Food</dt><dd>${Math.round(lm.foodFulfil * 100)}% of ${fmt(lm.foodNeed)}</dd><dt>Civilian goods</dt><dd>${Math.round(lm.cgFulfil * 100)}% of ${fmt(lm.cgNeed)}</dd><dt>Army equipment</dt><dd>${Math.round(lm.eqFulfil * 100)}% of ${fmt(lm.eqNeed)}</dd></dl>`;
+  // NOD-01: who may move, and how many are on the road
+  const mg = m.migration, mob = m.mobility || 'free';
+  h += `<h3>Movement of people</h3><label class="small row">Policy: <select data-act="mobility" aria-label="Movement policy">${Object.entries(MOBILITY).map(([k, v]) => `<option value="${k}" ${k === mob ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(MOBILITY[mob].desc)}</p>`;
+  if (mg) h += `<dl class="kv"><dt>Moved last month</dt><dd>${fmt(mg.moved)}</dd><dt>Fled last month</dt><dd>${fmt(mg.fled)}</dd><dt>Arrived last month</dt><dd>${fmt(mg.arrived)}</dd><dt>On the road now</dt><dd>${fmt(onTheRoad(state, m.id))} (fed from the capital)</dd>${mg.paid ? `<dt>Carts and land grants</dt><dd>−${fmt(mg.paid)} gold</dd>` : ''}</dl>`;
   h += marketBlock();
   return h;
 }
@@ -1509,6 +1529,7 @@ function bindGlobal() {
     if (a === 'polSelect' && s.value !== '') { const g = JSON.parse(s.dataset.arg); cmd({ type: 'politics', action: g.action, bloc: g.bloc, [g.field]: +s.value }); panelDirty = true; return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
+    if (a === 'mobility') { cmd({ type: 'setMobility', value: s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }

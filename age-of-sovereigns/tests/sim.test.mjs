@@ -2221,6 +2221,100 @@ console.log('NOD-01 water by river basin: headwaters first, households first, dr
   stateHash(s9) === stateHash(s11) ? pass('water and droughts survive a save and replay exactly') : fail('water replay differs after save');
 }
 
+console.log('NOD-01 migration: journeys, bounded moves, refugees, rerouting, policies, nobody created or lost');
+{
+  const Mg = await import('../src/sim/migration.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  const people = (st) => st.provinces.reduce((s, p) => s + (p.pop?.civilians || 0), 0) + (st.journeys || []).reduce((s, j) => s + j.people, 0);
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  for (let i = 0; i < 12 * 6; i++) month(state);
+  const civ = state.civs.slice().sort((a, b) => settledProvinces(state, b).length - settledProvinces(state, a).length || a.id - b.id)[0];
+  const towns = settledProvinces(state, civ);
+  // a migration step creates and loses nobody; no town loses more than its bounded share in a month
+  {
+    const s1 = clone(state), c1 = s1.civs[civ.id], P1 = settledProvinces(s1, c1);
+    const pre = Object.fromEntries(P1.map(p => [p.id, p.pop.civilians])), n0 = people(s1);
+    Mg.monthlyMigration(s1, c1, P1);
+    const worst = Math.max(...P1.map(p => (pre[p.id] - p.pop.civilians) / Math.max(1, pre[p.id])));
+    people(s1) === n0 && worst <= Mg.MIGRATION.maxShare + 0.001 ? pass(`a month of migration: ${c1.migration.moved} set out, ${c1.migration.arrived} arrived; the world's people plus those on the road are unchanged (${n0.toLocaleString('en')}); no town lost more than ${Math.round(Mg.MIGRATION.maxShare * 100)}%`) : fail(`people ${n0} -> ${people(s1)}, worst share ${worst}`);
+    const j = s1.journeys.find(x => x.civ === c1.id);
+    !j || (j.arrive > s1.day && j.people > 0 && j.from !== j.to) ? pass(`journeys are records: ${j ? `${j.people} from ${s1.provinces[j.from].name} to ${s1.provinces[j.to].name}, ${j.arrive - j.depart} days` : 'none needed this month'}`) : fail(`bad journey ${JSON.stringify(j)}`);
+  }
+  // people follow work: idle hands go where farms lack workers, within that town's room and work
+  {
+    const s2 = clone(state), c2 = s2.civs[civ.id], P2 = settledProvinces(s2, c2).filter(p => p.occupier == null);
+    const [src, dst] = P2.sort((a, b) => a.id - b.id);
+    src.settlement.buildings = src.settlement.buildings.filter(b => b.type === 'farm').slice(0, 0); src.pop.civilians = Math.max(src.pop.civilians, 8000);
+    dst.settlement.buildings.push({ id: s2.nextId++, type: 'farm', method: 'traditional' }, { id: s2.nextId++, type: 'farm', method: 'traditional' });
+    Mg.monthlyMigration(s2, c2, P2);
+    const toDst = s2.journeys.filter(j => j.from === src.id && j.to === dst.id).reduce((s, j) => s + j.people, 0);
+    const toAny = s2.journeys.filter(j => j.from === src.id).reduce((s, j) => s + j.people, 0);
+    toAny > 0 ? pass(`a town without work sends ${toAny} people on the road${toDst ? `, ${toDst} of them to the new farms of ${dst.name}` : ''}`) : fail('no one left a town without work');
+    // directed settlement sends more, and costs gold
+    const s3 = clone(state), c3 = s3.civs[civ.id], P3 = settledProvinces(s3, c3).filter(p => p.occupier == null);
+    const [src3, dst3] = P3.sort((a, b) => a.id - b.id);
+    src3.settlement.buildings = []; src3.pop.civilians = Math.max(src3.pop.civilians, 8000);
+    dst3.settlement.buildings.push({ id: s3.nextId++, type: 'farm', method: 'traditional' }, { id: s3.nextId++, type: 'farm', method: 'traditional' });
+    applyCommand(s3, { civ: c3.id, type: 'setMobility', value: 'directed' });
+    const g0 = c3.stock.gold;
+    Mg.monthlyMigration(s3, c3, P3);
+    c3.migration.moved >= c2.migration.moved * 1.5 && c3.stock.gold < g0 ? pass(`directed settlement: ${c3.migration.moved} move instead of ${c2.migration.moved}, for ${(g0 - c3.stock.gold).toFixed(2)} gold`) : fail(`directed ${c3.migration.moved} vs ${c2.migration.moved}, gold ${g0} -> ${c3.stock.gold}`);
+    // bound to the land: nobody leaves of their own will, and the town resents it
+    const s4 = clone(state), c4 = s4.civs[civ.id], P4 = settledProvinces(s4, c4).filter(p => p.occupier == null);
+    const [src4] = P4.sort((a, b) => a.id - b.id);
+    src4.settlement.buildings = []; src4.pop.civilians = Math.max(src4.pop.civilians, 8000);
+    applyCommand(s4, { civ: c4.id, type: 'setMobility', value: 'bound' });
+    Mg.monthlyMigration(s4, c4, P4);
+    c4.migration.moved === 0 && c4.migration.byProv[src4.id].held > 0 ? pass(`bound to the land: nobody moves; ${c4.migration.byProv[src4.id].held} who would leave ${src4.name} stay, resentful`) : fail(`bound moved ${c4.migration.moved}`);
+  }
+  // flight: a besieged town sends refugees to the nearest safe town; they are told, and nobody is lost
+  {
+    const s5 = clone(state), c5 = s5.civs[civ.id];
+    const T = settledProvinces(s5, c5).find(p => p.id !== c5.capital && p.occupier == null) || s5.provinces[c5.capital];
+    const foe = s5.civs.find(c => c.id !== c5.id);
+    s5.treaties = s5.treaties.filter(t => !((t.a === c5.id && t.b === foe.id) || (t.a === foe.id && t.b === c5.id))); s5.truces = [];
+    const { declareWar: dw } = await import('../src/sim/war.js');
+    dw(s5, foe, c5.id, T.id);
+    T.siege = { civ: foe.id, start: s5.day, progress: 0 };
+    const n0 = people(s5), t0 = T.pop.civilians;
+    Mg.monthlyMigration(s5, c5, settledProvinces(s5, c5));
+    const ref = s5.journeys.filter(j => j.from === T.id && j.kind === 'refugee');
+    ref.length && people(s5) === n0 && T.pop.civilians < t0 && s5.chronicle.some(e => e.civ === c5.id && /flee/.test(e.text))
+      ? pass(`a siege of ${T.name} sends ${ref[0].people} refugees toward ${s5.provinces[ref[0].to].name}; the court is told; nobody created or lost`) : fail(`refugees ${JSON.stringify(ref)} people ${n0}->${people(s5)}`);
+    // their destination falls: they turn to the next safe town, or shelter where they are
+    if (ref.length) {
+      const D = s5.provinces[ref[0].to];
+      D.occupier = foe.id;
+      const n1 = people(s5);
+      Mg.monthlyMigration(s5, c5, settledProvinces(s5, c5));
+      const j = s5.journeys.find(x => x.id === ref[0].id);
+      people(s5) === n1 && (!j || j.to !== D.id) ? pass(`the refuge at ${D.name} is occupied: the refugees ${j ? `turn to ${s5.provinces[j.to].name}` : 'shelter where they can'}; still nobody lost`) : fail(`reroute ${JSON.stringify(j)} people ${n1}->${people(s5)}`);
+    }
+  }
+  // people on the road eat (fed from the capital), and saves keep them and replay exactly
+  {
+    const s6 = clone(state), c6 = s6.civs[civ.id];
+    s6.journeys.push({ id: s6.nextId++, civ: c6.id, from: towns[0].id, to: towns[towns.length - 1].id, people: 3000, kind: 'migrant', ancestry: c6.ancestry, depart: s6.day, arrive: s6.day + 400 });
+    s6.provinces[towns[0].id].pop.civilians -= 3000;
+    const s7 = clone(s6), s8 = clone(s6);
+    month(s7); month(s8);
+    totalPopulation(s7, s7.civs[civ.id]) >= Mg.onTheRoad(s7, civ.id) && Mg.onTheRoad(s7, civ.id) >= 3000 && s7.civs[civ.id].lastMonth.foodNeed > 0 && stateHash(s7) === stateHash(s8)
+      ? pass(`3,000 on the road are counted in the realm's people and fed from the capital; journeys survive a save and replay exactly`) : fail('journeys not counted, fed or replayed');
+  }
+  // six years of play: the world's people only change by births and deaths, never by moving
+  {
+    let breaks = 0, moved = 0;
+    const s9 = clone(state);
+    for (let i = 0; i < 24; i++) {
+      for (const c of s9.civs) { const n0 = people(s9); Mg.monthlyMigration(s9, c, settledProvinces(s9, c)); if (people(s9) !== n0) breaks++; moved += c.migration.moved + c.migration.fled; }
+      month(s9);
+    }
+    !breaks && moved > 0 ? pass(`two years, every realm, every month: ${moved.toLocaleString('en')} people moved or fled, and not one was created or lost by moving`) : fail(`${breaks} conservation breaks (moved ${moved})`);
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');
@@ -2467,13 +2561,19 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
   a.settlement.buildings = []; a.pop.civilians = 6000;
   b.settlement.buildings = [{ id: 9001, type: 'farm', method: 'traditional' }, { id: 9002, type: 'farm', method: 'traditional' }];
   b.pop.civilians = 1000; b.pop.undead = 0;
+  const Mg = await import('../src/sim/migration.js');
   const before = a.pop.civilians + b.pop.civilians;
-  const moved = S.migrateForWork(civ, [a, b]);
-  moved > 0 && b.pop.civilians > 1000 && a.pop.civilians + b.pop.civilians === before
-    ? pass(`${moved} people moved from an idle town to unstaffed farms in a month; nobody lost or added`) : fail(`migration moved ${moved}: ${a.pop.civilians} + ${b.pop.civilians} vs ${before}`);
+  Mg.monthlyMigration(state, civ, [a, b]);
+  const moved = civ.migration.moved;
+  for (const j of state.journeys) j.arrive = state.day; // let them arrive
+  Mg.monthlyMigration(state, civ, [a, b]);
+  const road = Mg.onTheRoad(state, civ.id);
+  moved > 0 && b.pop.civilians > 1000 && a.pop.civilians + b.pop.civilians + road === before
+    ? pass(`${moved} people set out from an idle town for unstaffed farms and arrived; nobody lost or added`) : fail(`migration moved ${moved}: ${a.pop.civilians} + ${b.pop.civilians} + ${road} vs ${before}`);
+  state.journeys = [];
   // idle undead do not move, and a town is never emptied below zero
   a.pop.civilians = 50; a.pop.undead = 5000;
-  S.migrateForWork(civ, [a, b]);
+  Mg.monthlyMigration(state, civ, [a, b]);
   a.pop.civilians >= 0 ? pass('idle undead stay where they were raised: no town falls below zero') : fail(`negative population ${a.pop.civilians}`);
   a.pop.undead = 0;
   // research bands (PRG-01): listed costs, rediscovery at half, never below the 40% work floor

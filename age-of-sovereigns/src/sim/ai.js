@@ -243,6 +243,9 @@ export function planCiv(state, civ) {
   const sprov = settledProvinces(state, civ);
   const idleOf = (p) => Math.max(0, workers(p) - jobs(p) - p.settlement.construction.reduce((s, c) => s + BUILDINGS[c.type].jobs, 0));
   let pool = sprov.reduce((s, p) => s + idleOf(p), 0);
+  // NOD-01: with many idle hands and gold to spare the court pays for carts and land grants
+  const wantMob = pool > 2500 && civ.stock.gold > 300 && sprov.length > 1 ? 'directed' : 'free';
+  if ((civ.mobility || 'free') !== wantMob && civ.mobility !== 'bound') act(state, civ, { type: 'setMobility', value: wantMob }, wantMob === 'directed' ? `Direct settlement: ${Math.round(pool)} idle hands while towns lack workers.` : 'Let people move freely again.');
   for (const p of sprov) {
     const own = idleOf(p);
     const room = Math.max(0, housingCap(p) - p.pop.civilians) * ECON.workerShare;
