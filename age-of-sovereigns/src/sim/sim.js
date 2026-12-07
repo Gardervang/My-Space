@@ -135,7 +135,7 @@ export function newGame(seed, opts = {}) {
   const world = generateWorld(seed, defs.map(d => d.ancestry), mapSize, topology);
   const state = {
     version: 5, vocations: 2, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
-    ...(topology !== 'classic' ? { topology, worldAttempt: world.attempt, regions: world.regions, landmasses: world.landmasses } : {}),
+    ...(topology !== 'classic' ? { topology, worldAttempt: world.attempt, worldGen: world.worldGen, regions: world.regions, landmasses: world.landmasses, strategy: world.strategy, landmarks: world.landmarks } : {}),
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
@@ -340,7 +340,7 @@ export function migrate(state) {
 }
 
 export function attachGeo(state) {
-  if (state.topology && state.topology !== 'classic') return geographicGeo(state.seed, state.mapSize || 'standard', state.topology, state.worldAttempt || 0);
+  if (state.topology && state.topology !== 'classic') return geographicGeo(state.seed, state.mapSize || 'standard', state.topology, state.worldAttempt || 0, state.worldGen || 0);
   return generateWorld(state.seed, null, state.mapSize || 'small').geo;
 }
 

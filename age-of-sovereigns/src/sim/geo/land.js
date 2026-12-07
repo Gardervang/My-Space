@@ -1,0 +1,338 @@
+// 01 GeographyGenerator: landmasses, coastlines, mountain ranges and elevation.
+//
+// Guided, not random: a shape of world (topology) gives the large structure; geographical
+// archetypes inspired by real places are stamped into it (a mountain barrier with passes, a
+// peninsula on a narrow neck, a river civilization in dry country, an inland sea entered by a
+// strait, an island chain, a continental crossroads, a defensible basin); mountain ranges are
+// drawn as ridge paths with gaps, so they are continuous and their passes are real. Procedural
+// noise then varies everything.
+
+import { fbm, quantile, components, rootName } from './util.js';
+
+export const TOPOLOGIES = {
+  pangaea: { label: 'Pangaea', land: 0.44, text: 'One great landmass: long land borders, overland trade and continental wars.' },
+  continents: { label: 'Great Continents', land: 0.4, text: 'Two or three continents: regional powers first, then competition across the sea.' },
+  archipelago: { label: 'Archipelago', land: 0.3, text: 'Many islands: navies, isolated peoples and straits worth holding.' },
+  inland: { label: 'Inland Sea', land: 0.46, text: 'Land wrapped round one shared sea: ports, straits and the routes between them.' },
+  twin: { label: 'Twin Worlds', land: 0.38, text: 'Two worlds far apart, joined only by long sea lanes: each grows alone until first contact.' },
+  shattered: { label: 'Shattered World', land: 0.4, text: 'Land broken by the old Sundering into shards, rifts and narrow crossings.' },
+};
+export const TOPOLOGY_ORDER = Object.keys(TOPOLOGIES);
+
+export const ARCHETYPES = {
+  barrier: { label: 'Mountain barrier', text: 'Lowlands behind a wall of mountains; few ways through, each a pass worth a fortress.' },
+  peninsula: { label: 'Peninsula', text: 'A land arm into the sea on a narrow neck: a natural border and a way to the sea.' },
+  rivervalley: { label: 'River civilization', text: 'A great river through dry country: a ribbon of rich farmland in a hard land.' },
+  inlandsea: { label: 'Inland sea', text: 'Water enclosed by land, entered by a strait (or a lake with no way out).' },
+  islands: { label: 'Island chain', text: 'A string of islands offshore: naval bases and stepping stones.' },
+  isthmus: { label: 'Continental crossroads', text: 'A narrow neck of land between two larger ones, contested by both.' },
+  basin: { label: 'Defensible basin', text: 'A lowland ringed by hills and mountains, entered through gaps.' },
+};
+// which archetypes each shape of world reaches for first
+const PLAN = {
+  pangaea: ['barrier', 'rivervalley', 'peninsula', 'basin', 'islands', 'inlandsea', 'peninsula', 'barrier', 'islands'],
+  continents: ['isthmus', 'barrier', 'peninsula', 'rivervalley', 'islands', 'basin', 'peninsula', 'barrier', 'inlandsea'],
+  archipelago: ['islands', 'barrier', 'islands', 'peninsula', 'basin', 'islands', 'peninsula'],
+  inland: ['islands', 'barrier', 'peninsula', 'rivervalley', 'basin', 'peninsula', 'islands'],
+  twin: ['barrier', 'rivervalley', 'barrier', 'peninsula', 'islands', 'basin', 'peninsula'],
+  shattered: ['barrier', 'islands', 'peninsula', 'basin', 'rivervalley', 'islands'],
+};
+const RANGE_NOUN = ['Mountains', 'Range', 'Spine', 'Teeth', 'Peaks', 'Wall', 'Heights'];
+const RANGE_ADJ = ['Iron', 'Grey', 'Thunder', 'Storm', 'Silver', 'Ashen', 'White', 'Red', 'Broken', 'Dragon'];
+
+function spread(rng, k, u0, u1, v0, v1, r0, r1, A) {
+  const out = [];
+  for (let i = 0; i < k; i++) {
+    let best = null, bd = -1;
+    for (let t = 0; t < 30; t++) {
+      const c = { u: u0 + rng() * (u1 - u0), v: v0 + rng() * (v1 - v0), r: r0 + rng() * (r1 - r0) };
+      const d = out.length ? Math.min(...out.map(o => Math.hypot((o.u - c.u) * A, o.v - c.v))) : 1;
+      if (d > bd) { bd = d; best = c; }
+    }
+    out.push(best);
+  }
+  return out;
+}
+
+// the large structure: a potential field whose upper part becomes land
+function basePotential(rng, topo, W, H, P) {
+  const A = W / H, N = W * H;
+  const n1 = fbm(rng, 5, W, H), n2 = fbm(rng, 3, W, H), n3 = fbm(rng, 4, W, H, 6), qx = fbm(rng, 3, W, H, 3), qy = fbm(rng, 3, W, H, 3);
+  let centers = [], chan = 0, chanW = 0.08, noiseW = 0.55;
+  if (topo === 'pangaea' || topo === 'shattered') {
+    centers = [{ u: 0.5 + (rng() - 0.5) * 0.1, v: 0.5 + (rng() - 0.5) * 0.1, r: 0.6 }];
+    for (let i = 0; i < 3; i++) centers.push({ u: 0.5 + (rng() - 0.5) * 0.55, v: 0.5 + (rng() - 0.5) * 0.45, r: 0.26 + rng() * 0.12 });
+  } else if (topo === 'continents') {
+    centers = spread(rng, P >= 50 ? 3 : 2, 0.2, 0.8, 0.27, 0.73, 0.3, 0.36, A); chan = 1.1; chanW = 0.1;
+  } else if (topo === 'archipelago') {
+    centers = spread(rng, Math.max(10, Math.min(26, Math.round(P / 5))), 0.1, 0.9, 0.13, 0.87, 0.09, 0.15, A); chan = 0.35; chanW = 0.05; noiseW = 0.6;
+  } else if (topo === 'twin') {
+    centers = [{ u: 0.25, v: 0.5, r: 0.4 }, { u: 0.75, v: 0.5, r: 0.4 }];
+    for (const s of [0.25, 0.75]) for (let i = 0; i < 2; i++) centers.push({ u: s + (rng() - 0.5) * 0.2, v: 0.5 + (rng() - 0.5) * 0.5, r: 0.2 + rng() * 0.08 });
+  }
+  const theta = rng() * Math.PI * 2, cx = Math.cos(theta), cy = Math.sin(theta);
+  const V = new Float32Array(N);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = x / W + (qx(x, y) - 0.5) * 0.22, v = y / H + (qy(x, y) - 0.5) * 0.22;
+    let B;
+    if (topo === 'inland') {
+      const du = (u - 0.5) * A * 0.72, dv = v - 0.5, d = Math.hypot(du, dv);
+      B = 1 - Math.abs(d - 0.37) / 0.24;
+      const along = du * cx + dv * cy, perp = Math.abs(-du * cy + dv * cx);
+      if (along > 0.08 && perp < 0.01) B -= 2.5;
+    } else {
+      B = -1; let d1 = 9, d2 = 9;
+      for (const c of centers) {
+        const ex = (u - c.u) * A, ey = v - c.v, dd = Math.sqrt(ex * ex + ey * ey);
+        B = Math.max(B, 1 - dd / c.r);
+        if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd;
+      }
+      if (chan) B -= chan * Math.max(0, 1 - (d2 - d1) / chanW);
+      if (topo === 'twin') B -= 1.4 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.12);
+    }
+    let val = B + (n1(x, y) - 0.5) * noiseW * 1.6 + (n2(x * 1.7, y * 1.7) - 0.5) * 0.3;
+    if (topo === 'shattered') { const r = Math.abs(n3(x, y) - 0.5); if (r < 0.028) val -= (0.028 - r) / 0.028 * 1.1; }
+    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
+    if (e < 0.07) val -= (0.07 - e) * 12;
+    V[y * W + x] = val;
+  }
+  return { V, centers, n1 };
+}
+
+// ------------------------------------------------------------------ stamping tools
+function stampSegment(V, W, H, x1, y1, x2, y2, r, fn) {
+  const x0 = Math.max(0, Math.floor(Math.min(x1, x2) - r)), xa = Math.min(W - 1, Math.ceil(Math.max(x1, x2) + r));
+  const y0 = Math.max(0, Math.floor(Math.min(y1, y2) - r)), ya = Math.min(H - 1, Math.ceil(Math.max(y1, y2) + r));
+  const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1;
+  for (let y = y0; y <= ya; y++) for (let x = x0; x <= xa; x++) {
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L2));
+    const d = Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
+    if (d < r) { const c = y * W + x; V[c] = fn(V[c], d / r, c); }
+  }
+}
+function stampPath(V, W, H, pts, r, fn) { for (let i = 1; i < pts.length; i++) stampSegment(V, W, H, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y, typeof r === 'function' ? r(i / (pts.length - 1)) : r, fn); }
+
+// walk across the field: from (x,y) with a heading that drifts, while `keep` holds
+function walk(rng, x, y, a, step, maxLen, keep, wander = 0.25) {
+  const pts = [{ x, y }];
+  let len = 0, turn = 0;
+  while (len < maxLen) {
+    turn = turn * 0.7 + (rng() - 0.5) * wander; a += turn;
+    const nx = x + Math.cos(a) * step, ny = y + Math.sin(a) * step;
+    if (!keep(nx, ny)) break;
+    x = nx; y = ny; len += step; pts.push({ x, y });
+  }
+  return pts;
+}
+
+// ------------------------------------------------------------------ the land
+export function makeLand(rng, topo, W, H, P, params = {}) {
+  const N = W * H;
+  const { V, centers, n1 } = basePotential(rng, topo, W, H, P);
+  const landShare = params.land ?? TOPOLOGIES[topo].land;
+  const sample = new Float32Array(Math.ceil(N / 5));
+  for (let i = 0, k = 0; i < N; i += 5) sample[k++] = V[i];
+  sample.sort();
+  const thr = quantile(sample, 1 - landShare);
+  const at = (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? V[(y | 0) * W + (x | 0)] : -9);
+  const isLand = (x, y) => at(x, y) > thr;
+  // downhill of the potential points out to sea
+  const outward = (x, y) => {
+    let bx = 0, by = 0;
+    for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, v = at(x + Math.cos(a) * 14, y + Math.sin(a) * 14); bx -= Math.cos(a) * v; by -= Math.sin(a) * v; }
+    return Math.atan2(by, bx);
+  };
+  const pickCell = (pred, tries = 4000) => { for (let t = 0; t < tries; t++) { const x = 8 + rng() * (W - 16), y = 8 + rng() * (H - 16); if (pred(x, y)) return { x, y }; } return null; };
+  const interior = (m) => (x, y) => at(x, y) > thr + m;
+  const coastal = (x, y) => { const v = at(x, y); return v > thr && v < thr + 0.08; };
+
+  const ranges = [], troughs = [], dry = [], features = [];
+  const usedNames = new Set();
+  const usedAdj = new Set();
+  const rangeName = () => {
+    const adj = RANGE_ADJ.filter(a => !usedAdj.has(a));
+    if (adj.length && rng() < 0.5) { const a = rng.pick(adj); usedAdj.add(a); return `The ${a} ${rng.pick(RANGE_NOUN)}`; }
+    return `The ${rootName(rng, usedNames)} ${rng.pick(RANGE_NOUN)}`;
+  };
+  const gapsFor = (n) => Array.from({ length: n }, () => 0.15 + rng() * 0.7);
+  const nStamps = Math.max(2, Math.round((params.archetypes ?? (P >= 120 ? 7 : P >= 50 ? 5 : 3))));
+  const plan = params.plan || PLAN[topo];
+  for (let i = 0; i < nStamps; i++) {
+    const kind = plan[i % plan.length];
+    if (kind === 'peninsula') {
+      const p = pickCell(coastal); if (!p) continue;
+      const a = outward(p.x, p.y), L = (0.12 + rng() * 0.08) * W;
+      const pts = walk(rng, p.x, p.y, a, W * 0.015, L, (x, y) => x > W * 0.06 && y > H * 0.06 && x < W * 0.94 && y < H * 0.94, 0.3);
+      if (pts.length < 4) continue;
+      const neck = W * (0.014 + rng() * 0.006), body = W * (0.03 + rng() * 0.02);
+      stampPath(V, W, H, pts, (t) => (t < 0.3 ? neck : body * (1 - 0.4 * (t - 0.3))), (v, d) => Math.max(v, thr + 0.55 * (1 - d) - 0.05));
+      features.push({ kind, x: pts[pts.length - 1].x, y: pts[pts.length - 1].y, neck: pts[1] });
+    } else if (kind === 'islands') {
+      const p = pickCell(coastal); if (!p) continue;
+      const a = outward(p.x, p.y), off = W * (0.05 + rng() * 0.03);
+      const sx = p.x + Math.cos(a) * off, sy = p.y + Math.sin(a) * off;
+      const n = 4 + Math.floor(rng() * 4), bend = (rng() - 0.5) * 0.6;
+      let h = a + Math.PI / 2 * (rng() < 0.5 ? 1 : -1), x = sx, y = sy;
+      const isl = [];
+      for (let k = 0; k < n; k++) {
+        if (x < W * 0.06 || y < H * 0.06 || x > W * 0.94 || y > H * 0.94) break;
+        const r = W * (0.012 + rng() * 0.012);
+        stampSegment(V, W, H, x, y, x + 0.01, y, r, (v, d, c) => Math.max(v, thr + 0.5 * (1 - d) - 0.25 * Math.abs(n1(c % W, (c / W) | 0) - 0.5)));
+        isl.push({ x, y }); h += bend; x += Math.cos(h) * W * 0.04; y += Math.sin(h) * W * 0.04;
+      }
+      if (isl.length >= 3) features.push({ kind, x: isl[0].x, y: isl[0].y, pts: isl });
+    } else if (kind === 'inlandsea') {
+      const p = pickCell(interior(0.45)) || pickCell(interior(0.3)); if (!p) continue;
+      const r = W * (0.045 + rng() * 0.03);
+      stampSegment(V, W, H, p.x, p.y, p.x + 0.01, p.y, r, (v, d, c) => Math.min(v, thr - 0.6 * (1 - d) + 0.3 * Math.abs(n1(c % W, (c / W) | 0) - 0.5)));
+      let strait = false;
+      if (rng() < 0.6) {
+        const a = outward(p.x, p.y);
+        const pts = walk(rng, p.x, p.y, a, W * 0.01, W * 0.5, (x, y) => at(x, y) > -8, 0.1);
+        let cut = [];
+        for (const q of pts) { cut.push(q); if (cut.length > r / (W * 0.01) + 2 && at(q.x, q.y) < thr - 0.05) break; }
+        stampPath(V, W, H, cut, W * 0.006, (v) => Math.min(v, thr - 0.4)); strait = true;
+      }
+      features.push({ kind, x: p.x, y: p.y, strait });
+    } else if (kind === 'isthmus') {
+      if (centers.length < 2 || topo === 'twin') continue;
+      let best = null, bd = Infinity;
+      for (let a = 0; a < centers.length; a++) for (let b = a + 1; b < centers.length; b++) { const d = Math.hypot((centers[a].u - centers[b].u) * W, (centers[a].v - centers[b].v) * H); if (d < bd) { bd = d; best = [centers[a], centers[b]]; } }
+      const [A, B] = best;
+      const pts = [{ x: A.u * W, y: A.v * H }, { x: (A.u + B.u) / 2 * W + (rng() - 0.5) * W * 0.05, y: (A.v + B.v) / 2 * H + (rng() - 0.5) * H * 0.05 }, { x: B.u * W, y: B.v * H }];
+      stampPath(V, W, H, pts, W * 0.016, (v, d) => (v < thr + 0.2 ? Math.max(v, thr + 0.35 * (1 - d) - 0.02) : v));
+      features.push({ kind, x: pts[1].x, y: pts[1].y });
+    } else if (kind === 'barrier') {
+      const p = pickCell(interior(0.35)) || pickCell(interior(0.2)); if (!p) continue;
+      const a = rng() * Math.PI;
+      const keep = (x, y) => at(x, y) > thr - 0.02;
+      const one = walk(rng, p.x, p.y, a, W * 0.012, W * 0.3, keep, 0.18), two = walk(rng, p.x, p.y, a + Math.PI, W * 0.012, W * 0.3, keep, 0.18);
+      const pts = [...two.reverse(), ...one.slice(1)];
+      if (pts.length < 8) continue;
+      const name = rangeName();
+      ranges.push({ name, kind: 'barrier', pts, strength: 1.3, width: W * 0.026, gaps: gapsFor(1 + Math.floor(rng() * 2)) });
+      features.push({ kind, name, x: p.x, y: p.y });
+    } else if (kind === 'basin') {
+      const p = pickCell(interior(0.5)) || pickCell(interior(0.3)); if (!p) continue;
+      const R = W * (0.06 + rng() * 0.03), pts = [];
+      for (let k = 0; k <= 28; k++) { const a = k / 28 * Math.PI * 2, rr = R * (0.85 + 0.3 * rng()); pts.push({ x: p.x + Math.cos(a) * rr, y: p.y + Math.sin(a) * rr }); }
+      const name = rangeName();
+      ranges.push({ name, kind: 'basin', pts, strength: 0.95, width: W * 0.016, gaps: gapsFor(2) });
+      troughs.push({ pts: [{ x: p.x, y: p.y }, { x: p.x + 1, y: p.y }], width: R * 0.8, depth: 0.1 });
+      features.push({ kind, name, x: p.x, y: p.y, r: R });
+    } else if (kind === 'rivervalley') {
+      const p = pickCell(interior(0.5)) || pickCell(interior(0.35)); if (!p) continue;
+      // downhill along the potential to the sea: the valley the great river will take
+      const pts = [{ x: p.x, y: p.y }];
+      let x = p.x, y = p.y, h = outward(x, y);
+      for (let k = 0; k < 200; k++) {
+        const a = outward(x, y); h = h * 0.75 + a * 0.25 + (rng() - 0.5) * 0.15;
+        x += Math.cos(h) * W * 0.012; y += Math.sin(h) * W * 0.012; pts.push({ x, y });
+        if (at(x, y) < thr) break;
+      }
+      if (pts.length < 8) continue;
+      troughs.push({ pts, width: W * 0.03, depth: 0.22, river: true });
+      dry.push({ pts, width: W * 0.13, amount: 0.45 });
+      features.push({ kind, x: p.x, y: p.y, pts });
+    }
+  }
+  // the map's edge stays sea, whatever the stamps did
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
+    if (e < 0.05) V[y * W + x] = Math.min(V[y * W + x], thr - (0.05 - e) * 8);
+  }
+  // ordinary ranges: ridges that wander across the larger lands
+  const nR = Math.round((2 + P / 30) * (params.mountains ?? 1));
+  for (let i = 0; i < nR; i++) {
+    const p = pickCell(interior(0.25)); if (!p) break;
+    const pts = walk(rng, p.x, p.y, rng() * Math.PI * 2, W * 0.012, W * (0.14 + rng() * 0.22), (x, y) => at(x, y) > thr + 0.02, 0.22);
+    if (pts.length < 6) continue;
+    ranges.push({ name: rangeName(), kind: 'range', pts, strength: 0.75 + rng() * 0.4, width: W * (0.016 + rng() * 0.012), gaps: gapsFor(Math.floor(rng() * 3)) });
+  }
+
+  // land, specks sunk, small puddles filled (archetype lakes are kept)
+  const land = new Uint8Array(N);
+  for (let i = 0; i < N; i++) land[i] = V[i] > thr ? 1 : 0;
+  let lc = components(land, W, H, 1);
+  let landArea = lc.sizes.reduce((a, b) => a + b, 0);
+  const minIsland = Math.max(60, (landArea / P) * 0.3);
+  const order = lc.sizes.map((s, i) => [s, i]).sort((a, b) => b[0] - a[0]);
+  const keepL = new Uint8Array(lc.count);
+  order.forEach(([s, i], rank) => { if (s >= minIsland && rank < Math.floor(P / 2.5)) keepL[i] = 1; });
+  for (let i = 0; i < N; i++) if (land[i] && !keepL[lc.comp[i]]) land[i] = 0;
+  const wc = components(land, W, H, 0);
+  for (let i = 0; i < N; i++) if (!land[i] && !wc.edge[wc.comp[i]] && wc.sizes[wc.comp[i]] < 40) land[i] = 1;
+  lc = components(land, W, H, 1);
+  landArea = lc.sizes.reduce((a, b) => a + b, 0);
+
+  // distance from the coast, inland
+  const coastD = new Uint16Array(N).fill(65535), q = new Int32Array(N);
+  let qh = 0, qt = 0;
+  for (let c = 0; c < N; c++) {
+    if (!land[c]) continue;
+    const x = c % W, y = (c / W) | 0;
+    if (x === 0 || y === 0 || x === W - 1 || y === H - 1 || !land[c - 1] || !land[c + 1] || !land[c - W] || !land[c + W]) { coastD[c] = 1; q[qt++] = c; }
+  }
+  while (qh < qt) {
+    const c = q[qh++], x = c % W, y = (c / W) | 0, d = coastD[c] + 1;
+    if (x > 0 && land[c - 1] && coastD[c - 1] > d) { coastD[c - 1] = d; q[qt++] = c - 1; }
+    if (x < W - 1 && land[c + 1] && coastD[c + 1] > d) { coastD[c + 1] = d; q[qt++] = c + 1; }
+    if (y > 0 && land[c - W] && coastD[c - W] > d) { coastD[c - W] = d; q[qt++] = c - W; }
+    if (y < H - 1 && land[c + W] && coastD[c + W] > d) { coastD[c + W] = d; q[qt++] = c + W; }
+  }
+
+  // ridge paths → uplift: every segment of every range raises the land around it (a ridge profile
+  // that falls away with distance, narrowing and widening along the range); a gap lowers the ridge
+  // over a stretch about as long as the range is wide: the pass
+  const rU = new Float32Array(N), rId = new Int16Array(N).fill(-1);
+  const wob = fbm(rng, 2, W, H, 3);
+  ranges.forEach((R, id) => {
+    const L = R.pts.length - 1, step = W * 0.012;
+    for (let i = 0; i < L; i++) {
+      const a = R.pts[i], b = R.pts[i + 1], dx = b.x - a.x, dy = b.y - a.y, L2 = dx * dx + dy * dy || 1;
+      const w = R.width * (0.75 + 0.5 * wob(a.x, a.y)), r = w * 2.2;
+      const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x) - r)), x1 = Math.min(W - 1, Math.ceil(Math.max(a.x, b.x) + r));
+      const y0 = Math.max(0, Math.floor(Math.min(a.y, b.y) - r)), y1 = Math.min(H - 1, Math.ceil(Math.max(a.y, b.y) + r));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const tt = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / L2));
+        const ex = x - (a.x + tt * dx), ey = y - (a.y + tt * dy), d2 = ex * ex + ey * ey;
+        if (d2 > r * r) continue;
+        const t = (i + tt) / L;
+        let g = 1; for (const gp of R.gaps) g = Math.min(g, 1 - 0.8 * Math.exp(-((((t - gp) * L * step) / (R.width * 1.2)) ** 2)));
+        const v = R.strength * g * Math.exp(-d2 / (w * w)), c = y * W + x;
+        if (v > rU[c]) { rU[c] = v; rId[c] = id; }
+      }
+    }
+  });
+  const tr = new Float32Array(N), trW = new Float32Array(N);
+  for (const T of troughs) for (let i = 1; i < T.pts.length; i++) stampSegment(tr, W, H, T.pts[i - 1].x, T.pts[i - 1].y, T.pts[i].x, T.pts[i].y, T.width, (v, d) => Math.max(v, T.depth * (1 - d * d)));
+  const dryF = new Float32Array(N);
+  for (const D of dry) for (let i = 1; i < D.pts.length; i++) stampSegment(dryF, W, H, D.pts[i - 1].x, D.pts[i - 1].y, D.pts[i].x, D.pts[i].y, D.width, (v, d) => Math.max(v, D.amount * (1 - d * d)));
+
+  const rid = fbm(rng, 4, W, H, 16), det = fbm(rng, 4, W, H, 6), hil = fbm(rng, 3, W, H, 5);
+  const inl = 0.05 * W;
+  const elev = new Float32Array(N), upl = new Float32Array(N), range = new Int16Array(N).fill(-1);
+  for (let c = 0; c < N; c++) {
+    if (!land[c]) continue;
+    const x = c % W, y = (c / W) | 0;
+    let u = 0;
+    if (rU[c] > 0) {
+      const n = rid(x, y), ridged = 1 - Math.abs(2 * n - 1);
+      u = rU[c] * (0.5 + 0.65 * ridged + 0.35 * n);
+      if (u > 0.08) range[c] = rId[c];
+    }
+    upl[c] = u;
+    const hills = Math.max(0, hil(x, y) - 0.58) * 0.9;
+    elev[c] = 0.08 + 0.28 * Math.min(1, Math.sqrt(coastD[c] / inl)) + u + hills + (det(x, y) - 0.5) * 0.16 - tr[c];
+  }
+  const ls0 = [];
+  for (let c = 0; c < N; c += 3) if (land[c]) ls0.push(elev[c]);
+  const ls = Float32Array.from(ls0).sort();
+  const mtShare = 0.09 * (params.mountains ?? 1);
+  const T = {
+    lowT: quantile(ls, 0.22), hillT: quantile(ls, 1 - mtShare - 0.16), mtT: quantile(ls, 1 - mtShare),
+    eMin: ls[0], eMax: ls[ls.length - 1],
+  };
+  T.peakT = T.mtT + 0.3 * (T.eMax - T.mtT);
+  return { land, lc, landArea, coastD, elev, upl, range, ranges, troughs, dryF, trough: tr, features, T, det };
+}

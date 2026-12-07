@@ -1895,7 +1895,7 @@ console.log('WGN-01 geography-first worlds: topologies, terrain-shaped provinces
     : fail(`province sizes do not follow the land: sparse ${sparse} dense ${dense}, terrains ${[...seenTerr]}`);
   // a pure function of the seed, and the raster rebuilt from the attempt alone
   const again = W.generateWorld(2, null, 'standard', 'shattered'), first = worlds.find(([t, s]) => t === 'shattered' && s === 2)[2];
-  const geo2 = W.geographicGeo(2, 'standard', 'shattered', first.attempt);
+  const geo2 = W.geographicGeo(2, 'standard', 'shattered', first.attempt, first.worldGen);
   JSON.stringify(again.provinces) === JSON.stringify(first.provinces) && geo2.cells.every((c, i) => c === first.geo.cells[i])
     ? pass('the same seed makes the same world, and the stored attempt rebuilds the same map') : fail('geography-first world not reproducible');
   // each province is one piece of land
@@ -1940,6 +1940,93 @@ console.log('WGN-01 geography-first worlds: topologies, terrain-shaped provinces
     const inv = checkInvariants(state, topo);
     const held = state.civs.map(c => ownedProvinces(state, c).length);
     inv.length === 0 && held.every(n => n >= 3) ? pass(`AI realms on ${/^[AEIOU]/.test(Gg.TOPOLOGIES[topo].label) ? 'an' : 'a'} ${Gg.TOPOLOGIES[topo].label} world: ${held.join('/')} provinces after ${quick ? 12 : 25} years, invariants hold`) : fail(`${topo}: ${inv.slice(0, 3).join('; ')} held ${held}`);
+  }
+}
+
+console.log('WGN-02 guided procedural geography: ranges and passes, movement apart from borders, strategic value, landmarks, scored candidates');
+{
+  const W = await import('../src/sim/worldgen.js');
+  const Gg = await import('../src/sim/geography.js');
+  const V1 = await import('../src/sim/geography_v1.js');
+  const errs = [], feats = new Set(), kinds = {};
+  let walls = 0, keyN = 0, scored = 0;
+  const worlds = [];
+  for (const [topo, seed] of [['continents', 11], ['pangaea', 12], ['inland', 13], ['shattered', 14]]) {
+    const w = W.generateWorld(seed, null, 'standard', topo);
+    worlds.push(w);
+    const P = w.provinces, label = `${topo}/${seed}`;
+    if (w.worldGen !== Gg.WORLD_GEN) errs.push(`${label}: worldGen ${w.worldGen}`);
+    for (const p of P) {
+      if (!Gg.FEATURES[p.feature]) errs.push(`${label}: ${p.name} has no reason to exist (${p.feature})`);
+      feats.add(p.feature);
+      // movement is a subset of borders plus the crossings over water
+      for (const n of p.neighbors) if (!p.borders.includes(n) && !['strait', 'sea'].includes(p.cross[n])) errs.push(`${label}: ${p.name} moves to ${P[n].name} without a border or a crossing`);
+      for (const n of p.borders) if (!P[n].borders.includes(p.id)) errs.push(`${label}: border ${p.name}–${P[n].name} one-way`);
+      if (!p.value || ['economic', 'defensive', 'commercial', 'logistical'].some(k => !(p.value[k] >= 0 && p.value[k] <= 100)) || !(p.strategic >= 0 && p.strategic <= 100)) errs.push(`${label}: ${p.name} value ${JSON.stringify(p.value)}`);
+    }
+    // a closed crest is high all along: even its lowest point is above most of the land
+    const g = w.geo, Wd = g.w, le = [];
+    for (let c = 0; c < g.cells.length; c += 7) if (g.cells[c] >= 0) le.push(g.elev[c]);
+    le.sort((x, y) => x - y);
+    const high = le[Math.floor(le.length * 0.85)];
+    for (const [a, b] of g.walls) {
+      walls++;
+      let low = Infinity;
+      for (let c = 0; c < g.cells.length; c++) {
+        if (g.cells[c] !== a) continue;
+        for (const n of [c - 1, c + 1, c - Wd, c + Wd]) if (n >= 0 && n < g.cells.length && g.cells[n] === b) low = Math.min(low, Math.max(g.elev[c], g.elev[n]));
+      }
+      if (!(low >= high)) errs.push(`${label}: wall between ${P[a].name} and ${P[b].name} is low (${low.toFixed(2)} < ${high.toFixed(2)})`);
+      if (P[a].neighbors.includes(b)) errs.push(`${label}: a closed crest can still be crossed`);
+    }
+    // key crossings: on the movement graph, and going round them is long
+    for (const k of w.strategy.crossings) {
+      keyN++; kinds[k.kind] = (kinds[k.kind] || 0) + 1;
+      if (!P[k.a].neighbors.includes(k.b) || !(k.detour >= 2.5)) errs.push(`${label}: key crossing ${k.name} (${k.detour})`);
+    }
+    if (!w.strategy.crossings.length) errs.push(`${label}: no key crossings`);
+    if (!w.landmarks.some(l => l.kind === 'range') || !w.landmarks.some(l => l.kind === 'river')) errs.push(`${label}: no named range or river`);
+    if (!w.quality.ok || !(w.quality.score > 0)) errs.push(`${label}: quality ${JSON.stringify(w.quality.rules.filter(r => !r.ok))}`);
+    // the world kept is the best of the valid candidates
+    const alts = [];
+    for (let a = 0; a < 24 && alts.length < W.GEO_CANDIDATES; a++) { const c = W.geographicCandidate(seed, null, 'standard', topo, a); if (c.world) alts.push(c.world.quality.score); }
+    if (w.quality.score !== Math.max(...alts)) errs.push(`${label}: kept ${w.quality.score} of ${alts}`); else scored++;
+  }
+  errs.length ? fail(`guided geography: ${errs.slice(0, 6).join('; ')}${errs.length > 6 ? ` … (${errs.length})` : ''}`)
+    : pass(`4 worlds: every province has a reason (${[...feats].join(', ')}); movement apart from borders (${walls} crests closed); ${keyN} key crossings (${Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join(', ')}); each the best of ${W.GEO_CANDIDATES} scored candidates (${worlds.map(w => w.quality.score).join('/')})`);
+  // a range is a wall with gaps: provinces on it, and fewer ways through than borders across it
+  {
+    const w = worlds[0], P = w.provinces;
+    const ranges = w.landmarks.filter(l => l.kind === 'range' && l.provinces.length >= 2);
+    ranges.length && w.geo.walls.length > 0 ? pass(`${ranges.length} named ranges (${ranges.slice(0, 3).map(r => `${r.name}: ${r.provinces.length} provinces`).join(', ')}); ${w.geo.walls.length} borders along crests cannot be crossed`)
+      : fail(`ranges ${ranges.length} walls ${w.geo.walls.length}`);
+    // strategic value comes from the routes: the busiest province carries more traffic than the quietest
+    const s = P.map(p => p.strategic).sort((a, b) => a - b);
+    s[s.length - 1] === 100 && s[0] < 30 ? pass(`strategic value from weighted routes: from ${s[0]} to ${s[s.length - 1]}; key crossing ${w.strategy.crossings[0].name} (${w.strategy.crossings[0].kind}), going round ×${w.strategy.crossings[0].detour}${w.strategy.crossings[0].cuts ? ', and closing it cuts the world' : `, closing it adds ${w.strategy.crossings[0].closed}% to all journeys`}`)
+      : fail(`strategic spread ${s[0]}..${s[s.length - 1]}`);
+  }
+  // the laboratory's parameters change the world
+  {
+    const cells = (prm) => { const c = W.geographicCandidate(21, null, 'standard', 'pangaea', 0, prm); return c.world ? c.world.geo.ter.reduce((a, v) => a + (v === 4 ? 1 : 0), 0) : -1; };
+    const lo = cells({ mountains: 0.5 }), hi = cells({ mountains: 1.8 });
+    lo >= 0 && hi > lo * 1.5 ? pass(`World Forge parameters: mountains ×0.5 gives ${lo} mountain cells, ×1.8 gives ${hi}`) : fail(`mountain parameter ${lo} ${hi}`);
+  }
+  // worlds made before WGN-02 (no worldGen) are rebuilt by the stage-one generator, unchanged
+  {
+    let a = 0, v1 = null;
+    for (; a < 10 && !(v1 = V1.buildGeography(3, W.SIZES.standard, 'continents', a)).ok; a++);
+    const again = W.geographicGeo(3, 'standard', 'continents', a, undefined);
+    v1.ok && again.cells.every((c, i) => c === v1.geo.cells[i]) && !again.walls ? pass(`a stage-one world (attempt ${a}) still rebuilds exactly from geography_v1`) : fail('stage-one world not rebuilt');
+  }
+  // in play: the new state fields survive a save, and armies cannot walk over a closed crest
+  {
+    const { state: gs } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+    const back = deserialize(serialize(gs));
+    const wp = gs.provinces.find(p => p.borders.some(n => !p.neighbors.includes(n)));
+    gs.worldGen === 2 && gs.strategy.crossings.length > 0 && gs.landmarks.length > 0 && stateHash(back.state) === stateHash(gs) && back.geo.walls
+      && (!wp || !gs.provinces[wp.id].neighbors.includes(wp.borders.find(n => !wp.neighbors.includes(n))))
+      ? pass(`a new game keeps its key crossings (${gs.strategy.crossings.slice(0, 3).map(k => k.name).join(', ')}) and landmarks; the save restores them and the map`)
+      : fail(`state ${gs.worldGen} ${stateHash(back.state) === stateHash(gs)}`);
   }
 }
 

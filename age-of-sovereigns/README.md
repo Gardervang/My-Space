@@ -1193,9 +1193,38 @@ Only consequential measures go to a vote: **declaring war, adopting a civic, cha
 
 AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. AI Assemblies repay debt when they can and borrow when the treasury is empty; AI Synods sit in council for the doctrine their strongest order wants. The other forms of rule (elective monarchy, military autocracy, warchief, cartel, hivemind) keep the older government for now.
 
+## Guided Procedural Geography (WGN-02) and the World Forge
+
+Not a planet simulation: a generator with *the appearance of natural geography and the strategic qualities of a deliberately designed map*. Recognisable structures come first, procedural variation after. The generator is split into seven modules under `src/sim/geo/`, run in order by `geography.js`:
+
+| Module | What it does |
+| --- | --- |
+| `land.js`: GeographyGenerator | the shape of the world, then **geographical archetypes** inspired by real places, stamped in, rotated and scaled: *mountain barrier* (a wall with one or two passes), *peninsula* (on a narrow neck), *river civilization* (a great river through a dry band), *inland sea* (entered by a strait, or a lake with no way out), *island chain*, *continental crossroads* (an isthmus), *defensible basin* (a lowland ringed by heights). Mountain ranges are **ridge paths** that wander across the land, with gaps where the ridge drops, so ranges are continuous and their passes are real |
+| `hydro.js`: HydrologyGenerator | priority flood; deep closed hollows keep their **lakes** (rivers run in and out); **Strahler order** for tributaries; the greatest rivers are traced up their main stem and **named** |
+| `climate.js`: ClimateGenerator | latitude and height, westerly rain and rain shadows, the archetypes' dry bands; biomes, with farmland beside a great river in dry country (the floodplain) |
+| `provinces.js`: ProvinceGenerator | dense where the land feeds many, sparse over desert, ice and mountains; costly to grow up a ridge, so borders follow crests and rivers. **Every province has a reason to exist**: delta, floodplain, oasis, natural harbour (rays cast over the water measure shelter), river valley, pass, highland, basin, isthmus, island, lakeshore, or plain coast and country |
+| `connections.js`: ConnectionGenerator | **movement is not the same as a shared border**. `p.borders` are the provinces that touch; `p.neighbors` the ones you can move to. A border whose lowest point is still above the mountain line is a crest; the highest crests are closed as long as every landmass stays whole on foot and no province is shut in, and the crests that must stay open are the passes. Then the **strategic analysis**: travel times over the movement graph, Brandes betweenness weighted by the people at both ends of each journey, and for the busiest crossings the detour when each is closed (and, for the top five, the extra travel over all journeys in the world). The result is `p.strategic`, `p.value` (economic, defensive, commercial, logistical) and `state.strategy.crossings`, the **key crossings**, named (*Pelmer Pass*, *Straits of Arwen*, *Othholt Gap*) |
+| `population.js`: WorldPopulationGenerator | landmasses, regions, seas; starting realms in **natural heartlands** (a fertile capital among fertile neighbours); deposits clustered along each range |
+| `validate.js`: WorldValidator | hard rules (every province reachable, movement both ways, none shut in, mountains leave room to live, every realm has a home) and nine quality scores: mountain coherence, river coherence, coastal diversity, strategic depth, regional identity, starting viability, economic diversity, province quality, exploration value |
+
+The game makes **two valid candidates** and keeps the better-scoring one. That is deliberately few: the generator should pick a good world, not polish one look to death. Landmarks are listed at three scales: continental (ranges and their key passes), regional (named rivers, lakes, peninsulas, isles, basins, valleys, isthmuses) and provincial (key crossings, harbours, oases, deltas). The province panel's **Land** section now says why the province is there, which crests it cannot cross, any key crossing it holds and what it is worth.
+
+**The World Forge** (`forge.html`, linked from the title screen) is the map-generation laboratory. It offers:
+
+- seed, size (Grand 150 by default), shape and parameters (land share, mountains, number of archetypes, crest closure);
+- layers: terrain, relief, regions, rivers, province borders, connections (passes, river crossings, straits, sea lanes, closed crests, key crossings), strategic value, resources, starting realms and landmark names;
+- the candidates the generator chose between, and why rejected attempts failed;
+- the validator's scores and rules, key crossings with traffic, detour and cost of closure, and the landmark list;
+- a province inspector (click: moves vs. borders, values, feature, river);
+- a batch view of twelve seeds with their scores and weakest measure.
+
+Saves: a new world has `state.worldGen = 2` and carries `strategy` and `landmarks`; a stage-one world (no `worldGen`) is rebuilt by `geography_v1.js`, a frozen copy of the stage-one generator, so old saves load unchanged. Measured: about 1.2 s per candidate at Standard size and 2.5 s at Grand.
+
+The design's later phases (civilizations, ages that change what land is worth, gameplay built on the strategic layer) wait until the maps themselves are good to look at; the Forge is there to judge that.
+
 ## World generation: geography first (WGN-01, stage one)
 
-*Generate a world with a history, not a randomized map with civilizations placed on it.* A new world (`geography.js`) is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.
+*Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.
 
 | Step | What happens |
 | --- | --- |

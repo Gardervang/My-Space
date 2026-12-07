@@ -549,7 +549,29 @@ function geographyBlock(p) {
     .map(([n, kind]) => `${CROSS_WORD[kind] || kind} to ${esc(state.provinces[n].name)}`);
   return `<h3>Land</h3><ul class="facts"><li><i>⛰</i><span>${esc(R.name)}${L ? `, ${L.kind === 'continent' ? 'on' : 'in'} ${esc(L.name)}` : ''}</span></li>
     <li><i>☁</i><span>A ${clim}, ${wet} climate; ${cap}${p.oasis ? ' (an oasis)' : ''}.</span></li>
-    ${out.length ? `<li><i>⇄</i><span>${out.join('; ')}</span></li>` : ''}</ul>`;
+    ${out.length ? `<li><i>⇄</i><span>${out.join('; ')}</span></li>` : ''}${guidedLines(p)}</ul>`;
+}
+// WGN-02: why the province is there, what it is worth, the crossings the whole world depends on
+const FEATURE_LINE = {
+  delta: 'Where a great river meets the sea', floodplain: 'Floodplain of a great river', oasis: 'Water in the desert',
+  harbour: 'A deep, sheltered harbour', valley: 'A river valley among hills', pass: 'Holds a way through the mountains',
+  highland: 'High, poor and hard to take', basin: 'A lowland ringed by heights', isthmus: 'A neck of land between two seas',
+  island: 'An island: the sea is its border', lakeshore: 'On the shore of a lake',
+};
+function guidedLines(p) {
+  if (!state.worldGen) return '';
+  const m = me(), out = [];
+  const why = FEATURE_LINE[p.feature];
+  if (why || p.riverName) out.push(['✦', `${why || ''}${why && p.riverName ? ', on the ' : p.riverName ? 'On the ' : ''}${p.riverName ? esc(p.riverName) : ''}.`]);
+  const walls = (p.borders || []).filter(n => !p.neighbors.includes(n) && m.knowledge[n] > 0);
+  if (walls.length) out.push(['▲', `A mountain crest no army can cross divides it from ${walls.map(n => esc(state.provinces[n].name)).join(', ')}.`]);
+  const keys = (state.strategy?.crossings || []).filter(k => (k.a === p.id || k.b === p.id) && m.knowledge[k.a] > 0 && m.knowledge[k.b] > 0);
+  for (const k of keys) out.push(['◆', `<b>${esc(k.name)}</b>: a key crossing to ${esc(state.provinces[k.a === p.id ? k.b : k.a].name)}; ${k.cuts ? 'closing it cuts the world in two' : k.closed != null ? `closing it adds ${k.closed}% to every journey in the world` : `going round takes ${k.detour >= 99 ? 'forever' : `${k.detour}× as long`}`}.`]);
+  if (p.value) {
+    const v = p.value, word = (x) => (x >= 70 ? 'high' : x >= 40 ? 'fair' : 'low');
+    out.push(['⚖', `Worth: economic ${word(v.economic)}, defensive ${word(v.defensive)}, commercial ${word(v.commercial)}, strategic ${word(p.strategic)}.`]);
+  }
+  return out.map(([i, t]) => `<li><i>${i}</i><span>${t}</span></li>`).join('');
 }
 function provOverview(p) {
   const m = me(), k = m.knowledge[p.id];

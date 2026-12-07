@@ -3,7 +3,8 @@
 
 import { makeLocalRng, hashString } from './rng.js';
 import { ANCESTRIES } from './data.js';
-import { buildGeography, placeRealms, placeFacts, TOPOLOGIES } from './geography.js';
+import { buildGeography, placeRealms, placeFacts, scoreWorld, TOPOLOGIES, WORLD_GEN } from './geography.js';
+import { buildGeography as buildGeographyV1 } from './geography_v1.js';
 
 // World sizes. 'small' is the first prototype map (old saves without a size use it, so their
 // geography regenerates exactly); 'standard' is larger with about twice the provinces.
@@ -105,9 +106,9 @@ export const CIV_DEFS = [
 // `topology` (WGN-01): 'classic' is the original one-landmass generator, kept exactly for old saves
 // and the reference test worlds; any other is a geography-first world (geography.js). `attempt`
 // rebuilds the stored attempt of such a world when a save is loaded.
-export function generateWorld(seed, ancestries = null, size = 'small', topology = 'classic', attempt = null) {
+export function generateWorld(seed, ancestries = null, size = 'small', topology = 'classic', attempt = null, params = {}) {
   useSize(size);
-  if (topology && topology !== 'classic' && TOPOLOGIES[topology]) return generateGeographic(seed, ancestries, size, topology, attempt);
+  if (topology && topology !== 'classic' && TOPOLOGIES[topology]) return generateGeographic(seed, ancestries, size, topology, attempt, params);
   for (let attempt = 0; attempt < 40; attempt++) {
     const w = generateAttempt(seed, attempt, ancestries);
     if (w) return w;
@@ -375,26 +376,44 @@ function generateAttempt(seed, attempt, ancestries) {
 }
 
 const GEO_ATTEMPTS = 24;
-function generateGeographic(seed, ancestries, size, topology, fixed) {
-  const z = SIZES[size] || SIZES.small, count = z.civs || 4, why = {};
+// WGN-02: several valid candidates are made and scored by the validator; the best is kept. Not
+// more than a few: the generator should pick a good world, not polish one look to death.
+export const GEO_CANDIDATES = 2;
+export function geographicCandidate(seed, ancestries, size, topology, attempt, params = {}) {
+  useSize(size);
+  const z = SIZES[size] || SIZES.small, count = z.civs || 4;
+  const g = buildGeography(seed, z, topology, attempt, params);
+  if (!g.ok) return { why: g.why, stage: g.stage };
+  const r = placeRealms(g, ancestries, count, seed, attempt);
+  if (!r.realms) return { why: r.why, stage: 'realms' };
+  placeFacts(g, r.realms, seed, attempt);
+  placeCrystals(seed, g.provinces);
+  placeOres(seed, g.provinces, r.realms);
+  const v = scoreWorld(g, r.realms);
+  if (!v.ok) return { why: v.rules.find(x => !x.ok).name.toLowerCase(), stage: 'validate' };
+  return { world: { provinces: g.provinces, realms: r.realms, geo: g.geo, seas: g.seas, regions: g.regions, landmasses: g.landmasses, strategy: g.strategy, landmarks: g.landmarks, topology, attempt, worldGen: WORLD_GEN, quality: v } };
+}
+function generateGeographic(seed, ancestries, size, topology, fixed, params = {}) {
+  useSize(size);
+  const why = {};
+  let best = null, found = 0;
   for (let attempt = fixed ?? 0; attempt < (fixed != null ? fixed + 1 : GEO_ATTEMPTS); attempt++) {
-    const g = buildGeography(seed, z, topology, attempt);
-    if (!g.ok) { why[g.why] = (why[g.why] || 0) + 1; continue; }
-    const r = placeRealms(g, ancestries, count, seed, attempt);
-    if (!r.realms) { why[r.why] = (why[r.why] || 0) + 1; continue; }
-    placeFacts(g, r.realms, seed, attempt);
-    placeCrystals(seed, g.provinces);
-    placeOres(seed, g.provinces, r.realms);
-    return { provinces: g.provinces, realms: r.realms, geo: g.geo, seas: g.seas, regions: g.regions, landmasses: g.landmasses, topology, attempt };
+    const c = geographicCandidate(seed, ancestries, size, topology, attempt, params);
+    if (!c.world) { why[c.why] = (why[c.why] || 0) + 1; continue; }
+    if (!best || c.world.quality.score > best.quality.score) best = c.world;
+    if (++found >= GEO_CANDIDATES) break;
   }
+  if (best) return best;
   // bounded: say which settings could not be satisfied instead of trying for ever
   const reasons = Object.entries(why).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} (${n})`).join(', ');
   throw new Error(`No valid ${TOPOLOGIES[topology].label} world of this size for seed ${seed} in ${GEO_ATTEMPTS} attempts: ${reasons}`);
 }
 // the raster of a geography-first world, rebuilt from its seed and the attempt that made it
-export function geographicGeo(seed, size, topology, attempt) {
+// (worlds from before WGN-02 have no worldGen and are rebuilt by the stage-one generator)
+export function geographicGeo(seed, size, topology, attempt, worldGen = 0) {
   useSize(size);
-  return buildGeography(seed, SIZES[size] || SIZES.small, topology, attempt).geo;
+  const build = worldGen >= 2 ? buildGeography : buildGeographyV1;
+  return build(seed, SIZES[size] || SIZES.small, topology, attempt).geo;
 }
 
 const SEA_A = ['Mer', 'Gal', 'Ves', 'Tor', 'Sil', 'Cair', 'Lun', 'Ost', 'Brin', 'Hael', 'Myr', 'Sar', 'Ulth', 'Kes', 'Dov', 'Ael'];
