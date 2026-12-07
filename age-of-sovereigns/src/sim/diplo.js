@@ -15,6 +15,7 @@ import {
 import { permits, pathProfile } from './paths.js';
 import { ascensionClash } from './ascension.js';
 import { refugeeOpinion } from './migration.js';
+import { creditOpinion } from './credit.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -70,7 +71,8 @@ export function opinionFactors(state, civ, other) {
   const spied = civ.spied && civ.spied[b];
   if (spied) f.push([spied.count > 1 ? `Caught spying (${spied.count}×)` : 'Caught spying', Math.max(-60, OPS.exposure.opinion * Math.min(2, spied.count))]);
   if (other.borders && OPS.borders[other.borders].opinion) f.push([OPS.borders[other.borders].label, OPS.borders[other.borders].opinion]);
-  const ref = refugeeOpinion(state, civ, other); if (ref) f.push(ref); // NOD-01: what became of our refugees
+  const ref = refugeeOpinion(state, civ, other); if (ref) f.push(ref);
+  f.push(...creditOpinion(state, civ, other)); // NOD-01: debts between courts // NOD-01: what became of our refugees
   const amb = ambitionOpinion(state, civ, other);
   if (amb) f.push(amb);
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);

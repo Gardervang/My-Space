@@ -1382,6 +1382,21 @@ The crown may borrow, but only from those who have money (`src/sim/credit.js`): 
 
 Measured: over 30 years on Standard maps, AI realms borrow seldom and repay, with no defaults. Treasuries and savings are as before.
 
+### Between realms
+
+Realms lend to one another.
+
+- **Who lends:** a court at peace with the borrower that thinks well of it (opinion 0 or more), and whose standing with lenders is at least 40. It lends from its treasury (half of what it holds beyond 600 gold), then from its townsfolk's savings (their bankers lend abroad, on the same terms as at home).
+- **What it costs:** 0.2% a month more than a loan at home. Foreign loans count toward the same limit of 24 months of taxes.
+- **Paying:** interest and principal cross the border as real gold, back to the lender's treasury and the townsfolk who lent, in proportion.
+- **War** between borrower and lender freezes the debt: no interest is paid, nothing counts as missed, and the due date moves on.
+- **A fallen lender** takes its claims with it: the debt dies.
+- **A default abroad** costs everything a default at home does. The lender also remembers it for five years (−30 opinion, −30 trust) and will not lend again in that time. Its lending towns get −10 happiness.
+- **Opinion:** a borrower thinks better of its creditor (*Lent us gold*, +5). A creditor thinks better of a debtor that pays (*Pays what it owes us*, +5).
+- **The player:** the Economy screen's *Credit* section lists every known court, with what it could lend and a Borrow button (disabled with the reason if it would refuse), and what others owe you. An AI court that cannot borrow enough at home may ask you for a loan, at most twice a year. The request appears in the Diplomacy screen and the alerts, with its rate and the borrower's standing.
+
+Measured: AI courts seldom lend or borrow abroad. They rarely hold more than 600 gold, and their taxes usually fall short of their fixed expenses, so they borrow little. Foreign credit mostly serves a player who keeps a full treasury or needs gold quickly.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

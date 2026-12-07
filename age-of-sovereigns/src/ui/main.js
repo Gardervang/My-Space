@@ -10,7 +10,7 @@ import { waterReport, basinName, droughtOf } from '../sim/water.js';
 import { peopleReport, MOBILITY, ADMISSION, FOREIGN, onTheRoad } from '../sim/migration.js';
 import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf, employersOf } from '../sim/money.js';
 import { PRICES } from '../sim/prices.js';
-import { CREDIT, standingOf, rateOf, debtOf, debtCap, borrowRoom, whyNotBorrow, whyNotRepay } from '../sim/credit.js';
+import { CREDIT, ABROAD, standingOf, rateOf, debtOf, debtCap, borrowRoom, whyNotBorrow, whyNotRepay, canLend, foreignRate, lenderAnswer, claimsOf } from '../sim/credit.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -433,7 +433,7 @@ function renderHud() {
   }
   const dot = (id, on) => document.querySelector(`#dock [data-screen=${id}]`)?.classList.toggle('alert', on);
   dot('war', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
-  dot('diplomacy', state.offers.some(o => o.to === m.id && o.kind === 'treaty'));
+  dot('diplomacy', state.offers.some(o => o.to === m.id && (o.kind === 'treaty' || o.kind === 'loan')));
   dot('ops', opsAlert(state));
   dot('companies', !!myDecision());
   dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
@@ -905,6 +905,7 @@ function renderAlerts() {
   const pend = myDecision();
   if (pend) A.push({ i: '!', t: `Your company awaits orders at ${state.provinces[pend.site].name}`, a: 'openDecision', tone: 'bad' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'peace')) A.push({ i: '✉', t: `${state.civs[o.from].short} offers peace`, a: 'screen', arg: { id: 'war' }, tone: 'good' });
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'loan')) A.push({ i: '✉', t: `${state.civs[o.from].short} asks for a loan of ${o.amount} gold`, a: 'screen', arg: { id: 'diplomacy' } });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) A.push({ i: '✉', t: `${state.civs[o.from].short} sends a proposal`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const w of warsOf(state, m.id)) {
     const foes = (w.att.includes(m.id) ? w.def : w.att).map(id => state.civs[id].short).join(', ');
@@ -1231,8 +1232,20 @@ function creditBlock(m) {
   else h += `<p class="small muted">${esc(whyNotBorrow(state, m, CREDIT.minLoan) || 'Nothing to borrow now.')}</p>`;
   for (const l of (m.loans || []).slice().sort((a, b) => a.id - b.id)) {
     const w = whyNotRepay(state, m, l.id, l.principal);
-    h += `<p class="small">${fmt(l.principal)} gold at ${(l.rate * 100).toFixed(2)}%, due ${formatDate(l.due)}${l.missed ? ` · <b class="down">${l.missed} of ${CREDIT.miss} months unpaid</b>` : ''} <button class="btn" ${act('repay', { id: l.id, amount: l.principal })} ${w ? 'disabled' : ''} title="${esc(w || 'Repay in full: the money goes back to those who lent it')}">Repay</button></p>`;
+    h += `<p class="small">${fmt(l.principal)} gold${l.foreign != null ? ` from ${esc(state.civs[l.foreign].short)}` : ''} at ${(l.rate * 100).toFixed(2)}%, due ${formatDate(l.due)}${l.frozen ? ' · <b>frozen by war</b>' : ''}${l.missed ? ` · <b class="down">${l.missed} of ${CREDIT.miss} months unpaid</b>` : ''} <button class="btn" ${act('repay', { id: l.id, amount: l.principal })} ${w ? 'disabled' : ''} title="${esc(w || 'Repay in full: the money goes back to those who lent it')}">Repay</button></p>`;
   }
+  // abroad: who would lend, and what others owe us
+  const met = state.civs.filter(c => c !== m && !c.fallen && state.provinces.some(p => p.owner === c.id && m.knowledge[p.id] > 0));
+  if (met.length) {
+    h += `<p class="small muted">Abroad, a court at peace with you that thinks well of you lends from its treasury (beyond ${ABROAD.reserve} gold) and its townsfolk's savings, at ${(ABROAD.premium * 100).toFixed(1)}% a month more (${(foreignRate(m) * 100).toFixed(2)}% now). War freezes such a debt; a default is remembered for ${ABROAD.memory / 360} years.</p>`;
+    for (const c of met) {
+      const amt = Math.floor(Math.min(canLend(state, c), debtCap(m) - debtOf(m)));
+      const ans = amt >= CREDIT.minLoan ? (c.ai ? lenderAnswer(state, c, m, amt) : { ok: true }) : { ok: false, why: `${c.short} could lend only ${Math.max(0, canLend(state, c))} gold, or you are at your limit` };
+      h += `<p class="small">${esc(c.short)}: could lend ${fmt(Math.max(0, canLend(state, c)))} <button class="btn" ${act('borrowAbroad', { from: c.id, amount: amt })} ${ans.ok ? '' : 'disabled'} title="${esc(ans.ok ? `Ask ${c.short} for ${amt} gold at ${(foreignRate(m) * 100).toFixed(2)}% a month` : ans.why)}">Borrow ${amt >= CREDIT.minLoan ? fmt(amt) : ''}</button>${ans.ok ? '' : ` <span class="muted">${esc(ans.why)}</span>`}</p>`;
+    }
+  }
+  const claims = claimsOf(state, m);
+  if (claims.length) h += `<h4>Owed to us</h4>` + claims.map(({ civ, loan }) => `<p class="small">${esc(civ.short)} owes ${fmt(loan.principal)} gold at ${(loan.rate * 100).toFixed(2)}%, due ${formatDate(loan.due)}${loan.frozen ? ' · frozen by war' : ''}${loan.missed ? ` · <b class="down">${loan.missed} months unpaid</b>` : ''}</p>`).join('');
   return h;
 }
 function marketBlock() {
@@ -1650,6 +1663,7 @@ function handle(a, arg) {
     case 'levy': cmd({ type: 'levy' }); break;
     case 'borrow': cmd({ type: 'borrow', amount: arg.amount }); break;
     case 'repay': cmd({ type: 'repay', id: arg.id, amount: arg.amount }); break;
+    case 'borrowAbroad': cmd({ type: 'borrowAbroad', from: arg.from, amount: arg.amount }); break;
     case 'method': cmd({ type: 'setMethod', prov: arg.prov, id: arg.id, method: arg.method }); break;
     case 'save': setSpeed(0); openSlots('save'); break;
     case 'export': {

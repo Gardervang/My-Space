@@ -9,8 +9,16 @@
 // mastery) lend more cheaply. A realm may owe at most two years of its tax income. A default
 // leaves the lenders with nothing: the townsfolk who lost their savings are bitter, the
 // institutions that lent turn against the crown, and the court loses standing.
+//
+// Realms lend to one another, to courts they think well of and are at peace with, at a premium:
+// from the treasury beyond a reserve, and from their townsfolk's savings (their bankers lend
+// abroad with the court's leave; interest flows back to their purses). Payments cross the border as real gold. While the two
+// are at war the debt is frozen; a realm that falls takes its claims with it; a default is
+// remembered by the lender for five years.
 import { MONEY } from './money.js';
 import { post, log } from './sim.js';
+import { atWar } from './war.js';
+import { opinionOf } from './diplo.js';
 
 export const CREDIT = {
   rate: 0.006,        // interest a month at the best standing (about 7% a year)
@@ -28,6 +36,17 @@ export const CREDIT = {
   missStanding: 5,
   onTime: 0.5,        // standing gained in each month all interest is paid
   def: { standing: 40, legitimacy: 10, happiness: -10, months: 24, loyalty: 20 },
+};
+export const ABROAD = {
+  reserve: 600,      // a realm lends only gold beyond this...
+  share: 0.5,        // ...and at most half of it
+  premium: 0.002,    // foreign loans cost this much more a month
+  minOpinion: 0,     // the lender must think at least this well of the borrower
+  minStanding: 40,   // and the borrower's standing must be at least this
+  memory: 1800,      // a default is remembered for five years
+  opinion: { lent: 5, owed: 5, defaulted: -30 },
+  trust: 30,         // and costs this much of the lender's trust
+  ask: 180,          // the AI asks the player for a loan at most this often
 };
 const r2 = (x) => Math.round(x * 100) / 100;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -90,13 +109,14 @@ export function borrow(state, civ, amt) {
 
 // pay a sum to a loan's lenders in proportion to what they lent (what they lent is reduced by `principal`)
 function payLenders(state, civ, loan, amt, principal) {
-  const parts = [...Object.entries(loan.from.town).map(([id, v]) => ['town', id, v]), ...Object.entries(loan.from.inst).map(([id, v]) => ['inst', id, v])];
+  const parts = [...Object.entries(loan.from.town).map(([id, v]) => ['town', id, v]), ...Object.entries(loan.from.inst).map(([id, v]) => ['inst', id, v]), ...Object.entries(loan.from.realm || {}).map(([id, v]) => ['realm', id, v])];
   const tot = parts.reduce((s, [, , v]) => s + v, 0);
   let paid = 0;
   parts.forEach(([kind, id, v], n) => {
     const k = n === parts.length - 1 ? r2(amt - paid) : Math.floor(amt * v / tot * 100) / 100;
     if (k <= 0) return;
     if (kind === 'town') { const p = state.provinces[id]; p.purse = r2((p.purse || 0) + k); }
+    else if (kind === 'realm') post(state.civs[id], 'gold', k, principal ? 'loans repaid to us' : 'interest received');
     else { const i = civ.institutions?.[id]; if (i) i.treasury = r2((i.treasury || 0) + k); else { const p = state.provinces[civ.capital]; p.purse = r2((p.purse || 0) + k); } }
     paid = r2(paid + k);
     if (principal) { const share = Math.floor(principal * v / tot * 100) / 100; loan.from[kind][id] = Math.max(0, r2(v - share)); }
@@ -129,8 +149,15 @@ function defaultOn(state, civ, loan) {
   C.defaults = (C.defaults || 0) + 1;
   civ.legitimacy = Math.max(0, civ.legitimacy - CREDIT.def.legitimacy);
   const towns = Object.keys(loan.from.town).filter(id => loan.from.town[id] > 0).map(Number);
-  for (const pid of towns) (civ.mods ||= []).push({ key: 'happiness', amt: CREDIT.def.happiness, until: state.day + CREDIT.def.months * 30, src: 'Savings lost to the crown\'s default', prov: pid });
+  for (const pid of towns) { const o = state.civs[state.provinces[pid].owner] || civ; (o.mods ||= []).push({ key: 'happiness', amt: CREDIT.def.happiness, until: state.day + CREDIT.def.months * 30, src: o === civ ? 'Savings lost to the crown\'s default' : `Savings lost to ${civ.short}'s default`, prov: pid }); }
   for (const id of Object.keys(loan.from.inst)) { const i = civ.institutions?.[id]; if (i && loan.from.inst[id] > 0) i.loyalty = clamp(i.loyalty - CREDIT.def.loyalty, 0, 100); }
+  for (const id of loan.foreign != null ? [loan.foreign] : []) {
+    const L = state.civs[id];
+    if (!L || L.fallen) continue;
+    (L.creditMemory ||= {})[civ.id] = state.day + ABROAD.memory;
+    L.trust ||= {}; L.trust[civ.id] = clamp((L.trust[civ.id] || 0) - ABROAD.trust, -100, 100);
+    log(state, L.id, `${civ.short} defaults on the ${Math.round(loan.principal)} gold we lent it. We will not forget.`, true);
+  }
   C.lost = r2((C.lost || 0) + loan.principal);
   log(state, civ.id, `${civ.short} defaults on a loan of ${Math.round(loan.principal)} gold. Its lenders lose everything; its name will cost it dearly.`, true);
 }
@@ -142,6 +169,12 @@ export function monthlyCredit(state, civ) {
   if (!(civ.loans || []).length) { C.standing = r2(C.standing + clamp(CREDIT.start - C.standing, -0.25, 0.25)); return; }
   let allPaid = true;
   for (const loan of civ.loans.slice().sort((a, b) => a.id - b.id)) {
+    if (loan.foreign != null) {
+      const L = state.civs[loan.foreign];
+      if (!L || L.fallen) { civ.loans = civ.loans.filter(l => l !== loan); log(state, civ.id, `Our debt of ${Math.round(loan.principal)} gold dies with ${L ? L.short : 'its lender'}.`); continue; }
+      if (atWar(state, civ.id, L.id)) { loan.frozen = true; loan.due += 30; continue; } // frozen while we are at war
+      loan.frozen = false;
+    }
     const due = r2(loan.principal * loan.rate);
     if (civ.stock.gold >= due) {
       if (due > 0) { post(civ, 'gold', -due, 'interest'); payLenders(state, civ, loan, due, 0); }
@@ -164,6 +197,66 @@ export function monthlyCredit(state, civ) {
   if (allPaid) C.standing = Math.min(CREDIT.best, r2(C.standing + CREDIT.onTime));
 }
 
+// ------------------------------------------------------------------ between realms
+// what a realm could lend from its treasury
+const treasuryPart = (L) => Math.max(0, Math.floor((L.stock.gold - ABROAD.reserve) * ABROAD.share));
+const townLenders = (state, L) => lenders(state, L).filter(l => l.kind === 'town');
+export const canLend = (state, L) => Math.floor(treasuryPart(L) + townLenders(state, L).reduce((s, l) => s + l.amt, 0)); // what its court and townsfolk could lend
+export const foreignRate = (civ) => Math.round((rateOf(civ) + ABROAD.premium) * 10000) / 10000;
+// is the loan possible at all (whoever decides)?
+export function whyNotBorrowAbroad(state, civ, L, amt) {
+  if (!L || L === civ || L.fallen) return 'No such realm';
+  if (!(amt >= CREDIT.minLoan)) return `A loan is at least ${CREDIT.minLoan} gold`;
+  if (atWar(state, civ.id, L.id)) return 'You are at war';
+  if (debtOf(civ) + amt > debtCap(civ)) return `You may owe at most ${CREDIT.capMonths} months of taxes (${debtCap(civ)} gold); you owe ${Math.round(debtOf(civ))}`;
+  if (canLend(state, L) < amt) return `${L.short} could lend only ${canLend(state, L)} gold (it keeps ${ABROAD.reserve} in reserve)`;
+  return null;
+}
+// the lender's answer, by visible reasons (the AI decides by these; the player decides for itself)
+export function lenderAnswer(state, L, civ, amt) {
+  const why = whyNotBorrowAbroad(state, civ, L, amt);
+  if (why) return { ok: false, why };
+  if ((L.creditMemory?.[civ.id] || 0) > state.day) return { ok: false, why: `${L.short} remembers your default` };
+  if (standingOf(civ) < ABROAD.minStanding) return { ok: false, why: `${L.short} doubts you will repay (standing ${Math.round(standingOf(civ))}, needs ${ABROAD.minStanding})` };
+  const op = opinionOf(state, L, civ);
+  if (op < ABROAD.minOpinion) return { ok: false, why: `${L.short} thinks too ill of you (opinion ${op})` };
+  return { ok: true, why: null };
+}
+export function lendAbroad(state, L, civ, amt) {
+  // the treasury first, then the townsfolk in proportion to what they could lend
+  const fromT = Math.min(amt, treasuryPart(L));
+  if (fromT > 0) post(L, 'gold', -fromT, 'loans to realms');
+  const town = {}, TL = townLenders(state, L), tot = TL.reduce((s, l) => s + l.amt, 0);
+  let got = fromT;
+  for (const l of TL) {
+    const k = Math.min(l.amt, Math.floor((amt - fromT) * l.amt / Math.max(1, tot) * 100) / 100);
+    if (k <= 0) continue;
+    const p = state.provinces[l.id]; p.purse = r2(p.purse - k); town[l.id] = k; got = r2(got + k);
+  }
+  amt = r2(got);
+  post(civ, 'gold', amt, 'loans');
+  const loan = { id: state.nextId++, principal: amt, rate: foreignRate(civ), day: state.day, due: state.day + CREDIT.term * 30, from: { town, inst: {}, realm: fromT > 0 ? { [L.id]: fromT } : {} }, foreign: L.id, missed: 0 };
+  (civ.loans ||= []).push(loan);
+  civ.credit ||= { standing: CREDIT.start };
+  log(state, civ.id, `${L.short} lends us ${Math.round(amt)} gold at ${(loan.rate * 100).toFixed(2)}% a month, due in ${CREDIT.term} months.`, true);
+  log(state, L.id, `We lend ${civ.short} ${Math.round(amt)} gold at ${(loan.rate * 100).toFixed(2)}% a month.`, true);
+  return loan;
+}
+// what others owe a realm
+export function claimsOf(state, L) {
+  const out = [];
+  for (const c of state.civs) for (const l of c.loans || []) if (l.foreign === L.id) out.push({ civ: c, loan: l });
+  return out;
+}
+// opinion: a creditor is thought of kindly while it is paid; a defaulter is not forgiven soon
+export function creditOpinion(state, civ, other) {
+  const f = [];
+  if ((civ.creditMemory?.[other.id] || 0) > state.day) f.push(['Defaulted on our loan', ABROAD.opinion.defaulted]);
+  if ((civ.loans || []).some(l => l.foreign === other.id)) f.push(['Lent us gold', ABROAD.opinion.lent]);
+  if ((other.loans || []).some(l => l.foreign === civ.id && !l.missed && !l.frozen)) f.push(['Pays what it owes us', ABROAD.opinion.owed]);
+  return f;
+}
+
 // AI: borrow in need (at war, or the treasury empty), repay the dearest loan when flush
 export function aiCredit(state, civ, act, atWarNow) {
   const debt = debtOf(civ);
@@ -173,6 +266,13 @@ export function aiCredit(state, civ, act, atWarNow) {
   if (civ.stock.gold < (atWarNow ? 100 : 20) && (civ.loans || []).length < 3) {
     const amt = Math.floor(Math.min(borrowRoom(state, civ), Math.max(CREDIT.minLoan, 12 * (lm.tax || 0)), surplus / Math.max(0.001, rateOf(civ)) * 0.5));
     if (amt >= CREDIT.minLoan && !whyNotBorrow(state, civ, amt) && rateOf(civ) <= 0.015) { act(state, civ, { type: 'borrow', amount: amt }, `Borrow ${amt} gold: the treasury is ${atWarNow ? 'low in wartime' : 'empty'}.`); return; }
+    // too little at home: ask a realm that thinks well of us (the player is asked, not obliged)
+    const want = Math.floor(Math.min(debtCap(civ) - debtOf(civ), Math.max(CREDIT.minLoan, 12 * (lm.tax || 0)), surplus / Math.max(0.001, foreignRate(civ)) * 0.5));
+    if (want >= CREDIT.minLoan && foreignRate(civ) <= 0.015) {
+      const L = state.civs.filter(x => x !== civ && !x.fallen && (x.ai ? lenderAnswer(state, x, civ, want).ok : !whyNotBorrowAbroad(state, civ, x, want) && state.day - (civ.askedLoan || -1e9) >= ABROAD.ask && opinionOf(state, civ, x) >= 0))
+        .sort((a, b) => canLend(state, b) - canLend(state, a) || a.id - b.id)[0];
+      if (L) { if (!L.ai) civ.askedLoan = state.day; act(state, civ, { type: 'borrowAbroad', from: L.id, amount: want }, `Ask ${L.short} for a loan of ${want} gold.`); return; }
+    }
   }
   if (debt > 0 && civ.stock.gold > 600) {
     const loan = civ.loans.slice().sort((a, b) => b.rate - a.rate || a.id - b.id)[0];

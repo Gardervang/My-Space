@@ -18,7 +18,7 @@ import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
 import { monthlyMigration, onTheRoad, MOBILITY, ADMISSION, FOREIGN } from './migration.js';
 import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy, privateMade, buyFromTownsfolk } from './money.js';
 import { monthlyPrices, priceIdx } from './prices.js';
-import { monthlyCredit, whyNotBorrow, borrow, whyNotRepay, repay } from './credit.js';
+import { monthlyCredit, whyNotBorrow, borrow, whyNotRepay, repay, whyNotBorrowAbroad, lenderAnswer, lendAbroad } from './credit.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -824,7 +824,10 @@ export function applyCommand(state, cmd) {
       state.offers.splice(i, 1);
       const from = state.civs[o.from];
       if (!cmd.accept) { log(state, civ.id, `You declined ${from.short}'s offer.`); log(state, from.id, `${civ.short} declined our offer.`); break; }
-      if (o.kind === 'peace') {
+      if (o.kind === 'loan') {
+        why = whyNotBorrowAbroad(state, from, civ, o.amount); if (why) { why = 'No longer valid: ' + why; break; }
+        lendAbroad(state, civ, from, o.amount);
+      } else if (o.kind === 'peace') {
         const war = state.wars.find(w => w.id === o.war);
         why = whyNotPeace(state, from, war, o.terms); if (why) { why = 'No longer valid: ' + why; break; }
         makePeace(state, war, o.terms, `agreed between ${from.short} and ${civ.short}`);
@@ -895,6 +898,21 @@ export function applyCommand(state, cmd) {
       const amt = Math.floor(+cmd.amount || 0);
       why = whyNotBorrow(state, civ, amt); if (why) break;
       detail = { loan: borrow(state, civ, amt).id };
+      break;
+    }
+    case 'borrowAbroad': {
+      const L = state.civs[cmd.from], amt = Math.floor(+cmd.amount || 0);
+      why = whyNotBorrowAbroad(state, civ, L, amt); if (why) break;
+      if (!L.ai) {
+        if (state.offers.some(x => x.kind === 'loan' && x.from === civ.id && x.to === L.id)) { why = 'A request is already waiting for an answer'; break; }
+        state.offers.push({ id: state.nextId++, kind: 'loan', from: civ.id, to: L.id, amount: amt, expires: state.day + 30 });
+        log(state, L.id, `${civ.short} asks us for a loan of ${amt} gold.`);
+        detail = { pending: true };
+        break;
+      }
+      const ans = lenderAnswer(state, L, civ, amt);
+      if (!ans.ok) { why = `${L.short} declines: ${ans.why}`; break; }
+      detail = { loan: lendAbroad(state, L, civ, amt).id };
       break;
     }
     case 'repay': {
@@ -1467,9 +1485,17 @@ export function tick(state) {
         log(state, civ.id, `Settlers founded the village of ${p.name}.`, true);
       } else {
         // settlers return home: people are never created or lost silently
-        const home = state.provinces[op.from].pop ? state.provinces[op.from] : state.provinces[civ.capital];
+        // (to a town still their realm's; if it has none left, to the town they set out from, whoever holds it now)
+        const mine = (q) => q && q.pop && q.owner === civ.id;
+        const home = [state.provinces[op.from], state.provinces[civ.capital]].find(mine)
+          || state.provinces.filter(q => mine(q) && q.settlement).sort((a, b) => a.id - b.id)[0]
+          || [state.provinces[op.from], state.provinces[civ.capital]].find(q => q && q.pop);
         home.pop.civilians += op.people;
-        log(state, civ.id, `Settlers bound for ${p.name} turned back.`);
+        if (home.owner !== civ.id && state.civs[home.owner]) { // they become another realm's people: on both books
+          civ.stats.popOut = (civ.stats.popOut || 0) + op.people;
+          state.civs[home.owner].stats.popIn = (state.civs[home.owner].stats.popIn || 0) + op.people;
+        }
+        log(state, civ.id, `Settlers bound for ${p.name} turned back${home.id !== op.from ? `, to ${home.name}` : ''}.`);
       }
     } else if (op.type === 'clear') {
       if (op.phase !== 'return') resolveClear(state, civ, op, p);

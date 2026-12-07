@@ -6,6 +6,7 @@ import { rc, RC } from './input.js';
 
 import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS, TECHS } from '../sim/data.js';
 import { formatDate, settledProvinces } from '../sim/sim.js';
+import { foreignRate, standingOf, CREDIT } from '../sim/credit.js';
 import {
   armiesOf, armiesIn, armyPower, menQuality, gunsWork, canField, availableDead, gunCost, whyNotMuster, whyNotMove,
   whyNotDisband, whyNotPlan, armyPath, pathDays, warsOf, sideOf, other, warScore, scoreFor, cedable, demandCost,
@@ -300,6 +301,11 @@ export function diploPanel(state) {
     const desc = treatyDesc(state, o);
     h += `<div class="card offer"><b>${esc(from.short)} proposes a ${T.label.toLowerCase()}</b><p class="small">${esc(desc)} · answer by ${formatDate(o.expires)}</p>
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Accept</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
+  }
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'loan')) {
+    const from = state.civs[o.from];
+    h += `<div class="card offer"><b>${esc(from.short)} asks you for a loan of ${n0(o.amount)} gold</b><p class="small">Lent from your treasury beyond its reserve, then your townsfolk's savings, at ${(foreignRate(from) * 100).toFixed(2)}% a month, paid back to them; due in ${CREDIT.term} months. Its standing with lenders: ${Math.round(standingOf(from))}${from.credit?.defaults ? `, ${from.credit.defaults} default${from.credit.defaults > 1 ? 's' : ''}` : ''}. War between you would freeze it. Answer by ${formatDate(o.expires)}.</p>
+      <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Lend</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }
   h += `<h3>Your board</h3>${boardLine(marketBoard(state, m))}`;
   for (const c of state.civs) {

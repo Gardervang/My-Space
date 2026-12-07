@@ -2414,6 +2414,17 @@ console.log('NOD-01 between realms: emigration, refugees abroad, admission, newc
     const pts = Object.values(x.diffusion || {}).reduce((m, v) => Math.max(m, v.from[y.id] || 0), 0);
     none === 0 && (lack === 0 || (some > 0 && pts > 0)) ? pass(`5,000 settlers from ${y.short}: no library, nothing written down; with one, ${some} techniques come closer (${pts} points)`) : fail(`knowledge none ${none} some ${some} pts ${pts} lack ${lack}`);
   }
+  // settlers turned back after their home town changed hands go to a town still their realm's (regression: a 40-year campaign lost 1,000 to another realm's books)
+  {
+    const s = clone(state), c = s.civs.find(x => settledProvinces(s, x).length >= 2), other = s.civs.find(x => x !== c);
+    const [X, Y] = settledProvinces(s, c).filter(p => p.id !== c.capital).concat([s.provinces[c.capital]]);
+    const target = s.provinces.find(p => p.owner === other.id && !p.settlement) || s.provinces.find(p => p.owner === other.id);
+    s.operations.push({ id: s.nextId++, civ: c.id, type: 'settle', prov: target.id, from: X.id, people: 1000, daysLeft: 1, total: 180 });
+    X.owner = other.id;
+    const x0 = X.pop.civilians, y0 = Y.pop.civilians;
+    advanceDays(s, 1);
+    X.pop.civilians === x0 || X.pop.civilians < x0 + 1000 ? pass(`settlers turned back from ${target.name} find ${X.name} in other hands and go to ${Y.name} instead`) : fail(`settlers joined ${X.name} (${x0} -> ${X.pop.civilians}); ${Y.name} ${y0} -> ${Y.pop.civilians}`);
+  }
   const r = applyCommand(state, { civ: 0, type: 'setAdmission', value: 'nonsense' });
   (r && r.ok === false) || state.civs[0].admission !== 'nonsense' ? pass('admission policy: unknown values are refused') : fail('setAdmission accepted nonsense');
 }
@@ -2667,6 +2678,72 @@ console.log('NOD-01 credit: the crown borrows from townsfolk and institutions, p
     for (let i = 0; i < 12 * 10; i++) month(s);
     const d = s.civs.reduce((x, c) => x + (c.credit?.defaults || 0), 0), debt = s.civs.reduce((x, c) => x + Cr.debtOf(c), 0);
     s.violations.length === 0 && d <= 1 ? pass(`ten more years: ledgers balance; ${d} defaults; ${Math.round(debt)} gold owed now`) : fail(`violations ${s.violations.slice(0, 2)} defaults ${d}`);
+  }
+}
+
+console.log('NOD-01 credit between realms: lenders abroad, frozen by war, remembered defaults, the player asked');
+{
+  const Cr = await import('../src/sim/credit.js');
+  const Mo = await import('../src/sim/money.js');
+  const DP = await import('../src/sim/diplo.js');
+  const { declareWar: dw } = await import('../src/sim/war.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  for (let i = 0; i < 12 * 6; i++) month(state);
+  const world = (st) => Math.round(st.civs.reduce((s, c) => s + c.stock.gold + Mo.savingsOf(st, c), 0) * 100) / 100;
+  const book = (c, amt) => { c.stock.gold += amt; c.ledger.opening.gold += amt; };
+  const me0 = state.civs[state.playerCiv];
+  const L0 = state.civs.filter(c => c !== me0).sort((a, b) => Cr.canLend(state, b) - Cr.canLend(state, a) || a.id - b.id)[0];
+  // the player borrows abroad: the lender's court and townsfolk put up the gold; the world's money is unchanged
+  {
+    const s = clone(state), me = s.civs[me0.id], L = s.civs[L0.id];
+    s.wars = s.wars.filter(w => !(w.att.concat(w.def).includes(me.id) && w.att.concat(w.def).includes(L.id))); s.truces = [];
+    (me.trust ||= {}); (L.trust ||= {})[me.id] = 100; // a court that thinks well of us
+    const amt = Math.max(Cr.CREDIT.minLoan, Math.min(Math.floor(Cr.canLend(s, L) / 2), Cr.debtCap(me) - 1));
+    const w0 = world(s), g0 = me.stock.gold;
+    const r = applyCommand(s, { civ: me.id, type: 'borrowAbroad', from: L.id, amount: amt });
+    const loan = (me.loans || []).find(l => l.foreign === L.id);
+    loan && Math.abs(world(s) - w0) < 0.05 && me.stock.gold > g0 && loan.rate > Cr.rateOf(me)
+      ? pass(`${L.short} lends ${me.short} ${Math.round(loan.principal)} gold (${Math.round(Object.values(loan.from.realm).reduce((a, b) => a + b, 0))} from its treasury, ${Math.round(Object.values(loan.from.town).reduce((a, b) => a + b, 0))} from its townsfolk) at ${(loan.rate * 100).toFixed(2)}%, a premium over home; the world's money is unchanged`) : fail(`abroad ${JSON.stringify(r)} loan ${JSON.stringify(loan)} canLend ${Cr.canLend(s, L)} amt ${amt}`);
+    if (loan) {
+      const w1 = world(s), lg = L.stock.gold, lp = Mo.savingsOf(s, L);
+      Cr.monthlyCredit(s, me);
+      Math.abs(world(s) - w1) < 0.05 && (L.stock.gold - lg) + (Mo.savingsOf(s, L) - lp) > 0 ? pass(`interest crosses the border: ${me.credit.interest.toFixed(2)} gold to ${L.short}'s treasury and townsfolk`) : fail('foreign interest');
+      const f = DP.opinionFactors(s, me, L).find(x => /Lent us/.test(x[0])), g = DP.opinionFactors(s, L, me).find(x => /Pays what/.test(x[0]));
+      f && g ? pass(`debts are diplomacy: "${f[0]}" +${f[1]}, and "${g[0]}" +${g[1]}`) : fail('credit opinion');
+      // war freezes it: no interest, the due date moves
+      const s2 = clone(s), me2 = s2.civs[me.id], L2 = s2.civs[L.id], l2 = me2.loans.find(l => l.foreign === L2.id), due = l2.due;
+      dw(s2, me2, L2.id, s2.provinces[L2.capital].id);
+      const g2 = me2.stock.gold;
+      Cr.monthlyCredit(s2, me2);
+      l2.frozen && l2.due > due && me2.stock.gold === g2 && !l2.missed ? pass(`at war with its creditor, the debt is frozen: no interest paid, nothing missed, the due date moves on`) : fail(`frozen ${JSON.stringify(l2)}`);
+      // the lender falls: the debt dies with it
+      const s3 = clone(s), me3 = s3.civs[me.id]; s3.civs[L.id].fallen = true;
+      Cr.monthlyCredit(s3, me3);
+      !(me3.loans || []).some(l => l.foreign === L.id) ? pass('the lender falls: the debt dies with it') : fail('debt survived a fallen lender');
+      // default abroad: the lender remembers, and will not lend again soon
+      const s4 = clone(s), me4 = s4.civs[me.id], L4 = s4.civs[L.id];
+      for (let k = 0; k < Cr.CREDIT.miss; k++) { book(me4, -me4.stock.gold); Cr.monthlyCredit(s4, me4); }
+      const dm = DP.opinionFactors(s4, L4, me4).find(x => /Defaulted/.test(x[0]));
+      const ans = Cr.lenderAnswer(s4, L4, me4, Cr.CREDIT.minLoan);
+      const sadTown = Object.keys(loan.from.town).some(pid => (L4.mods || []).some(m => m.prov === Number(pid) && m.amt < 0));
+      dm && !ans.ok && (Object.keys(loan.from.town).length === 0 || sadTown) ? pass(`a default abroad: "${dm[0]}" ${dm[1]}; asked again, “${ans.why}”${sadTown ? `; ${L4.short}'s lending towns are embittered` : ''}`) : fail(`foreign default ${JSON.stringify(dm)} ${JSON.stringify(ans)} sad ${sadTown}`);
+    }
+  }
+  // an AI court asks the player: the player decides
+  {
+    const s = clone(state), me = s.civs[me0.id], B = s.civs[L0.id];
+    s.wars = s.wars.filter(w => !(w.att.concat(w.def).includes(me.id) && w.att.concat(w.def).includes(B.id))); s.truces = [];
+    book(me, Math.max(0, 2000 - me.stock.gold));
+    const amt = Math.max(Cr.CREDIT.minLoan, Math.min(200, Cr.debtCap(B) - Cr.debtOf(B) - 1));
+    applyCommand(s, { civ: B.id, type: 'borrowAbroad', from: me.id, amount: amt });
+    const o = s.offers.find(x => x.kind === 'loan' && x.from === B.id && x.to === me.id);
+    const w0 = world(s);
+    if (o) applyCommand(s, { civ: me.id, type: 'answer', id: o.id, accept: true });
+    const loan = (B.loans || []).find(l => l.foreign === me.id);
+    o && loan && Math.abs(world(s) - w0) < 0.05 && Cr.claimsOf(s, me).length === 1 ? pass(`${B.short} asks you for ${amt} gold; you accept: ${Math.round(loan.principal)} lent at ${(loan.rate * 100).toFixed(2)}%, now among your claims`) : fail(`ask ${JSON.stringify(o)} loan ${JSON.stringify(loan)} cap ${Cr.debtCap(B)}`);
   }
 }
 
