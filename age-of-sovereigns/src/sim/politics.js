@@ -56,6 +56,7 @@ export const POL = {
   plot: { seats: 30, loyalty: 30, rate: 8, coolRate: 10 },
   withdraw: { below: 20, back: 40, challenge: 30, months: 12 },
   feudChance: 1 / 72,
+  purseSpend: 0.03,        // a bloc spends this share of its purse each month (retainers, feasts, building)
   overmighty: 30,          // a house or clan above this influence grows ambitious
   refusedWar: 2 * YEAR,    // the army remembers a war the Senate refused this long
 };
@@ -536,6 +537,7 @@ export function monthlyPolitics(state) {
       for (const b of pol.blocs) b.influence = Math.round(clamp(15 + 10 * b.held.length + b.purse / 50, 5, 60));
     }
     for (const b of pol.blocs) {
+      if (b.purse > 50) b.purse = r2(b.purse - (b.purse - 50) * POL.purseSpend); // purses are spent, not hoarded
       const t = clamp(target(state, civ, b), 0, 100);
       b.loyalty = r2(b.loyalty + clamp(t - b.loyalty, -POL.drift, POL.drift));
     }
@@ -700,8 +702,8 @@ export function aiPolitics(state, civ, act) {
     if (pol.heir && pol.heir.match == null && heirAge(state, civ) >= 16) {
       if (try1({ action: 'marry', bloc: restless.id }, `Marry the heir into ${restless.name}.`)) return;
     }
-    if (civ.stock.gold < 100 && state.day - (pol.asked ?? -1e9) >= 2 * YEAR) {
-      const rich = pol.blocs.filter(b => b.loyalty >= 60 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
+    if ((civ.stock.gold < 100 || pol.blocs.some(b => b.purse >= 500)) && state.day - (pol.asked ?? -1e9) >= YEAR) {
+      const rich = pol.blocs.filter(b => b.loyalty >= 50 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
       if (rich && try1({ action: 'contribution', bloc: rich.id }, `Ask ${rich.name} for a contribution: the treasury is low.`)) { pol.asked = state.day; return; }
     }
   } else if (pol.kind === 'senate') {
@@ -716,8 +718,8 @@ export function aiPolitics(state, civ, act) {
     if (sour && civ.unity >= POL.rights.unity + 100 && try1({ action: 'rights', bloc: sour.id }, `Grant rights to ${sour.name}: the clan wavers.`)) return;
     if (atWar(state, civ) && !politicalGate(state, civ, { kind: 'mobilise' }, false, true) && try1({ action: 'host' }, 'Raise the war host.')) return;
     if (civ.stock.gold >= 600 && try1({ action: 'spoils' }, 'Share the spoils of war.')) return;
-    if (civ.stock.gold < 100 && state.day - (pol.asked ?? -1e9) >= 2 * YEAR) {
-      const rich = pol.blocs.filter(b => b.loyalty >= 60 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
+    if ((civ.stock.gold < 100 || pol.blocs.some(b => b.purse >= 500)) && state.day - (pol.asked ?? -1e9) >= YEAR) {
+      const rich = pol.blocs.filter(b => b.loyalty >= 50 && b.purse >= 150).sort((a, b) => b.purse - a.purse)[0];
       if (rich && try1({ action: 'contribution', bloc: rich.id }, `Ask ${rich.name} for a contribution.`)) { pol.asked = state.day; return; }
     }
   }
