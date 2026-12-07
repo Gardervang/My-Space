@@ -567,7 +567,7 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
   const rec = {
     day: state.day, prov: b.prov, days: b.day, mover: b.mover, winner, stalemate, why,
     start: b.start, lost: b.lost, raised: b.raised,
-    notes: b.notes.length <= 12 ? b.notes.slice() : [...b.notes.slice(0, 8), ...b.notes.slice(-4)],
+    notes: b.notes.length <= 16 ? b.notes.slice() : [...b.notes.slice(0, 10), ...b.notes.slice(-6)],
     cmd: {}, line: b.sec ? { att: lineText(b, 'att'), def: lineText(b, 'def') } : null,
   };
   // commanders learn from the field

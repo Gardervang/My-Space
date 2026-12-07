@@ -43,11 +43,20 @@ export function setDoctrine(state, civ, d) {
   civ.doctrine = { ...doctrineOf(civ), ...Object.fromEntries(Object.entries(d).filter(([k]) => k in DOCTRINE.def)) };
 }
 
-// The AI's doctrine follows its path and form of rule.
+// The AI's doctrine follows its path and form of rule, and what its wars have taught it:
+//   a small army holds nothing back (a reserve only pays where the line is long enough to need it);
+//   a realm whose line was broken by cavalry or pinned by missiles keeps a larger reserve to close gaps;
+//   a war-weary realm gives up the field sooner to save its soldiers, and turns cautious.
 export function aiDoctrine(state, civ) {
   const martial = civ.path === 'martial', deathly = civ.path === 'deathly';
-  const d = { aggression: martial ? 65 : deathly ? 55 : 45, retreat: martial ? 20 : deathly ? 15 : 25, reserve: Math.min(DOCTRINE.reserveMax(civ), martial ? 20 : 15), target: martial && has(civ, 'drill_regulations') ? 'flank' : 'support' };
+  const d = { aggression: martial ? 65 : deathly ? 55 : 45, retreat: martial ? 20 : deathly ? 15 : 25, reserve: martial ? 20 : 10, target: martial && has(civ, 'drill_regulations') ? 'flank' : 'support' };
   if (civ.authorityType === 'warchief') d.aggression += 10;
+  const recent = (k) => civ.lessons?.[k] && state.day - civ.lessons[k].day <= LESSON_YEARS * 365;
+  if (recent('cavalry') || recent('missiles')) d.reserve += 15;
+  const men = state.armies.reduce((s, a) => s + (a.civ === civ.id ? a.men : 0), 0);
+  if (men < 1500) d.reserve = 0;
+  if ((civ.exhaustion || 0) > 20) { d.retreat += 15; d.aggression = Math.min(d.aggression, 35); }
+  d.reserve = Math.min(DOCTRINE.reserveMax(civ), Math.round(d.reserve / 10) * 10);
   const cur = civ.doctrine || {};
   if (Object.keys(d).some(k => cur[k] !== d[k])) civ.doctrine = d;
 }

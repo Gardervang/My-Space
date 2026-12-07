@@ -218,6 +218,7 @@ export function newGame(seed, opts = {}) {
     state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
   });
   for (const civ of state.civs) {
+    civ.knownAtStart = Object.keys(civ.known).filter(k => civ.known[k]).length; // the guide's first research aim
     for (const f of FIELDS) drawOffers(state, civ, f);
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
     const party = startingParty(state, civ);

@@ -50,6 +50,13 @@ export function opinionFactors(state, civ, other) {
   const trade = state.treaties.filter(t => t.kind === 'trade' && ((t.a === a && t.b === b) || (t.a === b && t.b === a))).length;
   if (trade) f.push(['Trade partners', Math.min(20, 10 * trade)]);
   if (bordering(state, a, b) && !hasTreaty(state, 'alliance', a, b)) f.push(['Shared border', -10]);
+  // grievances that grow out of the other systems: their frontier pressing on our towns, our land in their hands
+  if (bordering(state, a, b)) {
+    const press = state.provinces.filter(p => p.owner === b && !p.settlement && p.neighbors.some(n => state.provinces[n].owner === a && state.provinces[n].settlement)).length;
+    if (press) f.push(['Their frontier presses on our towns', -Math.min(20, 5 * press)]);
+  }
+  const held = (civ.lost || []).filter(id => state.provinces[id]?.owner === b).length;
+  if (held) f.push(['Holds land taken from us', -Math.min(30, 15 * held)]);
   const shared = warsOf(state, a).some(w => { const s = sideOf(w, a); const enemy = s === 'att' ? w.def : w.att; return enemy.some(e => atWar(state, b, e)); });
   if (shared) f.push(['Common enemy', 20]);
   f.push(...compatibility(state, civ, other));

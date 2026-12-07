@@ -2903,7 +2903,7 @@ console.log('v1.8 war shapes the realm: doctrine, adaptation, sustainment and sp
   // sustainment: only those who eat starve; mages need mana and the bound dead essence
   {
     const { state, A } = world();
-    A.known.reanimation = 1;
+    A.known.reanimation = 1; A.laws.reanimation = 'permitted';
     const a = W.muster(state, A, { men: 1500, dead: 0, guns: 0, units: { spearmen: 1000, bound_dead: 500 } });
     const sup = AT.supplyOf(state, a);
     a.prov = state.provinces.find(q => q.terrain === 'desert' || q.terrain === 'mountains')?.id ?? a.prov; a.stores = 0; a.short = {};
@@ -2931,6 +2931,89 @@ console.log('v1.8 war shapes the realm: doctrine, adaptation, sustainment and sp
       ? pass(`battle mages come from ${pool.base} trained mages: a muster beyond them is refused, the AI fields at most ${pool.free}, and with ${m.mix.battle_mages} at war and 10 fallen the academy and libraries work at ${Math.round(SP.scholarFactor(state, A) * 100)}%`) : fail(`mages ${too} ${ai.battle_mages} ${f0} ${f1} ${JSON.stringify(SP.magePool(state, A))}`);
   }
 }
+console.log('Coherence: path identity, matchups, grievances, situational doctrine and the guide');
+{
+  const U = await import('../src/sim/units.js');
+  const W = await import('../src/sim/war.js');
+  const DC = await import('../src/sim/doctrine.js');
+  const G = await import('../src/sim/guide.js');
+  const BU = await import('../src/ui/battle_ui.js');
+  const world = () => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.stock.mana = 2000; c.stock.essence = 2000; c.troops += 12000; for (const t of ['horse_breeding', 'plate_armour', 'crystal_lore', 'drill_regulations', 'reanimation']) c.known[t] = 1; c.readiness = 1; }
+    return { state, A, B };
+  };
+  // raising the dead for war is a choice of law, and each path fields what is its own
+  {
+    const { state, A, B } = world();
+    A.laws.reanimation = 'forbidden';
+    const no = U.whyNotUnit(state, A, 'bound_dead');
+    A.laws.reanimation = 'permitted';
+    const yes = U.whyNotUnit(state, A, 'bound_dead');
+    /law that permits/.test(no || '') && !yes ? pass(`the bound dead need a law that permits raising them (“${no}”)`) : fail(`dead law ${no} ${yes}`);
+    A.path = 'deathly'; B.path = 'magical'; B.laws.reanimation = 'permitted';
+    const da = U.aiComposition(state, A, 20000), mb = U.aiComposition(state, B, 20000);
+    (da.bound_dead || 0) > (da.battle_mages || 0) && (mb.battle_mages || 0) > 0 && !mb.bound_dead
+      ? pass(`a deathly realm marches with its dead (${da.bound_dead || 0} bound dead, ${da.battle_mages || 0} mages), a magical one with its mages (${mb.battle_mages} mages, no dead)`) : fail(`paths ${JSON.stringify(da)} ${JSON.stringify(mb)}`);
+  }
+  // the pre-battle assessment says what the systems of the battle mean for this fight
+  {
+    const { state, A, B } = world();
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length);
+    const a = W.muster(state, A, { men: 2000, dead: 0, guns: 0, units: { spearmen: 1400, knights: 600 } });
+    const b = W.muster(state, B, { men: 2000, dead: 0, guns: 0, units: { pikemen: 2000 } });
+    p.terrain = 'plains'; p.river = false;
+    const L = BU.matchup(state, A, a, [b], p);
+    const m = W.muster(state, A, { men: 600, dead: 0, guns: 0, units: { spearmen: 500, battle_mages: 100 } });
+    p.terrain = 'marsh';
+    const wet = BU.matchup(state, A, m, [b], p);
+    A.known.arcane_theory = 1;
+    const frost = BU.matchup(state, A, m, [b], p);
+    L.some(t => /Pikemen will break a charge of your knights/i.test(t)) && L.some(t => /^Your doctrine/.test(t)) && wet.some(t => /fire will not take hold/.test(t)) && frost.some(t => /freeze the enemy line/.test(t))
+      ? pass('the assessment warns that their pikes will break your knights, that fire will not take hold on wet ground (frost will), and states your doctrine') : fail(`matchup ${JSON.stringify([L, wet, frost])}`);
+  }
+  // grievances: a frontier pressed against our towns and land taken from us turn opinion
+  {
+    const { state, A, B } = world();
+    const f0 = opinionFactors(state, A, B).map(x => x[0]);
+    const q = state.provinces.find(p => p.owner === A.id && !p.settlement) || state.provinces.find(p => p.owner === A.id && p.id !== A.capital);
+    transferProvince(state, q, B.id);
+    const f1 = opinionFactors(state, A, B);
+    const held = f1.find(x => x[0] === 'Holds land taken from us');
+    !f0.includes('Holds land taken from us') && held && held[1] < 0
+      ? pass(`a court remembers land taken from it: “Holds land taken from us” ${held[1]} opinion`) : fail(`grievance ${JSON.stringify(f1)}`);
+  }
+  // the AI's doctrine follows its situation
+  {
+    const { state, A } = world();
+    A.path = 'martial'; state.armies = state.armies.filter(a => a.civ !== A.id);
+    W.muster(state, A, { men: 800, dead: 0, guns: 0, units: { spearmen: 800 } });
+    DC.aiDoctrine(state, A); const small = { ...A.doctrine };
+    W.muster(state, A, { men: 6000, dead: 0, guns: 0, units: { spearmen: 6000 } });
+    DC.aiDoctrine(state, A); const big = { ...A.doctrine };
+    A.lessons = { cavalry: { day: state.day } };
+    DC.aiDoctrine(state, A); const taught = { ...A.doctrine };
+    A.exhaustion = 40;
+    DC.aiDoctrine(state, A); const weary = { ...A.doctrine };
+    small.reserve === 0 && big.reserve > 0 && taught.reserve > big.reserve && weary.retreat > taught.retreat && weary.aggression <= 35
+      ? pass(`AI doctrine is situational: reserve ${small.reserve}% with a small army, ${big.reserve}% with a large one, ${taught.reserve}% after a cavalry lesson; war-weary it gives up at morale ${weary.retreat} and stops pressing`) : fail(`aiDoctrine ${JSON.stringify([small, big, taught, weary])}`);
+  }
+  // the guide: one aim at a time, and panels that open when there is something in them
+  {
+    const { state } = newGame(7);
+    const m = state.civs[0];
+    const a0 = G.currentAim(state, m);
+    const closed = ['war', 'diplomacy', 'ops', 'ambition'].filter(k => !G.panelOpen(state, m, k));
+    let n = 0; for (const p of state.provinces) if (n < 4 && (m.knowledge[p.id] || 0) < 2) { m.knowledge[p.id] = 2; n++; }
+    const a1 = G.currentAim(state, m);
+    const other = state.provinces.find(p => p.owner !== null && p.owner !== m.id);
+    m.knowledge[other.id] = 1;
+    a0?.id === 'explore' && a0.step === 1 && a1?.id === 'claim' && closed.length === 4 && G.panelOpen(state, m, 'diplomacy') && G.panelOpen(state, m, 'war')
+      ? pass(`a new ruler is given one aim (“${a0.aim}”), then the next (“${a1.title}”); War, Diplomacy, Operations and Ambition stay closed until a court is met`) : fail(`guide ${a0?.id} ${a1?.id} ${closed}`);
+  }
+}
+
 console.log('ATR-01 supply, the four causes of attrition, detection and eligibility (GDD v1.7 ch. 19)');
 {
   const AT = await import('../src/sim/attrition.js');

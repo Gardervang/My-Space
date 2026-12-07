@@ -27,7 +27,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
@@ -54,6 +54,7 @@ import { threatForecast } from '../sim/threats.js';
 import { biomeLabel } from './biome.js';
 import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
 import { endingFor, ackEnding } from '../sim/ambition.js';
+import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
 
 const $ = (s) => document.querySelector(s);
 function readMuster() {
@@ -398,6 +399,14 @@ function renderHud() {
   if (crest.dataset.sig !== sig) {
     crest.dataset.sig = sig;
     crest.innerHTML = `<span class="crest__arms">${armsSVG(m.color, armsOf(m), 38)}</span><span class="txt"><b>${esc(m.name)}</b><small>${m.ruler ? esc(m.ruler) : ANCESTRIES[m.ancestry].label + ' realm'}</small></span>`;
+  }
+  // panels open on the left as they come to matter (the guide); a newly opened one is announced
+  for (const b of document.querySelectorAll('#dock [data-screen]')) {
+    const id = b.dataset.screen, open = settings.allPanels || panelOpen(state, m, id);
+    if (b.hidden !== !open) {
+      if (open && b.dataset.locked === '1') toast(`New panel: ${SCREENS[id].label} (${SCREENS[id].key.replace('Key', '')}), opened because ${PANEL_RULES[id].why}.`);
+      b.hidden = !open; b.dataset.locked = open ? '0' : '1';
+    }
   }
   const dot = (id, on) => document.querySelector(`#dock [data-screen=${id}]`)?.classList.toggle('alert', on);
   dot('war', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
@@ -750,6 +759,11 @@ function companyInspector(id) {
 function renderAlerts() {
   alertsDirty = false;
   const m = me(), A = [];
+  const aim = settings.guide ? currentAim(state, m) : null;
+  if (aim) {
+    const go = aim.panel ? { a: 'screen', arg: { id: aim.panel } } : aim.id === 'explore' ? { a: 'mapMode', arg: { mode: 'terrain' } } : { a: 'mapMode', arg: { mode: 'expansion' } };
+    A.push({ i: '➤', t: `Aim ${aim.step}/${aim.of} · ${aim.title}: ${aim.aim} (${aim.have}/${aim.n})`, ...go, tone: 'aim' });
+  }
   for (const pe of m.pending || []) {
     const v = decisionView(state, pe);
     if (v) A.push({ i: '❖', t: `Decide: ${v.title.replace(/^\S+ /, '')}${pe.prov != null ? ' · ' + state.provinces[pe.prov].name : ''}`, a: 'openEvent', arg: { id: pe.id }, tone: v.kind === 'threat' ? 'bad' : 'good' });
@@ -758,6 +772,8 @@ function renderAlerts() {
   const dz = settings.dangerEdge ? [...dangers(state), ...ambitionDangers(state)] : [];
   $('#danger').hidden = !dz.length;
   $('#danger-text').textContent = dz.length ? '⚠ ' + dz.slice(0, 2).join(' · ') : '';
+  // an institution's demand waits for an answer in the Realm panel (unanswered, it costs loyalty)
+  for (const [id, i] of Object.entries(m.institutions || {})) if (i?.demand && INSTITUTIONS[id]) A.push({ i: '⚖', t: `The ${INSTITUTIONS[id].label.toLowerCase()} demands: ${i.demand.text.toLowerCase()} (answer by ${formatDate(i.demand.due)})`, a: 'screen', arg: { id: 'realm' } });
   const pend = myDecision();
   if (pend) A.push({ i: '!', t: `Your company awaits orders at ${state.provinces[pend.site].name}`, a: 'openDecision', tone: 'bad' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'peace')) A.push({ i: '✉', t: `${state.civs[o.from].short} offers peace`, a: 'screen', arg: { id: 'war' }, tone: 'good' });

@@ -15,6 +15,9 @@ import { SECTIONS, momentum, momentumText, decisiveFactors, DETECT, SECTION_STAT
 import { FORMATIONS, commanderOf, delayRounds } from '../sim/command.js';
 import { supplyOf, ATR } from '../sim/attrition.js';
 import { CAV_TERRAIN, UNITS, syncMix } from '../sim/units.js';
+import { schoolsOf } from '../sim/conditions.js';
+import { doctrineOf, DOCTRINE, reserveShare } from '../sim/doctrine.js';
+import { has } from '../sim/sim.js';
 import { BATTLE, eligible } from '../sim/battle.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -273,6 +276,35 @@ function afterAction(state) {
 // ---------------------------------------------------------------- pre-battle assessment
 // Built only from what the realm knows: numbers it can see, what its army can and cannot harm,
 // the ground and its frontage, the supply outlook there, and whether to scout first.
+// v1.8: what the systems of the battle mean for this fight, said before it is fought.
+export function matchup(state, m, a, foes, p) {
+  const out = [];
+  const share = (mix, fn) => { const t = Object.values(mix).reduce((x, n) => x + n, 0) || 1; return Object.entries(mix).reduce((x, [k, n]) => x + (UNITS[k] && fn(UNITS[k], k) ? n : 0), 0) / t; };
+  const ours = syncMix(state, a), theirs = {};
+  for (const f of foes) for (const [k, n] of Object.entries(syncMix(state, f))) theirs[k] = (theirs[k] || 0) + n;
+  const lbl = (mix, fn) => Object.keys(mix).filter(k => UNITS[k] && fn(UNITS[k])).map(k => UNITS[k].label.toLowerCase()).join(' and ');
+  const charge = (U) => (U.charge || 0) >= 1, braced = (U) => (U.brace || 0) >= 0.8, missile = (U) => !!U.ranged && U.role === 'support';
+  if (share(ours, charge) >= 0.1 && share(theirs, braced) >= 0.25)
+    out.push(`Their ${lbl(theirs, braced)} will break a charge of your ${lbl(ours, charge)} on braced reach. ${share(ours, missile) >= 0.15 ? 'Your missiles can suppress them first: suppression weakens bracing.' : 'Missile troops to suppress them first would weaken their bracing.'}`);
+  if (share(theirs, charge) >= 0.1 && share(ours, braced) < 0.25)
+    out.push(`Their ${lbl(theirs, charge)} will charge your line. ${has(m, 'drill_regulations') ? 'Pikes or halberds would meet it; your commanders may form a square.' : 'Braced polearms would stop it (Drill regulations brings pikes and the square).'}`);
+  const arm = Object.entries(theirs).reduce((x, [k, n]) => x + (UNITS[k]?.armour || 0) * n, 0) / Math.max(1, Object.values(theirs).reduce((x, n) => x + n, 0));
+  const pen = Object.entries(ours).reduce((x, [k, n]) => x + ((UNITS[k]?.ranged || UNITS[k]?.melee)?.pen || 0) * n, 0) / Math.max(1, a.men);
+  if (arm >= 0.35 && pen < 0.3) out.push(`Their armour (${Math.round(arm * 100)}%) will turn many of your blows: crossbows, halberds or battle mages pierce it.`);
+  if (ours.battle_mages) {
+    const sch = schoolsOf(m), wet = p.terrain === 'marsh' || !!p.river;
+    if (wet && sch.includes('frost')) out.push('The ground is wet: your battle mages can freeze the enemy line, leaving it brittle to blunt blows.');
+    else if (wet && sch.includes('storm')) out.push('The ground is wet: your battle mages\' lightning will conduct through the enemy line.');
+    else if (wet) out.push('The ground is wet: fire will not take hold here. Frost (Arcane theory) or storm magic (Warding circles) would.');
+    else if (p.terrain === 'forest') out.push('In the woods your battle mages\' fire can set the enemy alight and spread from section to section.');
+    if (arm >= 0.35 && sch.includes('acid')) out.push('Against their armour your battle mages can use corrosion to strip it.');
+  }
+  if (theirs.battle_mages || Object.keys(theirs).some(k => UNITS[k]?.ranged?.area)) out.push('They have area fire (battle mages or engines): it is deadly to a dense line; a commander who reads the field orders loose order.');
+  const d = doctrineOf(m);
+  out.push(`Your doctrine: ${d.aggression >= DOCTRINE.assaultAt ? 'assault when their line breaks' : d.aggression <= DOCTRINE.withdrawAt ? 'withdraw a losing army in good order' : 'hold to the plan'}; give up the field near morale ${d.retreat}${reserveShare(m) ? `; ${Math.round(reserveShare(m) * 100)}% held in reserve` : ''}.`);
+  return out;
+}
+
 export function assessment(state, a, pid) {
   const m = state.civs[a.civ];
   const p = state.provinces[pid];
@@ -293,6 +325,7 @@ export function assessment(state, a, pid) {
     const theirs = know >= 2 ? [...new Set(foes.flatMap(x => Object.keys(syncMix(state, x))))].map(k => UNITS[k]).filter(Boolean) : [];
     const cannot = theirs.filter(T => !ours.some(U => [U.melee, U.ranged].filter(Boolean).some(atk => !eligible(atk, T, {}))));
     lines.push(cannot.length ? `Your army has no way to harm: ${cannot.map(T => T.label.toLowerCase()).join(', ')}.` : know >= 2 ? 'Your army can harm every enemy formation it knows of.' : 'Their formations are not yet identified.');
+    if (know >= 2) lines.push(...matchup(state, m, a, foes, p));
   }
   const F = WAR.frontage[p.terrain];
   const share = Math.min(1, F / Math.max(1, mine));

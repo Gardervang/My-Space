@@ -214,7 +214,9 @@ function considerWar(state, civ) {
     const lostHere = warObjectives(state, civ, o.id).some(p => (civ.lost || []).includes(p.id));
     // a warchief's warriors grow restless in a long peace: the horde wants a war
     const restless = civ.authorityType === 'warchief' && state.day - (civ.lastWar ?? 0) > 4 * 365 ? 0.85 : 1;
-    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless || op > (restless < 1 ? 20 : 10)) continue;
+    // a deep grievance (frontier pressure, land held) makes a limited border war worth less of an edge
+    const dispute = op <= -20 ? 0.8 : 1;
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute || op > (restless < 1 ? 20 : 10)) continue;
     const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
       .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
       .sort((x, y) => y.v - x.v || x.p.id - y.p.id);
@@ -230,6 +232,16 @@ function considerWar(state, civ) {
 }
 
 // "Not Today": a known rival close to restarting the World Engine is a reason for war on its own.
+// A coalition war against a rival's ambition is worth joining only where it can be fought: the
+// field army can march on the objective within two seasons, or the objective lies near our land.
+const REACH_DAYS = 240;
+function canReach(state, civ, pid) {
+  const a = armiesOf(state, civ.id)[0];
+  const near = [pid, ...state.provinces[pid].neighbors].some(q => state.provinces[q].owner === civ.id || state.provinces[q].neighbors.some(n => state.provinces[n].owner === civ.id));
+  if (!a) return near;
+  const path = armyPath(state, civ, a.prov, pid);
+  return !!path && pathDays(state, a, path) <= REACH_DAYS;
+}
 function stopTheEngine(state, civ) {
   if (warsOf(state, civ.id).length || civ.authority < WAR.declareAuthority || civ.troops + civ.troopsAway < 400) return false;
   for (const a of knownAmbitions(state, civ)) {
@@ -243,7 +255,7 @@ function stopTheEngine(state, civ) {
     // an empire is broken by taking any of its land; the others by striking their anchors
     const cands = a.kind === 'empire' ? warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
       : [...done, ...a.anchors.filter(x => !x.done)].map(n => state.provinces[n.prov]);
-    const obj = cands.find(p => !whyNotDeclare(state, civ, o.id, p.id));
+    const obj = cands.find(p => !whyNotDeclare(state, civ, o.id, p.id) && canReach(state, civ, p.id));
     if (!obj) continue;
     if (rand(state, 'ai:war:' + civ.id) > threat) return true;
     const why = { empire: `break ${o.short}'s grip on the world: take ${obj.name}`, mortality: `end the Long Night: break the sanctum at ${obj.name}` }[a.kind] || `stop the World Engine: strike the anchor at ${obj.name}`;

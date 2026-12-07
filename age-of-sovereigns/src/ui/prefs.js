@@ -16,6 +16,8 @@ export const DEFAULTS = {
   mapSize: 'standard',  // size of new worlds
   battlePause: 'pause', // major battles and your own above battleSize: 'pause' | 'slow' | 'off'
   battleSize: '0',      // your battles pause only when your armies there number at least this many
+  guide: true,          // the current aim of the opening, shown first among the alerts
+  allPanels: false,     // show every realm panel from the start (otherwise each opens when it matters)
 };
 export const settings = { ...DEFAULTS };
 

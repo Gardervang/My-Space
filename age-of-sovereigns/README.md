@@ -1101,6 +1101,19 @@ character at home may hold an office, and its power is the holder's proficiency 
 - New ruler classes: Engineer (+10% mines and quarries, +5% siege) and Alchemist (+10% workshops,
   +1 happiness).
 
+## Coherence: the systems serve each other
+
+An audit of eighty-year campaigns found systems working for themselves: battle mages never fielded, every realm raising the dead, wars declared and ended without a battle, a battle engine whose depth no player could see. These changes tie them together.
+
+- **Path identity.** Bound dead need the `reanimation` law (`permits` in paths.js); without it the muster is refused with the reason. The AI's special troops follow its path: deathly realms field bound dead (20%), magical realms battle mages (15%, still capped by trained mages), others a little of either.
+- **The assessment surfaces the depth** (`matchup` in battle_ui.js). Once the enemy is known (knowledge 2), the pre-battle assessment says what the battle systems mean for this fight: braced polearms that will break your charge (and that missiles can suppress them), a charge your line cannot stop, armour your blows will not pierce, wet ground where fire fails and frost or storm magic works, fire that spreads in forest, acid against plate, enemy area fire, and what your doctrine will do.
+- **War arises from the other systems.** Opinion now carries grievances: a frontier of unsettled land pressing on our towns (−5 each, to −20) and land the other court holds that was taken from us (−15 each, to −30; `civ.lost`, kept by `transferProvince`). A court with a dispute (opinion −20 or worse) needs a smaller edge in strength to declare. The coalition war against a runaway realm ("stop the engine") is declared only over a province its armies can reach within 240 days, so it is fought rather than ending in a hollow white peace.
+- **Situational AI doctrine** (`aiDoctrine`). A small army (under 1,500) holds no reserve; a realm whose line was broken by cavalry or pinned by missiles keeps a larger reserve; a war-weary realm gives up the field sooner and stops pressing; a warchief presses harder.
+- **Battle records keep more notes** (the first 10 and last 6 of up to 16), so lessons and the chronicle see the decisive moments.
+- **Progressive disclosure and a guided opening** (guide.js). The first alert is the current aim of the opening arc (explore four provinces → found two villages → complete a project → send a company into a ruin → hold four settlements → meet a court → muster an army and set its doctrine), with progress, and clicking it goes where it is done. War, Diplomacy, Operations and Ambition stay off the left bar until there is something in them (a court met, an army, a threat, an age turned or ambition known), and a toast says why each one opens. Settings: *Guide* and *All panels from the start*.
+
+Measured over five seeds × 80 years (AI-only): battle mages went from never fielded to a regular part of magical armies; mage school switches in battle 0 → 6; doctrine orders 0 → 2; only realms whose law permits it raise the dead; battles 62 → 83; coalition wars are declared over land within reach. Battles remain rare in the first decades, and battlefield conditions (wet, burning…) still trigger only occasionally.
+
 ## Layout
 
 ```

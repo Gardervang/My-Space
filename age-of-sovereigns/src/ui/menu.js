@@ -80,6 +80,8 @@ export function openSettings() {
     <label class="set"><span><b>Autosave</b><small>Into the autosave slot.</small></span>${sel('autosave', [['season', 'Every season'], ['year', 'Every year'], ['off', 'Off']])}</label>
     <label class="set"><span><b>Size of new worlds</b><small>Grand: 150 provinces, 25 seas and eight realms. Standard: 64 provinces and 16 seas. Small: 30 provinces, a quicker game.</small></span>${sel('mapSize', [['standard', 'Standard'], ['small', 'Small'], ['vertical', 'Grand']])}</label>
     <h3>Interface</h3>
+    <label class="set"><span><b>Guide</b><small>Show the current aim of the opening first among the alerts: explore, expand, learn, delve, grow, meet the world, stand ready.</small></span>${chk('guide')}</label>
+    <label class="set"><span><b>All panels from the start</b><small>Otherwise War, Diplomacy, Operations and Ambition open on the left when there is something in them for you: a neighbour, an army, a threat, a Grand Ambition.</small></span>${chk('allPanels')}</label>
     <label class="set"><span><b>Danger warning</b><small>The edges of the screen glow red while your realm is in danger: invasion, siege, battle, blockade, famine.</small></span>${chk('dangerEdge')}</label>
     <label class="set"><span><b>Fold the news</b><small>Start with the news box folded (N).</small></span>${chk('newsFolded')}</label>
     <label class="set"><span><b>Text size</b></span>${sel('textSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']])}</label>

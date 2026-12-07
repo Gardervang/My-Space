@@ -11,6 +11,7 @@
 import { TECHS } from './data.js';
 import { has, settledProvinces } from './sim.js';
 import { magePool } from './specialists.js';
+import { permits } from './paths.js';
 
 export const UNITS = {
   spearmen:     { label: 'Spearmen', family: 'Infantry', size: 'standard', role: 'front', melee: { B: 100, acc: 0.65, pen: 0.1, ch: { piercing: 0.8, blunt: 0.2 } }, brace: 0.3, armour: 0.2, shield: 0.25, evasion: 0.05, m: 1, d: 1, al: 0.3, desc: 'The line of every army: spear and shield, some use against horse.' },
@@ -30,7 +31,7 @@ export const UNITS = {
   engineers:    { label: 'Engineers', family: 'Siege', size: 'standard', role: 'front', melee: { B: 70, acc: 0.55, ch: { blunt: 0.6, slashing: 0.4 } }, armour: 0.15, evasion: 0.03, m: 0.7, d: 0.9, siege: 3, needs: 'mechanical_principles', cost: { gold: 10, equipment: 5 }, desc: 'Sappers and miners: walls come down three times as fast where they dig.' },
   siege_engines:{ label: 'Siege engines', family: 'Siege', size: 'standard', role: 'support', ranged: { B: 75, acc: 0.4, pen: 0.5, del: 'ballistic', area: true, ch: { blunt: 0.8, piercing: 0.2 } }, melee: { B: 30, acc: 0.5, ch: { blunt: 1 } }, armour: 0.1, evasion: 0, m: 0.3, r: 0.3, d: 0.8, siege: 6, speed: 0.75, needs: 'siege_engineering', cost: { gold: 20, equipment: 10, timber: 20 }, upkeep: { gold: 1 }, desc: 'Trebuchets, rams and towers with their crews: they break cities and slow the march.' },
   battle_mages: { label: 'Battle mages', family: 'Arcane', size: 'standard', role: 'support', ranged: { B: 140, acc: 0.7, pen: 0, del: 'explosive', area: true, ch: { arcane: 0.6, fire: 0.3, force: 0.1 } }, melee: { B: 60, acc: 0.55, ch: { force: 1 } }, barrier: 3, armour: 0.05, evasion: 0.05, m: 0.6, r: 1.4, pen: 0.6, d: 0.9, needs: 'crystal_lore', cost: { gold: 10, mana: 12 }, upkeep: { mana: 1 }, desc: 'Scholars with crystal foci: fire and force in the opening volleys, through any armour. Each 100 cost 12 mana crystals.' },
-  bound_dead:   { label: 'Bound dead', family: 'Undead', size: 'standard', role: 'front', melee: { B: 130, acc: 0.6, pen: 0.15, ch: { slashing: 0.5, blunt: 0.5 } }, armour: 0.4, evasion: 0, mindless: true, res: { piercing: 0.7, slashing: 0.9, radiant: 2.5, necrotic: 0, poison: 0, disease: 0, psychic: 0 }, m: 1.3, d: 1.4, needs: 'reanimation', cost: { essence: 15 }, upkeep: { essence: 0.5 }, eats: false, desc: 'Armoured dead bound with soul essence: they hit hard and do not feel wounds. Each 100 cost 15 soul essence.' },
+  bound_dead:   { label: 'Bound dead', family: 'Undead', size: 'standard', role: 'front', melee: { B: 130, acc: 0.6, pen: 0.15, ch: { slashing: 0.5, blunt: 0.5 } }, armour: 0.4, evasion: 0, mindless: true, res: { piercing: 0.7, slashing: 0.9, radiant: 2.5, necrotic: 0, poison: 0, disease: 0, psychic: 0 }, m: 1.3, d: 1.4, needs: 'reanimation', law: 'reanimation', cost: { essence: 15 }, upkeep: { essence: 0.5 }, eats: false, desc: 'Armoured dead bound with soul essence: they hit hard and do not feel wounds. Each 100 cost 15 soul essence.' },
 };
 export const UNIT_ORDER = Object.keys(UNITS);
 // v1.8 physical properties. Charges, bracing and reach are resolved from these, not from bonuses
@@ -75,6 +76,7 @@ export function whyNotUnit(state, civ, id) {
   if (!U) return 'Unknown formation';
   if (U.needs && !has(civ, U.needs)) return `Needs ${TECHS[U.needs].label}`;
   if (U.horse && !has(civ, 'horse_breeding')) return `Needs ${TECHS.horse_breeding.label}`;
+  if (U.law === 'reanimation' && !permits(civ)) return 'Raising the dead for war needs a law that permits it';
   return null;
 }
 export const unitsAvailable = (state, civ) => UNIT_ORDER.filter(id => !whyNotUnit(state, civ, id));
@@ -162,8 +164,11 @@ export function aiComposition(state, civ, men, wantSiege = false) {
   const shot = pick(['musketeers', 'longbowmen', 'crossbowmen', 'archers']);
   const horse = pick(martial ? ['knights', 'lancers', 'light_horse'] : ['lancers', 'light_horse']);
   const siege = wantSiege ? pick(['siege_engines', 'engineers']) : null;
-  const special = pick(['bound_dead', 'battle_mages']);
-  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1], [special, 0.1]];
+  // the special formation follows the realm's path: the dead for a deathly realm, mages for the rest
+  // (a magical realm leans on them); a realm that has neither fields none
+  const special = civ.path === 'deathly' ? pick(['bound_dead', 'battle_mages']) : pick(['battle_mages', 'bound_dead']);
+  const sf = special === 'battle_mages' && civ.path === 'magical' ? 0.15 : special === 'bound_dead' && civ.path === 'deathly' ? 0.2 : 0.08;
+  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1], [special, sf]];
   const out = {};
   let left = men;
   for (const [id, f] of plan) if (id) { const n = Math.floor(men * f / 50) * 50; if (n > 0 && n < left) { out[id] = (out[id] || 0) + n; left -= n; } }
