@@ -10,6 +10,7 @@ import { chronicle, legacyLegit } from './legacy.js';
 import { instBlocks } from './institutions.js';
 import { rand } from './rng.js';
 import { post, log, has, settledProvinces } from './sim.js';
+import { onSuccession, holdElection, ensurePolitics } from './politics.js';
 
 const YEAR = 365;
 export const authorityOf = (civ) => civ.authorityType && AUTHORITIES[civ.authorityType] ? civ.authorityType : 'hereditary_monarchy';
@@ -40,7 +41,7 @@ function whyCivicConflicts(authority, current, id) {
 
 export function startReign(state, civ, age) {
   civ.reign = { born: state.day - age * YEAR, since: state.day, n: (civ.reign?.n || 0) + 1 };
-  if (AUTHORITIES[authorityOf(civ)].succession === 'term') civ.reign.termEnd = state.day + AUTHORITIES.merchant_republic.term * YEAR;
+  if (AUTHORITIES[authorityOf(civ)].term) civ.reign.termEnd = state.day + AUTHORITIES[authorityOf(civ)].term * YEAR;
 }
 
 const canPay = (civ, cost) => Object.entries(cost).find(([k, v]) => (k === 'unity' ? civ.unity : k === 'authority' ? civ.authority : civ.stock[k] ?? 0) < v);
@@ -86,6 +87,10 @@ export function whyNotReform(state, civ, to) {
 }
 export function reform(state, civ, to) {
   pay(civ, GOV.reformCost, 'government');
+  imposeAuthority(state, civ, to);
+}
+// a change of the form of rule, by reform or by force (a coup: GOV-01)
+export function imposeAuthority(state, civ, to) {
   const from = authorityOf(civ);
   civ.authorityType = to;
   civ.legitimacy = Math.max(0, civ.legitimacy - GOV.reformLegit);
@@ -94,8 +99,9 @@ export function reform(state, civ, to) {
   const keep = [];
   for (const id of civicsOf(civ)) if (!whyCivicConflicts(to, keep, id)) keep.push(id); else log(state, civ.id, `${CIVICS[id].label} lapses under the new order.`);
   civ.civics = keep;
-  if (AUTHORITIES[to].succession === 'term') civ.reign.termEnd = state.day + AUTHORITIES[to].term * YEAR;
+  if (AUTHORITIES[to].term) civ.reign.termEnd = state.day + AUTHORITIES[to].term * YEAR;
   else delete civ.reign.termEnd;
+  ensurePolitics(state, civ); // GOV-01: the blocs of the new form of rule
   const an = (x) => (/^[aeiou]/.test(x) ? 'an ' : 'a ') + x;
   log(state, civ.id, `${civ.short} is no longer ${an(AUTHORITIES[from].label.toLowerCase())}: it is now ${an(AUTHORITIES[to].label.toLowerCase())}.`, true);
 }
@@ -160,6 +166,9 @@ export function succeed(state, civ, why) {
       note = `The guilds vote (${Math.round(g)} gold in election costs).`;
       break;
     }
+    case 'senate': // GOV-01: an election re-deals the seats
+      note = holdElection(state, civ);
+      break;
     case 'council':
       note = 'The councils choose a successor without strife.';
       break;
@@ -184,6 +193,7 @@ export function succeed(state, civ, why) {
   civ.ruler = successorName(state, civ);
   civ.rulerClass = successorClass(state, civ);
   startReign(state, civ, ageFor(state, civ));
+  note += onSuccession(state, civ, why); // GOV-01: the heir, the regency, the claimants, the clans' choice
   // LEG-01: a succession that costs 10+ legitimacy is a crisis the chronicle remembers
   if (legit0 - civ.legitimacy >= 10) chronicle(state, civ, 'succession', `The Succession Crisis of ${civ.ruler}`, `${note} ${civ.ruler} succeeds ${old || 'the founder'} (legitimacy ${Math.round(legit0)} → ${Math.round(civ.legitimacy)}).`, {});
   return note;
@@ -196,9 +206,9 @@ export function monthlyGovernment(state) {
     if (atWarNow(state, civ)) civ.lastWar = state.day;
     monthlyOrigin(state, civ);
     const A = AUTHORITIES[authorityOf(civ)];
-    if (A.succession === 'term' && civ.reign.termEnd != null && state.day >= civ.reign.termEnd) {
+    if (A.term && civ.reign.termEnd != null && state.day >= civ.reign.termEnd) {
       const old = civ.ruler, note = succeed(state, civ, 'term');
-      log(state, civ.id, `${old || 'The doge'}'s term ends. ${note} ${civ.ruler}, ${clsWord(civ)}, takes office.`, true);
+      log(state, civ.id, `${old || `The ${A.title.toLowerCase()}`}'s term ends. ${note} ${civ.ruler}, ${clsWord(civ)}, takes office.`, true);
       continue;
     }
     const age = rulerAge(state, civ);
@@ -245,6 +255,7 @@ const AUTH_LEAN = {
   tribal_confederation: ['warrior_culture', 'ancestral_traditions'], merchant_republic: ['merchant_guilds', 'maritime_traders'],
   theocracy: ['divine_right', 'monastic_society'], military_autocracy: ['standing_army', 'noble_houses'],
   warchief: ['warrior_culture', 'frontier_rangers'], cartel: ['court_intrigue', 'merchant_guilds'], hivemind: ['monastic_society', 'efficient_bureaucracy'],
+  civic_republic: ['rule_of_law', 'scholarly_society'],
 };
 // the forms of rule each people tends to found (weights), for rivals of a new people
 export const PEOPLE_RULE = {
@@ -280,6 +291,7 @@ export function govFit(state, civ, auth) {
     case 'elective_monarchy': return 1 + (civ.legitimacy < 45 ? 2 : 0) + (path === 'industrial' ? 1 : 0) - (tribal ? 2 : 0);
     case 'tribal_confederation': return (tribal ? 3 : 0) + (path === 'martial' ? 1 : 0);
     case 'merchant_republic': return (path === 'conventional' || path === 'verdant' ? 1 : 0) + (c.includes('merchant_guilds') || c.includes('maritime_traders') ? 2 : 0) + (civ.stock.gold >= 2500 ? 1 : 0);
+    case 'civic_republic': return (path === 'conventional' ? 1 : 0) + (c.includes('rule_of_law') ? 2 : 0) + (civ.legitimacy < 45 ? 1 : 0) - (tribal ? 2 : 0);
     case 'theocracy': return (path === 'deathly' || path === 'verdant' ? 1 : 0) + (c.includes('monastic_society') || c.includes('divine_right') ? 2 : 0);
     case 'military_autocracy': return (path === 'martial' ? 3 : 0) + (warsFought(state, civ) >= 2 ? 1 : 0) - (tribal ? 1 : 0);
     case 'warchief': return (path === 'martial' ? 1 : 0) + (tribal ? 2 : 0) + (warsFought(state, civ) >= 2 ? 1 : 0) + (civ.origin === 'bloodlust' ? 2 : 0) - (peace > 8 * YEAR && warsFought(state, civ) === 0 ? 2 : 0);

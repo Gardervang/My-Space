@@ -977,6 +977,11 @@ export const AUTHORITIES = {
     desc: 'The guilds elect a doge for a term. Trade and envoys come easily; every election costs gold, and an elected doge never dies in office without a vote to follow.',
     bonus: { tax: 10, diploCap: 1, b_market: 25 }, succession: 'term', term: 6,
   },
+  civic_republic: {
+    label: 'Civic republic', title: 'Consul', heir: [35, 60], needs: 'civil_service',
+    desc: 'A Senate of five parties rules, its seats dealt by what the realm is: army, markets, people, temples, schools. Measures need a majority; every four years an election names the consul. In war the Senate may grant emergency powers, and a disaffected army may take them for good.',
+    bonus: { happiness: 2, research: 1, authority: -0.5 }, succession: 'senate', term: 4,
+  },
   theocracy: {
     label: 'Theocracy', title: 'Hierarch', heir: [40, 60],
     desc: 'The clergy rule in the name of the faith. The people are devout and united; the councils choose a successor without strife.',

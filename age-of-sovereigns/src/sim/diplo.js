@@ -5,6 +5,7 @@
 // real goods for real gold each month and are cut by war or a blocked route.
 
 import { bonus } from './bonus.js';
+import { marriageOpinion } from './politics.js';
 import { ambitionOpinion } from './ambition.js';
 import { DIPLO, MARKET, WAR, GOODS, OPS, DORMANT_GOODS } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
@@ -60,6 +61,7 @@ export function opinionFactors(state, civ, other) {
   if (held) f.push(['Holds land taken from us', -Math.min(30, 15 * held)]);
   const shared = warsOf(state, a).some(w => { const s = sideOf(w, a); const enemy = s === 'att' ? w.def : w.att; return enemy.some(e => atWar(state, b, e)); });
   if (shared) f.push(['Common enemy', 20]);
+  const wed = marriageOpinion(state, civ, other); if (wed) f.push(['Royal marriage', wed]); // GOV-01
   f.push(...compatibility(state, civ, other));
   const t = trustOf(civ, b);
   if (t) f.push(['Trust', Math.round(t / 2)]);

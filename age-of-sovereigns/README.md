@@ -1163,6 +1163,25 @@ Agriculture, medicine, breeding, astronomy, cartography, navigation, alchemy and
 
 **Dragon riders: one capability, three routes** (`reqAny`). Dragon Rider Orders (Society, with drill regulations) can be reached by **husbandry and harness** (Dragon husbandry in Natural Philosophy, Flight harness in Engineering: aerial survey 25% faster, the Draconic ascension's food halved), by **communion** (Supernatural, with grove rites: +1 Unity) or by **binding** (Supernatural, after soul or elemental binding: +0.5 Authority, other courts −10 opinion). The Orders let armies field Dragon riders, the only soldiers who can strike a wyrm in the air.
 
+## Asymmetric governance (GOV-01)
+
+A form of rule is not a set of modifiers: it decides **who must agree**, **who controls the money** and **what can go wrong**. One political engine (`politics.js`) carries it: blocs with influence, loyalty, a purse and land; a vote on consequential measures; an override with its own price; crises raised by real actors. The three prototype forms each have their own window (**Politics**, P; the title is the body's name).
+
+Only consequential measures go to a vote: **declaring war, adopting a civic, changing a law, reforming the realm**, plus each form's extraordinary acts (emergency powers, the war host). Everyday work is never put to the body. A bloc's stance is its loyalty plus its interest in the measure (a martial house wants war, the merchant party fears it, the old families oppose raising the dead, a war over land taken from us pleases everyone).
+
+| | Royal Court (hereditary monarchy) | Senate (civic republic, new) | Great Moot (tribal confederation) |
+|---|---|---|---|
+| Body | three great houses (martial, pious, mercantile) | five parties, 100 seats: Legion, Merchant, Popular, Old families, Lyceum | four clans |
+| Vote | the crown's legitimacy (60% of it) votes with the houses for, against those opposed: a respected crown rules alone | 51 seats; the consul's party leans in favour | each clan by its strength (its people); a clan that walked out is absent |
+| Override | **royal decree**: Authority (20 + half the deficit); the houses that opposed it lose 8 loyalty | **bought votes**: 40 gold + 10 per missing seat; the Popular party and the opposition sour | **the chief's demand**: Unity (30 + 2 per missing percent); opposed clans lose 10 loyalty |
+| Money | estates granted to a house: +20 loyalty, a quarter of their taxes to its purse; contributions from the purse | no land; parties are courted with gold (win over, +20 loyalty, once a year) | every new settlement goes to a clan, which keeps 20% of its taxes (+10% per right); contributions |
+| Own acts | educate the heir (war, statecraft, learning, faith: the class they will rule as), betroth the heir into a house (+25 loyalty, a claim to the throne) or abroad (+15 opinion between the courts), grant and revoke estates | elections every four years re-deal the seats to what the realm is (army, markets, people, temples, schools); the largest party gives the consul; emergency powers in war (a year in which every measure passes) | raise the war host (loyal clans send 4% of their people to arms, trained in two weeks), share the spoils of a recent war, grant rights, settle feuds (blood-price or take a side) |
+| What goes wrong | an underage heir means a regency (−8 legitimacy, houses gain influence); overmighty houses (influence 30+) grow restless; at a death a house with a **claim**, loyalty under 35 and influence 25+ goes to **war for the throne** | a deadlocked Senate (three measures failed) costs legitimacy; a refused war angers the Legion; a Legion party of **30+ seats** with loyalty under 30 that is not in power **plots**, and a finished plot is a **coup** into military autocracy | clans **feud** (−1 Unity a month); a clan below 20 loyalty **walks out** (keeps all its taxes); a strong clan that stays out a year **challenges for the chief's seat** |
+
+**Strife** (a war of succession or a clan rising) is fought inside the realm: the rebels' strength is their influence, purse and claim, the crown's is the loyal blocs, the army and legitimacy; the rebel land pays the rebels everything and the realm loses 2 Unity a month. The crown may crush it (60 Authority) or come to terms (200 gold, −10 legitimacy). Crushed, the bloc loses its land and purse to the crown; victorious, its claimant takes the throne (or its chief the seat).
+
+AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. Other forms of rule keep the older government for now; the merchant republic's Trade Assembly and the theocracy's Holy Synod are the next stage.
+
 ## Coherence: the systems serve each other
 
 An audit of eighty-year campaigns found systems working for themselves: battle mages never fielded, every realm raising the dead, wars declared and ended without a battle, a battle engine whose depth no player could see. These changes tie them together.
@@ -1179,7 +1198,7 @@ Measured over five seeds × 80 years (AI-only): battle mages went from never fie
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
+src/sim/   simulation, no DOM (data, rng, worldgen, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, politics, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
 src/ui/    map renderer and panels
 tests/     headless acceptance tests
 ```

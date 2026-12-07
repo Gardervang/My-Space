@@ -52,6 +52,7 @@ import { anomaliesLeft } from '../sim/decisions.js';
 import { AGES, currentAge, INVESTIGATION, ageStarts } from '../sim/ages.js';
 import { threatForecast } from '../sim/threats.js';
 import { biomeLabel } from './biome.js';
+import { politicsPanel, politicsTitle, polDraft } from './politics_ui.js';
 import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
 import { endingFor, ackEnding } from '../sim/ambition.js';
 import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
@@ -98,6 +99,7 @@ const SCREENS = {
   war: { label: 'War', key: 'KeyW', fn: () => warPanel(state) },
   diplomacy: { label: 'Diplomacy', key: 'KeyD', fn: () => diploPanel(state) },
   ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
+  politics: { label: 'Politics', key: 'KeyP', fn: () => politicsPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
   battle: { label: 'Battle Inspector', key: 'KeyB', fn: () => battleInspector(state) },
   world: { label: 'The Ages of the World', key: 'KeyG', fn: () => worldPanel(state) },
@@ -336,6 +338,8 @@ function signature() {
 function cmd(c) {
   const r = applyCommand(state, { civ: state.playerCiv, ...c });
   if (!r.ok) toast(r.reason, true);
+  // GOV-01: a measure the political body rejected waits in its window, to be carried by force or dropped
+  if (!r.ok && / rejects? it \(/.test(r.reason || '') && !c.force) { polDraft.pending = { ...c }; openScreen('politics', true); }
   panelDirty = hudDirty = decisionDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
   return r.ok;
 }
@@ -435,7 +439,7 @@ function renderScreen() {
   const active = document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   if (active) return; // don't clobber a field being typed in
   const scroll = el.scrollTop;
-  $('#screen-title').textContent = SCREENS[screen].label;
+  $('#screen-title').textContent = screen === 'politics' ? politicsTitle(me()) : SCREENS[screen].label;
   el.innerHTML = SCREENS[screen].fn();
   el.scrollTop = scroll;
   win.hidden = false;
@@ -1402,6 +1406,7 @@ function bindGlobal() {
     if (a === 'opsDraft') { const f = s.dataset.field; opsDraft[f] = f === 'tech' ? s.value : +s.value; panelDirty = true; return; }
     if (a === 'expDraft') { cui.exp[s.dataset.field] = +s.value; panelDirty = inspDirty = true; return; }
     if (a === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
+    if (a === 'polSelect' && s.value !== '') { const g = JSON.parse(s.dataset.arg); cmd({ type: 'politics', action: g.action, bloc: g.bloc, [g.field]: +s.value }); panelDirty = true; return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
@@ -1589,6 +1594,8 @@ function handle(a, arg) {
     case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective })) { toast('War is declared.', true); openScreen('war', true); } break;
     case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option }); break;
     case 'govSet': Object.assign(govDraft, arg); panelDirty = true; break;
+    case 'polForce': { const p = polDraft.pending; if (p && cmd({ ...p, force: true })) { polDraft.pending = null; toast('The measure is carried.'); } break; }
+    case 'polDrop': polDraft.pending = null; panelDirty = true; break;
     case 'civic': if (cmd({ type: 'civic', civic: arg.civic, replace: arg.replace })) { govDraft.replace = null; hudDirty = panelDirty = true; toast('The new institution takes root.'); } break;
     case 'reform': if (cmd({ type: 'reform', to: arg.to })) { govDraft.reform = false; hudDirty = panelDirty = true; toast('The realm is remade.'); } break;
     default: cmd({ type: a, ...arg });

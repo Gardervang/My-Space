@@ -3,6 +3,7 @@
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
 import { aiGovernment } from './government.js';
+import { aiPolitics } from './politics.js';
 import { anomaliesLeft } from './decisions.js';
 import { FIELDS, SCHOLARS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCost } from './data.js';
 import {
@@ -166,6 +167,7 @@ export function planCiv(state, civ) {
   }
   pathPolicies(state, civ);
   aiGovernment(state, civ, act);
+  aiPolitics(state, civ, act); // GOV-01
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);

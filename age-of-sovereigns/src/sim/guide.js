@@ -9,6 +9,7 @@
 // neighbour, an army or a threat; Diplomacy and Operations once another court is met; Ambition
 // once a Grand Ambition is known or the age turns. Settings can show every panel from the start.
 import { settledProvinces, ownedProvinces } from './sim.js';
+import { polKind } from './politics.js';
 import { knownAmbitions } from './ambition.js';
 
 export const metCourts = (state, m) => new Set(state.provinces.filter(p => p.owner !== null && p.owner !== m.id && (m.knowledge[p.id] || 0) > 0).map(p => p.owner));
@@ -38,6 +39,7 @@ export const PANEL_RULES = {
   ops: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 },
   diplomacy: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 },
   war: { why: 'there is a neighbour, an army or a threat', open: (s, m) => metCourts(s, m).size > 0 || s.armies.some(a => a.civ === m.id) || s.wars.some(w => !w.ended && (w.att.includes(m.id) || w.def.includes(m.id))) || ownedProvinces(s, m).some(p => p.threat || p.neighbors.some(n => s.provinces[n].threat && (m.knowledge[n] || 0) >= 2)) },
+  politics: { why: 'your form of rule has a political life of its own', open: (s, m) => !!polKind(m) },
   ambition: { why: 'a Grand Ambition is known or the age turns', open: (s, m) => (s.age || 1) >= 2 || knownAmbitions(s, m).length > 0 || !!m.ambition },
 };
 export const panelOpen = (state, m, id) => !PANEL_RULES[id] || PANEL_RULES[id].open(state, m);

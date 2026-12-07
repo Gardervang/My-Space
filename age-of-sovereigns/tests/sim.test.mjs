@@ -1519,7 +1519,7 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   const G = await import('../src/sim/government.js');
   const { charterCost, recruitCost, recruitDays, buildCost } = await import('../src/sim/sim.js');
   const { stageDc } = await import('../src/sim/ops.js');
-  Object.keys(AUTHORITIES).length === 9 && Object.keys(CIVICS).length === 20 ? pass('nine authorities (with warchief, cartel and hivemind) and 20 civics') : fail('counts');
+  Object.keys(AUTHORITIES).length === 10 && Object.keys(CIVICS).length === 20 ? pass('ten authorities (with warchief, cartel, hivemind and the civic republic) and 20 civics') : fail('counts');
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, noWar: true });
   state.civs.every(c => AUTHORITIES[c.authorityType] && c.civics.length === GOV.slots && c.ruler && c.reign) ? pass(`every court starts with a form of rule, two civics and a named ruler (${state.civs.slice(0, 3).map(c => `${c.short}: ${AUTHORITIES[c.authorityType].label}, ${c.ruler}`).join('; ')})`) : fail('starting governments');
   const g = G.sanitizeGovernment('merchant_republic', ['noble_houses', 'standing_army', 'citizen_militia', 'rule_of_law']);
@@ -1594,6 +1594,182 @@ console.log('Government: authorities, civics and succession (F, GDD ch. 5)');
   // save and load keep it all
   const back = deserialize(serialize(state)).state;
   stateHash(back) === stateHash(state) && back.civs[R.id].authorityType === 'merchant_republic' ? pass('government and rulers survive save and load') : fail('save');
+}
+
+console.log('GOV-01 asymmetric governance: the Royal Court, the Senate and the Great Moot');
+{
+  const P = await import('../src/sim/politics.js');
+  const G = await import('../src/sim/government.js');
+  const { AUTHORITIES } = await import('../src/sim/data.js');
+  const game = (auth, seed = 11) => { const { state } = newGame(seed, { mapSize: 'vertical', noWar: true, faction: { authority: auth, ancestry: 'human' } }); advanceDays(state, 31); return state; };
+  const sumSeats = (pol) => pol.blocs.reduce((s, b) => s + b.seats, 0);
+  // --- three forms, three bodies
+  const sc = game('hereditary_monarchy'), sr = game('civic_republic'), sm = game('tribal_confederation');
+  const C = sc.civs[0], R = sr.civs[0], M = sm.civs[0];
+  C.pol?.kind === 'court' && C.pol.blocs.length === 3 && C.pol.heir && R.pol?.kind === 'senate' && R.pol.blocs.length === 5 && sumSeats(R.pol) === 100 && M.pol?.kind === 'moot' && M.pol.blocs.length === 4
+    && settledProvinces(sm, M).every(p => M.pol.blocs.some(b => b.held.includes(p.id)))
+    ? pass(`three forms, three bodies: ${C.pol.blocs.map(b => b.name).join(', ')} (heir ${C.pol.heir.name}); a Senate of ${R.pol.blocs.map(b => `${b.name} ${b.seats}`).join(', ')}; ${M.pol.blocs.map(b => b.name).join(', ')} holding every town`)
+    : fail(`bodies ${C.pol?.kind} ${R.pol?.kind} ${M.pol?.kind} ${sumSeats(R.pol || { blocs: [] })}`);
+  const T = game('theocracy');
+  !T.civs[0].pol && P.politicalGate(T, T.civs[0], { kind: 'civic', civic: 'monastic_society' }) === null ? pass('other forms of rule keep the older government: no blocs, no vote') : fail('theocracy has politics');
+  // --- the same rejected measure, three different prices
+  const hostile = (civ) => { for (const b of civ.pol.blocs) b.loyalty = 0; };
+  for (const [state, civ, res] of [[sc, C, 'authority'], [sr, R, 'gold'], [sm, M, 'unity']]) {
+    hostile(civ); civ.legitimacy = 0; civ.authority = 500; civ.unity = 500; civ.stock.gold = 5000; civ.civicChanged = null;
+    civ.civics = civ.civics.slice(0, 1);
+    const id = ['efficient_bureaucracy', 'scholarly_society', 'monastic_society'].find(x => !civ.civics.includes(x));
+    const no = applyCommand(state, { civ: civ.id, type: 'civic', civic: id });
+    const before = { authority: civ.authority, unity: civ.unity, gold: civ.stock.gold };
+    const t = P.tally(state, civ, { kind: 'civic', civic: id }), cost = P.overrideCost(state, civ, t);
+    const yes = applyCommand(state, { civ: civ.id, type: 'civic', civic: id, force: true });
+    const paid = { authority: before.authority - civ.authority, unity: before.unity - civ.unity, gold: before.gold - civ.stock.gold };
+    const civicCost = res === 'unity' ? 100 : 0;
+    !no.ok && /rejects? it/.test(no.reason) && yes.ok && civ.civics.includes(id) && Math.abs(paid[res] - civicCost - cost[res]) < 0.01 && civ.pol.votes[0].how === 'override'
+      ? pass(`${P.POL.window[civ.pol.kind]}: "${no.reason}"; carried by ${P.overrideName(civ)} for ${cost[res]} ${res}`)
+      : fail(`${civ.pol.kind} override ${no.reason} ${yes.reason} ${JSON.stringify(paid)} ${JSON.stringify(cost)}`);
+  }
+  // a respected crown outweighs the houses; a Senate has no crown
+  C.legitimacy = 100; for (const b of C.pol.blocs) { b.loyalty = 30; b.influence = 15; }
+  const tc = P.tally(sc, C, { kind: 'civic', civic: 'efficient_bureaucracy' });
+  R.legitimacy = 100; for (const b of R.pol.blocs) b.loyalty = 30;
+  const tr = P.tally(sr, R, { kind: 'civic', civic: 'efficient_bureaucracy' });
+  tc.pass && tc.crown === 60 && tc.votes.every(v => !v.yes) && !tr.pass ? pass(`a respected crown carries what every house opposes (crown ${tc.crown} against ${tc.no}); the Senate counts only seats (${tr.yes} of 100)`) : fail(`crown ${JSON.stringify(tc)} senate ${tr.yes}`);
+  // --- interests: who wants what
+  const tw = P.tally(sr, R, { kind: 'war', target: 1 }), te = P.tally(sr, R, { kind: 'emergency' });
+  const st = (t, id) => t.votes.find(v => v.bloc === id).stance;
+  st(tw, 'military') - st(tw, 'merchant') === 35 && st(te, 'military') > st(te, 'popular') ? pass(`parties have interests: on war the Legion leans ${st(tw, 'military')}, the merchants ${st(tw, 'merchant')}; on emergency powers the Legion ${st(te, 'military')}, the people ${st(te, 'popular')}`) : fail('interests');
+  // --- holdings: who controls the money
+  {
+    const s = game('hereditary_monarchy', 12), K = s.civs[0];
+    const town = state => settledProvinces(state, K).find(p => p.id !== K.capital);
+    let p = town(s);
+    if (!p) { p = s.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.includes(K.capital)) || s.provinces.find(q => q.owner === null && !q.settlement); p.owner = K.id; p.settlement = JSON.parse(JSON.stringify(s.provinces[K.capital].settlement)); p.settlement.buildings = []; p.pop = { ...JSON.parse(JSON.stringify(s.provinces[K.capital].pop)), civilians: 600 }; }
+    const h = K.pol.blocs[0]; for (const b of K.pol.blocs) b.held = []; K.authority = 300;
+    const l0 = h.loyalty;
+    const ok = applyCommand(s, { civ: K.id, type: 'politics', action: 'grant', bloc: h.id, province: p.id }).ok;
+    const purse0 = h.purse;
+    advanceDays(s, 31);
+    const kept = (K.ledger?.month?.gold?.['estates and clans'] ?? null);
+    ok && h.held.includes(p.id) && h.loyalty > l0 && h.purse > purse0 ? pass(`an estate granted to ${h.name}: loyalty ${Math.round(l0)} → ${Math.round(h.loyalty)}, and a quarter of ${p.name}'s taxes goes to its purse (${Math.round(purse0)} → ${Math.round(h.purse)} gold)`) : fail(`grant ${ok} ${h.held} ${purse0} ${h.purse} ${kept}`);
+    h.loyalty = 70; const g0 = K.stock.gold, pr = h.purse;
+    applyCommand(s, { civ: K.id, type: 'politics', action: 'contribution', bloc: h.id }).ok && K.stock.gold > g0 && h.purse < pr && h.loyalty < 70 ? pass(`a house contributes from its purse (${Math.round(K.stock.gold - g0)} gold), at a price in loyalty`) : (h.purse < P.POL.contribution.min ? pass('a thin purse cannot be asked (contribution refused below 60 gold)') : fail('contribution'));
+    !applyCommand(s, { civ: K.id, type: 'politics', action: 'grant', bloc: h.id, province: K.capital }).ok ? pass('the capital stays with the crown') : fail('capital granted');
+    // the heir: education decides the calling, betrothal brings loyalty and a claim
+    const heir = K.pol.heir;
+    applyCommand(s, { civ: K.id, type: 'politics', action: 'educate', edu: 'war' }).ok && heir.edu === 'war' ? pass(`the heir ${heir.name} is schooled in war`) : fail('educate');
+    const b2 = K.pol.blocs[1], c0 = b2.claim || 0;
+    applyCommand(s, { civ: K.id, type: 'politics', action: 'marry', bloc: b2.id }).ok && b2.claim === c0 + 1 && heir.match.bloc === b2.id ? pass(`betrothed into ${b2.name}: the house is honoured and gains a claim to the throne`) : fail('marry');
+    heir.born = s.day - 12 * 365; K.legitimacy = 60; K.rulerClass = 'mage';
+    for (const b of K.pol.blocs) b.claim = 0;
+    const l1 = K.legitimacy, name = heir.name;
+    G.succeed(s, K, 'death');
+    K.ruler.includes(name) && P.EDUCATION.war.cls.includes(K.rulerClass) && K.legitimacy <= l1 - 8 && K.pol.heir.name && K.pol.heir !== heir
+      ? pass(`the heir succeeds as ${K.ruler}, a ${K.rulerClass} as schooled; aged 12, a regency (legitimacy ${l1} → ${K.legitimacy}); a new heir is born`) : fail(`succession ${K.ruler} ${K.rulerClass} ${K.legitimacy}`);
+    // a war of succession needs a real claimant: a house with a claim, little loyalty and some power
+    const cl = K.pol.blocs[2]; cl.claim = 1; cl.loyalty = 10; cl.influence = 40; cl.purse = 400; K.pol.heir.born = s.day - 30 * 365;
+    const quiet = K.pol.blocs.filter(b => b !== cl); for (const b of quiet) { b.claim = 0; }
+    G.succeed(s, K, 'death');
+    const sf = K.pol.strife;
+    sf && sf.bloc === cl.id && sf.why === 'claim' ? pass(`a powerful, disloyal house with a claim goes to war for the throne: ${cl.name}`) : fail(`no strife ${JSON.stringify(sf)}`);
+    K.authority = 300; const pg = sf?.progress ?? 0;
+    applyCommand(s, { civ: K.id, type: 'politics', action: 'crush' }).ok && K.pol.strife.progress === pg - 30 ? pass('loyal troops march on the claimant (progress −30 for 60 Authority)') : fail('crush');
+    K.troops = 5000; K.legitimacy = 80; for (const b of quiet) { b.loyalty = 80; b.influence = 40; }
+    for (let i = 0; i < 30 && K.pol.strife; i++) advanceDays(s, 30);
+    !K.pol.strife && cl.held.length === 0 && cl.purse === 0 && cl.claim === 0 ? pass(`a strong crown breaks the claimant: ${cl.name}'s lands and purse go to the crown`) : fail(`strife end ${JSON.stringify(K.pol.strife)} ${cl.held} ${cl.purse}`);
+    // and a weak crown loses the throne to it
+    const s2 = game('hereditary_monarchy', 13), K2 = s2.civs[0], c2 = K2.pol.blocs[0];
+    c2.claim = 2; c2.loyalty = 5; c2.influence = 60; c2.purse = 2000; K2.troops = 0; K2.legitimacy = 5;
+    for (const b of K2.pol.blocs.slice(1)) { b.loyalty = 20; b.claim = 0; }
+    G.succeed(s2, K2, 'death');
+    const old = K2.ruler;
+    for (let i = 0; i < 30 && K2.pol.strife; i++) { K2.troops = 0; for (const b of K2.pol.blocs) { if (b !== c2) b.loyalty = Math.min(b.loyalty, 20); } c2.loyalty = 5; advanceDays(s2, 30); }
+    K2.ruler !== old && K2.rulers.at(-1).why === 'usurped' ? pass(`a weak crown falls: ${c2.name} wins and ${K2.ruler} takes the throne`) : fail(`usurp ${K2.ruler} ${JSON.stringify(K2.rulers.at(-1))}`);
+  }
+  // --- the Senate: elections follow the realm, emergency powers, a coup needs a disaffected army
+  {
+    const s = game('civic_republic', 14), Q = s.civs[0];
+    const mil0 = Q.pol.blocs.find(b => b.id === 'military').seats;
+    Q.troops = 4000; const note = P.holdElection(s, Q);
+    const mil1 = Q.pol.blocs.find(b => b.id === 'military').seats;
+    mil1 > mil0 && sumSeats(Q.pol) === 100 ? pass(`an election re-deals the seats to what the realm is: a great army, a larger Legion party (${mil0} → ${mil1} seats). ${note}`) : fail(`election ${mil0} ${mil1}`);
+    const term = Q.reign.termEnd;
+    term - s.day <= 4 * 365 + 1 ? pass('a consul serves four years') : fail(`term ${term - s.day}`);
+    const B = s.civs[1];
+    const obj = s.provinces.find(p => p.owner === B.id && p.id !== B.capital) || s.provinces[B.capital];
+    declareWar(s, B, Q.id, s.provinces.find(p => p.owner === Q.id).id);
+    for (const b of Q.pol.blocs) b.loyalty = 60;
+    applyCommand(s, { civ: Q.id, type: 'politics', action: 'emergency' }).ok && Q.pol.emergency > s.day ? pass('in war the Senate grants the consul emergency powers for a year') : fail(`emergency ${JSON.stringify(Q.pol.votes[0])}`);
+    for (const b of Q.pol.blocs) b.loyalty = 0;
+    const te = P.tally(s, Q, { kind: 'civic', civic: 'scholarly_society' });
+    te.pass && te.emergency ? pass('under emergency powers every measure passes, whatever the parties think') : fail('emergency tally');
+    s.wars.forEach(w => { w.ended = true; }); s.wars = [];
+    Q.pol.emergency = 0; Q.troops = 300; Q.troopsAway = 0;
+    const mil = Q.pol.blocs.find(b => b.id === 'military'); mil.seats = 40; mil.loyalty = 10; Q.pol.refusedWar = s.day; Q.pol.plot = 0; Q.pol.consul = 'popular'; // a party in power does not plot
+    advanceDays(s, 31);
+    const forming = Q.pol.plot > 0;
+    for (let i = 0; i < 20 && Q.authorityType === 'civic_republic'; i++) { mil.seats = Math.max(mil.seats, 40); Q.pol.refusedWar = s.day; Q.pol.consul = 'popular'; advanceDays(s, 30); }
+    forming && Q.authorityType === 'military_autocracy' && !Q.pol ? pass(`a large Legion party denied its war plots, then seizes power: ${AUTHORITIES[Q.authorityType].label.toLowerCase()}`) : fail(`coup ${forming} ${Q.authorityType} ${Q.pol?.plot}`);
+    const s3 = game('civic_republic', 15), Q3 = s3.civs[0], m3 = Q3.pol.blocs.find(b => b.id === 'military');
+    m3.seats = 15; m3.loyalty = 0;
+    advanceDays(s3, 92);
+    !Q3.pol.plot ? pass('a small military party, however sour, cannot plot a coup') : fail('small plot');
+  }
+  // --- the Great Moot: land goes to clans, walk-outs, feuds, the war host
+  {
+    const s = game('tribal_confederation', 16), O = s.civs[0];
+    const pol = O.pol;
+    const free = s.provinces.find(p => p.owner === null && !p.settlement && p.neighbors.some(n => s.provinces[n].owner === O.id));
+    free.owner = O.id; free.settlement = JSON.parse(JSON.stringify(s.provinces[O.capital].settlement)); free.settlement.buildings = []; free.pop = { ...JSON.parse(JSON.stringify(s.provinces[O.capital].pop)), civilians: 400 };
+    advanceDays(s, 31);
+    pol.blocs.some(b => b.held.includes(free.id)) ? pass(`a new settlement goes to a clan (${pol.blocs.find(b => b.held.includes(free.id)).name}), not the chief`) : fail('new land unassigned');
+    const w = pol.blocs.find(b => b.id !== pol.chief && b.held.length) || pol.blocs[1];
+    w.loyalty = 5;
+    advanceDays(s, 31);
+    const [, share] = P.holdingShare(O, w.held[0] ?? -1);
+    w.withdrawn && (w.held.length === 0 || share === 1) ? pass(`${w.name} walks out of the Moot and keeps all its land's taxes`) : fail(`withdraw ${w.withdrawn} ${share}`);
+    // a strong withdrawn clan challenges for the chief's seat
+    // a clan that holds most of the people: give it the realm's towns and make the chief another clan
+    for (const b of pol.blocs) b.held = []; w.held = settledProvinces(s, O).map(p => p.id); pol.chief = pol.blocs.find(b => b !== w).id;
+    for (const p of settledProvinces(s, O)) p.pop.civilians = Math.max(p.pop.civilians, 4000);
+    w.out = P.POL.withdraw.months; w.loyalty = 5;
+    for (let i = 0; i < 2 && !pol.strife; i++) { w.loyalty = 5; advanceDays(s, 31); }
+    pol.strife && pol.strife.bloc === w.id && pol.strife.why === 'challenge' ? pass(`a strong clan that stays out challenges for the chief's seat: the rising of ${w.name}`) : fail(`challenge ${JSON.stringify(pol.strife)} ${w.influence}`);
+    O.stock.gold += 300; const g0 = O.stock.gold;
+    applyCommand(s, { civ: O.id, type: 'politics', action: 'negotiate' }).ok && !pol.strife && !w.withdrawn ? pass('the chief comes to terms: the clan returns, for gold and pride') : fail('negotiate');
+    const [a, b] = pol.blocs; pol.feud = { a: a.id, b: b.id, since: s.day };
+    const la = a.loyalty, lb = b.loyalty;
+    applyCommand(s, { civ: O.id, type: 'politics', action: 'feud', side: a.id }).ok && !pol.feud && a.loyalty > la && b.loyalty < lb ? pass(`siding with ${a.name} in a feud wins it and loses ${b.name}`) : fail('feud');
+    for (const x of pol.blocs) { x.loyalty = 80; x.withdrawn = false; }
+    const B = s.civs[1]; declareWar(s, B, O.id, s.provinces.find(p => p.owner === O.id).id);
+    const pop0 = settledProvinces(s, O).reduce((t, p) => t + p.pop.civilians, 0);
+    const r = applyCommand(s, { civ: O.id, type: 'politics', action: 'host' });
+    const pop1 = settledProvinces(s, O).reduce((t, p) => t + p.pop.civilians, 0);
+    r.ok && r.detail?.host > 0 && pop0 - pop1 === r.detail.host && s.operations.some(o => o.civ === O.id && o.type === 'recruit' && o.people === r.detail.host) ? pass(`the Moot votes the war host: ${r.detail.host} warriors from the clans' lands, trained in two weeks`) : fail(`host ${JSON.stringify(r)}`);
+    for (const x of pol.blocs) x.loyalty = 0;
+    const tw = P.tally(s, O, { kind: 'war', target: 1 });
+    !tw.pass ? pass('clans who have lost faith vote down a war') : fail('war passes');
+  }
+  // --- reform rebuilds the body; royal marriage abroad; the AI plays its politics; saves
+  {
+    const s = game('hereditary_monarchy', 17), K = s.civs[0];
+    K.known.civil_service = 1; K.authority = 900; K.unity = 900; K.stock.gold = 5000; K.legitimacy = 90; K.reformed = null;
+    for (const b of K.pol.blocs) b.loyalty = 90;
+    applyCommand(s, { civ: K.id, type: 'reform', to: 'civic_republic' }).ok && K.pol.kind === 'senate' && K.reign.termEnd ? pass('a monarchy reformed into a civic republic: the houses give way to a Senate, and the consul\'s term begins') : fail(`reform ${K.authorityType} ${K.pol?.kind}`);
+    const s2 = game('hereditary_monarchy', 18), K2 = s2.civs[0], other = s2.civs[1];
+    applyCommand(s2, { civ: K2.id, type: 'politics', action: 'marry', target: other.id }).ok && opinionFactors(s2, other, K2).some(([k, v]) => k === 'Royal marriage' && v > 0) ? pass(`a royal marriage abroad: ${other.short} thinks better of the court`) : fail('foreign marriage');
+    const { state: ai } = newGame(19, { mapSize: 'vertical', allAI: true, noWar: true });
+    for (const x of ai.civs) x._startPop = totalPopulation(ai, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+    advanceDays(ai, 365 * (quick ? 15 : 25));
+    const pc = ai.civs.filter(c => c.pol);
+    const acts = ai.civs.flatMap(c => c.aiLog).filter(l => /Grant|contribution|heir|rights|blood-price|host|Court the|emergency|spoils/.test(l.text)).length;
+    const votes = pc.reduce((t, c) => t + c.pol.votes.length, 0);
+    pc.length >= 3 && (acts > 0 || votes > 0) ? pass(`AI courts keep their politics: ${pc.map(c => `${c.short} (${P.POL.window[c.pol.kind]})`).join(', ')}; ${votes} measures put, ${acts} political acts in the recent log`) : fail(`ai politics ${pc.length} ${acts} ${votes}`);
+    const errs = checkInvariants(ai, 'politics');
+    !errs.length ? pass('every political payment on the books; no invariant broken') : errs.slice(0, 3).forEach(fail);
+    const back = deserialize(serialize(ai)).state;
+    advanceDays(back, 365); advanceDays(ai, 365);
+    stateHash(back) === stateHash(ai) ? pass('houses, parties and clans survive save and load, and a reloaded game runs on the same') : fail('politics save');
+  }
 }
 
 // ---------------------------------------------------------------- classes and peoples

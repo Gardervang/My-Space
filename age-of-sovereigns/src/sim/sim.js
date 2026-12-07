@@ -44,6 +44,7 @@ import { scanEvents, ackEvent } from './events.js';
 import { monthlyThreats } from './threats.js';
 import { monthlyAges, guaranteeNearCapitals, investigate, ageAt, ageStarts } from './ages.js';
 import { monthlyDiffusion, whyNotSecrecy } from './diffusion.js';
+import { monthlyPolitics, politicalGate, whyNotPolitics, doPolitics, blocTake } from './politics.js';
 import { monthlyInstitutions, instOutput, buildDays, worksOutput, physicOutput, physicRelief, whyNotInstitution, respond, whyNotAppoint, appoint } from './institutions.js';
 import { monthlyLegacy, whyNotRename, renameEntry } from './legacy.js';
 import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
@@ -752,6 +753,7 @@ export function applyCommand(state, cmd) {
     }
     case 'declare': {
       why = whyNotDeclare(state, civ, cmd.target, cmd.objective); if (why) break;
+      why = politicalGate(state, civ, { kind: 'war', target: cmd.target }, cmd.force || civ.ai); if (why) break; // GOV-01
       detail = { war: declareWar(state, civ, cmd.target, cmd.objective).id };
       break;
     }
@@ -1163,6 +1165,7 @@ export function applyCommand(state, cmd) {
     }
     case 'law': {
       why = whyNotLaw(state, civ, cmd.value); if (why) break;
+      why = politicalGate(state, civ, { kind: 'law', value: cmd.value }, cmd.force || civ.ai); if (why) break; // GOV-01
       setLaw(state, civ, cmd.value);
       break;
     }
@@ -1186,11 +1189,20 @@ export function applyCommand(state, cmd) {
     // ---- Grand Ambition and the regional crisis (Prototype E)
     case 'civic': {
       const replace = cmd.replace != null && CIVICS[cmd.replace] ? cmd.replace : null;
-      why = whyNotCivic(state, civ, cmd.civic, replace); if (!why) adoptCivic(state, civ, cmd.civic, replace);
+      why = whyNotCivic(state, civ, cmd.civic, replace) || politicalGate(state, civ, { kind: 'civic', civic: cmd.civic }, cmd.force || civ.ai); // GOV-01
+      if (!why) adoptCivic(state, civ, cmd.civic, replace);
+      break;
+    }
+    case 'politics': { // GOV-01: the government's own actions
+      why = whyNotPolitics(state, civ, cmd); if (why) break;
+      if (cmd.action === 'emergency') { why = politicalGate(state, civ, { kind: 'emergency' }, cmd.force || civ.ai); if (why) break; }
+      if (cmd.action === 'host') { why = politicalGate(state, civ, { kind: 'mobilise' }, cmd.force || civ.ai); if (why) break; }
+      detail = doPolitics(state, civ, cmd) || null;
       break;
     }
     case 'reform': {
-      why = whyNotReform(state, civ, cmd.to); if (!why) reform(state, civ, cmd.to);
+      why = whyNotReform(state, civ, cmd.to) || politicalGate(state, civ, { kind: 'reform', to: cmd.to }, cmd.force || civ.ai); // GOV-01
+      if (!why) reform(state, civ, cmd.to);
       break;
     }
     case 'ambition': {
@@ -1551,6 +1563,7 @@ function monthly(state) {
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);
+  monthlyPolitics(state);
   monthlyInstitutions(state);
   monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));
   for (const civ of state.civs) {
@@ -1664,9 +1677,14 @@ function settleCiv(state, civ) {
   }
 
   // 3. Treasury: taxes, then expenses paid in priority order; unpaid becomes arrears.
-  let tax = 0;
-  for (const p of provs) if (p.occupier == null) tax += p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
+  let tax = 0, kept = 0;
+  for (const p of provs) if (p.occupier == null) {
+    const t = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
+    tax += t;
+    if (civ.pol) kept += blocTake(civ, p.id, t); // GOV-01: estates and clan lands keep a share
+  }
   post(civ, 'gold', tax, 'taxes');
+  if (kept > 0) post(civ, 'gold', -Math.min(kept, civ.stock.gold), 'estates and clans');
   const portGold = bonus(civ, 'portGold');
   if (portGold) { const ports = provs.filter(p => p.occupier == null && p.seas && p.seas.length).length; if (ports) post(civ, 'gold', portGold * ports, 'sea trade'); }
   const frontier = ownedProvinces(state, civ).filter(p => !p.settlement).length;
