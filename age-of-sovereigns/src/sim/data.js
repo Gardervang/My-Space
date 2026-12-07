@@ -22,8 +22,9 @@ export const FIELD_INFO = {
   supernatural: { short: 'Su', motto: 'Understanding what lies beyond', disciplines: ['Arcane studies', 'Elemental magic', 'Divine magic', 'Necromancy', 'Soul studies', 'Nature magic', 'Forbidden magic', 'Planar studies', 'Cosmic studies', 'Supernatural transformation'] },
 };
 // Scholars are one workforce shared among the fields: a fourth field does not add research, it
-// divides it. Reassigned scholars retrain: the split moves toward the court's wish a few points a month.
-export const SCHOLARS = { base: 24, archives: 6, retrain: 5, min: 5, max: 60 };
+// divides it. The court names two focus fields: they take most of the scholars, the other two keep
+// a small share. Reassigned scholars retrain: the split moves a few points a month.
+export const SCHOLARS = { base: 24, archives: 6, retrain: 5, focus: 2, focusShare: 40, restShare: 10 };
 
 export const LABEL = {
   gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Metal',

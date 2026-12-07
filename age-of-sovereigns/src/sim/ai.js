@@ -28,7 +28,7 @@ import { aiCrisis } from './crisis.js';
 import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
-import { whyNotDirect, directable, studyCost, scholarSplit } from './knowledge.js';
+import { whyNotDirect, directable, studyCost, focusOf } from './knowledge.js';
 import { aiAscension } from './ascension.js';
 import { BRANCHES } from './data.js';
 import { aiCommanders } from './command.js';
@@ -84,27 +84,20 @@ const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives'
   'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour',
   'navigation', 'field_surgery', 'liturgy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber',
   'selective_breeding', 'comparative_anatomy', 'mechanized_agriculture', 'public_health', 'draconic_anatomy', 'biomancy', 'enchanted_machinery', 'flight_harness', 'dragon_husbandry', 'draconic_communion', 'draconic_binding', 'dragon_rider_orders'];
-// How each court divides its scholars among Society, Natural Philosophy, Engineering and the Supernatural.
-// A field with nothing left to study keeps only the minimum; the rest go where there is work.
-const SCHOLAR_LEAN = {
-  conventional: { society: 30, nature: 30, engineering: 30, supernatural: 10 },
-  martial: { society: 35, nature: 20, engineering: 35, supernatural: 10 },
-  industrial: { society: 20, nature: 15, engineering: 50, supernatural: 15 },
-  verdant: { society: 20, nature: 35, engineering: 10, supernatural: 35 },
-  deathly: { society: 25, nature: 15, engineering: 15, supernatural: 45 },
+// Which two fields each court focuses its scholars on, in order of preference. A field with nothing
+// left to study gives way to the next, so scholars go where there is work.
+const FOCUS_LEAN = {
+  conventional: ['society', 'engineering', 'nature', 'supernatural'],
+  martial: ['engineering', 'society', 'nature', 'supernatural'],
+  industrial: ['engineering', 'nature', 'society', 'supernatural'],
+  verdant: ['supernatural', 'nature', 'society', 'engineering'],
+  deathly: ['supernatural', 'society', 'engineering', 'nature'],
 };
-function scholarWish(state, civ) {
-  const lean = { ...(SCHOLAR_LEAN[civ.path] || SCHOLAR_LEAN.conventional) };
+function focusWish(state, civ) {
+  const order = FOCUS_LEAN[civ.path] || FOCUS_LEAN.conventional;
   const idle = (f) => { const r = civ.research[f]; return !r.active && !r.offers.length && !directable(state, civ, f).length && !(civ.discoveries || []).some(d => TECHS[d.tech].field === f); };
-  const spare = FIELDS.filter(idle).reduce((s, f) => s + lean[f] - SCHOLARS.min, 0);
-  const busy = FIELDS.filter(f => !idle(f));
-  if (!busy.length) return lean;
-  for (const f of FIELDS) if (idle(f)) lean[f] = SCHOLARS.min;
-  const tot = busy.reduce((s, f) => s + lean[f], 0);
-  for (const f of busy) lean[f] = Math.min(SCHOLARS.max, lean[f] + Math.round(spare * lean[f] / tot));
-  const sum = FIELDS.reduce((s, f) => s + lean[f], 0);
-  lean[busy[0]] += 100 - sum; // rounding remainder
-  return lean;
+  const busy = order.filter(f => !idle(f));
+  return [...busy, ...order.filter(f => !busy.includes(f))].slice(0, SCHOLARS.focus);
 }
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
 // after the first two families each court leans toward its identity (vertical slice families)
@@ -124,8 +117,9 @@ export function planCiv(state, civ) {
   const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve;
 
   // --- research: the scholars split by what the realm is becoming (v1.8 four fields), then one project per idle field
-  const wish = scholarWish(state, civ), now = scholarSplit(civ).want;
-  if (FIELDS.some(f => Math.abs((now[f] || 0) - wish[f]) > 0.5)) act(state, civ, { type: 'scholars', split: wish }, `Assign the scholars: ${FIELDS.map(f => `${wish[f]}% ${f}`).join(', ')}.`);
+  const wish = focusWish(state, civ), cur = focusOf(civ);
+  for (const f of [...cur]) if (!wish.includes(f)) act(state, civ, { type: 'focus', field: f }, `Take the focus off ${f}.`);
+  for (const f of wish) if (!focusOf(civ).includes(f)) act(state, civ, { type: 'focus', field: f }, `Focus the scholars on ${f}.`);
   for (const f of FIELDS) {
     const r = civ.research[f];
     if (r.active) continue;

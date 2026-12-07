@@ -3231,21 +3231,25 @@ console.log('Four research fields: Society, Natural Philosophy, Engineering, Sup
     Math.abs(tot - m.scholarsN) < 0.5 && Math.abs(F.reduce((a, f) => a + s.now[f], 0) - 100) < 0.1
       ? pass(`${m.scholarsN} scholars shared by four fields (a fourth field divides research, it does not add to it)`) : fail(`scholars ${tot} vs ${m.scholarsN}`);
   }
-  // the court's split: invalid splits refused, a valid one retrains a few points a month
+  // two focus fields: most scholars there, a trickle elsewhere, retrained a few points a month
   {
     const { state } = newGame(5, { established: true });
     const m = state.civs[0];
-    const bad = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 50, nature: 50, engineering: 50, supernatural: 50 } });
-    const low = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 0, nature: 40, engineering: 60, supernatural: 0 } });
-    const ok = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 15, nature: 15, engineering: 60, supernatural: 10 } });
-    const e0 = K.scholarSplit(m).now.engineering;
+    const bad = applyCommand(state, { civ: m.id, type: 'focus', field: 'alchemy' });
+    applyCommand(state, { civ: m.id, type: 'focus', field: 'society' });
+    const one = { ...K.scholarSplit(m).want };
+    applyCommand(state, { civ: m.id, type: 'focus', field: 'engineering' });
+    applyCommand(state, { civ: m.id, type: 'focus', field: 'nature' }); // a third pick replaces the earliest
+    const S = K.scholarSplit(m);
+    const pair = [...S.focus].sort().join('+');
+    const e0 = S.now.engineering;
     for (let i = 0; i < 40 && !SM.isMonthEnd(state.day); i++) advance(state);
     advanceDays(state, 31);
-    const e1 = K.scholarSplit(m).now.engineering;
+    const e1 = S.now.engineering;
     advanceDays(state, 365);
-    const e2 = K.scholarSplit(m).now.engineering;
-    !bad.ok && !low.ok && ok.ok && e1 > e0 && e1 - e0 <= 2 * D.SCHOLARS.retrain + 0.01 && Math.abs(e2 - 60) < 0.1 && m.lastGains.engineering > m.lastGains.society
-      ? pass(`a split must sum to 100 with ${D.SCHOLARS.min}–${D.SCHOLARS.max}% a field; scholars retrain gradually (${e0}% → ${e1}% → ${e2}% Engineering)`) : fail(`split ${bad.ok} ${low.ok} ${ok.ok} ${e0} ${e1} ${e2}`);
+    const e2 = S.now.engineering, s2 = S.now.society;
+    !bad.ok && one.society === 25 && pair === 'engineering+nature' && e1 > e0 && e1 - e0 <= 2 * D.SCHOLARS.retrain + 0.01 && e2 === D.SCHOLARS.focusShare && s2 === D.SCHOLARS.restShare && m.lastGains.engineering > m.lastGains.society
+      ? pass(`two focus fields take ${D.SCHOLARS.focusShare}% each, the others ${D.SCHOLARS.restShare}%; a third pick replaces the earliest; scholars retrain gradually (${e0}% → ${e1}% → ${e2}% Engineering)`) : fail(`focus ${bad.ok} ${one.society} ${pair} ${e0} ${e1} ${e2} ${s2}`);
   }
   // interdisciplinary study: techniques draw on knowledge from other fields
   {

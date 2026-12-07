@@ -831,7 +831,7 @@ function resTip(res) {
   const m = me();
   const l = m.lastLedger;
   if (res === 'knowledge') {
-    return `<b>Knowledge</b><p class="small">Four fields share one body of scholars (${fmt(m.scholarsN ?? SCHOLARS.base)}: the capital's institutions and staffed libraries), split as your court directs. Groves, ossuaries and academies add to their own field.</p><table>${FIELDS.map(f => `<tr><td>${LABEL[f]}</td><td>${Math.round(scholarSplit(m).now[f])}%</td><td>${m.lastGains?.[f] ?? 6}/mo</td></tr>`).join('')}</table>`;
+    return `<b>Knowledge</b><p class="small">Four fields share one body of scholars (${fmt(m.scholarsN ?? SCHOLARS.base)}: the capital's institutions and staffed libraries), most of them on your two focus fields. Groves, ossuaries and academies add to their own field.</p><table>${FIELDS.map(f => `<tr><td>${LABEL[f]}</td><td>${Math.round(scholarSplit(m).now[f])}%</td><td>${m.lastGains?.[f] ?? 6}/mo</td></tr>`).join('')}</table>`;
   }
   if (res === 'stability') {
     return `<b>Stability</b><p class="small">Population-weighted across your settlements. It moves 20% of the way to its target each month and sets productivity between 80% and 120%.</p><table>${settledProvinces(state, m).map(p => `<tr><td>${esc(p.name)}</td><td>${Math.round(p.stability)} · ×${productivity(p).toFixed(2)}</td></tr>`).join('')}</table>`;
@@ -1133,25 +1133,16 @@ function knowledgePanel() {
   return h;
 }
 
-// National research allocation (v1.8): one body of scholars split among the four fields.
-// The court sets the wish; scholars retrain toward it a few points a month.
+// National research allocation (v1.8): one body of scholars; the court picks two focus fields.
 function scholarBlock(m) {
-  const S = scholarSplit(m), n = m.scholarsN ?? SCHOLARS.base;
-  const shift = (f, d) => {
-    const want = { ...S.want };
-    const others = FIELDS.filter(g => g !== f && (d > 0 ? want[g] - d >= SCHOLARS.min : want[g] - d <= SCHOLARS.max));
-    if (!others.length || want[f] + d < SCHOLARS.min || want[f] + d > SCHOLARS.max) return null;
-    const g = others.sort((a, b) => d > 0 ? want[b] - want[a] : want[a] - want[b])[0];
-    want[f] += d; want[g] -= d;
-    return want;
-  };
+  const S = scholarSplit(m), n = m.scholarsN ?? SCHOLARS.base, focus = S.focus || [];
   const moving = FIELDS.some(f => Math.abs(S.want[f] - S.now[f]) > 0.05);
-  let h = `<div class="field scholars"><div class="field__h"><span>Scholars</span><span class="num">${fmt(n)}</span></div><p class="small muted">The capital's institutions keep ${SCHOLARS.base} scholars; staffed libraries add more. A fourth field does not add research, it divides it. Engineers cannot become necromancers overnight: reassigned scholars retrain ${SCHOLARS.retrain} points a month.</p><table class="small">`;
+  let h = `<div class="field scholars"><div class="field__h"><span>Scholars</span><span class="num">${fmt(n)}</span></div><p class="small muted">Pick two focus fields: they take ${SCHOLARS.focusShare}% of the scholars each, the other two keep ${SCHOLARS.restShare}%. Without a focus the scholars are spread evenly. A fourth field does not add research, it divides it, and moved scholars retrain ${SCHOLARS.retrain} points a month.</p><div class="focus-row">`;
   for (const f of FIELDS) {
-    const up = shift(f, 5), down = shift(f, -5);
-    h += `<tr><td>${LABEL[f]}</td><td class="num">${Math.round(S.now[f])}%${Math.abs(S.want[f] - S.now[f]) > 0.05 ? ` → ${Math.round(S.want[f])}%` : ''}</td><td class="num muted">${(n * S.now[f] / 100).toFixed(1)}</td><td><button class="btn" ${down ? act('scholars', { split: down }) : 'disabled'} title="Five points fewer">−</button> <button class="btn" ${up ? act('scholars', { split: up }) : 'disabled'} title="Five points more, taken from the largest other field">+</button></td></tr>`;
+    const on = focus.includes(f);
+    h += `<button class="btn focus${on ? ' on' : ''}" ${act('focus', { field: f })} title="${on ? 'Take the focus off' : focus.length >= SCHOLARS.focus ? `Focus here instead of ${LABEL[focus[0]]}` : 'Focus the scholars here'}">${on ? '★ ' : ''}${LABEL[f]}<small>${Math.round(S.now[f])}%${Math.abs(S.want[f] - S.now[f]) > 0.05 ? ` → ${Math.round(S.want[f])}%` : ''} · ${(n * S.now[f] / 100).toFixed(1)}</small></button>`;
   }
-  h += `</table>${moving ? '<p class="small muted">Retraining under way.</p>' : ''}</div>`;
+  h += `</div>${moving ? '<p class="small muted">Scholars are retraining.</p>' : focus.length < SCHOLARS.focus ? `<p class="small muted">${focus.length ? 'Pick one more field to focus.' : 'No focus chosen: scholars are spread evenly.'}</p>` : ''}</div>`;
   return h;
 }
 

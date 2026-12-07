@@ -193,27 +193,37 @@ export function practiceGap(state, civ, fam, node) {
 
 // ---- Four fields, one workforce (v1.8 research) ----
 // The realm's scholars (the capital's institutions, libraries) are shared among the four fields.
-// The court sets a wish (percentages); scholars retrain toward it a few points a month, because
-// engineers cannot become necromancers overnight. Specialist institutions (groves, ossuaries,
-// academies) feed their own field and are not reassigned.
+// The court picks two focus fields: they take most of the scholars, the other two keep a trickle,
+// so no field is ever abandoned. Without a focus the scholars are spread evenly. Scholars retrain
+// toward the new split a few points a month, because engineers cannot become necromancers
+// overnight. Specialist institutions (groves, ossuaries, academies) feed their own field.
 export const evenSplit = () => Object.fromEntries(FIELDS.map(f => [f, 100 / FIELDS.length]));
+export function focusSplit(focus) {
+  if (!focus || focus.length < SCHOLARS.focus) return evenSplit();
+  return Object.fromEntries(FIELDS.map(f => [f, focus.includes(f) ? SCHOLARS.focusShare : SCHOLARS.restShare]));
+}
 export function scholarSplit(civ) {
-  civ.scholars ||= { want: evenSplit(), now: evenSplit() };
+  civ.scholars ||= { focus: [], want: evenSplit(), now: evenSplit() };
+  civ.scholars.focus ||= [];
   for (const f of FIELDS) { if (civ.scholars.want[f] == null) civ.scholars.want[f] = 0; if (civ.scholars.now[f] == null) civ.scholars.now[f] = 0; }
   return civ.scholars;
 }
-export function whyNotScholars(civ, want) {
-  if (!want || typeof want !== 'object') return 'No split given';
-  const v = FIELDS.map(f => Number(want[f]));
-  if (v.some(x => !Number.isFinite(x))) return 'Every field needs a share';
-  if (v.some(x => x < SCHOLARS.min || x > SCHOLARS.max)) return `Each field keeps between ${SCHOLARS.min}% and ${SCHOLARS.max}% of the scholars`;
-  if (Math.abs(v.reduce((a, b) => a + b, 0) - 100) > 0.5) return 'The shares must add up to 100%';
+export const focusOf = (civ) => scholarSplit(civ).focus;
+export function whyNotFocus(civ, field) {
+  if (!FIELDS.includes(field)) return 'No such field';
   return null;
 }
-export function setScholars(civ, want) {
+// Toggle a focus field. A third pick replaces the one chosen earliest.
+export function toggleFocus(civ, field) {
   const s = scholarSplit(civ);
-  const tot = FIELDS.reduce((a, f) => a + Number(want[f]), 0);
-  for (const f of FIELDS) s.want[f] = Math.round(Number(want[f]) * 100 / tot * 100) / 100;
+  if (s.focus.includes(field)) s.focus = s.focus.filter(f => f !== field);
+  else { s.focus.push(field); if (s.focus.length > SCHOLARS.focus) s.focus.shift(); }
+  s.want = focusSplit(s.focus);
+}
+export function setFocus(civ, fields) {
+  const s = scholarSplit(civ);
+  s.focus = [...new Set(fields)].filter(f => FIELDS.includes(f)).slice(0, SCHOLARS.focus);
+  s.want = focusSplit(s.focus);
 }
 // monthly: move every field toward the wish by the same fraction, so the shares always sum to 100
 export function retrainScholars(civ) {

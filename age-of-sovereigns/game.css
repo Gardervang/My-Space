@@ -719,3 +719,8 @@ label.unitrow { display: flex; width: 100%; justify-content: space-between; alig
 .ages li.past{opacity:.65}
 .tbl td.good{color:var(--good)}
 @media (max-width:860px){.ages{grid-template-columns:1fr 1fr}}
+
+.focus-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:6px}
+.focus-row .btn.focus{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px 8px}
+.focus-row .btn.focus small{font-size:11px;opacity:.75;text-transform:none;letter-spacing:0}
+.focus-row .btn.focus.on{border-color:var(--brass);color:var(--brass)}

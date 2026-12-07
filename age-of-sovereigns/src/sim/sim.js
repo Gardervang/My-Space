@@ -55,7 +55,7 @@ import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalie
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
 import { whyNotAscend, ascend, monthlyAscension } from './ascension.js';
-import { weightedPick, whyNotDirect, directCost, monthlyBranches, revealBranch, studyCost, whyNotShelve, practiceGap, offerSlots, evenSplit, retrainScholars, scholarSplit, migrateFields, whyNotScholars, setScholars } from './knowledge.js';
+import { weightedPick, whyNotDirect, directCost, monthlyBranches, revealBranch, studyCost, whyNotShelve, practiceGap, offerSlots, evenSplit, retrainScholars, scholarSplit, migrateFields, whyNotFocus, toggleFocus } from './knowledge.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -177,7 +177,7 @@ export function newGame(seed, opts = {}) {
       autoTrain: true, pending: [], mods: [], anomFound: {}, evDone: {},
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
-    civ.scholars = { want: evenSplit(), now: evenSplit() };
+    civ.scholars = { focus: [], want: evenSplit(), now: evenSplit() };
     state.civs.push(civ);
     startReign(state, civ, Math.round((28 + Math.floor(rand(state, `reign:${civ.id}`) * 18)) * lifespan(civ)));
     if (!civ.ruler) civ.ruler = successorName(state, civ);
@@ -1070,9 +1070,9 @@ export function applyCommand(state, cmd) {
       drawOffers(state, civ, cmd.field);
       break;
     }
-    case 'scholars': {
-      why = whyNotScholars(civ, cmd.split); if (why) break;
-      setScholars(civ, cmd.split);
+    case 'focus': {
+      why = whyNotFocus(civ, cmd.field); if (why) break;
+      toggleFocus(civ, cmd.field);
       break;
     }
     case 'directResearch': {
