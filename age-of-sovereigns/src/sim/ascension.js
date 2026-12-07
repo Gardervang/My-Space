@@ -44,12 +44,18 @@ export const ROADS = {
     ['Astronomy', (s, c) => has(c, 'astronomy')],
   ],
   draconic: [
-    ['A wyrm driven from its roost by your soldiers', (s, c) => (c.feats || []).includes('wyrm_bane')],
-    ['Elemental binding', (s, c) => has(c, 'elemental_binding')],
+    ['A wyrm driven from its roost, or Dragon Rider Orders', (s, c) => (c.feats || []).includes('wyrm_bane') || has(c, 'dragon_rider_orders')],
+    ['Elemental binding, Draconic communion or Dragon husbandry', (s, c) => ['elemental_binding', 'draconic_communion', 'dragon_husbandry'].some(t => has(c, t))],
   ],
 };
 
 export const ascensionsOf = (civ) => civ.ascensions || [];
+// what an ascension costs this realm each month: dragons reared in sanctuaries eat half as much
+export function upkeepOf(civ, k) {
+  const up = { ...(ASCENSIONS[k].upkeep || {}) };
+  if (k === 'draconic' && has(civ, 'dragon_husbandry') && up.food) up.food = Math.round(up.food / 2);
+  return up;
+}
 export function ascendCost(civ) {
   const k = ascensionsOf(civ).length ? ASCEND.secondMult : 1;
   return { unity: Math.round(ASCEND.unity * k), authority: Math.round(ASCEND.authority * k) };
@@ -87,7 +93,7 @@ export function monthlyAscension(state) {
     if (civ.fallen || !ascensionsOf(civ).length) continue;
     civ.ascStrained ||= {};
     for (const k of civ.ascensions) {
-      const up = ASCENSIONS[k].upkeep || {};
+      const up = upkeepOf(civ, k);
       const can = Object.entries(up).every(([g, n]) => (civ.stock[g] || 0) >= n);
       if (can) {
         for (const [g, n] of Object.entries(up)) post(civ, g, -n, 'ascension');
@@ -118,7 +124,7 @@ export function aiAscension(state, civ, act) {
   const c = ascendCost(civ);
   if (civ.unity < c.unity + 100) return;
   // only what the economy can feed: the upkeep must come from the month's surplus, with a year in store
-  const sustainable = (k) => Object.entries(ASCENSIONS[k].upkeep || {}).every(([g, n]) => (civ.stock[g] || 0) >= 12 * n && netFlow(civ, g) >= n);
+  const sustainable = (k) => Object.entries(upkeepOf(civ, k)).every(([g, n]) => (civ.stock[g] || 0) >= 12 * n && netFlow(civ, g) >= n);
   for (const k of PREFER[civ.path || 'conventional'] || PREFER.conventional) {
     if (!whyNotAscend(state, civ, k) && sustainable(k)) { act(state, civ, { type: 'ascend', ascension: k }, `Proclaim ${ASCENSIONS[k].label}: the realm has walked its road.`); return; }
   }

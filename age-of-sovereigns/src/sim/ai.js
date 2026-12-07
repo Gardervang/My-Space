@@ -4,7 +4,7 @@
 
 import { aiGovernment } from './government.js';
 import { anomaliesLeft } from './decisions.js';
-import { FIELDS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCost } from './data.js';
+import { FIELDS, SCHOLARS, TECHS, TRADITIONS, BUILDINGS, MILITARY, FRONTIER, ECON, techCost } from './data.js';
 import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
@@ -28,7 +28,7 @@ import { aiCrisis } from './crisis.js';
 import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
-import { whyNotDirect, directable, studyCost } from './knowledge.js';
+import { whyNotDirect, directable, studyCost, scholarSplit } from './knowledge.js';
 import { aiAscension } from './ascension.js';
 import { BRANCHES } from './data.js';
 import { aiCommanders } from './command.js';
@@ -82,7 +82,30 @@ function act(state, civ, cmd, reason) {
 const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'ironworking', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
   'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
   'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour',
-  'navigation', 'field_surgery', 'liturgy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber'];
+  'navigation', 'field_surgery', 'liturgy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber',
+  'selective_breeding', 'comparative_anatomy', 'mechanized_agriculture', 'public_health', 'draconic_anatomy', 'biomancy', 'enchanted_machinery', 'flight_harness', 'dragon_husbandry', 'draconic_communion', 'draconic_binding', 'dragon_rider_orders'];
+// How each court divides its scholars among Society, Natural Philosophy, Engineering and the Supernatural.
+// A field with nothing left to study keeps only the minimum; the rest go where there is work.
+const SCHOLAR_LEAN = {
+  conventional: { society: 30, nature: 30, engineering: 30, supernatural: 10 },
+  martial: { society: 35, nature: 20, engineering: 35, supernatural: 10 },
+  industrial: { society: 20, nature: 15, engineering: 50, supernatural: 15 },
+  verdant: { society: 20, nature: 35, engineering: 10, supernatural: 35 },
+  deathly: { society: 25, nature: 15, engineering: 15, supernatural: 45 },
+};
+function scholarWish(state, civ) {
+  const lean = { ...(SCHOLAR_LEAN[civ.path] || SCHOLAR_LEAN.conventional) };
+  const idle = (f) => { const r = civ.research[f]; return !r.active && !r.offers.length && !directable(state, civ, f).length && !(civ.discoveries || []).some(d => TECHS[d.tech].field === f); };
+  const spare = FIELDS.filter(idle).reduce((s, f) => s + lean[f] - SCHOLARS.min, 0);
+  const busy = FIELDS.filter(f => !idle(f));
+  if (!busy.length) return lean;
+  for (const f of FIELDS) if (idle(f)) lean[f] = SCHOLARS.min;
+  const tot = busy.reduce((s, f) => s + lean[f], 0);
+  for (const f of busy) lean[f] = Math.min(SCHOLARS.max, lean[f] + Math.round(spare * lean[f] / tot));
+  const sum = FIELDS.reduce((s, f) => s + lean[f], 0);
+  lean[busy[0]] += 100 - sum; // rounding remainder
+  return lean;
+}
 const TRADITION_ORDER = [['expansion', 'adopt'], ['prosperity', 'adopt'], ['expansion', 0], ['expansion', 1], ['prosperity', 0], ['expansion', 2], ['prosperity', 1], ['prosperity', 2]];
 // after the first two families each court leans toward its identity (vertical slice families)
 const FAMILY_LEAN = {
@@ -100,17 +123,19 @@ export function planCiv(state, civ) {
   const goldReserve = 150;
   const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve;
 
-  // --- research: one project per idle field
+  // --- research: the scholars split by what the realm is becoming (v1.8 four fields), then one project per idle field
+  const wish = scholarWish(state, civ), now = scholarSplit(civ).want;
+  if (FIELDS.some(f => Math.abs((now[f] || 0) - wish[f]) > 0.5)) act(state, civ, { type: 'scholars', split: wish }, `Assign the scholars: ${FIELDS.map(f => `${wish[f]}% ${f}`).join(', ')}.`);
   for (const f of FIELDS) {
     const r = civ.research[f];
     if (r.active) continue;
     // a discovery from the ruins takes the idle field first (rare knowledge, the road to the Grand Ambitions)
     const shunned = (id) => (BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[id]?.branch);
     const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && !shunned(x.tech) && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
-    if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`).ok) continue;
+    if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`)) continue;
     // what the age's crisis demands is pursued deliberately when chance does not offer it (EKP directed research)
     const urgent = crisisTechs(state).find(id => TECHS[id]?.field === f && !r.offers.includes(id) && !whyNotDirect(state, civ, f, id));
-    if (urgent && act(state, civ, { type: 'directResearch', field: f, tech: urgent }, `Pursue ${TECHS[urgent].label} deliberately: the crisis demands it.`).ok) continue;
+    if (urgent && act(state, civ, { type: 'directResearch', field: f, tech: urgent }, `Pursue ${TECHS[urgent].label} deliberately: the crisis demands it.`)) continue;
     if (!r.offers.length) continue;
     const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
@@ -125,7 +150,7 @@ export function planCiv(state, civ) {
     // only shunned branches on offer: pursue something else deliberately rather than stray from the realm's identity
     if (!fair.length) {
       const alt = directable(state, civ, f).filter(id => !shun(id)).sort((a, b) => score(a) - score(b))[0];
-      if (alt && civ.stock.gold > 0 && act(state, civ, { type: 'directResearch', field: f, tech: alt }, `Pursue ${TECHS[alt].label} deliberately: the realm will not study ${BRANCHES[TECHS[r.offers[0]].branch].label}.`).ok) continue;
+      if (alt && civ.stock.gold > 0 && act(state, civ, { type: 'directResearch', field: f, tech: alt }, `Pursue ${TECHS[alt].label} deliberately: the realm will not study ${BRANCHES[TECHS[r.offers[0]].branch].label}.`)) continue;
     }
     if (!fair.length) continue; // nothing but shunned study left: the field turns to investigation instead
     const choice = [...fair].sort((a, b) => score(a) - score(b))[0];
@@ -424,10 +449,10 @@ export function autoTrain(state, civ) {
 // Personalities lean toward a path; every action still passes the same validators.
 const PATH_TECHS = {
   conventional: [],
-  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'clockwork', 'automata', 'water_mills', 'steel_making', 'guild_charters'],
-  verdant: ['grove_rites', 'systematic_inquiry', 'herbalism', 'crystal_lore', 'heartwood_pact', 'living_timber'],
-  deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding'],
-  martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics', 'field_surgery', 'sacred_orders'],
+  industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'clockwork', 'automata', 'water_mills', 'steel_making', 'guild_charters', 'mechanized_agriculture', 'enchanted_machinery'],
+  verdant: ['grove_rites', 'systematic_inquiry', 'herbalism', 'crystal_lore', 'heartwood_pact', 'living_timber', 'biomancy', 'draconic_communion'],
+  deathly: ['death_lore', 'reanimation', 'systematic_inquiry', 'soul_binding', 'draconic_binding'],
+  martial: ['horse_breeding', 'drill_regulations', 'refined_metallurgy', 'steel_making', 'professional_regiments', 'plate_armour', 'fortification', 'longbows', 'logistics', 'field_surgery', 'sacred_orders', 'comparative_anatomy', 'flight_harness', 'dragon_husbandry', 'dragon_rider_orders'],
 };
 // branches a court leaves alone, by its identity: a martial realm rejects the supernatural (its road is Mortal Sovereignty),
 // industry distrusts the groves and the dead, the green realms the machine (EKP)

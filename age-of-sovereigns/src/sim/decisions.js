@@ -85,7 +85,7 @@ export const DECISIONS = {
     weight: () => 1,
     options: [
       { label: 'Proclaim it an omen of glory', eff: { authority: -10, unity: 15, mod: M('happiness', 5, 4, true) }, ai: 2 },
-      { label: 'Let the astronomers study it', eff: { research: { mysticism: 30 } }, ai: 2 },
+      { label: 'Let the astronomers study it', eff: { research: { nature: 30 } }, ai: 2 },
       { label: 'It is only a star', eff: {}, ai: 1, auto: true },
     ],
   },
@@ -269,7 +269,7 @@ export const DECISIONS = {
     title: 'The stones sing', glyph: '🗿', chain: true, chainId: 'stones',
     text: 'The watchers at the stones of {prov} swear that on still nights the stones hum, and the hum has words in it.',
     options: [
-      { label: 'Let scholars write down the song', eff: { research: { mysticism: 40 }, next: { ev: 'ss_voice', days: 90 } }, ai: 2, auto: true },
+      { label: 'Let scholars write down the song', eff: { research: { supernatural: 40 }, next: { ev: 'ss_voice', days: 90 } }, ai: 2, auto: true },
       { label: 'Bury the stones', eff: { unity: 6 }, ai: 1 },
     ],
   },
@@ -314,7 +314,7 @@ export const DECISIONS = {
     title: 'Standing stones', glyph: '🗿', anomaly: true, terrain: ['plains', 'hills', 'marsh'],
     text: 'Your surveyors in {prov} found a ring of tall stones, carved with signs no one can read.',
     options: [
-      { label: 'Study the carvings', eff: { research: { mysticism: 25 } }, ai: 2, auto: true },
+      { label: 'Study the carvings', eff: { research: { supernatural: 25 } }, ai: 2, auto: true },
       { label: 'Post watchers by the stones', eff: { gold: -15, next: { ev: 'ss_song', days: 60 } }, ai: 1 },
       { label: 'Break them for building stone', eff: { stone: 40, unity: -5 }, ai: 1 },
       { label: 'Leave them in peace', eff: { unity: 6 }, ai: 1 },
@@ -332,7 +332,7 @@ export const DECISIONS = {
     title: 'Giant bones', glyph: '🦴', anomaly: true,
     text: 'In a washed-out bank in {prov} lie bones of a creature larger than any living beast.',
     options: [
-      { label: 'Send them to the scholars', eff: { research: { society: 15, mysticism: 15 } }, ai: 2, auto: true },
+      { label: 'Send them to the scholars', eff: { research: { society: 15, supernatural: 15 } }, ai: 2, auto: true },
       { label: 'Grind them for apothecaries', eff: { gold: 35 }, ai: 1 },
       { label: 'Bury them again', eff: { unity: 6 }, ai: 1 },
     ],
@@ -357,7 +357,7 @@ export const DECISIONS = {
     title: 'Strange lights', glyph: '✨', anomaly: true, terrain: ['marsh', 'forest'],
     text: 'At night, pale lights drift over {prov}. The guides refuse to go further.',
     options: [
-      { label: 'Follow the lights', eff: { risk: { p: 0.5, good: { research: { mysticism: 40 } }, bad: { troops: -15, unity: -5 } } }, ai: 1 },
+      { label: 'Follow the lights', eff: { risk: { p: 0.5, good: { research: { supernatural: 40 } }, bad: { troops: -15, unity: -5 } } }, ai: 1 },
       { label: 'Mark the place and move on', eff: {}, ai: 2, auto: true },
     ],
   },
@@ -365,7 +365,7 @@ export const DECISIONS = {
     title: 'A hermit', glyph: '🧙', anomaly: true,
     text: 'An old hermit lives alone in {prov}. He speaks of the world before the Sundering as if he saw it.',
     options: [
-      { label: 'Invite him to court', eff: { research: { society: 15, mysticism: 15 } }, ai: 2, auto: true },
+      { label: 'Invite him to court', eff: { research: { society: 15, supernatural: 15 } }, ai: 2, auto: true },
       { label: 'Ask for his blessing', eff: { mod: M('happiness', 3, 6, true) }, ai: 1 },
       { label: 'Leave him be', eff: { unity: 4 }, ai: 1 },
     ],
@@ -424,7 +424,7 @@ export const DECISIONS = {
     text: 'Deep in a cave of {prov} the walls are crusted with crystals that hum when touched.',
     options: [
       { label: 'Chip out the crystals', eff: { mana: 25 }, ai: 1, auto: true },
-      { label: 'Let scholars study them in place', eff: { research: { mysticism: 30 } }, ai: 2 },
+      { label: 'Let scholars study them in place', eff: { research: { supernatural: 30 } }, ai: 2 },
       { label: 'Wall the cave up', eff: { unity: 5 }, ai: 1 },
     ],
   },
@@ -481,7 +481,7 @@ export const DECISIONS = {
     title: 'A cave of books', glyph: '📜', anomaly: true, terrain: ['mountains', 'hills'],
     text: 'Hermits in a cave above {prov} have kept a library for longer than they can remember.',
     options: [
-      { label: 'Copy their books', eff: { gold: -20, research: { society: 30, mysticism: 10 } }, ai: 2, auto: true },
+      { label: 'Copy their books', eff: { gold: -20, research: { society: 30, supernatural: 10 } }, ai: 2, auto: true },
       { label: 'Invite the hermits to your towns', eff: { popAdd: 40, research: { society: 15 } }, ai: 1 },
       { label: 'Take the books', eff: { research: { society: 40 }, unity: -6 }, ai: 1 },
     ],
@@ -490,7 +490,7 @@ export const DECISIONS = {
     title: 'The mirror lake', glyph: '🪞', anomaly: true, terrain: ['mountains', 'forest', 'hills'],
     text: 'On still nights the lake of {prov} shows stars that are not in the sky.',
     options: [
-      { label: 'Study the reflected sky', eff: { research: { mysticism: 35 } }, ai: 2, auto: true },
+      { label: 'Study the reflected sky', eff: { research: { supernatural: 35 } }, ai: 2, auto: true },
       { label: 'Make it a place of pilgrimage', eff: { unity: 8, legitimacy: 2 }, ai: 1 },
     ],
   },
@@ -499,7 +499,7 @@ export const DECISIONS = {
     text: 'Black tar wells up in a pool in {prov}. Bones of strange beasts float in it.',
     options: [
       { label: 'Tar for ropes and hulls', eff: { equipment: 10, civgoods: 10 }, ai: 2, auto: true },
-      { label: 'Raise the bones for scholars', eff: { research: { mysticism: 15, engineering: 10 } }, ai: 1 },
+      { label: 'Raise the bones for scholars', eff: { research: { nature: 20, supernatural: 5 } }, ai: 1 },
     ],
   },
   a_wild_grain: {
@@ -516,7 +516,7 @@ export const DECISIONS = {
     options: [
       { label: 'Raise it in the capital', eff: { unity: 10, legitimacy: 2 }, ai: 2, auto: true },
       { label: 'Grind the bone for remedies', eff: { gold: 50 }, ai: 1 },
-      { label: 'Measure and study it', eff: { research: { mysticism: 20, engineering: 10 } }, ai: 1 },
+      { label: 'Measure and study it', eff: { research: { supernatural: 20, engineering: 10 } }, ai: 1 },
     ],
   },
   a_lost_village: { age: 2,
@@ -549,7 +549,7 @@ export const DECISIONS = {
     text: 'Lumps of amber wash out of the banks of {prov}, some with tiny creatures caught inside.',
     options: [
       { label: 'Sell the amber', eff: { gold: 45 }, ai: 2, auto: true },
-      { label: 'Study what is caught inside', eff: { research: { mysticism: 15, society: 10 } }, ai: 1 },
+      { label: 'Study what is caught inside', eff: { research: { nature: 20, supernatural: 5 } }, ai: 1 },
     ],
   },
   a_lair: {

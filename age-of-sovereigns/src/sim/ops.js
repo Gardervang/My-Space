@@ -221,7 +221,7 @@ export function stageSpec(op, stage) {
 }
 function fieldProf(tech) {
   const f = TECHS[tech]?.field;
-  return f === 'engineering' ? 'rogue' : f === 'mysticism' ? 'mage' : 'bard';
+  return f === 'engineering' ? 'rogue' : f === 'supernatural' ? 'mage' : f === 'nature' ? 'ranger' : 'bard';
 }
 export function stageDc(state, op, stage) {
   // the realm's institutions (Court intrigue, Adventurer culture) make its agents' work easier

@@ -8,7 +8,7 @@
 // Directed research is the guard against bad luck: any eligible ordinary technique of a field
 // can be pursued deliberately, at half again its cost. Discoveries (hidden branches) cannot be
 // directed: they must be found first.
-import { TECHS, BRANCHES } from './data.js';
+import { TECHS, BRANCHES, FIELDS, SCHOLARS, LABEL } from './data.js';
 import { settledProvinces, techAvailable, log, has, hasNode } from './sim.js';
 
 const share = (n, d) => (d ? Math.min(1, n / d) : 0);
@@ -189,4 +189,66 @@ export function practiceGap(state, civ, fam, node) {
   const idx = node === 'adopt' ? -1 : node;
   const r = (PRACTICE[fam] || []).map(([f, text, fn]) => ({ at: f === 'adopt' ? -1 : f, text, fn })).filter(x => x.at <= idx).sort((a, b) => b.at - a.at)[0];
   return r && !r.fn(state, civ) ? r.text : null;
+}
+
+// ---- Four fields, one workforce (v1.8 research) ----
+// The realm's scholars (the capital's institutions, libraries) are shared among the four fields.
+// The court sets a wish (percentages); scholars retrain toward it a few points a month, because
+// engineers cannot become necromancers overnight. Specialist institutions (groves, ossuaries,
+// academies) feed their own field and are not reassigned.
+export const evenSplit = () => Object.fromEntries(FIELDS.map(f => [f, 100 / FIELDS.length]));
+export function scholarSplit(civ) {
+  civ.scholars ||= { want: evenSplit(), now: evenSplit() };
+  for (const f of FIELDS) { if (civ.scholars.want[f] == null) civ.scholars.want[f] = 0; if (civ.scholars.now[f] == null) civ.scholars.now[f] = 0; }
+  return civ.scholars;
+}
+export function whyNotScholars(civ, want) {
+  if (!want || typeof want !== 'object') return 'No split given';
+  const v = FIELDS.map(f => Number(want[f]));
+  if (v.some(x => !Number.isFinite(x))) return 'Every field needs a share';
+  if (v.some(x => x < SCHOLARS.min || x > SCHOLARS.max)) return `Each field keeps between ${SCHOLARS.min}% and ${SCHOLARS.max}% of the scholars`;
+  if (Math.abs(v.reduce((a, b) => a + b, 0) - 100) > 0.5) return 'The shares must add up to 100%';
+  return null;
+}
+export function setScholars(civ, want) {
+  const s = scholarSplit(civ);
+  const tot = FIELDS.reduce((a, f) => a + Number(want[f]), 0);
+  for (const f of FIELDS) s.want[f] = Math.round(Number(want[f]) * 100 / tot * 100) / 100;
+}
+// monthly: move every field toward the wish by the same fraction, so the shares always sum to 100
+export function retrainScholars(civ) {
+  const s = scholarSplit(civ);
+  const gap = Math.max(...FIELDS.map(f => Math.abs(s.want[f] - s.now[f])));
+  if (gap < 0.01) { for (const f of FIELDS) s.now[f] = s.want[f]; return; }
+  const k = Math.min(1, SCHOLARS.retrain / gap);
+  for (const f of FIELDS) s.now[f] = Math.round((s.now[f] + k * (s.want[f] - s.now[f])) * 100) / 100;
+}
+// Interdisciplinary research: a technique belongs to one field, but draws on what other fields
+// already found (its prerequisites). Returns the other fields it builds on.
+export function drawsOnFields(id) {
+  const t = TECHS[id]; if (!t) return [];
+  const reqs = [...(t.req || []), ...(t.reqAny || []).flat()];
+  return [...new Set(reqs.map(r => TECHS[r]?.field).filter(f => f && f !== t.field))];
+}
+export const fieldLabel = (f) => LABEL[f] || f;
+// older saves: three fields become four. Projects follow their technique to its new field; offers
+// that no longer belong to a field are dropped and redrawn; Mysticism's progress becomes Supernatural's.
+export function migrateFields(civ) {
+  const R = civ.research;
+  if (R.mysticism) { R.supernatural = R.mysticism; delete R.mysticism; }
+  for (const f of FIELDS) R[f] ||= { offers: [], active: null, progress: 0, offerHistory: [] };
+  for (const f of FIELDS) {
+    const r = R[f];
+    r.offers = r.offers.filter(id => TECHS[id]?.field === f);
+    r.shelved = (r.shelved || []).filter(id => TECHS[id]?.field === f);
+    const t = r.active && TECHS[r.active];
+    if (t && t.field !== f) {
+      const to = R[t.field];
+      if (!to.active) { Object.assign(to, { active: r.active, progress: r.progress, cost: r.cost, directed: r.directed, falseLead: r.falseLead }); }
+      else to.bank = (to.bank || 0) + r.progress;
+      Object.assign(r, { active: null, progress: 0, cost: null, directed: false, falseLead: false });
+    }
+  }
+  if (civ.lastGains && civ.lastGains.mysticism != null) { civ.lastGains.supernatural = civ.lastGains.mysticism; delete civ.lastGains.mysticism; }
+  scholarSplit(civ);
 }

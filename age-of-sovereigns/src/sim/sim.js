@@ -5,7 +5,7 @@
 // advance projects/charters/operations → at month end settle the ledger.
 
 import {
-  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
+  DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, SCHOLARS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
   TRADITIONS, TRADITION_COSTS, THREATS, INFRA, METAL, goodName,
 } from './data.js';
@@ -55,7 +55,7 @@ import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalie
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
 import { whyNotAscend, ascend, monthlyAscension } from './ascension.js';
-import { weightedPick, whyNotDirect, directCost, monthlyBranches, studyCost, whyNotShelve, practiceGap, offerSlots } from './knowledge.js';
+import { weightedPick, whyNotDirect, directCost, monthlyBranches, revealBranch, studyCost, whyNotShelve, practiceGap, offerSlots, evenSplit, retrainScholars, scholarSplit, migrateFields, whyNotScholars, setScholars } from './knowledge.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -176,6 +176,7 @@ export function newGame(seed, opts = {}) {
       autoTrain: true, pending: [], mods: [], anomFound: {}, evDone: {},
     };
     for (const f of FIELDS) civ.research[f] = { offers: [], active: null, progress: 0, offerHistory: [] };
+    civ.scholars = { want: evenSplit(), now: evenSplit() };
     state.civs.push(civ);
     startReign(state, civ, Math.round((28 + Math.floor(rand(state, `reign:${civ.id}`) * 18)) * lifespan(civ)));
     if (!civ.ruler) civ.ruler = successorName(state, civ);
@@ -325,6 +326,10 @@ export function migrate(state) {
   if (!state.ageBegan) { const s = ageStarts(state); state.ageBegan = {}; for (let n = 1; n <= state.age; n++) state.ageBegan[n] = s[n - 1] * 365; }
   placeCrisis(state);
   placeReckoning(state); // older saves: the dangers and their omen sites
+  for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
+    migrateFields(civ); // older saves: three research fields become four
+    for (const f of FIELDS) if (!civ.research[f].offers.length && !civ.research[f].active) drawOffers(state, civ, f);
+  }
   return state;
 }
 
@@ -1064,6 +1069,11 @@ export function applyCommand(state, cmd) {
       drawOffers(state, civ, cmd.field);
       break;
     }
+    case 'scholars': {
+      why = whyNotScholars(civ, cmd.split); if (why) break;
+      setScholars(civ, cmd.split);
+      break;
+    }
     case 'directResearch': {
       why = whyNotDirect(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
@@ -1435,7 +1445,7 @@ function resolveClear(state, civ, op, p) {
   const roll = rand(state, 'war:' + civ.id);
   const casualtyRoll = rand(state, 'war:' + civ.id);
   const win = roll < odds;
-  const losses = Math.min(op.people, Math.round(p.threat.strength * (win ? 0.15 + 0.2 * casualtyRoll : 0.35 + 0.3 * casualtyRoll)));
+  const losses = Math.min(op.people, Math.round(p.threat.strength * (win ? 0.15 + 0.2 * casualtyRoll : 0.35 + 0.3 * casualtyRoll) * (has(civ, 'comparative_anatomy') ? 2 / 3 : 1)));
   op.people -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses;
   if (win) {
     log(state, civ.id, `${civ.short}'s soldiers cleared the ${THREATS[p.threat.kind].label.toLowerCase()} in ${p.name}, losing ${losses}.`, true);
@@ -1452,6 +1462,8 @@ function resolveWyrm(state, civ, op, p) {
   const r = fightWyrm(state, civ, op.people, p.threat.strength);
   const losses = Math.min(op.people, r.lost);
   op.people -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses;
+  // whatever the outcome, the soldiers bring back biological evidence (v1.8: one find, many uses)
+  revealBranch(state, civ, 'draconic', 'Your soldiers brought back scales, torn membrane and the measure of its breath from the wyrm');
   (civ.creatureFights ||= []).push({ day: state.day, prov: p.id, win: r.win, landed: r.landedAt, lost: losses, notes: r.notes });
   if (civ.creatureFights.length > 10) civ.creatureFights.shift();
   if (r.win) {
@@ -1474,12 +1486,15 @@ export function discoveryPrereq(civ, d) {
   const t = TECHS[d.tech];
   const miss = (t.req || []).filter(r => !civ.known[r]);
   if (miss.length) return `Needs ${miss.map(r => TECHS[r].label).join(', ')} first`;
+  if (!anyRouteKnown(civ, t)) return `Needs ${t.reqAny.map(set => set.map(r => TECHS[r].label).join(' and ')).join(', or ')} first`;
   if (t.evidence && !civ.magic?.[t.evidence]) return `Needs ${t.evidence} evidence in your own lands`;
   return null;
 }
+// a technique reachable by alternative routes (reqAny): any one complete set of prerequisites will do
+export const anyRouteKnown = (civ, t) => !t.reqAny || t.reqAny.some(set => set.every(r => civ.known[r]));
 export function techAvailable(civ, id) {
   const t = TECHS[id];
-  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && (!t.evidence || !!civ.magic?.[t.evidence]);
+  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && anyRouteKnown(civ, t) && (!t.evidence || !!civ.magic?.[t.evidence]);
 }
 export function drawOffers(state, civ, field, after = null) {
   const r = civ.research[field];
@@ -1553,7 +1568,11 @@ function settleCiv(state, civ) {
   const home = state.characters.filter(c => c.civ === civ.id && c.status === 'home' && c.health !== 'dead');
   civ.steward = home.some(c => hasTalent(c, 'governance_a'));
   civ.budgetReview = home.some(c => hasTalent(c, 'governance_b'));
-  const fieldsGain = { society: ECON.baseResearch, engineering: ECON.baseResearch, mysticism: ECON.baseResearch };
+  // Research (v1.8): the realm's scholars are one workforce split among four fields as the court
+  // directs; specialist institutions add to their own field; flat effects add to every field.
+  retrainScholars(civ);
+  const fieldsGain = Object.fromEntries(FIELDS.map(f => [f, 0]));
+  let scholarsN = SCHOLARS.base;
   let unityGain = ECON.baseUnity;
   for (const f of Object.keys(fieldsGain)) fieldsGain[f] += modSum(civ, 'research');
 
@@ -1598,9 +1617,13 @@ function settleCiv(state, civ) {
     if (k === 'unity') unityGain += out[k];
     else if (k === 'authority') authExtra += out[k];
     else if (k in fieldsGain) fieldsGain[k] += out[k];
+    else if (k === 'scholars') scholarsN += out[k];
     else post(civ, k, out[k], 'production');
   }
-  if (has(civ, 'public_archives')) for (const run of runs) if (run.b.type === 'library') for (const f of Object.keys(fieldsGain)) fieldsGain[f] += 2 * run.scale * run.f;
+  if (has(civ, 'public_archives')) for (const run of runs) if (run.b.type === 'library') scholarsN += SCHOLARS.archives * run.scale * run.f;
+  const split = scholarSplit(civ).now;
+  for (const f of FIELDS) fieldsGain[f] += scholarsN * split[f] / 100;
+  civ.scholarsN = r2(scholarsN);
 
   // 2. Consumption: food for everyone once (civilians, soldiers, settlers in transit).
   let civilians = 0;

@@ -16,7 +16,7 @@ import { rand } from './rng.js';
 
 export const WYRM = {
   label: 'Wyrm', size: 'colossal', layer: 'air', armour: 0.5, evasion: 0.1, mass: 14, res: { fire: 0.1, poison: 0.5 },
-  hpPerStrength: 15, wingShare: 0.35, wingHp: 0.12, landAt: 35, tire: 7, rounds: 14,
+  hpPerStrength: 15, wingShare: 0.35, wingShareStudied: 0.7, wingHp: 0.12, landAt: 35, tire: 7, rounds: 14,
   breath: { B: 2400, acc: 0.8, pen: 0.3, ch: { fire: 1 }, pattern: 'cone', cost: 34, regen: 6, sweeps: 14 },
   claws: { B: 900, acc: 0.7, pen: 0.4, ch: { slashing: 0.6, piercing: 0.4 }, pattern: 'cleave', strikes: 12 },
   flee: 0.25, rout: 0.45,
@@ -37,6 +37,8 @@ export function fightWyrm(state, civ, men, strength, opts = {}) {
   const notes = [];
   const loose = party.some(x => x.P.role === 'support' && x.P.ranged) && opts.loose !== false; // missile troops spread out
   const TF = FORMATIONS[opts.formation || 'line'];
+  // draconic anatomy: the archers know where the membranes tear (interactions, not a damage bonus)
+  const wingShare = civ.known?.draconic_anatomy ? W.wingShareStudied : W.wingShare;
   let lost = 0, round = 0, landedAt = null;
   for (; round < W.rounds; round++) {
     const alive = party.reduce((s, x) => s + x.n, 0);
@@ -50,11 +52,11 @@ export function fightWyrm(state, civ, men, strength, opts = {}) {
       const atk = x.P.ranged || x.P.melee;
       if (!atk) continue;
       const ranged = atk === x.P.ranged;
-      if (!w.grounded && !ranged) continue; // out of reach while it flies
+      if (!w.grounded && !ranged && !(atk.reach || []).includes('air')) continue; // out of reach while it flies, unless the rider flies too
       let v = x.n * BATTLE.contact * (ranged ? BATTLE.volleys : 1) * hitValue(atk, T, ranged);
       if (!ranged) v *= 1 + (x.P.brace || 0) * Math.sqrt(x.P.reach || 1) / 1.5; // braced reach against the great
       dmg += v;
-      if (ranged && !w.grounded) wing += v * W.wingShare;
+      if (ranged && !w.grounded) wing += v * wingShare;
     }
     w.hp -= dmg; w.wings = Math.max(0, w.wings - wing);
     w.stamina = Math.max(0, w.stamina - (w.grounded ? 2 : W.tire));

@@ -27,7 +27,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND, FIELD_INFO, SCHOLARS } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
@@ -55,8 +55,8 @@ import { biomeLabel } from './biome.js';
 import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, endingView } from './ambition_ui.js';
 import { endingFor, ackEnding } from '../sim/ambition.js';
 import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
-import { ascensionsOf, ascendCost, roadOf, whyNotAscend } from '../sim/ascension.js';
-import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap } from '../sim/knowledge.js';
+import { ascensionsOf, ascendCost, roadOf, whyNotAscend, upkeepOf } from '../sim/ascension.js';
+import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap, scholarSplit, drawsOnFields } from '../sim/knowledge.js';
 
 const $ = (s) => document.querySelector(s);
 function readMuster() {
@@ -391,7 +391,7 @@ function renderHud() {
   items.unshift(`<div class="res${m.arrears > 0 ? ' warn' : ''}" data-tipres="gold"><span class="res__k">Gold</span><span class="res__v">${fmt(m.stock.gold)}</span><span class="res__d">${signed(gnet)}</span></div>`);
   items.push(`<div class="res res--sep" data-tipres="unity"><span class="res__k">Unity</span><span class="res__v">${Math.floor(m.unity)}<span class="muted">/${CAPS.unity}</span></span><span class="res__d">${signed(m.lastGains?.unity || 0)}</span></div>`);
   items.push(`<div class="res" data-tipres="authority"><span class="res__k">Authority</span><span class="res__v">${Math.floor(m.authority)}<span class="muted">/${CAPS.authority}</span></span><span class="res__d">${signed(m.lastGains?.authority || 0)}</span></div>`);
-  items.push(`<div class="res res--sep" data-tipres="knowledge"><span class="res__k">Research</span><span class="res__v">${FIELDS.map(f => Math.round(m.lastGains?.[f] ?? 8)).join('·')}</span><span class="res__d muted">S · E · M</span></div>`);
+  items.push(`<div class="res res--sep" data-tipres="knowledge"><span class="res__k">Research</span><span class="res__v">${FIELDS.map(f => Math.round(m.lastGains?.[f] ?? 6)).join('·')}</span><span class="res__d muted">${FIELDS.map(f => FIELD_INFO[f].short).join(' · ')}</span></div>`);
   items.push(`<div class="res" data-tipres="stability"><span class="res__k">Stability</span><span class="res__v">${Math.round(nationalStability(state, m))}</span><span class="res__d muted">national</span></div>`);
   $('#hud-res').innerHTML = items.join('');
   $('#hud-date').textContent = formatDate(state.day);
@@ -831,7 +831,7 @@ function resTip(res) {
   const m = me();
   const l = m.lastLedger;
   if (res === 'knowledge') {
-    return `<b>Knowledge</b><p class="small">Three separate monthly work flows. The capital's institutions give 8 each; staffed libraries add more.</p><table>${FIELDS.map(f => `<tr><td>${LABEL[f]}</td><td>${m.lastGains?.[f] ?? 8}/mo</td></tr>`).join('')}</table>`;
+    return `<b>Knowledge</b><p class="small">Four fields share one body of scholars (${fmt(m.scholarsN ?? SCHOLARS.base)}: the capital's institutions and staffed libraries), split as your court directs. Groves, ossuaries and academies add to their own field.</p><table>${FIELDS.map(f => `<tr><td>${LABEL[f]}</td><td>${Math.round(scholarSplit(m).now[f])}%</td><td>${m.lastGains?.[f] ?? 6}/mo</td></tr>`).join('')}</table>`;
   }
   if (res === 'stability') {
     return `<b>Stability</b><p class="small">Population-weighted across your settlements. It moves 20% of the way to its target each month and sets productivity between 80% and 120%.</p><table>${settledProvinces(state, m).map(p => `<tr><td>${esc(p.name)}</td><td>${Math.round(p.stability)} · ×${productivity(p).toFixed(2)}</td></tr>`).join('')}</table>`;
@@ -962,14 +962,14 @@ function bonusWords(b, v) {
 function ascensionBlock(m) {
   const have = ascensionsOf(m), cost = ascendCost(m);
   let h = `<h3>Ascension</h3><p class="small muted">What your realm ultimately becomes. Each ascension opens when your realm has walked its road: the branches it studied, the traditions it keeps, the deeds it has done. At most ${ASCEND.max}; the second costs more. Each needs upkeep every month, or its gifts fall silent.</p>`;
-  if (have.length) h += have.map(k => `<p class="small"><b>${esc(ASCENSIONS[k].label)}</b>${m.ascStrained?.[k] ? ' <span class="chip bad">unsustained</span>' : ''}: ${esc(ASCENSIONS[k].desc)} <span class="muted">Upkeep ${Object.entries(ASCENSIONS[k].upkeep || {}).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month.</span></p>`).join('');
+  if (have.length) h += have.map(k => `<p class="small"><b>${esc(ASCENSIONS[k].label)}</b>${m.ascStrained?.[k] ? ' <span class="chip bad">unsustained</span>' : ''}: ${esc(ASCENSIONS[k].desc)} <span class="muted">Upkeep ${Object.entries(upkeepOf(m, k)).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month.</span></p>`).join('');
   const roads = Object.keys(ASCENSIONS).filter(k => !have.includes(k)).map(k => ({ k, road: roadOf(state, m, k) }));
   const walked = roads.filter(r => r.road.some(x => x.ok)), unwalked = roads.filter(r => !r.road.some(x => x.ok));
   for (const { k, road } of walked) {
     const A = ASCENSIONS[k], why = whyNotAscend(state, m, k);
     h += `<div class="field"><div class="field__h"><span>${esc(A.label)}</span><span class="num">${road.filter(x => x.ok).length}/${road.length}</span></div><p class="small">${esc(A.desc)}</p>
       <p class="small">${road.map(x => `${x.ok ? '✓' : '·'} ${esc(x.text)}`).join('<br>')}</p>
-      <p class="small muted">${Object.entries(A.bonus).map(([b, v]) => esc(bonusWords(b, v))).join(', ')} · upkeep ${Object.entries(A.upkeep || {}).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month${(A.opposes || []).length ? ` · offends ${A.opposes.map(o => esc(ASCENSIONS[o].label)).join(', ')}` : ''}${A.exclusive ? ' · stands alone' : ''}</p>
+      <p class="small muted">${Object.entries(A.bonus).map(([b, v]) => esc(bonusWords(b, v))).join(', ')} · upkeep ${Object.entries(upkeepOf(m, k)).map(([g, n]) => `${fmt(n)} ${LABEL[g] || g}`).join(', ')} a month${(A.opposes || []).length ? ` · offends ${A.opposes.map(o => esc(ASCENSIONS[o].label)).join(', ')}` : ''}${A.exclusive ? ' · stands alone' : ''}</p>
       <button class="btn" ${act('ascend', { ascension: k })} ${why ? 'disabled' : ''}>${why ? esc(why) : `Proclaim it · ${cost.unity} Unity, ${cost.authority} Authority`}</button></div>`;
   }
   if (unwalked.length) h += `<p class="small muted">Other roads, not yet begun: ${unwalked.map(r => esc(ASCENSIONS[r.k].label)).join(', ')}.</p>`;
@@ -1070,11 +1070,12 @@ function marketBlock() {
 
 function knowledgePanel() {
   const m = me();
-  let h = '<h2>Knowledge</h2><p class="small muted">Three separate fields, one project each and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. Age I has no reliable magic: Mysticism means inquiry and folklore.</p>';
+  let h = '<h2>Council of Knowledge</h2><p class="small muted">Four fields, four ways of understanding the world: Society, Natural Philosophy, Engineering and the Supernatural. One project and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. The strongest techniques draw on knowledge from other fields. Age I has no reliable magic: the Supernatural means folklore and documented anomalies.</p>';
+  h += scholarBlock(m);
   for (const f of FIELDS) {
     const r = m.research[f];
-    const rate = m.lastGains?.[f] ?? 8;
-    h += `<div class="field"><div class="field__h"><span>${LABEL[f]}</span><span class="num">${(+rate).toFixed(1)}/mo</span></div>`;
+    const rate = m.lastGains?.[f] ?? 6;
+    h += `<div class="field"><div class="field__h"><span>${LABEL[f]} <span class="small muted">· ${esc(FIELD_INFO[f].motto)}</span></span><span class="num">${(+rate).toFixed(1)}/mo</span></div>`;
     const discs = (m.discoveries || []).filter(d => TECHS[d.tech].field === f);
     if (r.active) {
       const t = TECHS[r.active];
@@ -1132,9 +1133,31 @@ function knowledgePanel() {
   return h;
 }
 
+// National research allocation (v1.8): one body of scholars split among the four fields.
+// The court sets the wish; scholars retrain toward it a few points a month.
+function scholarBlock(m) {
+  const S = scholarSplit(m), n = m.scholarsN ?? SCHOLARS.base;
+  const shift = (f, d) => {
+    const want = { ...S.want };
+    const others = FIELDS.filter(g => g !== f && (d > 0 ? want[g] - d >= SCHOLARS.min : want[g] - d <= SCHOLARS.max));
+    if (!others.length || want[f] + d < SCHOLARS.min || want[f] + d > SCHOLARS.max) return null;
+    const g = others.sort((a, b) => d > 0 ? want[b] - want[a] : want[a] - want[b])[0];
+    want[f] += d; want[g] -= d;
+    return want;
+  };
+  const moving = FIELDS.some(f => Math.abs(S.want[f] - S.now[f]) > 0.05);
+  let h = `<div class="field scholars"><div class="field__h"><span>Scholars</span><span class="num">${fmt(n)}</span></div><p class="small muted">The capital's institutions keep ${SCHOLARS.base} scholars; staffed libraries add more. A fourth field does not add research, it divides it. Engineers cannot become necromancers overnight: reassigned scholars retrain ${SCHOLARS.retrain} points a month.</p><table class="small">`;
+  for (const f of FIELDS) {
+    const up = shift(f, 5), down = shift(f, -5);
+    h += `<tr><td>${LABEL[f]}</td><td class="num">${Math.round(S.now[f])}%${Math.abs(S.want[f] - S.now[f]) > 0.05 ? ` → ${Math.round(S.want[f])}%` : ''}</td><td class="num muted">${(n * S.now[f] / 100).toFixed(1)}</td><td><button class="btn" ${down ? act('scholars', { split: down }) : 'disabled'} title="Five points fewer">−</button> <button class="btn" ${up ? act('scholars', { split: up }) : 'disabled'} title="Five points more, taken from the largest other field">+</button></td></tr>`;
+  }
+  h += `</table>${moving ? '<p class="small muted">Retraining under way.</p>' : ''}</div>`;
+  return h;
+}
+
 function techOffer(f, id, rate) {
   const T = TECHS[id], r = techRarity(id), why = offerReason(state, me(), id);
-  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
+  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
 const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title' };

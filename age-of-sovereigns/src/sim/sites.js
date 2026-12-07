@@ -155,8 +155,8 @@ export const VARIANTS = {
 // Discovered knowledge (RES-01 "discovered" route): only offered with evidence.
 export const DISCOVERED_TECHS = {
   precursor_mechanics: { field: 'engineering', cost: 300, label: 'Precursor gearing', effect: 'Artisan workshops may use Precursor gearing: 70 civilian goods from 10 timber and 8 iron.', discovered: true },
-  ward_lore: { field: 'mysticism', cost: 300, label: 'Ward lore', effect: 'Temples may perform Warding rites: 7 Unity from 4 goods, and wards calm nearby threats.', discovered: true },
-  precursor_agronomy: { field: 'society', cost: 300, label: 'Precursor agronomy', effect: 'Farms may use Precursor rotation: 8,400 food with no tools.', discovered: true },
+  ward_lore: { field: 'supernatural', cost: 300, label: 'Ward lore', effect: 'Temples may perform Warding rites: 7 Unity from 4 goods, and wards calm nearby threats.', discovered: true },
+  precursor_agronomy: { field: 'nature', cost: 300, label: 'Precursor agronomy', effect: 'Farms may use Precursor rotation: 8,400 food with no tools.', discovered: true },
 };
 Object.assign(TECHS, DISCOVERED_TECHS);
 BUILDINGS.workshop.methods.precursor = { label: 'Precursor gearing', in: { timber: 10, iron: 8 }, out: { civgoods: 70 }, needs: 'precursor_mechanics' };

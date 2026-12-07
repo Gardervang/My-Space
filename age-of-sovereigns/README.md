@@ -28,7 +28,7 @@ Play it at `age-of-sovereigns/index.html` on the site.
 | 30 provinces, seeded map                        | `src/sim/worldgen.js` — noisy-Dijkstra provinces on one landmass; hidden deposits, threats, ruins. Standard worlds now have 64 provinces and 16 seas; the 30-province small world remains (Settings) |
 | 4 civilizations, 2 ancestries                   | Two human and two dwarven realms; habitability is terrain × ancestry, never a flat bonus   |
 | 6 goods + Gold, Unity, Authority                | One ledger per realm: opening + flows = closing, checked every month                       |
-| 3 research flows                                | Society / Engineering / Mysticism; 1 offer per field (2 with Open Inquiry), drawn on completion or when set aside (RES-01)   |
+| 4 research fields                               | Society / Natural Philosophy / Engineering / Supernatural, sharing one body of scholars; 1 offer per field (2 with Open Inquiry) (RES-01) |
 | 8 basic buildings                               | Farm, forest camp, quarry, mine & smelter, smithy, artisan workshop, temple, library       |
 | Claims, ordinary surveys, settlement            | Survey → charter (20 Authority, 12 months) → control 61 → found a village → develop        |
 | Basic AI                                        | `src/sim/ai.js` — same validators and commands as the player; logs its reasons             |
@@ -451,7 +451,7 @@ The other classes open with research:
 - death knights: Reanimation;
 - artificers: Mechanical principles;
 - engineers: Ironworking;
-- alchemists: Alchemy (Mysticism 300, needs Folk remedies and Public archives: writing turned on strange materials).
+- alchemists: Alchemy (Natural Philosophy 300, needs Folk remedies and Public archives: writing turned on strange materials).
 
 An origin's calling opens its class from the start, for example mages for Ruin-Delvers. Once you
 hold a treaty with a realm of another people, a third of the candidates may come from that people.
@@ -1135,9 +1135,30 @@ Foreign knowledge of a hidden branch reaches only realms that have found it. *Br
 | Divine Apotheosis | Divine magic ×3, the Devotion tradition | 4 civilian goods |
 | Primal Communion | Druidism ×3, the Harmony tradition | 3 gold |
 | Beyond the Veil | Beyond the Veil ×2, Astronomy | 4 mana |
-| Draconic Ascension | a wyrm driven from its roost, Elemental binding | 2,000 food |
+| Draconic Ascension | a wyrm driven from its roost or Dragon Rider Orders; Elemental binding, Draconic communion or Dragon husbandry | 2,000 food (1,000 with Dragon husbandry) |
 
 The AI ascends only when its road is walked and its economy can carry the upkeep. Measured over three grand campaigns of 120 years: conventional realms became Divine, martial ones Mortal, verdant ones Primal (some adding Divine or the Veil), deathly ones Eternal, industrial ones Mechanical and the Veil; at year 80 no realm knew every branch (martial and conventional ones studied two at most).
+
+## Four research fields
+
+Research is divided into four ways of understanding the world, each a field with its own project and offer:
+
+| Field | Understanding | Disciplines (families, not a catalogue) |
+|---|---|---|
+| **Society** | civilization | government, administration, economics, military doctrine, diplomacy, education, philosophy, theology, law, espionage |
+| **Natural Philosophy** | the natural world | biology, anatomy, medicine, agriculture, botany, zoology, geology, geography, ecology, astronomy and climate |
+| **Engineering** | the physical world | metallurgy, craft, architecture, weaponry, mechanics, infrastructure, shipbuilding, industry, automation, aviation |
+| **Supernatural** | what lies beyond | arcane, elemental, divine, necromancy, souls, nature magic, forbidden arts, planes, cosmic forces, transformation |
+
+Agriculture, medicine, breeding, astronomy, cartography, navigation, alchemy and living timber moved to Natural Philosophy; Mysticism became the Supernatural. Older saves migrate: projects follow their technique to its new field with their progress.
+
+**One body of scholars** (`SCHOLARS`, `knowledge.js`). A fourth field does not add research, it divides it. The capital keeps 24 scholars, each staffed library 12 (21 with crystal lenses), archives 6 more per library; the court splits them among the fields (5–60% each, even at the start), and reassigned scholars retrain 5 points a month, because engineers cannot become necromancers overnight. Groves, ossuaries and academies still feed their own field; flat effects ("+1 research in every field") add to all four. AI courts split by identity (industrial 50% Engineering, deathly 45% Supernatural, verdant 35/35 Natural Philosophy and Supernatural) and move scholars off a field with nothing left to study. This is what lets each path reach its identity with one offer per field: in the paired 50-year campaigns industrial and verdant realms reached theirs in every campaign, deathly in two of three.
+
+**Interdisciplinary study.** Every technique has one primary field but may require knowledge from others; offers say what they draw on. New hybrids: Public health (Society; poor relief + folk remedies), Selective breeding and Comparative anatomy (Natural Philosophy), Mechanized agriculture (Engineering; mills + irrigation), Enchanted machinery (Engineering; automata + crystal lore, magitech), Biomancy (Natural Philosophy; field surgery + the heartwood pact). Eighteen techniques now draw on another field.
+
+**Interactions over modifiers.** Comparative anatomy makes troops sent against beasts lose a third fewer. Fighting a wyrm (won or lost) brings back biological evidence and opens the hidden branch **Draconic studies**; Draconic anatomy then has archers aim for the wing membranes, so the wyrm is brought down sooner. It is not a damage bonus.
+
+**Dragon riders: one capability, three routes** (`reqAny`). Dragon Rider Orders (Society, with drill regulations) can be reached by **husbandry and harness** (Dragon husbandry in Natural Philosophy, Flight harness in Engineering: aerial survey 25% faster, the Draconic ascension's food halved), by **communion** (Supernatural, with grove rites: +1 Unity) or by **binding** (Supernatural, after soul or elemental binding: +0.5 Authority, other courts −10 opinion). The Orders let armies field Dragon riders, the only soldiers who can strike a wyrm in the air.
 
 ## Coherence: the systems serve each other
 

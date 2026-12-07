@@ -342,14 +342,14 @@ console.log('The ancient site (Prototype B gates)');
     const d = civ.discoveries.find(x => x.tech === 'precursor_agronomy');
     const relic = state.items.find(i => i.holder === civ.id);
     const r1 = applyCommand(state, { civ: civ.id, type: 'researchDiscovery', tech: 'precursor_agronomy' });
-    if (civ.research.society.active && civ.research.society.active !== 'precursor_agronomy') { civ.research.society.active = null; applyCommand(state, { civ: civ.id, type: 'researchDiscovery', tech: 'precursor_agronomy' }); }
+    if (civ.research.nature.active && civ.research.nature.active !== 'precursor_agronomy') { civ.research.nature.active = null; applyCommand(state, { civ: civ.id, type: 'researchDiscovery', tech: 'precursor_agronomy' }); }
     for (let i = 0; i < 365 * 4 && !civ.known.precursor_agronomy; i++) advance(state);
     const after = applyCommand(state, { civ: civ.id, type: 'setMethod', prov: civ.capital, id: farm.id, method: 'precursor' });
     (!before.ok && d && relic && after.ok) ? pass('recovering the Codex → research opportunity → farms can use Precursor rotation') : fail(`discovery chain broken: before ${before.ok}, opp ${!!d}, relic ${!!relic}, research ${r1.ok}, after ${after.ok}`);
     // custody: the opportunity is suspended while the relic is elsewhere
     const { state: s2, civ: c2 } = runRoute('archivists', 'rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' });
     s2.items.find(i => i.holder === c2.id).holder = (c2.id + 1) % 4;
-    c2.research.society.active = null;
+    c2.research.nature.active = null;
     const blocked = applyCommand(s2, { civ: c2.id, type: 'researchDiscovery', tech: 'precursor_agronomy' });
     !blocked.ok ? pass('without the relic in custody, the opportunity is suspended but kept') : fail('opportunity usable without the relic');
     (c2.discoveries.some(x => x.tech === 'precursor_agronomy')) ? pass('the suspended opportunity keeps its evidence ID') : fail('opportunity lost');
@@ -1309,7 +1309,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
   const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
-  techs >= 40 && techs <= 70 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches of emergent knowledge)`) : fail(`${techs} techs`);
+  techs >= 40 && techs <= 85 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches and interdisciplinary study)`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
   trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
   const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
@@ -3041,7 +3041,7 @@ console.log('Emergent knowledge: activity-weighted offers, directed research, se
     const { state } = newGame(11, { established: true });
     const m = state.civs[0], r = m.research.engineering;
     const id = K.directable(state, m, 'engineering')[0];
-    const hidden = K.whyNotDirect(state, m, 'mysticism', 'death_lore');
+    const hidden = K.whyNotDirect(state, m, 'supernatural', 'death_lore');
     const res = applyCommand(state, { civ: m.id, type: 'directResearch', field: 'engineering', tech: id });
     id && res.ok && r.active === id && r.cost === Math.round(D.TECHS[id].cost * K.DIRECT_MULT) && /not been found/.test(hidden || '')
       ? pass(`${D.TECHS[id].label} pursued deliberately for ${r.cost} work instead of ${D.TECHS[id].cost}; necromancy cannot be directed before it is found (“${hidden}”)`) : fail(`direct ${id} ${JSON.stringify(res)} ${r.cost} ${hidden}`);
@@ -3205,6 +3205,107 @@ console.log('Ascension: identities that open from the road walked, combine, cost
     const asc = state.civs.filter(c => (c.ascensions || []).length);
     asc.length >= 2 && asc.every(c => c.ascensions.every(k => fits[c.path || 'conventional'].includes(k)))
       ? pass(`after 90 years: ${state.civs.map(c => `${c.short} (${c.path}) ${(c.ascensions || []).map(k => D.ASCENSIONS[k].label).join(' + ') || 'none yet'}`).join('; ')}`) : fail(`ai asc ${state.civs.map(c => c.path + ':' + c.ascensions)}`);
+  }
+}
+
+console.log('Four research fields: Society, Natural Philosophy, Engineering, Supernatural; shared scholars; interdisciplinary study');
+{
+  const D = await import('../src/sim/data.js');
+  const K = await import('../src/sim/knowledge.js');
+  const SM = await import('../src/sim/sim.js');
+  const CR = await import('../src/sim/creatures.js');
+  const U = await import('../src/sim/units.js');
+  const F = D.FIELDS;
+  // every technique belongs to one of four fields, and each field has its own first steps
+  const roots = F.map(f => Object.keys(TECHS).filter(id => TECHS[id].field === f && !TECHS[id].req && !TECHS[id].reqAny && !TECHS[id].evidence && !TECHS[id].discovered).length);
+  F.length === 4 && Object.values(TECHS).every(t => F.includes(t.field)) && roots.every(n => n >= 1)
+    ? pass(`four fields; first steps per field: ${F.map((f, i) => `${D.LABEL[f]} ${roots[i]}`).join(', ')}`) : fail(`fields ${F} roots ${roots}`);
+  // one workforce: a new realm's four fields together get what three fields used to (24 + flat effects)
+  {
+    const { state } = newGame(5, { allAI: true });
+    const m = state.civs[0];
+    advanceDays(state, 31);
+    const flat = modSum(m, 'research');
+    const tot = F.reduce((s, f) => s + m.lastGains[f], 0) - 4 * flat;
+    const s = K.scholarSplit(m);
+    Math.abs(tot - m.scholarsN) < 0.5 && Math.abs(F.reduce((a, f) => a + s.now[f], 0) - 100) < 0.1
+      ? pass(`${m.scholarsN} scholars shared by four fields (a fourth field divides research, it does not add to it)`) : fail(`scholars ${tot} vs ${m.scholarsN}`);
+  }
+  // the court's split: invalid splits refused, a valid one retrains a few points a month
+  {
+    const { state } = newGame(5, { established: true });
+    const m = state.civs[0];
+    const bad = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 50, nature: 50, engineering: 50, supernatural: 50 } });
+    const low = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 0, nature: 40, engineering: 60, supernatural: 0 } });
+    const ok = applyCommand(state, { civ: m.id, type: 'scholars', split: { society: 15, nature: 15, engineering: 60, supernatural: 10 } });
+    const e0 = K.scholarSplit(m).now.engineering;
+    for (let i = 0; i < 40 && !SM.isMonthEnd(state.day); i++) advance(state);
+    advanceDays(state, 31);
+    const e1 = K.scholarSplit(m).now.engineering;
+    advanceDays(state, 365);
+    const e2 = K.scholarSplit(m).now.engineering;
+    !bad.ok && !low.ok && ok.ok && e1 > e0 && e1 - e0 <= 2 * D.SCHOLARS.retrain + 0.01 && Math.abs(e2 - 60) < 0.1 && m.lastGains.engineering > m.lastGains.society
+      ? pass(`a split must sum to 100 with ${D.SCHOLARS.min}–${D.SCHOLARS.max}% a field; scholars retrain gradually (${e0}% → ${e1}% → ${e2}% Engineering)`) : fail(`split ${bad.ok} ${low.ok} ${ok.ok} ${e0} ${e1} ${e2}`);
+  }
+  // interdisciplinary study: techniques draw on knowledge from other fields
+  {
+    const inter = Object.keys(TECHS).filter(id => K.drawsOnFields(id).length);
+    const ph = K.drawsOnFields('public_health'), ma = K.drawsOnFields('mechanized_agriculture'), em = K.drawsOnFields('enchanted_machinery'), bio = K.drawsOnFields('biomancy');
+    inter.length >= 12 && ph.includes('nature') && ma.includes('nature') && em.includes('supernatural') && bio.includes('supernatural')
+      ? pass(`${inter.length} techniques draw on other fields (public health, mechanized agriculture, magitech, biomancy…)`) : fail(`inter ${inter.length} ${ph} ${ma} ${em} ${bio}`);
+  }
+  // one capability, three routes: dragon riders by husbandry and harness, by communion, or by binding
+  {
+    const { state } = newGame(5, { established: true });
+    const m = state.civs[0];
+    m.magic.draconic = 1;
+    m.known.drill_regulations = 1; m.known.draconic_anatomy = 1;
+    const none = SM.techAvailable(m, 'dragon_rider_orders');
+    m.known.flight_harness = 1;
+    const half = SM.techAvailable(m, 'dragon_rider_orders');
+    m.known.dragon_husbandry = 1;
+    const sci = SM.techAvailable(m, 'dragon_rider_orders');
+    delete m.known.flight_harness; delete m.known.dragon_husbandry; m.known.draconic_communion = 1;
+    const bond = SM.techAvailable(m, 'dragon_rider_orders');
+    delete m.known.draconic_communion;
+    const bindEarly = SM.techAvailable(m, 'draconic_binding');
+    m.known.elemental_binding = 1;
+    const bindOk = SM.techAvailable(m, 'draconic_binding');
+    const pre = SM.discoveryPrereq(m, { tech: 'dragon_rider_orders' });
+    !none && !half && sci && bond && !bindEarly && bindOk && /or/.test(pre || '')
+      ? pass('Dragon Rider Orders open by husbandry and harness, or communion, or binding (which itself needs soul or elemental binding)') : fail(`routes ${none} ${half} ${sci} ${bond} ${bindEarly} ${bindOk} ${pre}`);
+    m.known.dragon_rider_orders = 1;
+    !U.whyNotUnit(state, m, 'dragon_riders') && U.UNITS.dragon_riders.melee.reach.includes('air')
+      ? pass('the Orders let an army field Dragon riders, who can reach a wyrm in the air') : fail('dragon riders');
+  }
+  // one find, many uses: fighting a wyrm brings back evidence; studying it changes how the next fight goes
+  {
+    const { state } = newGame(5, { established: true });
+    const m = state.civs[0];
+    const party = () => [{ k: 'archers', n: 1500, P: U.profileOf('archers') }, { k: 'spearmen', n: 1500, P: U.profileOf('spearmen') }];
+    const s0 = JSON.parse(JSON.stringify(state.rng || null));
+    const a = CR.fightWyrm(state, m, 3000, 600, { party: party() });
+    if (s0) state.rng = s0;
+    m.known.draconic_anatomy = 1;
+    const b = CR.fightWyrm(state, m, 3000, 600, { party: party() });
+    delete m.known.draconic_anatomy;
+    const riders = CR.fightWyrm(state, m, 600, 600, { party: [{ k: 'dragon_riders', n: 600, P: U.profileOf('dragon_riders') }] });
+    K.revealBranch(state, m, 'draconic', 'test');
+    const opened = m.research.nature.offers.includes('draconic_anatomy');
+    (b.landedAt ?? 99) <= (a.landedAt ?? 99) && b.flight <= a.flight && riders.hpShare < 1 && opened
+      ? pass(`draconic anatomy: archers aim for the membranes (lands round ${b.landedAt ?? '—'} vs ${a.landedAt ?? '—'}); dragon riders strike it in the air; the evidence opens the study`) : fail(`wyrm ${a.landedAt} ${b.landedAt} ${a.flight} ${b.flight} riders ${riders.hpShare} ${opened}`);
+  }
+  // older saves: three fields become four without losing work
+  {
+    const { state } = newGame(5, { established: true });
+    const m = state.civs[0];
+    const R = m.research;
+    R.mysticism = R.supernatural; delete R.supernatural; delete R.nature; delete m.scholars;
+    R.society.active = 'crop_rotation'; R.society.progress = 50; R.society.offers = ['crop_rotation', 'public_archives'];
+    const back = deserialize(serialize(state)).state;
+    const n = back.civs[0];
+    n.research.nature.active === 'crop_rotation' && n.research.nature.progress === 50 && !n.research.mysticism && n.research.supernatural && !n.research.society.offers.includes('crop_rotation') && n.scholars
+      ? pass('an older save: Mysticism becomes Supernatural, agriculture moves to Natural Philosophy with its progress, scholars split evenly') : fail(`migration ${JSON.stringify(Object.keys(n.research))} ${n.research.nature.active}`);
   }
 }
 

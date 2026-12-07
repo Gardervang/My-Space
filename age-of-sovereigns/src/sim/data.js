@@ -12,12 +12,23 @@ export const SPECIAL_GOODS = ['coal', 'horses', 'mana', 'essence'];
 export const DORMANT_GOODS = { coal: 'coal_prospecting', horses: 'horse_breeding', mana: 'crystal_lore', essence: 'death_lore' };
 export const ALL_STOCKS = ['gold', ...GOODS];
 export const POOLS = ['unity', 'authority'];
-export const FIELDS = ['society', 'engineering', 'mysticism'];
+export const FIELDS = ['society', 'nature', 'engineering', 'supernatural'];
+// Four ways of understanding the world (v1.8 research). Every technique has one primary field, but
+// the strongest draw on knowledge from others (interdisciplinary prerequisites).
+export const FIELD_INFO = {
+  society: { short: 'S', motto: 'Understanding civilization', disciplines: ['Government', 'Administration', 'Economics', 'Military doctrine', 'Diplomacy', 'Education', 'Philosophy', 'Theology', 'Law and culture', 'Espionage'] },
+  nature: { short: 'N', motto: 'Understanding the natural world', disciplines: ['Biology', 'Anatomy', 'Medicine', 'Agriculture', 'Botany', 'Zoology', 'Geology', 'Geography', 'Ecology', 'Astronomy and climate'] },
+  engineering: { short: 'E', motto: 'Mastering the physical world', disciplines: ['Metallurgy', 'Craftsmanship', 'Architecture', 'Weaponry', 'Mechanics', 'Infrastructure', 'Shipbuilding', 'Industrialization', 'Automation', 'Aviation'] },
+  supernatural: { short: 'Su', motto: 'Understanding what lies beyond', disciplines: ['Arcane studies', 'Elemental magic', 'Divine magic', 'Necromancy', 'Soul studies', 'Nature magic', 'Forbidden magic', 'Planar studies', 'Cosmic studies', 'Supernatural transformation'] },
+};
+// Scholars are one workforce shared among the fields: a fourth field does not add research, it
+// divides it. Reassigned scholars retrain: the split moves toward the court's wish a few points a month.
+export const SCHOLARS = { base: 24, archives: 6, retrain: 5, min: 5, max: 60 };
 
 export const LABEL = {
   gold: 'Gold', food: 'Food', timber: 'Timber', stone: 'Stone', iron: 'Metal',
   equipment: 'Equipment', civgoods: 'Civilian goods', coal: 'Coal', horses: 'Horses', mana: 'Mana crystals', essence: 'Soul essence', unity: 'Unity', authority: 'Authority',
-  society: 'Society', engineering: 'Engineering', mysticism: 'Mysticism',
+  society: 'Society', nature: 'Natural Philosophy', engineering: 'Engineering', supernatural: 'Supernatural', scholars: 'Scholars',
 };
 
 export const CAPS = { unity: 1000, authority: 500 };
@@ -249,8 +260,8 @@ export const BUILDINGS = {
   library: {
     label: 'Library', icon: '📜', jobs: 200, upkeep: 4, days: 360, max: 1,
     cost: { gold: 80, stone: 20, timber: 10 },
-    methods: { traditional: { label: 'Scholarship', in: { civgoods: 6 }, out: { society: 4, engineering: 4, mysticism: 4 } } },
-    desc: 'Scholars and copyists. Adds research work to all three fields.',
+    methods: { traditional: { label: 'Scholarship', in: { civgoods: 6 }, out: { scholars: 12 } } },
+    desc: 'Scholars and copyists: 12 more scholars, shared among the four fields as the court directs.',
   },
 };
 // ---- Prototype C: industrial and magical institutions. `env` is annual influence
@@ -276,14 +287,14 @@ Object.assign(BUILDINGS, {
   grove: {
     label: 'Druidic grove', icon: '🌳', jobs: 200, upkeep: 2, days: 240, max: 1, needs: 'grove_rites', path: 'magical',
     cost: { gold: 60, civgoods: 20 },
-    methods: { traditional: { label: 'Tending', in: { civgoods: 2 }, out: { mysticism: 3 } } },
+    methods: { traditional: { label: 'Tending', in: { civgoods: 2 }, out: { nature: 1, supernatural: 2 } } },
     env: { verdant: 2 }, unityCost: 30,
     desc: 'A circle that nurtures the land (+2 Verdant a year). Verdant land feeds well but resists axe and plough, and spreads.',
   },
   ossuary: {
     label: 'Ossuary', icon: '⚱', jobs: 200, upkeep: 3, days: 300, max: 1, needs: 'death_lore', path: 'magical',
     cost: { gold: 80, stone: 30 },
-    methods: { traditional: { label: 'Rites of the dead', in: { civgoods: 3 }, out: { mysticism: 3 } } },
+    methods: { traditional: { label: 'Rites of the dead', in: { civgoods: 3 }, out: { supernatural: 3 } } },
     env: { deathly: 2 }, unityCost: 30,
     desc: 'A house of bones and soul-lore (+2 Deathly a year). Under a reanimation law it raises labourers from the remains of the dead.',
   },
@@ -300,8 +311,8 @@ Object.assign(BUILDINGS, {
     desc: 'Cuts leyline crystals from a known vein: 12 mana a month for battle mages and crystal lenses.',
   },
 });
-BUILDINGS.ossuary.methods.harvest = { label: 'Soul harvest', in: { civgoods: 3 }, out: { mysticism: 1, essence: 10 }, needs: 'death_lore', env: { deathly: 3 } };
-BUILDINGS.library.methods.lenses = { label: 'Crystal lenses', in: { civgoods: 6, mana: 4 }, out: { society: 7, engineering: 7, mysticism: 7 }, needs: 'crystal_lore' };
+BUILDINGS.ossuary.methods.harvest = { label: 'Soul harvest', in: { civgoods: 3 }, out: { supernatural: 1, essence: 10 }, needs: 'death_lore', env: { deathly: 3 } };
+BUILDINGS.library.methods.lenses = { label: 'Crystal lenses', in: { civgoods: 6, mana: 4 }, out: { scholars: 21 }, needs: 'crystal_lore' };
 // ---- Vertical slice institutions (20 building types in all) ----
 Object.assign(BUILDINGS, {
   market: {
@@ -339,8 +350,8 @@ Object.assign(BUILDINGS, {
   academy: {
     label: 'Arcane academy', icon: '✶', jobs: 250, upkeep: 4, days: 360, max: 1, needs: 'arcane_theory', needTier: 2,
     cost: { gold: 90, stone: 25, civgoods: 20 },
-    methods: { traditional: { label: 'Ward study', in: { civgoods: 6 }, out: { mysticism: 6 } } },
-    desc: 'Students of wards and sigils. Adds mysticism research without feeding any environmental influence.',
+    methods: { traditional: { label: 'Ward study', in: { civgoods: 6 }, out: { supernatural: 6 } } },
+    desc: 'Students of wards and sigils. Adds Supernatural research without feeding any environmental influence.',
   },
   infirmary: {
     label: 'Infirmary', icon: '✚', jobs: 150, upkeep: 2, days: 200, max: 1, needs: 'folk_remedies',
@@ -375,7 +386,7 @@ export const ECON = {
   officeExtraSlotUpkeep: 2,
   spoilage: 0.006,             // monthly food spoilage share of stock
   starvation: 0.03,            // monthly deaths per unit of unmet food fraction
-  baseResearch: 8,             // per field from the capital's ordinary institutions
+  baseResearch: 6,             // per field from the capital's ordinary institutions (24 scholars shared by four fields)
   baseUnity: 2,
   legitimacyBase: 70,
 };
@@ -405,10 +416,10 @@ export const MILITARY = {
 // Each unlock is a concrete capability, not a blanket percentage bonus.
 export const TECHS = {
   // Society
-  crop_rotation:       { field: 'society', cost: 120, label: 'Crop rotation', effect: 'Farms may switch to the Improved method: 9,000 food for 3 equipment a month.' },
+  crop_rotation:       { field: 'nature', cost: 120, label: 'Crop rotation', effect: 'Farms may switch to the Improved method: 9,000 food for 3 equipment a month.' },
   public_archives:     { field: 'society', cost: 120, label: 'Public archives', effect: 'Libraries keep records: +2 work per field from each staffed library.' },
   road_building:       { field: 'society', cost: 300, label: 'Road building', req: ['public_archives'], effect: 'Frontier provinces next to connected land aim for 80 control instead of 70.' },
-  irrigation:          { field: 'society', cost: 300, label: 'Irrigation management', req: ['crop_rotation'], effect: '+1 farm district in river provinces.' },
+  irrigation:          { field: 'nature', cost: 300, label: 'Irrigation management', req: ['crop_rotation'], effect: '+1 farm district in river provinces.' },
   frontier_law:        { field: 'society', cost: 300, label: 'Frontier law', req: ['public_archives'], effect: 'Charter offices hold 2 more load before overextension.' },
   drill_regulations:   { field: 'society', cost: 300, label: 'Drill regulations', req: ['public_archives'], effect: 'Written drill: recruits join regiments with 45 experience instead of 25.' },
   // Engineering
@@ -416,23 +427,23 @@ export const TECHS = {
   refined_metallurgy:  { field: 'engineering', cost: 300, label: 'Refined metallurgy', effect: 'Smithies may use Refined forging: 16 equipment from the same inputs.' },
   surveying_tools:     { field: 'engineering', cost: 120, label: 'Surveying instruments', effect: 'Surveys take 25 days instead of 45.' },
   masonry:             { field: 'engineering', cost: 120, label: 'Masonry', effect: '+1 quarry district in hills and mountains.' },
-  deep_excavation:     { field: 'engineering', cost: 300, label: 'Deep excavation', req: ['surveying_tools'], effect: 'Re-surveying hills and mountains can find deep iron seams.' },
+  deep_excavation:     { field: 'nature', cost: 300, label: 'Deep excavation', req: ['surveying_tools'], effect: 'Re-surveying hills and mountains can find deep iron seams.' },
   mechanical_principles: { field: 'engineering', cost: 300, label: 'Mechanical principles', req: ['masonry'], effect: 'Gears, cranks and pumps: the foundation of the industrial path.' },
   // Industrial path (Prototype C)
   coal_prospecting:    { field: 'engineering', cost: 300, label: 'Coal prospecting', req: ['mechanical_principles'], path: 'industrial', effect: 'Coal seams in surveyed land are recognised; collieries can be dug (50 coal a month).' },
   blast_furnace:       { field: 'engineering', cost: 720, label: 'Blast furnaces', req: ['coal_prospecting', 'ironworking'], path: 'industrial', effect: 'Mines on iron seams may use Coke smelting: 65 metal from 15 coal, no timber. Adds Industrial pressure.' },
   manufactories:       { field: 'engineering', cost: 720, label: 'Manufactories', req: ['blast_furnace'], path: 'industrial', effect: 'Towns may build a Manufactory: 140 civilian goods (or 40 equipment) a month from coal and iron, with 600 workers.' },
   // Mysticism — Age I: no reliable magic, only folklore and inquiry
-  horse_breeding:      { field: 'society', cost: 120, label: 'Horse breeding', effect: 'Stud books: towns on plains and hills may keep Horse runs (15 horses a month). Cavalry needs horses: 20–30 for every 100 riders.' },
-  crystal_lore:        { field: 'mysticism', cost: 300, label: 'Crystal lore', req: ['systematic_inquiry'], effect: 'Leyline crystals in surveyed land are recognised: Crystal delvings (12 mana a month), Battle mages, and Crystal lenses for libraries.' },
-  systematic_inquiry:  { field: 'mysticism', cost: 120, label: 'Systematic inquiry', effect: 'Surveys document anomalies instead of dismissing them as old stones.' },
-  folk_remedies:       { field: 'mysticism', cost: 120, label: 'Folk remedies', effect: 'Famine deaths are halved while herbalists are funded.' },
-  star_calendars:      { field: 'mysticism', cost: 300, label: 'Star calendars', req: ['systematic_inquiry'], effect: 'Harvest timing halves food spoilage.' },
-  ruin_lore:           { field: 'mysticism', cost: 300, label: 'Ruin lore', req: ['systematic_inquiry'], effect: 'Old sites are catalogued: surveyors recognise what kind of ruin they have found.' },
+  horse_breeding:      { field: 'nature', cost: 120, label: 'Horse breeding', effect: 'Stud books: towns on plains and hills may keep Horse runs (15 horses a month). Cavalry needs horses: 20–30 for every 100 riders.' },
+  crystal_lore:        { field: 'supernatural', cost: 300, label: 'Crystal lore', req: ['systematic_inquiry'], effect: 'Leyline crystals in surveyed land are recognised: Crystal delvings (12 mana a month), Battle mages, and Crystal lenses for libraries.' },
+  systematic_inquiry:  { field: 'supernatural', cost: 120, label: 'Systematic inquiry', effect: 'Surveys document anomalies instead of dismissing them as old stones.' },
+  folk_remedies:       { field: 'nature', cost: 120, label: 'Folk remedies', effect: 'Famine deaths are halved while herbalists are funded.' },
+  star_calendars:      { field: 'nature', cost: 300, label: 'Star calendars', effect: 'Harvest timing halves food spoilage.' },
+  ruin_lore:           { field: 'supernatural', cost: 300, label: 'Ruin lore', req: ['systematic_inquiry'], effect: 'Old sites are catalogued: surveyors recognise what kind of ruin they have found.' },
   // Magical path (Prototype C): dormant until the realm finds actual evidence (ch. 12).
-  grove_rites:         { field: 'mysticism', cost: 300, label: 'Grove rites', evidence: 'verdant', path: 'magical', effect: 'Nature communion: build a Druidic grove. Farms on Verdant land (20+) may use Arcane cultivation: 11,000 food.' },
-  death_lore:          { field: 'mysticism', cost: 300, label: 'Death lore', evidence: 'deathly', path: 'magical', effect: 'Necromancy: build an Ossuary, a house of bones and soul-lore.' },
-  reanimation:         { field: 'mysticism', cost: 720, label: 'Reanimation', req: ['death_lore'], path: 'magical', effect: 'The dead can be raised as labourers, if the realm permits it by law. They need no food and never tire.' },
+  grove_rites:         { field: 'supernatural', cost: 300, label: 'Grove rites', evidence: 'verdant', path: 'magical', effect: 'Nature communion: build a Druidic grove. Farms on Verdant land (20+) may use Arcane cultivation: 11,000 food.' },
+  death_lore:          { field: 'supernatural', cost: 300, label: 'Death lore', evidence: 'deathly', path: 'magical', effect: 'Necromancy: build an Ossuary, a house of bones and soul-lore.' },
+  reanimation:         { field: 'supernatural', cost: 720, label: 'Reanimation', req: ['death_lore'], path: 'magical', effect: 'The dead can be raised as labourers, if the realm permits it by law. They need no food and never tire.' },
 };
 
 // ---- Vertical slice techniques (GDD ch. 29: 40–60 technologies). `bonus` entries are standing
@@ -450,18 +461,18 @@ Object.assign(TECHS, {
   // Engineering: craft, fortification and Martial Mastery
   water_mills:         { field: 'engineering', cost: 120, label: 'Water mills', effect: 'Workshops may use Milled crafts: 55 civilian goods from the same inputs.' },
   fortification:       { field: 'engineering', cost: 300, label: 'Fortification', req: ['masonry'], effect: 'Stone curtain walls: settlements may build Walls (garrison ×1.5, sieges take longer).' },
-  cartography:         { field: 'engineering', cost: 300, label: 'Cartography', req: ['surveying_tools'], bonus: { survey: -20 }, effect: 'Measured maps: surveys take 20% less time.' },
+  cartography:         { field: 'nature', cost: 300, label: 'Cartography', req: ['surveying_tools'], bonus: { survey: -20 }, effect: 'Measured maps: surveys take 20% less time.' },
   steel_making:        { field: 'engineering', cost: 720, label: 'Steel making', req: ['refined_metallurgy', 'ironworking'], bonus: { combat: 5 }, effect: 'Crucible steel: smithies may use Steel forging (22 equipment), and blades hold their edge (+5% combat).' },
   plate_armour:        { field: 'engineering', cost: 720, label: 'Plate armour', req: ['steel_making'], bonus: { combat: 12 }, effect: 'Full harness for the line: +12% combat strength.' },
   siege_engineering:   { field: 'engineering', cost: 720, label: 'Siege engineering', req: ['fortification', 'mechanical_principles'], bonus: { siege: 30 }, effect: 'Trebuchets and saps: sieges progress 30% faster.' },
   longbows:            { field: 'engineering', cost: 300, label: 'Longbows', req: ['drill_regulations'], bonus: { defence: 10 }, effect: 'Yew bows and trained archers: garrisons hold 10% stronger.' },
   // Mysticism: arcane wards, necromancy and nature communion
-  astronomy:           { field: 'mysticism', cost: 300, label: 'Astronomy', req: ['star_calendars'], bonus: { research: 1.5 }, effect: 'Observatories and tables: +1.5 research work in every field.' },
-  arcane_theory:       { field: 'mysticism', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy.' },
-  warding_circles:     { field: 'mysticism', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
-  soul_binding:        { field: 'mysticism', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
-  alchemy:             { field: 'mysticism', cost: 300, label: 'Alchemy', req: ['folk_remedies', 'public_archives'], effect: 'Writing turned on strange materials: medicines, preserves, dyes and refining. Alchemists may join your hall and serve at court.' },
-  heartwood_pact:      { field: 'mysticism', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
+  astronomy:           { field: 'nature', cost: 300, label: 'Astronomy', req: ['star_calendars'], bonus: { research: 1.5 }, effect: 'Observatories and tables: +1.5 research work in every field.' },
+  arcane_theory:       { field: 'supernatural', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy.' },
+  warding_circles:     { field: 'supernatural', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
+  soul_binding:        { field: 'supernatural', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
+  alchemy:             { field: 'nature', cost: 300, label: 'Alchemy', req: ['folk_remedies', 'public_archives'], effect: 'Writing turned on strange materials: medicines, preserves, dyes and refining. Alchemists may join your hall and serve at court.' },
+  heartwood_pact:      { field: 'supernatural', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
 });
 
 // ---- Hidden branches of knowledge (EKP). Each branch stays out of sight until the realm finds it
@@ -475,29 +486,44 @@ export const BRANCHES = {
   machine: { label: 'Ancient machinery', hint: 'Smiths whisper of gears in the ruins finer than any they can make.', how: 'precursor gearing found in a ruin' },
   leyline: { label: 'Elemental magic', hint: 'Some stones are warm in winter, and lightning strikes the same hills.', how: 'leyline crystal recognised in your land' },
   planar: { label: 'Beyond the Veil', hint: 'Certain standing stones hum at dusk, as if something pressed against them.', how: 'Ward lore or a ward-stone of the Sundering' },
+  draconic: { label: 'Draconic studies', hint: 'Shepherds in the high country tell of scorched pastures and a shadow over the valley.', how: 'fighting a wyrm: the soldiers bring back scales, membrane and the measure of its breath' },
 };
 Object.assign(TECHS, {
   // ordinary study the activities of a realm draw toward
-  navigation:        { field: 'engineering', cost: 300, label: 'Navigation', req: ['cartography'], bonus: { portGold: 2, march: -5 }, effect: 'Pilots, charts and lodestones: +2 gold a month from each port, armies march 5% faster.' },
-  field_surgery:     { field: 'society', cost: 300, label: 'Field surgery', req: ['folk_remedies', 'drill_regulations'], bonus: { combat: 4 }, effect: 'Barber-surgeons with the regiments: the wounded return to the line, +4% combat strength.' },
+  navigation:        { field: 'nature', cost: 300, label: 'Navigation', req: ['cartography'], bonus: { portGold: 2, march: -5 }, effect: 'Pilots, charts and lodestones: +2 gold a month from each port, armies march 5% faster.' },
+  field_surgery:     { field: 'nature', cost: 300, label: 'Field surgery', req: ['folk_remedies', 'drill_regulations'], bonus: { combat: 4 }, effect: 'Barber-surgeons with the regiments: the wounded return to the line, +4% combat strength.' },
   // Necromancy: understood, the dead can also be laid to rest
-  grave_wardens:     { field: 'mysticism', cost: 300, label: 'Grave wardens', req: ['death_lore'], branch: 'deathly', bonus: { defence: 8 }, effect: 'Necromancy learned to unbind the dead: wardens can consecrate a barrow of the Long Night without a temple, and garrisons hold 8% stronger.' },
+  grave_wardens:     { field: 'supernatural', cost: 300, label: 'Grave wardens', req: ['death_lore'], branch: 'deathly', bonus: { defence: 8 }, effect: 'Necromancy learned to unbind the dead: wardens can consecrate a barrow of the Long Night without a temple, and garrisons hold 8% stronger.' },
   // Druidism: the living land, toward living cities
-  herbalism:         { field: 'society', cost: 300, label: 'Druidic herbalism', req: ['grove_rites'], branch: 'verdant', path: 'magical', bonus: { growth: 3, happiness: 2 }, effect: 'Druids teach the herb-lore of the groves: +3% population growth and +2 happiness.' },
-  living_timber:     { field: 'engineering', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10 }, effect: 'Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
+  herbalism:         { field: 'nature', cost: 300, label: 'Druidic herbalism', req: ['grove_rites'], branch: 'verdant', path: 'magical', bonus: { growth: 3, happiness: 2 }, effect: 'Druids teach the herb-lore of the groves: +3% population growth and +2 happiness.' },
+  living_timber:     { field: 'nature', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10 }, effect: 'Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
   // Divine magic: liturgy, sacred orders and consecrated ground
-  liturgy:           { field: 'mysticism', cost: 300, label: 'Liturgy of the answered prayer', evidence: 'divine', branch: 'divine', path: 'magical', bonus: { unity: 1, legit: 5 }, effect: 'Prayer that is answered: +1 Unity a month and +5 legitimacy.' },
+  liturgy:           { field: 'supernatural', cost: 300, label: 'Liturgy of the answered prayer', evidence: 'divine', branch: 'divine', path: 'magical', bonus: { unity: 1, legit: 5 }, effect: 'Prayer that is answered: +1 Unity a month and +5 legitimacy.' },
   sacred_orders:     { field: 'society', cost: 720, label: 'Sacred orders', req: ['liturgy', 'drill_regulations'], branch: 'divine', path: 'magical', bonus: { combat: 6, recruitExp: 10 }, effect: 'Knightly orders sworn to the faith: +6% combat strength, recruits join with 10 more experience.' },
-  consecration:      { field: 'mysticism', cost: 720, label: 'Consecration', req: ['liturgy'], branch: 'divine', path: 'magical', bonus: { b_temple: 40, happiness: 2 }, effect: 'Ground made holy: temples give 40% more, +2 happiness.' },
+  consecration:      { field: 'supernatural', cost: 720, label: 'Consecration', req: ['liturgy'], branch: 'divine', path: 'magical', bonus: { b_temple: 40, happiness: 2 }, effect: 'Ground made holy: temples give 40% more, +2 happiness.' },
   // Ancient machinery: from precursor gearing to automata
   clockwork:         { field: 'engineering', cost: 300, label: 'Clockwork', evidence: 'machine', branch: 'machine', path: 'industrial', bonus: { b_workshop: 20 }, effect: 'The precursors\' gearing understood and copied: workshops yield 20% more.' },
   automata:          { field: 'engineering', cost: 720, label: 'Automata', req: ['clockwork', 'mechanical_principles'], branch: 'machine', path: 'industrial', bonus: { b_mine: 25, b_smithy: 15 }, effect: 'Bronze automata work the deep seams and the bellows: mines yield 25% more, smithies 15%.' },
   // Elemental magic: the leylines bound
-  elemental_binding: { field: 'mysticism', cost: 300, label: 'Elemental binding', evidence: 'leyline', branch: 'leyline', path: 'magical', bonus: { b_crystal: 30 }, effect: 'The forces in leyline crystal bound to a purpose: crystal delvings yield 30% more.' },
-  stormcalling:      { field: 'mysticism', cost: 720, label: 'Stormcalling', req: ['elemental_binding', 'arcane_theory'], branch: 'leyline', path: 'magical', bonus: { siege: 20, combat: 3 }, effect: 'Lightning called down on walls and lines: sieges 20% faster, +3% combat strength.' },
+  elemental_binding: { field: 'supernatural', cost: 300, label: 'Elemental binding', evidence: 'leyline', branch: 'leyline', path: 'magical', bonus: { b_crystal: 30 }, effect: 'The forces in leyline crystal bound to a purpose: crystal delvings yield 30% more.' },
+  stormcalling:      { field: 'supernatural', cost: 720, label: 'Stormcalling', req: ['elemental_binding', 'arcane_theory'], branch: 'leyline', path: 'magical', bonus: { siege: 20, combat: 3 }, effect: 'Lightning called down on walls and lines: sieges 20% faster, +3% combat strength.' },
   // Beyond the Veil: planar knowledge
-  veil_studies:      { field: 'mysticism', cost: 720, label: 'Veil studies', evidence: 'planar', branch: 'planar', path: 'magical', bonus: { research: 2 }, effect: 'What presses against the ward-stones, measured: +2 research work in every field.' },
+  veil_studies:      { field: 'supernatural', cost: 720, label: 'Veil studies', evidence: 'planar', branch: 'planar', path: 'magical', bonus: { research: 2 }, effect: 'What presses against the ward-stones, measured: +2 research work in every field.' },
   planar_paths:      { field: 'engineering', cost: 720, label: 'Planar paths', req: ['veil_studies', 'astronomy'], branch: 'planar', path: 'magical', bonus: { march: -15, survey: -20 }, effect: 'Short ways between places that should be far apart: armies march 15% faster and surveys take 20% less time.' },
+  // ---- interdisciplinary study (v1.8): one primary field, knowledge drawn from others ----
+  public_health:     { field: 'society', cost: 720, label: 'Public health', req: ['poor_relief', 'folk_remedies'], bonus: { growth: 4, happiness: 1 }, effect: 'Society and Natural Philosophy: parish physicians, clean wells and quarantine: +4% population growth, +1 happiness.' },
+  selective_breeding:{ field: 'nature', cost: 300, label: 'Selective breeding', req: ['horse_breeding', 'crop_rotation'], bonus: { b_stud: 30, b_farm: 5 }, effect: 'Stud books and seed stock kept by lineage: horse runs breed 30% more, farms yield 5% more.' },
+  comparative_anatomy:{ field: 'nature', cost: 300, label: 'Comparative anatomy', req: ['field_surgery'], effect: 'Surgeons dissect what the soldiers kill: troops sent against beasts and monsters know where they bleed and lose a third fewer.' },
+  mechanized_agriculture: { field: 'engineering', cost: 720, label: 'Mechanized agriculture', req: ['water_mills', 'irrigation'], bonus: { b_farm: 12 }, effect: 'Engineering and Natural Philosophy: seed drills, mill-driven threshing and sluices: farms yield 12% more.' },
+  enchanted_machinery: { field: 'engineering', cost: 720, label: 'Enchanted machinery', req: ['automata', 'crystal_lore'], branch: 'machine', bonus: { b_workshop: 15, b_crystal: 15, b_factory: 10 }, effect: 'Engineering and the Supernatural: crystal-driven gearing, the beginning of magitech: workshops +15%, crystal delvings +15%, manufactories +10%.' },
+  biomancy:          { field: 'nature', cost: 720, label: 'Biomancy', req: ['field_surgery', 'heartwood_pact'], branch: 'verdant', bonus: { growth: 4, combat: 2 }, effect: 'Natural Philosophy and the Supernatural: flesh coaxed to mend as the groves do: +4% population growth, +2% combat strength.' },
+  // ---- the dragon line: one capability, three routes with different consequences ----
+  draconic_anatomy:  { field: 'nature', cost: 300, label: 'Draconic anatomy', evidence: 'draconic', branch: 'draconic', effect: 'What the soldiers brought back, studied: missile troops fighting a wyrm aim for the wing membranes and tear its flight down far sooner.' },
+  dragon_husbandry:  { field: 'nature', cost: 720, label: 'Dragon husbandry', req: ['draconic_anatomy', 'selective_breeding'], branch: 'draconic', effect: 'Nesting sanctuaries: wyrmlings reared from eggs, fed and bred. Draconic Ascension costs half its food.' },
+  flight_harness:    { field: 'engineering', cost: 720, label: 'Flight harness', req: ['draconic_anatomy', 'steel_making'], branch: 'draconic', bonus: { survey: -25 }, effect: 'Saddles, girths and steel-shod harness for flight: scouts survey from the air, 25% faster.' },
+  draconic_communion:{ field: 'supernatural', cost: 720, label: 'Draconic communion', req: ['draconic_anatomy', 'grove_rites'], branch: 'draconic', bonus: { unity: 1 }, effect: 'A bond of minds offered and accepted: dragons that choose their riders. +1 Unity a month.' },
+  draconic_binding:  { field: 'supernatural', cost: 720, label: 'Draconic binding', req: ['draconic_anatomy'], reqAny: [['soul_binding'], ['elemental_binding']], branch: 'draconic', bonus: { opinion: -10, authority: 0.5 }, effect: 'Dragons held by sigil and chain: obedient and resentful. Other courts are appalled (opinion −10); +0.5 Authority a month.' },
+  dragon_rider_orders: { field: 'society', cost: 720, label: 'Dragon Rider Orders', req: ['drill_regulations'], reqAny: [['flight_harness', 'dragon_husbandry'], ['draconic_communion'], ['draconic_binding']], branch: 'draconic', effect: 'Rider training and an aerial doctrine: armies may field Dragon riders, who can strike a wyrm in the air. Reached by husbandry and harness, by communion, or by binding.' },
 });
 // the existing magical lines belong to their branches
 for (const id of ['death_lore', 'reanimation', 'soul_binding']) TECHS[id].branch = 'deathly';

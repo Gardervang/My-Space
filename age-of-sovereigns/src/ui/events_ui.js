@@ -13,8 +13,9 @@ const pick = (seed, arr) => arr[Math.abs(seed) % arr.length];
 const TINCT_NAME = { or: 'gold', argent: 'silver', sable: 'black', gules: 'red', azure: 'blue', vert: 'green', purpure: 'purple' };
 const FIELD_FLAVOUR = {
   society: ['Clerks, magistrates and village elders argued it out over a long winter.', 'It began as a pamphlet. Now every steward in the realm quotes it.'],
+  nature: ['Specimens were pressed, dissected and drawn until the pattern showed itself.', 'Herders, midwives and surveyors had half known it; now it is written down.'],
   engineering: ['The workshop smelled of hot iron for weeks; then the first one worked.', 'The masters’ guild tested it twice and declared it sound.'],
-  mysticism: ['Your scholars sat up through many nights with candles and old books.', 'What was rumour in the taverns is now written down, argued and understood.'],
+  supernatural: ['Your scholars sat up through many nights with candles and old books.', 'What was rumour in the taverns is now written down, argued and understood.'],
 };
 
 export function rarityTag(r) {

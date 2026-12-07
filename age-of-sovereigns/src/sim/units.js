@@ -32,6 +32,7 @@ export const UNITS = {
   siege_engines:{ label: 'Siege engines', family: 'Siege', size: 'standard', role: 'support', ranged: { B: 75, acc: 0.4, pen: 0.5, del: 'ballistic', area: true, ch: { blunt: 0.8, piercing: 0.2 } }, melee: { B: 30, acc: 0.5, ch: { blunt: 1 } }, armour: 0.1, evasion: 0, m: 0.3, r: 0.3, d: 0.8, siege: 6, speed: 0.75, needs: 'siege_engineering', cost: { gold: 20, equipment: 10, timber: 20 }, upkeep: { gold: 1 }, desc: 'Trebuchets, rams and towers with their crews: they break cities and slow the march.' },
   battle_mages: { label: 'Battle mages', family: 'Arcane', size: 'standard', role: 'support', ranged: { B: 140, acc: 0.7, pen: 0, del: 'explosive', area: true, ch: { arcane: 0.6, fire: 0.3, force: 0.1 } }, melee: { B: 60, acc: 0.55, ch: { force: 1 } }, barrier: 3, armour: 0.05, evasion: 0.05, m: 0.6, r: 1.4, pen: 0.6, d: 0.9, needs: 'crystal_lore', cost: { gold: 10, mana: 12 }, upkeep: { mana: 1 }, desc: 'Scholars with crystal foci: fire and force in the opening volleys, through any armour. Each 100 cost 12 mana crystals.' },
   bound_dead:   { label: 'Bound dead', family: 'Undead', size: 'standard', role: 'front', melee: { B: 130, acc: 0.6, pen: 0.15, ch: { slashing: 0.5, blunt: 0.5 } }, armour: 0.4, evasion: 0, mindless: true, res: { piercing: 0.7, slashing: 0.9, radiant: 2.5, necrotic: 0, poison: 0, disease: 0, psychic: 0 }, m: 1.3, d: 1.4, needs: 'reanimation', law: 'reanimation', cost: { essence: 15 }, upkeep: { essence: 0.5 }, eats: false, desc: 'Armoured dead bound with soul essence: they hit hard and do not feel wounds. Each 100 cost 15 soul essence.' },
+  dragon_riders:{ label: 'Dragon riders', family: 'Cavalry', size: 'large', role: 'front', wings: true, melee: { B: 420, acc: 0.7, pen: 0.4, reach: ['ground', 'air'], ch: { slashing: 0.4, piercing: 0.3, fire: 0.3 } }, charge: 1.5, armour: 0.45, evasion: 0.1, m: 1.8, s: 1.6, d: 1.6, mounted: true, pursuit: 3, speed: 1.6, needs: 'dragon_rider_orders', cost: { gold: 80, equipment: 20 }, upkeep: { gold: 5 }, desc: 'Riders on dragons reared, bonded or bound: claws and fire on the wings of the battle, and the only soldiers who can meet a wyrm in the air.' },
 };
 export const UNIT_ORDER = Object.keys(UNITS);
 // v1.8 physical properties. Charges, bracing and reach are resolved from these, not from bonuses
@@ -42,10 +43,10 @@ export const PHYSICAL = {
   spearmen: { reach: 2 }, pikemen: { reach: 3 }, halberdiers: { reach: 2 }, shield_guards: { mass: 1.15 },
   men_at_arms: { mass: 1.2 }, swordsmen: { mass: 1.1 }, engineers: { mass: 0.9 },
   light_horse: { mass: 2.4, run: 1 }, lancers: { mass: 3, run: 0.9, reach: 2 }, knights: { mass: 3.6, run: 0.8, reach: 1.5 },
-  bound_dead: { mass: 1.15, run: 0.25 },
+  bound_dead: { mass: 1.15, run: 0.25 }, dragon_riders: { mass: 8, run: 1, reach: 2 },
 };
 for (const [k, v] of Object.entries(PHYSICAL)) Object.assign(UNITS[k], v);
-for (const k of ['light_horse', 'lancers', 'knights']) UNITS[k].melee.pattern = 'cleave'; // horse and rider strike more than one
+for (const k of ['light_horse', 'lancers', 'knights', 'dragon_riders']) UNITS[k].melee.pattern = 'cleave'; // horse and rider strike more than one
 // DMG-01 profiles. Each archetype carries a size class (frontage and integrity per individual),
 // a battlefield role (front line or protected support line; horse keeps to the wings), attack
 // profiles (base damage B per attack, accuracy, armour penetration, delivery and the share of each
@@ -162,7 +163,7 @@ export function aiComposition(state, civ, men, wantSiege = false) {
   const martial = civ.path === 'martial';
   const line = pick(martial ? ['swordsmen', 'halberdiers', 'men_at_arms', 'pikemen', 'spearmen'] : ['halberdiers', 'men_at_arms', 'pikemen', 'spearmen']);
   const shot = pick(['musketeers', 'longbowmen', 'crossbowmen', 'archers']);
-  const horse = pick(martial ? ['knights', 'lancers', 'light_horse'] : ['lancers', 'light_horse']);
+  const horse = pick(martial ? ['dragon_riders', 'knights', 'lancers', 'light_horse'] : ['dragon_riders', 'lancers', 'light_horse']);
   const siege = wantSiege ? pick(['siege_engines', 'engineers']) : null;
   // the special formation follows the realm's path: the dead for a deathly realm, mages for the rest
   // (a magical realm leans on them); a realm that has neither fields none

@@ -38,6 +38,7 @@ export function absorbable(civ, id) {
   const t = TECHS[id];
   if (!t || civ.known[id]) return false;
   if ((t.req || []).some(r => !civ.known[r])) return false;
+  if (t.reqAny && !t.reqAny.some(set => set.every(r => civ.known[r]))) return false;
   // papers on a hidden branch mean nothing to a realm that has not found it (EKP)
   if ((t.evidence && !civ.magic?.[t.evidence]) || (t.branch && !civ.magic?.[t.branch])) return false;
   if ((civ.discoveries || []).some(d => d.tech === id)) return false;
