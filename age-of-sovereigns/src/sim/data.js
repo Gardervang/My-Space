@@ -451,7 +451,7 @@ Object.assign(TECHS, {
   water_mills:         { field: 'engineering', cost: 120, label: 'Water mills', effect: 'Workshops may use Milled crafts: 55 civilian goods from the same inputs.' },
   fortification:       { field: 'engineering', cost: 300, label: 'Fortification', req: ['masonry'], effect: 'Stone curtain walls: settlements may build Walls (garrison ×1.5, sieges take longer).' },
   cartography:         { field: 'engineering', cost: 300, label: 'Cartography', req: ['surveying_tools'], bonus: { survey: -20 }, effect: 'Measured maps: surveys take 20% less time.' },
-  steel_making:        { field: 'engineering', cost: 720, label: 'Steel making', req: ['refined_metallurgy'], bonus: { combat: 5 }, effect: 'Crucible steel: smithies may use Steel forging (22 equipment), and blades hold their edge (+5% combat).' },
+  steel_making:        { field: 'engineering', cost: 720, label: 'Steel making', req: ['refined_metallurgy', 'ironworking'], bonus: { combat: 5 }, effect: 'Crucible steel: smithies may use Steel forging (22 equipment), and blades hold their edge (+5% combat).' },
   plate_armour:        { field: 'engineering', cost: 720, label: 'Plate armour', req: ['steel_making'], bonus: { combat: 12 }, effect: 'Full harness for the line: +12% combat strength.' },
   siege_engineering:   { field: 'engineering', cost: 720, label: 'Siege engineering', req: ['fortification', 'mechanical_principles'], bonus: { siege: 30 }, effect: 'Trebuchets and saps: sieges progress 30% faster.' },
   longbows:            { field: 'engineering', cost: 300, label: 'Longbows', req: ['drill_regulations'], bonus: { defence: 10 }, effect: 'Yew bows and trained archers: garrisons hold 10% stronger.' },
