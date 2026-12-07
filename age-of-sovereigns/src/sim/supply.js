@@ -125,7 +125,7 @@ export function feedRealm(state, civ, needs, harvest, realmNeed) {
   const g = civ.granary;
   const P = state.provinces;
   // the nodes: the realm's land holding food or people; which of them carts can reach
-  const nodes = new Set([...Object.keys(g).map(Number), ...Object.keys(needs).map(Number)].filter(k => P[k] && P[k].owner === civ.id));
+  const nodes = new Set([...Object.keys(g).map(Number).filter(k => P[k] && P[k].owner === civ.id), ...Object.keys(needs).map(Number).filter(k => P[k])]);
   const hostile = new Set(state.armies.filter(a => a.men > 0 && a.civ !== civ.id && atWar(state, a.civ, civ.id)).map(a => a.prov));
   const passMemo = {};
   const pass = new Proxy(passMemo, { get: (o, k) => (k in o ? o[k] : (o[k] = passState(state, civ, P[k], hostile))) });
@@ -224,7 +224,7 @@ export function feedRealm(state, civ, needs, harvest, realmNeed) {
   const short = [];
   const realmLeft = granaryTotal(civ), realmMonths = realmLeft / Math.max(1, needT);
   for (const k of Object.keys(needs).map(Number).sort((a, b) => a - b)) {
-    if (needs[k] < 1) continue;
+    if (needs[k] < 1 || !prov[k]) continue;
     const a = prov[k], months = a.store / needs[k];
     const falling = a.harvest + a.in < needs[k] * 0.98;
     if (a.got >= needs[k] - 0.5 && !(months < SUPPLY.shortWarn && falling)) continue;
