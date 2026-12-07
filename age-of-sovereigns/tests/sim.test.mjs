@@ -1279,7 +1279,7 @@ console.log('Campaign closure (Prototype E)');
 console.log('Campaigns with an ambition and a crisis (AI-run, standard map)');
 {
   const N = quick ? 3 : 8, Y = 60;
-  const tally = { proclaimed: 0, completed: 0, anchorsLost: 0, stopWars: 0, crisisWoke: 0, answered: 0 }, outcomes = {}, years = [];
+  const tally = { proclaimed: 0, completed: 0, anchorsLost: 0, stopWars: 0, sabotage: 0, crisisWoke: 0, answered: 0 }, outcomes = {}, years = [];
   for (let seed = 1; seed <= N; seed++) {
     const { state } = newGame(seed, { allAI: true, peoples: 'mixed' });
     for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
@@ -1288,17 +1288,14 @@ console.log('Campaigns with an ambition and a crisis (AI-run, standard map)');
     tally.proclaimed += state.ambitions.length;
     if (state.result) { tally.completed++; years.push(dateOf(state.result.day).year); }
     tally.anchorsLost += state.ambitions.reduce((s, a) => s + a.history.filter(h => /Lost the anchor/.test(h.text)).length, 0);
-    tally.stopWars += state.chronicle.filter(x => /World Engine|stop the World Engine|must not run/.test(x.text) && /declares war|joins the war/.test(x.text)).length;
+    tally.stopWars += state.ambitions.reduce((s, a) => s + a.history.filter(h => h.contest === 'war').length, 0);
+    tally.sabotage += state.ambitions.reduce((s, a) => s + a.history.filter(h => h.contest === 'sabotage').length, 0);
     const c = state.crisis;
     if (c && c.stage !== 'dormant') { tally.crisisWoke++; if (Object.keys(c.contrib).length) tally.answered++; outcomes[c.outcome || c.stage] = (outcomes[c.outcome || c.stage] || 0) + 1; }
   }
   tally.proclaimed > 0 ? pass(`AI courts pursue the ambition: ${tally.proclaimed} proclamations in ${N} worlds, ${tally.completed} completed${years.length ? ` (years ${years.join(', ')})` : ''}`) : fail('no AI ambitions');
-  // KNOWN GAP: in the AI campaigns no rival has ever torn down an anchor or sabotaged the works (war
-  // objectives are out of marching reach; AI companies run no sabotage). This check used to pass
-  // only when some world did not finish its ambition. It is reported here, not asserted, until
-  // rivals can contest an ambition at range.
-  tally.anchorsLost + tally.stopWars > 0 ? pass(`and it is contested: ${tally.anchorsLost} anchors torn down in war`)
-    : console.log(`  ! known gap: no rival contested the ambition (${tally.completed}/${N} worlds completed it, ${tally.anchorsLost} anchors torn down)`);
+  // rivals contest it: saboteurs wreck the works while they rise, courts declare war to stop it
+  tally.anchorsLost + tally.stopWars + tally.sabotage > 0 ? pass(`and it is contested: ${tally.sabotage} works wrecked by saboteurs, ${tally.stopWars} wars declared to stop it, ${tally.anchorsLost} anchors torn down in war`) : fail('never contested');
   tally.crisisWoke === 0 || tally.answered === tally.crisisWoke ? pass(`every crisis that woke was answered (${tally.answered}/${tally.crisisWoke}; outcomes ${JSON.stringify(outcomes)})`) : fail(`crises unanswered ${tally.answered}/${tally.crisisWoke}`);
 }
 

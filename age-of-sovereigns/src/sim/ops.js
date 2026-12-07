@@ -606,6 +606,7 @@ function sabotageOutcome(state, op, b) {
       amb.history.push({ day: state.day, text: `Sabotage at ${p.name}` });
     }
     if (amb.stage === 'running') amb.hold = Math.max(0, amb.hold - set);
+    amb.history.push({ day: state.day, text: `Works wrecked at ${p.name} by ${civ.short}'s saboteurs`, contest: 'sabotage' });
     oplog(state, op, `The works at ${p.name} are wrecked: ${labelOf(amb)} is set back ${set} months.`);
     log(state, host.id, `Saboteurs wrecked the works at ${p.name}. ${labelOf(amb)} is set back.`, true);
     return;

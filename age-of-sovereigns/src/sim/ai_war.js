@@ -259,7 +259,7 @@ function stopTheEngine(state, civ) {
     if (!obj) continue;
     if (rand(state, 'ai:war:' + civ.id) > threat) return true;
     const why = { empire: `break ${o.short}'s grip on the world: take ${obj.name}`, mortality: `end the Long Night: break the sanctum at ${obj.name}` }[a.kind] || `stop the World Engine: strike the anchor at ${obj.name}`;
-    act(state, civ, { type: 'declare', target: o.id, objective: obj.id }, `Declare war on ${o.short} to ${why}.`);
+    if (act(state, civ, { type: 'declare', target: o.id, objective: obj.id }, `Declare war on ${o.short} to ${why}.`).ok) a.history.push({ day: state.day, text: `${civ.short} declares war to stop it`, contest: 'war' });
     return true;
   }
   return false;

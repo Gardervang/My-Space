@@ -66,12 +66,15 @@ export function planOps(state, civ) {
   }
 
   // operations: occasionally, when solvent
-  if (rand(state, `aiops:${civ.id}`) > 0.2) return;
+  // a rival's Grand Ambition with works already standing is worth acting on every month
+  const stake = (a) => a.anchors.length && (threatOf(a) >= 0.25 || a.anchors.some(x => x.done));
+  const urgent = knownAmbitions(state, civ).some(stake);
+  if (!urgent && rand(state, `aiops:${civ.id}`) > 0.2) return;
   const idle = companiesOf(state, civ.id).filter(k => !k.assignment && readyMembers(state, k).length);
   if (!idle.length) return;
   const others = state.civs.filter(c => c !== civ && state.provinces.some(p => p.owner === c.id && civ.knowledge[p.id] > 0));
   const METHOD = { intel: ['informants', 'watch'], knowledge: ['scholars', 'archives'], sabotage: ['labourers', 'night'], rescue: ['bribe', 'watch'], parley: ['envoys', 'favours'] };
-  const tryOp = (k, target, kind, tech, extra = {}) => {
+  const tryOp = (k, target, kind, tech, extra = {}, stakes = false) => {
     const legal = legalEntry(state, civ, target.id).ok;
     const plan = {
       company: k.id, kind, target: target.id, tech: tech || null,
@@ -80,19 +83,20 @@ export function planOps(state, civ) {
     };
     if (suspicionEstimate(state, civ, target.id, k.id).lo >= OPS.thresholds.investigated) return false;
     if (whyNotOp(state, civ, plan)) return false;
-    if (previewOp(state, civ, plan).some(st => st.chance < 0.35)) return false; // the same odds the player is shown
+    // the same odds the player is shown; the age at stake justifies a long chance
+    if (previewOp(state, civ, plan).some(st => st.chance < (stakes ? 0.2 : 0.35))) return false;
     const cost = opCost(state, k, kind, readyMembers(state, k).length); // upper bound: refusers stay home
-    if (civ.stock.gold < cost.gold + 300) return false;
+    if (civ.stock.gold < cost.gold + (stakes ? 0 : 300)) return false; // no cushion kept back when the age is at stake
     const what = { intel: 'Investigate', knowledge: `Acquire ${tech} from`, sabotage: 'Sabotage the works of', rescue: 'Rescue our people from', parley: 'Open secret talks with' }[kind];
     return act(state, civ, { type: 'operation', ...plan }, `${what} ${target.short}.`).ok;
   };
   for (const k of idle) {
-    // a rival's Grand Ambition that threatens the age: wreck its works
+    // a rival's Grand Ambition whose works already stand: wreck them while they rise
     let struck = false;
     for (const a of knownAmbitions(state, civ)) {
-      if (threatOf(a) < 0.25 || !a.anchors.length) continue;
+      if (!stake(a)) continue;
       const site = a.anchors.map(n => state.provinces[n.prov]).find(p => p.owner === a.civ && sabotageTarget(state, p)?.anchor);
-      if (site && tryOp(k, state.civs[a.civ], 'sabotage', null, { site: site.id })) { struck = true; break; }
+      if (site && tryOp(k, state.civs[a.civ], 'sabotage', null, { site: site.id }, true)) { struck = true; break; }
     }
     if (struck) continue;
     // our people in a foreign gaol with no ransom possible (war) or no gold for it

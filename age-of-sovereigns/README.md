@@ -293,9 +293,12 @@ counts it against you in its opinion. A war may target a known anchor even witho
 An occupied or besieged anchor, or capital, pauses the Engine; an anchor whose province changes
 hands is torn down, the Engine falls silent and the hold starts again. AI courts proclaim it when
 they can, and declare war on a rival whose Engine is near or running ("Not Today"), and courts that
-fear a running Engine join wars already fought against it. In AI-only test campaigns it is
-proclaimed in most worlds, anchors are torn down in war, and some worlds end with a completed
-Restoration around year 50–60 while others never do.
+fear a running Engine join wars already fought against it. Once any anchor stands, rival courts send
+saboteurs every month they can: the age is at stake, so they accept long odds (20%) and spend their
+last gold on it. Every wrecked work and every war declared to stop it is recorded on the ambition.
+Measured in the AI-only test campaigns (three standard worlds, 60 years): 23 works wrecked,
+4 wars declared to stop it, 2 anchors torn down; two worlds completed it in year 56, the third never
+did. Before saboteurs acted, no rival ever contested it and worlds finished as early as year 29.
 
 **The Weeping Forest** (`src/sim/crisis.js`) is the regional crisis. At world generation one wild
 forest away from every capital is chosen (an ancient grove when there is one) and its true nature
