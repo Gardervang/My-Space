@@ -100,7 +100,7 @@ function basePotential(rng, topo, W, H, P) {
     if (e < 0.07) val -= (0.07 - e) * 12;
     V[y * W + x] = val;
   }
-  return { V, centers, n1 };
+  return { V, centers, n1, n3 };
 }
 
 // ------------------------------------------------------------------ stamping tools
@@ -132,7 +132,7 @@ function walk(rng, x, y, a, step, maxLen, keep, wander = 0.25) {
 // ------------------------------------------------------------------ the land
 export function makeLand(rng, topo, W, H, P, params = {}) {
   const N = W * H;
-  const { V, centers, n1 } = basePotential(rng, topo, W, H, P);
+  const { V, centers, n1, n3 } = basePotential(rng, topo, W, H, P);
   const landShare = params.land ?? TOPOLOGIES[topo].land;
   const sample = new Float32Array(Math.ceil(N / 5));
   for (let i = 0, k = 0; i < N; i += 5) sample[k++] = V[i];
@@ -162,6 +162,8 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   // heartlands first: one fertile lowland for each realm, as far apart as the world allows, so a
   // fair start is planned into the land rather than hoped for (on an archipelago each makes its home island)
   const civs = params.civs ?? 4, HR = Math.sqrt((4 * N * landShare / P) / Math.PI), hearts = [];
+  // (only where land is scarce for the realms: with ten or more provinces each, ordinary islands hold them)
+  const smallIsles = topo === 'archipelago' && P / civs < 10;
   for (let i = 0; i < civs; i++) {
     let best = null, bd = -1;
     for (let t = 0; t < 80; t++) {
@@ -173,7 +175,10 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     }
     if (!best) continue;
     hearts.push(best);
-    stampSegment(V, W, H, best.x, best.y, best.x + 0.01, best.y, HR * 1.15, (v, d, c) => Math.max(v, thr - 0.12 + 0.45 * (1 - d) + 0.3 * (n1(((c % W) * 2.9), (((c / W) | 0) * 2.9)) - 0.5)));
+    // on a small archipelago the heartland is the realm's home island, so it must hold a realm on its
+    // own: wider, and above the sea over most of its disk
+    const isl = smallIsles, hr = HR * (isl ? 1.75 : 1.15), lift = isl ? 0.02 : -0.12;
+    stampSegment(V, W, H, best.x, best.y, best.x + 0.01, best.y, hr, (v, d, c) => Math.max(v, thr + lift + 0.45 * (1 - d) + 0.3 * (n1(((c % W) * 2.9), (((c / W) | 0) * 2.9)) - 0.5)));
     features.push({ kind: 'heartland', x: best.x, y: best.y, r: HR, pts: [{ x: best.x, y: best.y }] });
   }
   const nStamps = Math.max(2, Math.round((params.archetypes ?? (P >= 120 ? 7 : P >= 50 ? 5 : 3))));
@@ -272,6 +277,21 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     }
     // twin worlds stay far apart: no stamp may bridge the ocean between them
     if (topo === 'twin' && Math.abs(x / W - 0.5) < 0.07) V[y * W + x] = Math.min(V[y * W + x], thr - 0.3);
+    // the Sundering's rifts run through heartlands too (a heartland fills the land in, not the rifts)
+    if (topo === 'shattered') {
+      const r = Math.abs(n3(x, y) - 0.5);
+      if (r < 0.018 && hearts.some(h => Math.hypot(h.x - x, h.y - y) < HR * 1.25)) V[y * W + x] = Math.min(V[y * W + x], thr - (0.018 - r) / 0.018 * 0.5);
+    }
+    // on a small archipelago each realm keeps its own home island: a winding channel runs midway between them
+    if (smallIsles && hearts.length > 1) {
+      // measured from wandering coordinates, so the channel winds instead of running straight, and
+      // only near the home islands, so outlying land is not sliced into shards
+      const wx = x + W * (0.09 * (n1(x * 1.3 + 17, y * 1.3) - 0.5) + 0.035 * (n1(x * 5.1 + 7, y * 5.1) - 0.5)), wy = y + W * (0.09 * (n1(x * 1.3, y * 1.3 + 41) - 0.5) + 0.035 * (n1(x * 5.1, y * 5.1 + 23) - 0.5));
+      let d1 = Infinity, d2 = Infinity;
+      for (const h of hearts) { const d = Math.hypot(h.x - wx, h.y - wy); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
+      const ch = W * (0.018 + 0.02 * n1(x * 3.3 + 50, y * 3.3));
+      if (d2 - d1 < ch && d1 < HR * 3.2) V[y * W + x] = Math.min(V[y * W + x], thr - 0.25 * (1 - (d2 - d1) / ch) - 0.02);
+    }
   }
   // ordinary ranges: ridges that wander across the larger lands
   const nR = Math.round((2 + P / 30) * (params.mountains ?? 1));
