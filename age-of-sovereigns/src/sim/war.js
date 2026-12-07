@@ -22,10 +22,12 @@ import { envOf, stageOf } from './env.js';
 import { permits } from './paths.js';
 import { legOpen, blockadeShare } from './navy.js';
 import { fightRounds, lineText } from './battle.js';
-import { connected, attritionView, supplyOf, monthlyAttrition, stepStrain } from './attrition.js';
+import { connected, attritionView, supplyOf, monthlyAttrition, stepStrain, killKind, sendKindHome } from './attrition.js';
 import { commandEffects, commanderOf, syncCommanders, COMMAND } from './command.js';
 import { grantXp } from './sites.js';
 import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
+import { breakShift, doctrineOrders, battleLessons } from './doctrine.js';
+import { magePool } from './specialists.js';
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -175,6 +177,7 @@ export function whyNotMuster(state, civ, o) {
   const units = musterUnits(state, civ, o);
   if (units === null) return 'The formations must add up to the soldiers mustered';
   for (const [k, n] of Object.entries(units)) { if (n < 0 || n !== Math.floor(n)) return 'Invalid numbers'; const why = n > 0 && whyNotUnit(state, civ, k); if (why) return `${UNITS[k]?.label || k}: ${why}`; }
+  if ((units.battle_mages || 0) > magePool(state, civ).free) return `Only ${magePool(state, civ).free.toLocaleString('en')} trained mages can be spared (academy and libraries)`;
   const cost = musterCost(state, civ, o);
   if (Object.keys(cost).length) return missingText(civ, cost);
   return null;
@@ -489,14 +492,22 @@ export function fightDay(state, b) {
   const broken = (X) => {
     const s = after[X];
     if (s.men + s.dead <= 0) return true;
-    return s.men > 0 && b.morale[X] <= WAR.plans[s.plan].breakAt;
+    return s.men > 0 && b.morale[X] <= breakAt(X);
   };
+  // doctrine moves the point at which a commander gives up the field (a withdrawal keeps its own)
+  function breakAt(X) {
+    const plan = after[X].plan, base = WAR.plans[plan].breakAt;
+    if (plan === 'withdraw') return base;
+    return clamp(base + breakShift(state.civs[arm[X][0]?.civ]), 5, 60);
+  }
   const ba = broken('att'), bd = broken('def');
   if (ba && bd) return endBattle(state, b, war, null, 'both sides broke');
   if (ba) return endBattle(state, b, war, 'def', after.att.men + after.att.dead ? 'the attackers\' morale broke' : 'the attackers were destroyed');
   if (bd) return endBattle(state, b, war, 'att', after.def.men + after.def.dead ? 'the defenders\' morale broke' : 'the defenders were destroyed');
   if (b.idle >= WAR.idleDaysToStalemate) return endBattle(state, b, war, null, 'neither side could harm the other', true);
   if (b.day >= WAR.maxDays) return endBattle(state, b, war, null, `no decision after ${WAR.maxDays} days`, true);
+  // overnight, commanders act on doctrine: press into a broken line, or save the army
+  doctrineOrders(state, b, arm, b.morale, breakAt, (t) => note(b, t));
 }
 
 const Y_ = (X) => (X === 'att' ? 'def' : 'att');
@@ -505,11 +516,8 @@ const cap = (t) => t[0].toUpperCase() + t.slice(1);
 function formationNotes(state, b, X, mx, my, p) {
   if (!mx.men) return;
   if (b.day === 0 && mx.r >= 0.15) note(b, `${cap(sideName(X))}' opening volleys thinned the enemy before the lines met.`);
-  if (b.day === 0 && mx.s >= 0.1) {
-    if (my.al >= 0.5) note(b, `${cap(sideName(X))}' horse charged into a hedge of pikes and polearms and the charge broke.`);
-    else if ((p.terrain === 'forest' || p.terrain === 'marsh' || p.terrain === 'mountains')) note(b, `${cap(sideName(X))}' horse could not charge in the ${TERRAIN[p.terrain].label.toLowerCase()}.`);
-    else note(b, `${cap(sideName(X))}' cavalry charged and broke into the enemy line.`);
-  }
+  // the charge itself is resolved and described section by section in battle.js
+  if (b.day === 0 && mx.s >= 0.1 && (p.terrain === 'forest' || p.terrain === 'marsh' || p.terrain === 'mountains')) note(b, `${cap(sideName(X))}' horse could not gather speed for a charge in the ${TERRAIN[p.terrain].label.toLowerCase()}.`);
   if (mx.pen >= 0.1 && my.d > 1.05) note(b, `Crossbow bolts and shot pierced the armour of ${sideName(X === 'att' ? 'def' : 'att')}.`);
 }
 
@@ -577,6 +585,8 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
   }
   war.battles.push(rec);
   if (war.battles.length > 40) war.battles.shift();
+  // the survivors carry home what the battle taught (v1.8 adaptation)
+  battleLessons(state, b, arm);
   // retreats
   const losers = stalemate ? [b.mover] : winner ? [other(winner)] : ['att', 'def'];
   for (const L of losers) for (const a of arm[L]) if (state.armies.includes(a)) retreat(state, a);
@@ -729,6 +739,15 @@ export function monthlyWar(state) {
         const exact = v + (a.ufrac[k] || 0), n = Math.min(Math.floor(exact), Math.floor(civ.stock[k] || 0));
         a.ufrac[k] = r2(exact - Math.floor(exact));
         if (n > 0) post(civ, k, -n, 'arms');
+        // v1.8 sustainment: what a formation consumes, it cannot fight without
+        const want = Math.floor(exact);
+        (a.short ||= {})[k] = want > n;
+      }
+      for (const [k, kind, how] of [['mana', 'battle_mages', 'went home: no mana crystals to fight with'], ['essence', 'bound_dead', 'crumbled: no soul essence to bind them']]) {
+        if (!a.short?.[k] || !(a.mix?.[kind] > 0)) continue;
+        const n = Math.max(1, Math.floor(a.mix[kind] * WAR.unsustained));
+        const done = kind === 'battle_mages' ? sendKindHome(state, a, kind, n) : killKind(state, a, kind, n);
+        if (done && (!a.shortNoted?.[k] || state.day - a.shortNoted[k] > 180)) { (a.shortNoted ||= {})[k] = state.day; log(state, civ.id, `${done} ${UNITS[kind].label.toLowerCase()} of the ${a.name} ${how}.`); }
       }
     }
     const sup = supplied(state, a);

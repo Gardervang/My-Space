@@ -4,7 +4,8 @@
 // each with a real source, and prepared, adapted, well-supplied armies suffer far less than
 // oversized, unprepared ones on the same route:
 //
-// Logistical: an army needs supply for its soldiers (riders and their horses count half again).
+// Logistical: an army needs supply for the soldiers who eat (riders and their horses count half
+//   again; the bound dead eat nothing, and hunger takes only the living).
 //   Supply capacity is what the land yields where it stands (local supply by terrain, less in
 //   winter), plus, where the army is connected to its own or allied land, the realm's sustainment
 //   carried by the INF-01 links (better roads carry more), plus a friendly settlement's stores.
@@ -58,7 +59,8 @@ export function supplyOf(state, a) {
   const civ = state.civs[a.civ];
   syncMix(state, a);
   const riders = Object.entries(a.mix || {}).reduce((s, [k, n]) => s + (UNITS[k]?.mounted ? n : 0), 0);
-  const need = a.men + ATR.horse * riders;
+  // v1.8: only those who eat need food (the bound dead do not)
+  const need = eatersOf(a) + ATR.horse * riders;
   const local = ATR.localSupply[p.terrain] ?? 1;
   const parts = [];
   let cap = ATR.forage * local * (isWinter(state) ? ATR.winterForage : 1);
@@ -70,7 +72,9 @@ export function supplyOf(state, a) {
   }
   if (p.settlement && friendly(state, civ, p)) { const s = ATR.perTier * (p.settlement.tier + 1); cap += s; parts.push(`${p.name}'s stores ${s}`); }
   const share = need > 0 ? Math.max(0, 1 - cap / need) : 0;
-  return { need: Math.round(need), cap: Math.round(cap), share: Math.round(share * 1000) / 1000, local, connected: link, parts, stores: a.stores ?? ATR.stores };
+  // what the army consumes besides food, and is short of (v1.8 sustainment)
+  const short = Object.entries(a.short || {}).filter(([k, v]) => v && ((k === 'mana' && a.mix?.battle_mages) || (k === 'essence' && a.mix?.bound_dead))).map(([k]) => k);
+  return { need: Math.round(need), cap: Math.round(cap), share: Math.round(share * 1000) / 1000, local, connected: link, parts, stores: a.stores ?? ATR.stores, short };
 }
 
 const ranger = (state, a) => (commanderOf(state, a)?.prof?.ranger || 0) >= 6;
@@ -110,6 +114,8 @@ export function attritionView(state, a) {
   }
   for (const [why, r] of environmentOf(state, a)) { rate += r; reasons.push(`${why} ${(r * 100).toFixed(1)}%`); }
   if (a.strain > 0) { rate += a.strain; reasons.push(`hard marching ${(a.strain * 100).toFixed(1)}%`); }
+  const SHORT = { mana: 'battle mages without mana crystals: a tenth go home each month', essence: 'bound dead without soul essence: a tenth crumble each month' };
+  for (const k of sup.short) reasons.push(SHORT[k]);
   return { rate: Math.round(rate * 10000) / 10000, reasons, supply: sup };
 }
 
@@ -121,12 +127,37 @@ function sendHome(state, a, n) {
   syncMix(state, a);
   return n;
 }
-function lose(state, a, n, why) {
+export const eats = (k) => UNITS[k]?.eats !== false;
+const living = (k) => !UNITS[k]?.mindless;
+export const eatersOf = (a) => Object.entries(a.mix || {}).reduce((s, [k, n]) => s + (eats(k) ? n : 0), 0) || (a.mix && Object.keys(a.mix).length ? 0 : a.men);
+// Take n soldiers out of the mix among the kinds `ok` admits, in proportion (largest remainder first).
+function takeMix(a, n, ok) {
+  const keys = Object.keys(a.mix || {}).filter(ok).sort();
+  const total = keys.reduce((s, k) => s + a.mix[k], 0);
+  n = Math.min(n, total);
+  if (n <= 0) return 0;
+  const exact = keys.map(k => a.mix[k] * n / total), fl = exact.map(Math.floor);
+  let left = n - fl.reduce((s, x) => s + x, 0);
+  const order = keys.map((_, i) => i).sort((i, j) => (exact[j] - fl[j]) - (exact[i] - fl[i]) || i - j);
+  for (const i of order) { if (left <= 0) break; fl[i]++; left--; }
+  keys.forEach((k, i) => { a.mix[k] -= fl[i]; });
+  return n;
+}
+export function killKind(state, a, kind, n) { syncMix(state, a); return killFrom(state, a, 'men', takeMix(a, n, k => k === kind)); }
+export function sendKindHome(state, a, kind, n) { syncMix(state, a); return sendHome(state, a, takeMix(a, n, k => k === kind)); }
+function lose(state, a, n, why, ok = null) {
   n = Math.min(n, a.men);
   if (n <= 0) return 0;
-  const dead = Math.round(n * ATR.deathShare);
-  killFrom(state, a, 'men', dead);
-  sendHome(state, a, n - dead);
+  let dead = Math.round(n * ATR.deathShare);
+  if (ok) {
+    syncMix(state, a);
+    dead = killFrom(state, a, 'men', takeMix(a, dead, ok));
+    n = dead + sendHome(state, a, takeMix(a, n - dead, ok));
+    if (n <= 0) return 0;
+  } else {
+    killFrom(state, a, 'men', dead);
+    sendHome(state, a, n - dead);
+  }
   a.lostTo ||= {};
   a.lostTo[why] = (a.lostTo[why] || 0) + n;
   return n;
@@ -144,16 +175,16 @@ export function monthlyAttrition(state, a) {
     const covered = Math.min(a.stores, 30);
     a.stores = Math.max(0, a.stores - 30);
     const bare = 30 - covered;
-    const exact = a.men * ATR.daily * sup.share * bare + (a.lfrac || 0);
+    const exact = eatersOf(a) * ATR.daily * sup.share * bare + (a.lfrac || 0);
     const n = Math.floor(exact);
     a.lfrac = Math.round((exact - n) * 100) / 100;
-    out.logistical = lose(state, a, n, 'logistical');
+    out.logistical = lose(state, a, n, 'logistical', eats); // hunger takes only those who eat
     if (bare > 0) a.morale = Math.max(0, a.morale - 5);
   } else a.stores = Math.min(ATR.stores, a.stores + ATR.refill);
   // environmental
   const env = environmentOf(state, a);
   const er = env.reduce((s, [, r]) => s + r, 0);
-  if (er > 0 && a.men) out.environmental = lose(state, a, Math.max(1, Math.floor(a.men * er)), 'environmental');
+  if (er > 0 && a.men) out.environmental = lose(state, a, Math.max(1, Math.floor(a.men * er)), 'environmental', living); // heat, cold and sickness spare the dead
   // movement
   if (a.strain > 0 && a.men) out.movement = lose(state, a, Math.floor(a.men * a.strain), 'movement');
   a.strain = 0;

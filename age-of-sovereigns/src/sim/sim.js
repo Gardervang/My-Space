@@ -48,9 +48,12 @@ import { monthlyInstitutions, instOutput, buildDays, worksOutput, physicOutput, 
 import { monthlyLegacy, whyNotRename, renameEntry } from './legacy.js';
 import { initLinks, migrateLinks, travelFactor, whyNotLinks, bestLink, whyNotBuildLink, buildLink, whyNotDamageLink, damageLink, dailyLinks, monthlyLinks } from './links.js';
 import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, startAnchor, whyNotHeart, startHeart, abandon } from './ambition.js';
+import { fightWyrm } from './creatures.js';
 import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldCrisis, whyNotReckon, startReckon, stepReckonOp, whyNotCovenant, joinCovenant, leaveCovenant } from './reckoning.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
+import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
+import { settleMages, scholarFactor } from './specialists.js';
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -686,6 +689,14 @@ export function applyCommand(state, cmd) {
   const army = cmd.army != null ? state.armies.find(a => a.id === cmd.army) : null;
   switch (cmd.type) {
     // ---- war (Prototype D)
+    case 'doctrine': {
+      const d = {};
+      for (const k of ['aggression', 'reserve', 'retreat']) if (cmd[k] != null) d[k] = Number(cmd[k]);
+      if (cmd.target != null) d.target = String(cmd.target);
+      why = whyNotDoctrine(state, civ, d); if (why) break;
+      setDoctrine(state, civ, d);
+      break;
+    }
     case 'muster': {
       why = whyNotMuster(state, civ, cmd); if (why) break;
       detail = { army: muster(state, civ, cmd).id };
@@ -1394,6 +1405,7 @@ export function tick(state) {
 
 function resolveClear(state, civ, op, p) {
   if (!p.threat) { op.phase = 'return'; op.daysLeft = op.back; return; }
+  if (p.threat.kind === 'wyrm') return resolveWyrm(state, civ, op, p);
   const odds = threatOdds(civ, op.people, threatStrength(state, civ, p));
   const roll = rand(state, 'war:' + civ.id);
   const casualtyRoll = rand(state, 'war:' + civ.id);
@@ -1410,6 +1422,26 @@ function resolveClear(state, civ, op, p) {
   op.phase = 'return'; op.daysLeft = op.back;
 }
 
+// A wyrm is fought, not rolled for (creatures.js): only missiles reach it until it is brought down.
+function resolveWyrm(state, civ, op, p) {
+  const r = fightWyrm(state, civ, op.people, p.threat.strength);
+  const losses = Math.min(op.people, r.lost);
+  op.people -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses;
+  (civ.creatureFights ||= []).push({ day: state.day, prov: p.id, win: r.win, landed: r.landedAt, lost: losses, notes: r.notes });
+  if (civ.creatureFights.length > 10) civ.creatureFights.shift();
+  if (r.win) {
+    log(state, civ.id, `${civ.short}'s soldiers drove the wyrm from its roost in ${p.name}, losing ${losses}. ${r.notes.join(' ')}`, true);
+    p.threat = null;
+  } else {
+    p.threat.strength = Math.max(200, Math.round(p.threat.strength * (0.6 + 0.4 * r.hpShare)));
+    log(state, civ.id, `The attack on the wyrm in ${p.name} failed; ${losses} soldiers died. ${r.notes.join(' ')}${r.landedAt ? '' : ' Nothing your soldiers carried could reach it in the air.'}`, true);
+  }
+  noteObservation(state, civ, r.landedAt ? null : 'air', p.id);
+  op.phase = 'return'; op.daysLeft = op.back;
+}
+// what an encounter taught the survivors (v1.8 military adaptation)
+export function noteObservation(state, civ, problem, prov) { if (problem) observe(state, civ, problem, prov); }
+
 // ------------------------------------------------------------------ research (RES-01)
 // Acquired foreign knowledge is an opportunity, never a capability: prerequisites still apply.
 export function discoveryPrereq(civ, d) {
@@ -1423,7 +1455,7 @@ export function techAvailable(civ, id) {
   const t = TECHS[id];
   return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && (!t.evidence || !!civ.magic?.[t.evidence]);
 }
-function drawOffers(state, civ, field, after = null) {
+export function drawOffers(state, civ, field, after = null) {
   const r = civ.research[field];
   const pool = Object.keys(TECHS).filter(id => TECHS[id].field === field && techAvailable(civ, id) && !r.offers.includes(id) && r.active !== id);
   // the next step in a line just finished suggests itself (one slot), the rest are drawn at random
@@ -1431,6 +1463,11 @@ function drawOffers(state, civ, field, after = null) {
   if (next.length && r.offers.length < 3) {
     const i = next.length > 1 ? Math.floor(rand(state, `research:${civ.id}:${field}`) * next.length) : 0;
     r.offers.push(next[i]); pool.splice(pool.indexOf(next[i]), 1);
+  }
+  // a lesson of war puts what the officers urge among the offers (v1.8 adaptation)
+  const urged = lessonTechs(state, civ).filter(id => pool.includes(id));
+  if (urged.length && r.offers.length < 3 && !r.offers.some(id => lessonTechs(state, civ).includes(id))) {
+    r.offers.push(urged[0]); pool.splice(pool.indexOf(urged[0]), 1);
   }
   while (r.offers.length < 3 && pool.length) {
     const i = Math.floor(rand(state, `research:${civ.id}:${field}`) * pool.length);
@@ -1506,9 +1543,11 @@ function settleCiv(state, civ) {
       if (m.tin && !tin) m = BRONZE_IMPORT; // no tin of your own: merchants sell it for gold
       const scale = (st.get(b.id) ?? 0) * prod;
       if (scale <= 0) continue;
-      runs.push({ p, b, m, scale, env: envOutputFactor(p, b, m === BUILDINGS[b.type].methods[b.method] ? b.method : 'traditional') });
+      runs.push({ p, b, m, scale, st: st.get(b.id) ?? 0, jobs: BUILDINGS[b.type].jobs || 0, env: envOutputFactor(p, b, m === BUILDINGS[b.type].methods[b.method] ? b.method : 'traditional') });
     }
   }
+  settleMages(civ, runs);
+  const scholars = scholarFactor(state, civ); // trained mages away at war leave the academy and library short
   const demand = {};
   for (const run of runs) for (const k in run.m.in) demand[k] = (demand[k] || 0) + run.m.in[k] * run.scale;
   const avail = {};
@@ -1520,7 +1559,8 @@ function settleCiv(state, civ) {
     run.f = f;
     for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
     // institutions (civics, authority, INS-01 guilds and orders) and court offices that favour this work
-    const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type);
+    const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type)
+      * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1);
     for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env * inst;
     lastFulfil.set(run.b.id, f);
   }

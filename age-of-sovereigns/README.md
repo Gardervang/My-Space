@@ -619,6 +619,111 @@ the attacker can reach its engagement layer, it is in range, the attack can harm
 undetected side springs an ambush: harder blows through the approach and a cohesion shock to the
 surprised; contact strips all concealment, and the ambusher stands exposed for the rest of the day.
 
+**v1.8 battlefield pressure, mass and momentum** (`src/sim/battle.js` `PRESS`, `src/sim/units.js`
+`PHYSICAL`). Regiments press on each other in ways other than killing. Each section carries, besides
+cohesion (its morale) and stamina (its exhaustion):
+
+| Pressure | Comes from | Does |
+|---|---|---|
+| Suppression (0–100) | missile and area hits on the section (×2,600 per share killed; area ×1.5); halves each round | up to −50% of its blows, up to −70% of its bracing |
+| Disorder (0–100) | the shock of a charge (impact × impetus), flanking blows (+12), a failed charge's recoil on the chargers; ×0.7 each round | up to −35% of its blows, −100% of its bracing, cohesion lost faster (up to ×1.5) |
+
+A charge is resolved physically, not by bonuses against named classes. Every profile has a mass (by
+size: standard 1, large 3, monstrous 7, colossal 14; knights 3.6), a charge speed `run` (horse 0.8–1,
+foot 0.35) and a reach (sword 1, spear and halberd 2, pike 3). *Impetus* = mass × run × ground (horse
+on plains 1, forest 0.6) × 10; the defender's *resistance* = 20 × bracing × √reach × readiness + 5 ×
+mass of the line, where readiness = (1 − 0.7 × suppression)(1 − disorder). Impact = impetus ÷
+(impetus + resistance) sets the charge's damage (×1 + 2 × impetus/15 × impact) and the disorder it
+causes; below 45% the charge breaks and the chargers are thrown into disorder. Braced weapons strike
+back first, scaled by √(their reach ÷ the charger's). So pikemen break knights (346 knights lost
+against 1,500 pikemen, 47 against spearmen), but archers that suppress the pikes first let the same
+knights through (64 lost, and they win); and an ogre, which is not cavalry, charges by the same rule.
+
+Each section has a **state**, derived (never a health pool): *secure* (not engaged), *contested*,
+*pressured* (cohesion < 55% of its start, disorder ≥ 35 or suppression ≥ 45), *breached* (cohesion ≤
+30 or disorder ≥ 70: 30% of the enemy's blows pass through to the support line), *collapsed* (broken).
+Reserves need two rounds to march up and close a collapsed section, and reform it in disorder. The
+Battle Inspector shows every section's state, disorder and suppression, and the log says why: "the
+charge broke on braced reach (impact 27%)", "the defenders were suppressed, their bracing 17% weaker".
+
+**v1.8 attack patterns and great creatures** (`src/sim/battle.js` `PATTERNS`, `src/sim/creatures.js`).
+The damage formula says how much damage an attack does; its *pattern* says how many bodies one hit
+can reach. One "attack" in the formula is a short exchange, so a single-target blow reaches at most 2:
+
+| Pattern | Bodies per hit | Used by |
+|---|---|---|
+| Single | 2 | infantry, bows, crossbows, muskets |
+| Cleave | 4 | riders in melee; a wyrm's claws |
+| Trample | 4 × mass | a charge (knights 14, lancers 12) |
+| Cone | 8 × density ÷ width | breath, sweeping magic |
+| Area | 12 × density ÷ width | siege engines, battle mages, batteries |
+| Line / Chain | 6 × density ÷ width / 4 | beams; jumping effects |
+
+Density comes from the formation (loose and dispersed 0.6, skirmish 0.5, line 1, shield wall 1.2,
+pike 1.25, square 1.3); width from the target's size, so a blast catches 12 soldiers in a line, 7 in
+loose order, 16 in a square and 1.5 giants. Damage beyond what the pattern reaches is *wasted* (the
+Battle Inspector shows how much): numbers protect the small, durability the great. Sizes: integrity
+per place of frontage standard 100, large 120, monstrous 275 (1,100 over 4 places), colossal 375
+(3,000 over 8); large and greater are easier to hit and take braced reach's bonus.
+
+**The wyrm.** Clearing a wyrm's roost is a fight, not a roll. The realm sends its usual mix of
+soldiers. While the wyrm flies only missiles reach it, and 35% of their damage tears its wings; it
+lands when its flight (wings, and stamina, which the air wears down) falls below 35, and then every
+soldier fights it, braced reach first. Its breath is a cone (14 sweeps a round while its breath
+lasts, then it must draw breath again); grounded, its claws cleave. It flees at a quarter of its
+integrity (15 × its strength). 4,000 spearmen cannot touch it; 500 crossbowmen bring it down in a few
+rounds and 1,500 pikemen finish it. A failed attack leaves it weaker.
+
+**v1.8 conditions and interactions** (`src/sim/conditions.js`). A section of the line can carry
+conditions, and each changes how later blows behave by an explicit rule, never a universal combination:
+
+| Condition | Comes from | Effect and interaction |
+|---|---|---|
+| Wet | marsh or a river province | lightning conducts (×1.5); fire cannot take hold; frost freezes it at once |
+| Burning | fire hits (≥ 0.4% of the section a round) on a dry section | 0.6% of the section and 2 cohesion a round for 3 rounds; in forest it spreads to the next section; frost puts it out |
+| Chilled | frost hits | its own blows ×0.85 for 2 rounds; chilled again it freezes |
+| Frozen | frost on a wet or chilled section | brittle: blunt blows ×1.5 for 2 rounds; fire thaws it |
+| Corroded | acid hits on armoured troops (armour ≥ 0.2) | armour ×0.6 for the rest of the battle |
+| Exposed | a breached or flanked section | 15% easier to hit |
+
+Battle mages know a school for each technique (fire always; frost with Arcane theory; storm with
+Warding circles; corrosion with Systematic inquiry) and choose, each round, the school that does most
+against what the enemy line has become, counting the condition it would set up: frost on a wet line
+to freeze it, lightning where frost is unknown, acid on plate, fire on a dry line. Nothing in the
+code says "mages are good in marshes": it follows from the table. The Battle Inspector shows each
+section's conditions and the school in use.
+
+**v1.8 war shapes the realm** (`src/sim/doctrine.js`, `src/sim/specialists.js`, `src/sim/attrition.js`).
+
+*Doctrine is behaviour, not a bonus.* The War panel sets four things, and commanders carry them out in battle within their command delay:
+
+| Setting | Range | What commanders do |
+|---|---|---|
+| Aggression | 0–100 | at 60 or more they order the assault when an enemy section is breached or collapsed; at 35 or less they order a fighting withdrawal before a losing army breaks |
+| Reserve | 0–50% | that share of the line is held back: fewer blows at first, but fresh troops rotate in, refill cohesion and close a gap (needs Drill regulations; 30% at most before Professional regiments) |
+| Give up the field at | morale 10–60 | the plan's breaking point moves by as much as this differs from 25 (a withdrawal keeps its own 70) |
+| Breakthrough | support line or roll up the line | a breakthrough pours into the enemy's missile troops and casters, or turns onto the flanks of the sections beside it (needs Drill regulations) |
+
+AI realms choose a doctrine from their path and form of rule: martial realms are bold and roll up the line, deathly realms fight on, a warchief's horde is bolder still.
+
+*Military adaptation.* What an army suffers, its survivors report, and only if some of the army lived to tell it. Each lesson names the problem and the techniques the realm's officers and scholars would study:
+
+| Lesson | From | Urges |
+|---|---|---|
+| Cavalry broke our line | an enemy charge that broke in | Drill regulations, Professional regiments |
+| Enemy missiles pinned us down | suppression of 50 or more | Plate armour, Fortification |
+| Our blows glanced off their armour | 45% or more of our damage turned aside | Mechanical principles (crossbows), Refined metallurgy, Steel making |
+| Enemy magic burned through our lines | 30% or more of what we took was magic | Arcane theory, Warding circles |
+| We fought the raised dead | dead in the enemy army | Death lore |
+| Nothing could reach a foe in the air | a wyrm that never landed | Longbows, Mechanical principles |
+| We were ambushed | an undetected approach | Cartography, Horse breeding |
+
+The realm's chronicle records the lesson. One of the urged techniques takes a research offer slot as soon as it can be studied, and the AI studies it first. Nothing is learned that the realm could not learn anyway: prerequisites and evidence still apply. A lesson fades after 15 years.
+
+*Sustainment by what units actually use.* Only those who eat need food: the bound dead do not count against supply, hunger takes only the living, and heat, cold and sickness spare the dead. Battle mages use 1 mana crystal per 100 a month, and the bound dead use half a soul essence. Without it, a tenth of the mages go home each month and a tenth of the dead crumble, and the army's attrition line names the shortage.
+
+*Specialist workforce.* Battle mages are not raised from the levy. They are the realm's trained mages: 100, plus one for each staffed academy job, plus one for every two staffed library jobs. A realm cannot muster more than it has free (the AI's armies respect the same limit). Every mage away at war or fallen in battle is missing from the academy and the libraries, whose output falls in proportion to no less than 30%. The fallen are replaced at about 3% of the loss a month.
+
 **The Live Battle Inspector and the pre-battle assessment** (`src/ui/battle_ui.js`, GDD v1.7 ch. 16,
 31). Press <kbd>B</kbd>, or *Open the Battle Inspector* on a province where a battle rages. The
 inspector shows what the simulation does, never more than the realm knows:

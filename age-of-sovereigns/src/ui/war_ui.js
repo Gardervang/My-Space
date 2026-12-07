@@ -4,7 +4,7 @@ import { rc, RC } from './input.js';
 // main.js routes to validated commands. All acceptance previews use the same utility
 // functions the AI uses to decide, so what you see is why they answer as they do.
 
-import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS } from '../sim/data.js';
+import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS, TECHS } from '../sim/data.js';
 import { formatDate, settledProvinces } from '../sim/sim.js';
 import {
   armiesOf, armiesIn, armyPower, menQuality, gunsWork, canField, availableDead, gunCost, whyNotMuster, whyNotMove,
@@ -24,6 +24,8 @@ import {
 } from '../sim/diplo.js';
 import { pathProfile, permits } from '../sim/paths.js';
 import { fleetsBlock, seaBattleLines } from './navy_ui.js';
+import { doctrineOf, DOCTRINE, TARGETS, LESSONS, LESSON_YEARS, lessonTechs } from '../sim/doctrine.js';
+import { magePool, scholarFactor } from '../sim/specialists.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -98,6 +100,7 @@ export function warPanel(state) {
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Accept</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }
   h += armiesBlock(state, m);
+  h += doctrineBlock(state, m);
   h += fleetsBlock(state, m);
   const wars = warsOf(state, m.id);
   h += `<h3>Wars</h3>`;
@@ -144,6 +147,24 @@ export function armyCard(state, m, a) {
     ${commanderRow(state, m, a)}
     <p class="small muted">${esc(WAR.plans[a.plan].desc)}</p></div>`;
   return h;
+}
+
+// v1.8: doctrine decides how commanders act; lessons of war and the trained mages behind the line.
+function doctrineBlock(state, m) {
+  const d = doctrineOf(m), max = DOCTRINE.reserveMax(m);
+  const sel = (f, opts, lab, dis = () => false) => `<label class="small">${lab} <select data-act="doctrine" data-field="${f}">${opts.map(([v, t]) => `<option value="${v}" ${String(d[f]) === String(v) ? 'selected' : ''} ${dis(v) ? 'disabled' : ''}>${t}</option>`).join('')}</select></label>`;
+  let h = `<h3>Doctrine</h3><div class="card"><p class="small muted">Not bonuses: doctrine decides how your commanders act once battle is joined, within their command delay.</p>
+    <div class="row">${sel('aggression', [[15, 'Cautious (15)'], [30, 'Careful (30)'], [45, 'Balanced (45)'], [60, 'Bold (60)'], [75, 'Aggressive (75)'], [90, 'Reckless (90)']], 'Aggression')}
+    ${sel('reserve', [0, 10, 20, 30, 40, 50].map(v => [v, `${v}%`]), 'Reserve', v => v > max)}</div>
+    <div class="row">${sel('retreat', [10, 15, 20, 25, 35, 45, 60].map(v => [v, `morale ${v}`]), 'Give up the field at')}
+    ${sel('target', Object.entries(TARGETS).map(([k, T]) => [k, T.label]), 'Breakthrough', v => !!TARGETS[v].needs && !m.known[TARGETS[v].needs])}</div>
+    <p class="small">${d.aggression >= DOCTRINE.assaultAt ? 'Commanders order the assault when the enemy line breaks.' : d.aggression <= DOCTRINE.withdrawAt ? 'Commanders order a fighting withdrawal before a losing army breaks.' : 'Commanders hold to the plan you give them.'}
+    ${max ? ` A reserve of up to ${max}% fights less at first but rotates fresh troops in and closes gaps.` : ' Holding a reserve needs Drill regulations.'} ${esc(TARGETS[d.target]?.desc || '')}</p>`;
+  const L = lessonTechs(state, m), les = Object.entries(m.lessons || {}).filter(([, l]) => state.day - l.day <= LESSON_YEARS * 365);
+  if (les.length) h += `<p class="small"><b>Lessons of war:</b> ${les.map(([k, l]) => `${esc(LESSONS[k].label)} (${formatDate(l.day)}${l.times > 1 ? `, ×${l.times}` : ''})`).join('; ')}.${L.length ? ` Your officers urge: ${L.map(t => esc(TECHS[t].label)).join(', ')}; these come to your research offers first.` : ''}</p>`;
+  const mp = magePool(state, m);
+  if (m.known.crystal_lore || mp.field) h += `<p class="small"><b>Trained mages:</b> ${mp.base} (${mp.field} in the field, ${mp.lost} lost and not yet replaced, ${mp.free} free). Academy and library work at ${Math.round(scholarFactor(state, m) * 100)}%.</p>`;
+  return h + '</div>';
 }
 
 function armiesBlock(state, m) {

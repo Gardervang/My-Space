@@ -41,6 +41,7 @@ export const FORMATIONS = {
   dispersed:   { label: 'Dispersed casters', desc: 'Support line spread out: less exposed to area fire (×0.6).', areaTaken: 0.6 },
 };
 
+for (const [k, v] of Object.entries(FORMATIONS)) v.key = k;
 const char = (state, id) => (id == null ? null : state.characters.find(c => c.id === id) || null);
 export const commanderOf = (state, a) => { const c = char(state, a.commander); return c && c.health !== 'dead' && c.civ === a.civ ? c : null; };
 export const strategy = (c) => Math.max(0, ...COMMAND.martial.map(k => c.prof?.[k] || 0));

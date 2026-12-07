@@ -10,7 +10,8 @@
 // intelligence: a force not yet identified is shown only as approximate numbers, or not at all.
 import { WAR, TERRAIN } from '../sim/data.js';
 import { battleAt, armiesIn, atWar, stepDays } from '../sim/war.js';
-import { SECTIONS, momentum, momentumText, decisiveFactors, DETECT } from '../sim/battle.js';
+import { LABELS as CLABELS, SCHOOLS } from '../sim/conditions.js';
+import { SECTIONS, momentum, momentumText, decisiveFactors, DETECT, SECTION_STATES, PRESS } from '../sim/battle.js';
 import { FORMATIONS, commanderOf, delayRounds } from '../sim/command.js';
 import { supplyOf, ATR } from '../sim/attrition.js';
 import { CAV_TERRAIN, UNITS, syncMix } from '../sim/units.js';
@@ -122,7 +123,8 @@ function schematic(state, b, st) {
       const n = rows.reduce((t, r) => t + r.sec[i], 0);
       const lab = intel === 'full' ? rows.map(r => r.label.split(' ')[0]).join(', ') : SECTIONS[i];
       const form = FORMATIONS[C.form?.[i]]?.label || 'Line';
-      s += counter(x, Y.front, colW - 12, lab, intel === 'full' ? `${n0(n)} · ${form} · coh ${Math.round(C.coh[i])}` : about(n), `side-${X}`);
+      const st8 = C.state?.[i] || 'contested';
+      s += counter(x, Y.front, colW - 12, lab, intel === 'full' ? `${n0(n)} · ${form} · ${st8}` : about(n), `side-${X}${st8 === 'breached' ? ' broken' : ''}`);
     }
     const sup = V.rows.filter(r => r.line === 'support' && r.n > 0);
     if (sup.length) s += counter(colW / 2, Y.support, W - colW, `Support: ${intel === 'full' ? sup.map(r => r.k === 'guns' ? `${r.n} guns` : `${n0(r.n)} ${r.label.toLowerCase()}`).join(', ') : 'missile troops'}`, intel === 'full' ? (sup.some(r => r.dealt > 0) ? 'shooting' : 'waiting') : '', `side-${X} sup`);
@@ -175,11 +177,18 @@ function damage(state, b, st) {
     if (!ch.length) { h += '<p class="small muted">Nothing yet.</p>'; continue; }
     h += `<table class="tbl small"><tr><th>Channel</th><th>Last round</th><th>Resisted</th><th>Whole battle</th><th>Resisted</th></tr>${ch.map(c => `<tr><td>${esc(c)}</td><td>${n0(last[c] || 0)}</td><td>${n0(res[c] || 0)}</td><td>${n0(tot[c] || 0)}</td><td>${n0(totRes[c] || 0)}</td></tr>`).join('')}</table>`;
     if ((b.tot?.[Y]?.absorbed || 0) > 0) h += `<p class="small">Barriers absorbed ${n0(b.tot[Y].absorbed)} of it.</p>`;
+    if ((b.tot?.[X]?.wasted || 0) > 0) h += `<p class="small">${n0(b.tot[X].wasted)} more was wasted: blows heavier than their pattern could use (a lance kills one man however hard it strikes; a blast reaches only those in it).</p>`;
   }
   return h;
 }
 
 // ---------------------------------------------------------------- conditions
+const condText = (c) => {
+  if (!c) return '—';
+  const on = Object.keys(CLABELS).filter(k => c[k]);
+  return on.length ? on.map(k => `<span class="chip" title="${esc(CDESC[k])}">${esc(CLABELS[k])}</span>`).join(' ') : '—';
+};
+const CDESC = { wet: 'Lightning conducts (×1.5); fire cannot take hold; frost freezes it at once.', burning: 'Loses 0.6% a round and 2 cohesion; frost puts it out.', chilled: 'Its blows ×0.85; chilled again it freezes.', frozen: 'Brittle: blunt blows ×1.5; fire thaws it.', corroded: 'Armour ×0.6 for the rest of the battle.', exposed: 'Breached or flanked: 15% easier to hit.' };
 function conditions(state, b, st) {
   const p = state.provinces[b.prov];
   let h = '';
@@ -187,17 +196,20 @@ function conditions(state, b, st) {
     h += `<h3>${SIDE[X]}</h3>`;
     if (st.intel[X] !== 'full' || !b.sec) { h += '<p class="small muted">Unknown.</p>'; continue; }
     const C = b.sec[X];
-    h += '<table class="tbl small"><tr><th>Section</th><th>Formation</th><th>Cohesion</th><th>Stamina</th></tr>';
+    h += '<table class="tbl small"><tr><th>Section</th><th>State</th><th>Formation</th><th>Cohesion</th><th>Disorder</th><th>Suppression</th><th>Stamina</th><th>Conditions</th></tr>';
     for (let i = 0; i < 3; i++) {
       const F = FORMATIONS[C.form?.[i]] || FORMATIONS.line;
-      h += `<tr><td>${cap(SECTIONS[i])}</td><td title="${esc(F.desc)}">${esc(F.label)}</td><td>${C.broken[i] ? '<span class="down">broken</span>' : `${Math.round(C.coh[i])} / ${C.max}${bar(C.coh[i] / Math.max(1, C.max), C.coh[i] <= 25 ? 'warn' : '')}`}</td><td>${C.stam ? `${Math.round(C.stam[i])}${bar(C.stam[i] / 100)}` : '—'}</td></tr>`;
+      const S = C.state?.[i] || (C.broken[i] ? 'collapsed' : 'contested');
+      const pr = (v) => (C.broken[i] || v == null ? '—' : `${Math.round(v)}${bar(v / 100, v >= 50 ? 'warn' : '')}`);
+      h += `<tr><td>${cap(SECTIONS[i])}</td><td title="${esc(SECTION_STATES[S] || '')}" class="${S === 'breached' || S === 'collapsed' ? 'down' : S === 'secure' ? 'good' : ''}">${esc(S)}${C.reform?.[i] ? ' (reserves coming)' : ''}</td><td title="${esc(F.desc)}">${esc(F.label)}</td><td>${C.broken[i] ? '<span class="down">broken</span>' : `${Math.round(C.coh[i])} / ${C.max}${bar(C.coh[i] / Math.max(1, C.max), C.coh[i] <= 25 ? 'warn' : '')}`}</td><td>${pr(C.dis?.[i])}</td><td>${pr(C.sup?.[i])}</td><td>${C.stam ? `${Math.round(C.stam[i])}${bar(C.stam[i] / 100)}` : '—'}</td><td>${condText(b.cond?.[X]?.[i])}</td></tr>`;
     }
-    h += `</table><p class="small muted">Support line: ${esc((FORMATIONS[C.sform] || FORMATIONS.line).label)}. A section breaks at cohesion ${BATTLE.cohBreak}.</p>`;
+    if (b.school?.[X]) h += `<p class="small">Battle mages: ${esc(SCHOOLS[b.school[X]].label)} magic, chosen for what the enemy line has become.</p>`;
+    h += `</table><p class="small muted">Support line: ${esc((FORMATIONS[C.sform] || FORMATIONS.line).label)}. Sections go secure → contested → pressured → breached → collapsed. Disorder (shock: charges, flanks) and suppression (missile fire) take up to ${Math.round(PRESS.disOut * 100)}% and ${Math.round(PRESS.supOut * 100)}% off a section's blows and wear its bracing; a breached section lets ${Math.round(PRESS.leak * 100)}% of the enemy's blows through to the support line; a broken one breaks at cohesion ${BATTLE.cohBreak} and needs ${PRESS.reform} rounds for reserves to close it.</p>`;
   }
   h += '<h3>Ground and effects</h3><ul class="small">';
   h += `<li>${esc(TERRAIN[p.terrain].label)}: frontage ${n0(WAR.frontage[p.terrain])}, defenders ×${WAR.defTerrain[p.terrain]}, horse ×${CAV_TERRAIN[p.terrain] ?? 1}, guns ×${WAR.gunTerrain[p.terrain]}, concealment ${DETECT.conceal[p.terrain] || 0}.</li>`;
   if (b.det) h += `<li>Detection at the start: the attackers saw the enemy as <b>${esc(b.det0?.att || b.det.att)}</b>, the defenders as <b>${esc(b.det0?.def || b.det.def)}</b>${st.side ? '' : ''}.</li>`;
-  for (const t of b.notes.filter(t => /Consecration|living woods|ambush|silent|burning|formed up|command delay/.test(t))) h += `<li>${esc(t)}</li>`;
+  for (const t of b.notes.filter(t => /Consecration|living woods|ambush|silent|burning|formed up|command delay|charge|breached|suppressed/.test(t))) h += `<li>${esc(t)}</li>`;
   return h + '</ul>';
 }
 

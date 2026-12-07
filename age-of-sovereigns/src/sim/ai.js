@@ -30,6 +30,7 @@ import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
 import { aiCommanders } from './command.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
+import { lessonTechs, aiDoctrine } from './doctrine.js';
 
 export function advance(state) {
   tick(state);
@@ -103,7 +104,7 @@ export function planCiv(state, civ) {
     const d = (civ.discoveries || []).find(x => TECHS[x.tech].field === f && discoveryAvailable(state, civ, x) && !discoveryPrereq(civ, x));
     if (d && act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${TECHS[d.tech].label}.`).ok) continue;
     if (!r.offers.length) continue;
-    const prio = [...crisisTechs(state), ...researchPriority(civ)];
+    const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     // a long study counts against its rank: one deep project must not hold a field for decades
@@ -191,6 +192,7 @@ export function planCiv(state, civ) {
   // --- construction: fill free slots where there are idle workers
   const need = buildNeeds(state, civ, lm);
   makeRoomForPath(state, civ, need);
+  relieveFamine(state, civ, lm, act);
   // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
   // in for the work (people follow work) as far as the town can house them
   const sprov = settledProvinces(state, civ);
@@ -221,6 +223,7 @@ export function planCiv(state, civ) {
   aiSecrecy(state, civ, act);
   aiInstitutions(state, civ, act);
   aiCommanders(state, civ);
+  aiDoctrine(state, civ);
 
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);
@@ -460,6 +463,26 @@ function pathPolicies(state, civ) {
 
 // A path institution that cannot find a free slot may replace a duplicate
 // smithy or workshop in a full settlement with idle workers.
+// Famine: food is running out and every town that could farm has its slots full. The first such
+// town gives up a building it can most easily spare (a watchtower, walls, an infirmary, a granary)
+// for a farm. One a season: a realm of mountain towns lives on its few fields.
+const SPARE = ['watchtower', 'walls', 'infirmary', 'granary'];
+function relieveFamine(state, civ, lm, act) {
+  if (netFlow(civ, 'food') >= 0 || civ.stock.food > lm.foodNeed * 12) return;
+  if (state.day - (civ.famineFix ?? -1e9) < 90) return;
+  for (const p of settledProvinces(state, civ)) {
+    if (slotCap(state, civ, p, 'farm') <= countType(p, 'farm') || slotsUsed(p) < TIERS[p.settlement.tier].slots) continue;
+    const b = SPARE.map(t => p.settlement.buildings.find(x => x.type === t)).find(Boolean);
+    if (!b) continue;
+    if (Object.entries(BUILDINGS.farm.cost || {}).some(([k, v]) => (civ.stock[k] || 0) < v)) return;
+    if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Famine looms: pull down the ${BUILDINGS[b.type].label.toLowerCase()} in ${p.name} for a farm.`)) {
+      act(state, civ, { type: 'build', prov: p.id, building: 'farm' }, `Build a Farm in ${p.name} against the famine.`);
+      civ.famineFix = state.day;
+      return;
+    }
+  }
+}
+
 function makeRoomForPath(state, civ, need) {
   const fired = settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory'));
   // a colliery too, once a manufactory stands cold: it is what feeds the machines

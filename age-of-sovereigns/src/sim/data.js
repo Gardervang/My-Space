@@ -623,7 +623,7 @@ export const WAR = {
     intercept: 0.3, blockadeGold: 4,
   },
   supplyAttrition: 0.02, verdantAttrition: 0.03, verdantDefence: 1.25, verdantLand: 40,
-  gunCost: { equipment: 30, iron: 20 }, gunUpkeep: { coal: 3, equipment: 1 }, gunWeight: 100,
+  gunCost: { equipment: 30, iron: 20 }, gunUpkeep: { coal: 3, equipment: 1 }, unsustained: 0.1, gunWeight: 100,
   recruitExp: 25, drilledExp: 45, reinforceShare: 0.15,
   declareAuthority: 40, truceDays: 1825, breachTrust: -40, breachLegitimacy: -10,
   score: { objective: 40, occupation: 30, battles: 20, blockade: 10 },

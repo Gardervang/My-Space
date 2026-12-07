@@ -2481,7 +2481,7 @@ console.log('Unit archetypes: formations in muster, battle, siege and march (GDD
     return { aLost: a0 - a.men, bLost: b0 - b.men, notes: [...(state.battles[0]?.notes || []), ...war.battles.flatMap(x => x.notes)] };
   };
   const kSp = day1({ knights: 1500 }, { spearmen: 1500 }), kPk = day1({ knights: 1500 }, { pikemen: 1500 }), kFo = day1({ knights: 1500 }, { spearmen: 1500 }, 'forest');
-  kSp.bLost > kPk.bLost * 1.3 && kSp.bLost > kFo.bLost && kPk.notes.some(t => /pikes/.test(t))
+  kSp.bLost > kPk.bLost * 1.3 && kSp.bLost > kFo.bLost && kPk.notes.some(t => /charge broke on braced reach/.test(t))
     ? pass(`a knightly charge kills ${kSp.bLost} spearmen on the first day, ${kPk.bLost} pikemen, ${kFo.bLost} spearmen in forest`) : fail(`charge ${JSON.stringify([kSp, kPk, kFo].map(x => x.bLost))}`);
   const ar = day1({ archers: 1500 }, { spearmen: 1500 }), sp = day1({ spearmen: 1500 }, { spearmen: 1500 });
   ar.bLost > sp.bLost && ar.notes.some(t => /volleys/.test(t)) ? pass(`archers' opening volleys: ${ar.bLost} enemy dead on day one against ${sp.bLost} for spearmen`) : fail(`volley ${ar.bLost} ${sp.bLost}`);
@@ -2581,7 +2581,7 @@ console.log('CMB-01 / DMG-01 battle engine: rounds, sections, lines and the dama
   (one.a.mix.archers || 0) === one.start.a.archers && one.a.mix.spearmen < one.start.a.spearmen
     ? pass(`the support line is protected while the front holds: ${one.start.a.spearmen - one.a.mix.spearmen} spearmen fell on day one, no archers`) : fail(`support ${JSON.stringify(one.a.mix)}`);
   const wide = fight({ spearmen: 5000 }, { spearmen: 2000, archers: 800 });
-  wide.notes.some(t => /broke \(cohesion/.test(t)) && wide.notes.some(t => /broke through the enemy .* into the support line/.test(t)) && (wide.b.mix.archers || 0) < 800
+  wide.notes.some(t => /broke \(cohesion|is breached/.test(t)) && wide.notes.some(t => /broke through the enemy .* into the support line|pushed through the breached/.test(t)) && (wide.b.mix.archers || 0) < 800
     ? pass(`a wider army breaks a section and pours into the support line (${800 - (wide.b.mix.archers || 0)} archers lost)`) : fail(`breakthrough ${wide.notes.join(' | ')}`);
   wide.rec.winner === 'att' ? pass('…and wins the field') : fail(`winner ${wide.rec.winner}`);
   const bare = fight({ archers: 1500 }, { spearmen: 1500 }, 1), ward = fight({ archers: 1500 }, { spearmen: 1200, battle_mages: 300 }, 1);
@@ -2708,6 +2708,229 @@ console.log('CMB-01 commanders, formations, command delay and stamina (GDD v1.7 
   }
 }
 
+console.log('v1.8 battlefield pressure: suppression, disorder, mass and momentum, and the states of a section');
+{
+  const U = await import('../src/sim/units.js');
+  const BT = await import('../src/sim/battle.js');
+  const K = U.UNITS;
+  const imp = (k, t = 'plains') => BT.impetus(K[k], t);
+  imp('knights') > imp('lancers') && imp('lancers') > imp('light_horse') && imp('light_horse') > imp('spearmen') * 3 && imp('knights', 'forest') < imp('knights') * 0.7
+    ? pass(`impetus is mass × speed × ground: knights ${imp('knights').toFixed(1)}, lancers ${imp('lancers').toFixed(1)}, light horse ${imp('light_horse').toFixed(1)}, spearmen ${imp('spearmen').toFixed(1)}; knights in forest ${imp('knights', 'forest').toFixed(1)}`) : fail('impetus');
+  const grp = (k, n = 500) => [{ f: { k, P: K[k] }, n }];
+  const C0 = { sup: [0, 0, 0], dis: [0, 0, 0] }, Cs = { sup: [60, 0, 0], dis: [0, 0, 0] }, Cd = { sup: [0, 0, 0], dis: [60, 0, 0] };
+  const rP = BT.resistance(grp('pikemen'), null, C0, 0), rS = BT.resistance(grp('spearmen'), null, C0, 0), rM = BT.resistance(grp('men_at_arms'), null, C0, 0);
+  rP > rS * 2 && rS > rM ? pass(`resistance is braced reach plus the mass of the line: pikes ${rP.toFixed(1)}, spears ${rS.toFixed(1)}, men-at-arms ${rM.toFixed(1)}`) : fail(`resistance ${rP} ${rS} ${rM}`);
+  const rPs = BT.resistance(grp('pikemen'), null, Cs, 0), rPd = BT.resistance(grp('pikemen'), null, Cd, 0);
+  rPs < rP * 0.75 && rPd < rP * 0.75 ? pass(`pressure wears bracing: suppressed pikes ${rPs.toFixed(1)}, disordered pikes ${rPd.toFixed(1)}`) : fail('pressure on resistance');
+  // one rule for every heavy charger: an ogre is not cavalry, and needs no rule of its own
+  const ogre = { label: 'Ogres', size: 'large', mass: 6, run: 0.55, charge: 1 };
+  const I = (P, g, C = C0) => { const M = BT.impetus(P, 'plains'); const R = BT.resistance(g, null, C, 0); return M / (M + R); };
+  I(ogre, grp('spearmen')) > 0.6 && I(ogre, grp('pikemen')) < I(ogre, grp('spearmen')) - 0.2 && I(ogre, grp('pikemen'), Cs) > I(ogre, grp('pikemen'))
+    ? pass(`the same rule serves an ogre: impact ${Math.round(I(ogre, grp('spearmen')) * 100)}% on spears, ${Math.round(I(ogre, grp('pikemen')) * 100)}% on pikes, ${Math.round(I(ogre, grp('pikemen'), Cs) * 100)}% on suppressed pikes`) : fail('ogre');
+  // section states are derived from cohesion, order and suppression
+  const st = (coh, dis = 0, sup = 0, broken = false) => BT.sectionState({ coh: [coh], dis: [dis], sup: [sup], broken: [broken], max: 80 }, 0, true, true);
+  st(70) === 'contested' && st(40) === 'pressured' && st(70, 40) === 'pressured' && st(70, 0, 50) === 'pressured' && st(25) === 'breached' && st(70, 75) === 'breached' && st(10, 0, 0, true) === 'collapsed'
+    && BT.sectionState({ coh: [80], dis: [0], sup: [0], broken: [false], max: 80 }, 0, true, false) === 'secure'
+    ? pass('sections go secure → contested → pressured → breached → collapsed, derived from cohesion, disorder and suppression') : fail('section states');
+  // battles: pikes break knights; archers suppress the pikes and the knights get through
+  const fight = (ua, ub, days = 40, terrain = 'plains') => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.stock.mana = 2000; c.troops += 12000; for (const t of ['horse_breeding', 'plate_armour', 'drill_regulations', 'mechanical_principles', 'refined_metallurgy', 'masonry', 'crystal_lore']) c.known[t] = 1; c.readiness = 1; }
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = terrain;
+    declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 50; x.plan = 'hold'; x.arrived = 0; }
+    const start = { a: { ...a.mix }, b: { ...b.mix } };
+    tickArmies(state);
+    for (let d = 0; d < days && (d === 0 || state.battles.length); d++) tickArmies(state);
+    const war = state.wars[state.wars.length - 1];
+    return { a, b, start, rec: war.battles[0], notes: war.battles.flatMap(x => x.notes) };
+  };
+  const kl = (r) => r.start.a.knights - (r.a.mix.knights || 0);
+  const vsSpear = fight({ knights: 600 }, { spearmen: 1500 }), vsPike = fight({ knights: 600 }, { pikemen: 1500 }), withBows = fight({ knights: 600, archers: 1000 }, { pikemen: 1500, spearmen: 500 });
+  kl(vsPike) > kl(vsSpear) * 3 && vsPike.notes.some(t => /charge broke on braced reach/.test(t))
+    ? pass(`pikes break a knightly charge: ${kl(vsPike)} knights lost against pikemen, ${kl(vsSpear)} against spearmen`) : fail(`pike ${kl(vsPike)} ${kl(vsSpear)}`);
+  kl(withBows) < kl(vsPike) * 0.5 && withBows.rec.winner === 'att' && withBows.notes.some(t => /impact (\d+)%/.test(t))
+    ? pass(`combined arms, with no bonus for it: archers suppress the pikes and the same knights lose only ${kl(withBows)} and win (${withBows.notes.find(t => /charge/.test(t))})`) : fail(`combined ${kl(withBows)} ${withBows.rec.winner}`);
+  const wide = fight({ spearmen: 5000 }, { spearmen: 2000, archers: 800 });
+  wide.notes.some(t => /is breached/.test(t)) && wide.notes.some(t => /pushed through the breached/.test(t))
+    ? pass('a breached section lets the enemy reach the support line before it collapses') : fail('breach');
+}
+
+console.log('v1.8 attack patterns, great creatures and the wyrm');
+{
+  const U = await import('../src/sim/units.js');
+  const BT = await import('../src/sim/battle.js');
+  const CR = await import('../src/sim/creatures.js');
+  const CM = await import('../src/sim/command.js');
+  const F = CM.FORMATIONS, K = U.UNITS;
+  const area = { B: 1300, acc: 0.6, area: true, ch: { blunt: 1 } }, lance = K.knights.melee, bolt = K.crossbowmen.ranged;
+  const giant = { label: 'Giant', size: 'colossal' };
+  BT.reachCap(bolt, K.spearmen, F.line) === 2 && BT.reachCap(lance, K.spearmen, F.line) === 4 && BT.reachCap(lance, K.spearmen, F.line, K.knights) === 14
+    ? pass('a bolt reaches one body per blow (two to an exchange), a rider\'s sword cleaves, a charging knight tramples as many as four times its mass') : fail('caps');
+  const cl = BT.reachCap(area, K.spearmen, F.line), cs = BT.reachCap(area, K.spearmen, F.loose), cq = BT.reachCap(area, K.spearmen, F.square), cg = BT.reachCap(area, giant, F.line);
+  cs < cl && cq > cl && cg < cl / 6 ? pass(`a blast reaches what stands in it: ${cl} in a line, ${cs.toFixed(1)} in loose order, ${cq.toFixed(1)} in a square, ${cg.toFixed(1)} giants`) : fail(`area ${cl} ${cs} ${cq} ${cg}`);
+  BT.BATTLE.integrity.colossal / BT.BATTLE.width.colossal === 375 && BT.BATTLE.integrity.monstrous / BT.BATTLE.width.monstrous === 275
+    ? pass('the great sizes: integrity per place of frontage 275 (monstrous) and 375 (colossal)') : fail('sizes');
+  // the wyrm: missiles must bring it down before anyone else can fight it
+  const { state } = newGame(4, { established: true });
+  const civ = state.civs[0];
+  const party = (u) => Object.entries(u).map(([k, n]) => ({ k, n, P: U.profileOf(k) }));
+  const spears = CR.fightWyrm(state, civ, 0, 800, { party: party({ spearmen: 4000 }) });
+  const mixed = CR.fightWyrm(state, civ, 0, 800, { party: party({ pikemen: 1500, crossbowmen: 500 }) });
+  !spears.win && spears.hpShare === 1 ? pass(`4,000 spearmen cannot touch a wyrm in the air (${spears.lost} burned)`) : fail(`spears ${JSON.stringify(spears)}`);
+  mixed.win && mixed.landedAt && mixed.landedAt <= 6 && mixed.notes.some(t => /wings failed/.test(t))
+    ? pass(`crossbows tear its wings: it comes down in round ${mixed.landedAt}, and 1,500 pikemen finish it (${mixed.lost} lost)`) : fail(`mixed ${JSON.stringify(mixed)}`);
+  // through the clearing operation
+  const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.some(n => state.provinces[n].owner === civ.id));
+  p.threat = { kind: 'wyrm', strength: 600 }; civ.knowledge[p.id] = 2; civ.troops = 5000; civ.readiness = 1;
+  const r0 = applyCommand(state, { civ: civ.id, type: 'clear', prov: p.id, troops: 3000 });
+  let g = 0; while (state.operations.some(o => o.type === 'clear' && o.civ === civ.id) && g++ < 400) tick(state);
+  r0.ok !== false && (civ.creatureFights || []).length === 1 && (civ.creatureFights[0].win ? !p.threat : p.threat.strength < 600)
+    ? pass(`clearing a wyrm's roost is a fight, not a roll (${civ.creatureFights[0].win ? 'won' : 'lost'}: ${civ.creatureFights[0].notes.join(' ')})`) : fail(`clear wyrm ${JSON.stringify(r0)} ${JSON.stringify(civ.creatureFights)}`);
+}
+
+console.log('v1.8 conditions and interactions: wet, burning, chilled, frozen, corroded, exposed');
+{
+  const CN = await import('../src/sim/conditions.js');
+  const BT = await import('../src/sim/battle.js');
+  const U = await import('../src/sim/units.js');
+  const maa = U.UNITS.men_at_arms, M = U.UNITS.battle_mages.ranged;
+  const dry = CN.initConditions({ terrain: 'plains' })[0], wet = CN.initConditions({ terrain: 'marsh' })[0];
+  const storm = { ...M, ch: CN.SCHOOLS.storm.ch }, fire = { ...M, ch: CN.SCHOOLS.fire.ch };
+  BT.hitValue(storm, CN.conditioned(maa, wet), true) > BT.hitValue(storm, maa, true) * 1.3 && BT.hitValue(fire, CN.conditioned(maa, wet), true) === BT.hitValue(fire, maa, true)
+    ? pass('a wet line conducts lightning; it does nothing for fire') : fail('wet');
+  const size = 70000, hit = (ch, v) => ({ [ch]: v * size });
+  const c1 = { ...dry }; CN.afterRound(c1, hit('fire', 0.01), size, 0.4, 'plains');
+  const c2 = { ...wet }; CN.afterRound(c2, hit('fire', 0.01), size, 0.4, 'marsh');
+  c1.burning && !c2.burning ? pass('fire sets a dry line alight, not a wet one') : fail('burn');
+  CN.afterRound(c1, hit('cold', 0.01), size, 0.4, 'plains');
+  !c1.burning && c1.chilled ? pass('frost puts the flames out and chills the line') : fail(`frost on fire ${JSON.stringify(c1)}`);
+  const c3 = { ...wet }; CN.afterRound(c3, hit('cold', 0.01), size, 0.4, 'marsh');
+  const blunt = { B: 100, acc: 0.8, pen: 0, ch: { blunt: 1 } };
+  c3.frozen && BT.hitValue(blunt, CN.conditioned(maa, c3)) > BT.hitValue(blunt, maa) * 1.4 ? pass('frost on a wet line freezes it: brittle, blunt blows ×1.5') : fail('freeze');
+  const c4 = { ...dry }; CN.afterRound(c4, hit('acid', 0.01), size, 0.42, 'plains');
+  const c5 = { ...dry }; CN.afterRound(c5, hit('acid', 0.01), size, 0.05, 'plains');
+  const pierce = { B: 100, acc: 0.8, pen: 0.1, ch: { piercing: 1 } };
+  c4.corroded && !c5.corroded && BT.hitValue(pierce, CN.conditioned(maa, c4)) > BT.hitValue(pierce, maa) * 1.15 ? pass('acid eats heavy armour (not the unarmoured): piercing gets through') : fail('corrode');
+  // mages choose
+  const civ = { known: { arcane_theory: 1, warding_circles: 1, systematic_inquiry: 1 } };
+  const hv = (P) => (ch, c) => BT.hitValue({ ...M, ch }, CN.conditioned(P, c), true);
+  const onWet = CN.chooseSchool(civ, [wet, wet, wet], maa.armour, hv(maa)), onDry = CN.chooseSchool(civ, [dry], 0.05, hv(U.UNITS.slingers)), onPlate = CN.chooseSchool(civ, [dry], maa.armour, hv(maa));
+  const plain = CN.chooseSchool({ known: {} }, [wet], maa.armour, hv(maa));
+  (onWet === 'frost' || onWet === 'storm') && onDry === 'fire' && onPlate === 'acid' && plain === 'fire'
+    ? pass(`battle mages choose by what the enemy line is: ${onWet} on a wet line, fire on a dry unarmoured one, acid on plate; a realm that knows only fire uses fire`) : fail(`schools ${onWet} ${onDry} ${onPlate} ${plain}`);
+}
+
+console.log('v1.8 war shapes the realm: doctrine, adaptation, sustainment and specialists');
+{
+  const DC = await import('../src/sim/doctrine.js');
+  const SP = await import('../src/sim/specialists.js');
+  const W = await import('../src/sim/war.js');
+  const AT = await import('../src/sim/attrition.js');
+  const U = await import('../src/sim/units.js');
+  const SM = await import('../src/sim/sim.js');
+  const world = () => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 9000; c.stock.horses += 3000; c.stock.mana = 2000; c.stock.essence = 2000; c.troops += 12000; for (const t of ['horse_breeding', 'plate_armour', 'crystal_lore']) c.known[t] = 1; c.readiness = 1; }
+    return { state, A, B };
+  };
+  const fight = (ua, ub, prep = () => {}, days = 40) => {
+    const { state, A, B } = world();
+    prep(state, A, B);
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length); p.terrain = 'plains';
+    W.declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = W.muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = W.muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 50; x.plan = 'hold'; x.arrived = 0; }
+    W.tickArmies(state);
+    let d = 0; for (; d < days && (d === 0 || state.battles.length); d++) W.tickArmies(state);
+    const war = state.wars[state.wars.length - 1], rec = war.battles[0];
+    return { state, A, B, a, b, rec, days: d, notes: war.battles.flatMap(x => x.notes), all: [...(state.battles[0]?.log || []).map(x => x.t), ...war.battles.flatMap(x => x.notes)] };
+  };
+  // doctrine is a command, bounded by technique
+  {
+    const { state, A } = world();
+    const r1 = applyCommand(state, { civ: A.id, type: 'doctrine', reserve: 20 });
+    A.known.drill_regulations = 1;
+    const r2 = applyCommand(state, { civ: A.id, type: 'doctrine', reserve: 30, target: 'flank', aggression: 75, retreat: 15 });
+    const r3 = applyCommand(state, { civ: A.id, type: 'doctrine', reserve: 40 });
+    !r1.ok && /Drill regulations/.test(r1.reason) && r2.ok && !r3.ok && DC.doctrineOf(A).reserve === 30 && DC.doctrineOf(A).target === 'flank'
+      ? pass(`doctrine is set by command: a reserve needs Drill regulations (“${r1.reason}”), at most 30% before Professional regiments`) : fail(`doctrine cmd ${JSON.stringify([r1, r2, r3])}`);
+  }
+  // a reserve held back by doctrine fights less at first and rotates in
+  {
+    const none = fight({ spearmen: 3000 }, { spearmen: 3000 }, () => {}, 1);
+    const held = fight({ spearmen: 3000 }, { spearmen: 3000 }, (s, A) => { A.known.drill_regulations = 1; DC.setDoctrine(s, A, { reserve: 30 }); }, 1);
+    const k0 = none.b.mix.spearmen, k1 = held.b.mix.spearmen;
+    held.all.some(t => /held 30% of the line back in reserve, by doctrine/.test(t)) && k1 > k0
+      ? pass(`a 30% reserve by doctrine: fewer blows on the first day (${3000 - k1} enemy fell, against ${3000 - k0} with every man in line)`) : fail(`reserve ${k0} ${k1} ${held.all.slice(0, 4)}`);
+  }
+  // the retreat threshold decides when a commander gives up the field
+  {
+    const stub = fight({ spearmen: 3000 }, { spearmen: 3000 }, (s, A, B) => DC.setDoctrine(s, B, { retreat: 10 }));
+    const quick = fight({ spearmen: 3000 }, { spearmen: 3000 }, (s, A, B) => DC.setDoctrine(s, B, { retreat: 60 }));
+    quick.rec?.winner === 'att' && (stub.rec?.winner !== 'att' || stub.days > quick.days)
+      ? pass(`the retreat threshold decides when the commander gives up: at morale 60 the defenders left the field on day ${quick.days}; fighting on to morale 10 they ${stub.rec?.winner === 'def' ? 'held it and won' : `lasted ${stub.days} days`}`) : fail(`retreat ${quick.rec?.winner} ${quick.b.mix.spearmen} ${stub.b.mix.spearmen} ${quick.days} ${stub.days}`);
+  }
+  // aggression: the commander presses through a broken line, or saves a losing army
+  {
+    const bold = fight({ knights: 600 }, { spearmen: 1500 }, (s, A) => DC.setDoctrine(s, A, { aggression: 75 }));
+    const shy = fight({ spearmen: 1500 }, { knights: 600 }, (s, A) => DC.setDoctrine(s, A, { aggression: 15 }));
+    const ordered = (f, plan) => f.a.plan === plan || f.a.planOrder?.plan === plan;
+    ordered(bold, 'assault') && ordered(shy, 'withdraw')
+      ? pass('aggression decides orders: a bold commander assaults through a breached line, a cautious one withdraws a losing army') : fail(`aggr ${bold.a.plan} ${shy.a.plan} ${shy.rec?.winner}`);
+  }
+  // adaptation: survivors carry the lesson home; the dead teach nothing
+  {
+    const f = fight({ knights: 600 }, { spearmen: 1500 });
+    const L = DC.lessonTechs(f.state, f.B);
+    f.B.lessons?.cavalry && L.includes('drill_regulations') && f.state.chronicle.some(e => e.civ === f.B.id && /Lessons of war/.test(e.text))
+      ? pass(`the beaten spearmen's survivors report the charge: officers urge ${L.map(t => TECHS[t].label).join(', ')}`) : fail(`lesson ${JSON.stringify(f.B.lessons)} ${L}`);
+    const { state, A } = world();
+    DC.battleLessons(state, { notes: ["The defenders' knights charged and broke into the enemy centre (impact 70%)."], prov: 0 }, { att: [{ civ: A.id, men: 0 }], def: [{ civ: 1, men: 500 }] });
+    !A.lessons?.cavalry ? pass('an army destroyed to the last man brings no lesson home') : fail('dead learn');
+    const r = A.research.administration ? 'administration' : Object.keys(A.research)[0];
+    const k = Object.keys(DC.LESSONS).find(x => DC.LESSONS[x].techs.some(t => SM.techAvailable(A, t)));
+    DC.observe(state, A, k, 0);
+    for (const fld of Object.keys(A.research)) { A.research[fld].offers = []; SM.drawOffers(state, A, fld); }
+    const off = Object.values(A.research).flatMap(x => x.offers);
+    DC.lessonTechs(state, A).some(t => off.includes(t)) ? pass(`a lesson puts what the officers urge among the research offers (${DC.lessonTechs(state, A).filter(t => off.includes(t)).map(t => TECHS[t].label).join(', ')})`) : fail(`offers ${off} ${DC.lessonTechs(state, A)} ${r}`);
+  }
+  // sustainment: only those who eat starve; mages need mana and the bound dead essence
+  {
+    const { state, A } = world();
+    A.known.reanimation = 1;
+    const a = W.muster(state, A, { men: 1500, dead: 0, guns: 0, units: { spearmen: 1000, bound_dead: 500 } });
+    const sup = AT.supplyOf(state, a);
+    a.prov = state.provinces.find(q => q.terrain === 'desert' || q.terrain === 'mountains')?.id ?? a.prov; a.stores = 0; a.short = {};
+    for (let i = 0; i < 4; i++) AT.monthlyAttrition(state, a);
+    sup.need === 1000 && a.mix.bound_dead === 500 && a.mix.spearmen < 1000
+      ? pass(`the bound dead do not eat: supply needed for 1,500 is ${sup.need}, and hunger took ${1000 - a.mix.spearmen} spearmen and no dead`) : fail(`eaters ${sup.need} ${JSON.stringify(a.mix)}`);
+    const m = W.muster(state, A, { men: 600, dead: 0, guns: 0, units: { spearmen: 500, battle_mages: 100 } });
+    A.stock.mana = 0; A.stock.essence = 0;
+    W.monthlyWar(state);
+    const v = AT.attritionView(state, m);
+    m.mix.battle_mages < 100 && a.mix.bound_dead < 500 && v.reasons.some(t => /without mana/.test(t))
+      ? pass(`without mana the battle mages go home (${100 - m.mix.battle_mages} that month) and without essence the bound dead crumble (${500 - a.mix.bound_dead}); the army panel names the shortage`) : fail(`short ${JSON.stringify(m.mix)} ${JSON.stringify(a.mix)} ${v.reasons}`);
+  }
+  // specialists: battle mages are the realm's trained mages
+  {
+    const { state, A } = world();
+    const pool = SP.magePool(state, A);
+    const too = W.whyNotMuster(state, A, { men: pool.free + 50, dead: 0, guns: 0, units: { battle_mages: pool.free + 50 } });
+    const ai = U.aiComposition(state, A, 20000);
+    const f0 = SP.scholarFactor(state, A);
+    const m = W.muster(state, A, { men: 40, dead: 0, guns: 0, units: { battle_mages: 40 } });
+    const f1 = SP.scholarFactor(state, A);
+    SP.noteMageLoss(A, 10);
+    /trained mages/.test(too || '') && (ai.battle_mages || 0) <= pool.free && f0 === 1 && f1 < f0 && SP.magePool(state, A).free === pool.free - 50
+      ? pass(`battle mages come from ${pool.base} trained mages: a muster beyond them is refused, the AI fields at most ${pool.free}, and with ${m.mix.battle_mages} at war and 10 fallen the academy and libraries work at ${Math.round(SP.scholarFactor(state, A) * 100)}%`) : fail(`mages ${too} ${ai.battle_mages} ${f0} ${f1} ${JSON.stringify(SP.magePool(state, A))}`);
+  }
+}
 console.log('ATR-01 supply, the four causes of attrition, detection and eligibility (GDD v1.7 ch. 19)');
 {
   const AT = await import('../src/sim/attrition.js');
