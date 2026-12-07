@@ -8,7 +8,8 @@ import { rc, RC } from './input.js';
 import { shortage } from '../sim/supply.js';
 import { waterReport, basinName, droughtOf } from '../sim/water.js';
 import { peopleReport, MOBILITY, ADMISSION, FOREIGN, onTheRoad } from '../sim/migration.js';
-import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf } from '../sim/money.js';
+import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf, employersOf } from '../sim/money.js';
+import { PRICES } from '../sim/prices.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -593,7 +594,10 @@ function householdsBlock(p) {
   if (!h) return '<h3>Households</h3><p class="small muted">The households\' accounts are reckoned at the end of the month.</p>';
   const row = (k, v, t, cls) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b${cls ? ` class="${cls}"` : ''}>${v}</b></div>`;
   const own = p.settlement.buildings.filter(b => b.private).map(b => BUILDINGS[b.type].label);
-  let out = `<h3>Households</h3><div class="stats">${row('Savings', fmt(p.purse || 0), `They keep ${MONEY.reserveMonths} months of taxes in reserve (${fmt(MONEY.reserveMonths * h.due)}); beyond it they invest, and beyond ${MONEY.comfortMonths} months they spend on comfort.`)}${row('Earned', '+' + fmt(h.earned), 'Wages for work, and a living from their own plots and crafts when idle (less when hungry)')}${row('Taxes paid', `${fmt(h.paid)} of ${fmt(h.due)}`, 'Paid to the treasury out of their earnings and savings', h.poor ? 'bad' : '')}${row('Dues', fmt(h.dues || 0), 'Paid to the realm\'s institutions')}${row('Upkeep', fmt(h.upkeep || 0), 'Of the buildings they own')}${row('Comfort', fmt(h.comfort || 0), `Spent on better living: +${MONEY.comfortHappiness} happiness`)}</div>`;
+  let out = `<h3>Households</h3><div class="stats">${row('Savings', fmt(p.purse || 0), `They keep ${MONEY.reserveMonths} months of taxes in reserve (${fmt(MONEY.reserveMonths * h.due)}); beyond it they invest, and beyond ${MONEY.comfortMonths} months they spend on comfort.`)}${row('Earned', '+' + fmt(h.earned), 'Wages for work, and a living from their own plots and crafts when idle (less when hungry)')}${row('Taxes paid', `${fmt(h.paid)} of ${fmt(h.due)}`, 'Paid to the treasury out of their earnings and savings', h.poor ? 'bad' : '')}${row('Dues', fmt(h.dues || 0), 'Paid to the realm\'s institutions')}${row('Upkeep', fmt(h.upkeep || 0), 'Of the buildings they own')}${row('Comfort', fmt(h.comfort || 0), `Spent on better living: +${MONEY.comfortHappiness} happiness${h.goods ? `; ${fmt(h.goods)} of it on goods bought from the realm's stores` : ''}`)}${h.sale ? row('Sold to the crown', '+' + fmt(h.sale), `What the buildings they own made, bought by the crown at ${Math.round(MONEY.privateSale * 100)}% of the local price`) : ''}${h.guild ? row('Guild wages', '+' + fmt(h.guild), 'A premium paid from the treasury of the guild or order whose trade they work') : ''}</div>`;
+  const e = employersOf(me(), p), EMP = { crown: 'the crown', townsfolk: 'the townsfolk', idle: 'idle' };
+  const emp = Object.entries(e).filter(([, n]) => n > 0).map(([k, n]) => `${fmt(n)} ${k === 'idle' ? 'idle (living from their own plots)' : `for ${INSTITUTIONS[k]?.short ? 'the ' + INSTITUTIONS[k].short.toLowerCase() : EMP[k]}`}`);
+  if (emp.length) out += `<p class="small muted">Who employs them: ${esc(emp.join('; '))}.</p>`;
   out += `<p class="small muted">${h.poor ? '<b>Too poor to pay their taxes in full</b> (−' + MONEY.poorHappiness + ' happiness). ' : ''}${own.length ? `They own: ${esc(own.join(', '))}. ` : ''}The treasury is not the town's wealth: what households earn, save and build is theirs.</p>`;
   return out;
 }
@@ -1187,7 +1191,7 @@ function economyPanel() {
   const mn = m.money;
   if (mn) {
     const sv = savingsOf(state, m), lv = whyNotLevy(state, m), pb = m.privateBuilding || 'allowed';
-    h += `<h3>Households</h3><dl class="kv"><dt>Savings in your towns</dt><dd>${fmt(sv)}</dd><dt>Earned last month</dt><dd>+${fmt(mn.earned)}</dd><dt>Taxes paid</dt><dd>${fmt(mn.taxPaid)} of ${fmt(mn.taxDue)} due</dd><dt>Dues to institutions</dt><dd>${fmt(mn.dues || 0)}</dd><dt>Upkeep of their buildings</dt><dd>${fmt(mn.upkeep)}${mn.upkeepState ? ` (the crown paid ${fmt(mn.upkeepState)} they could not)` : ''}</dd><dt>Invested</dt><dd>${fmt(mn.invested)}${mn.sold ? ` (${fmt(mn.sold)} to the treasury for materials)` : ''}</dd><dt>Spent on comfort</dt><dd>${fmt(mn.comfort || 0)}</dd>${mn.poor.length ? `<dt>Too poor to pay</dt><dd>${mn.poor.map(id => esc(state.provinces[id].name)).join(', ')}</dd>` : ''}</dl>`;
+    h += `<h3>Households</h3><dl class="kv"><dt>Savings in your towns</dt><dd>${fmt(sv)}</dd><dt>Earned last month</dt><dd>+${fmt(mn.earned)}</dd><dt>Taxes paid</dt><dd>${fmt(mn.taxPaid)} of ${fmt(mn.taxDue)} due</dd><dt>Dues to institutions</dt><dd>${fmt(mn.dues || 0)}</dd><dt>Upkeep of their buildings</dt><dd>${fmt(mn.upkeep)}${mn.upkeepState ? ` (the crown paid ${fmt(mn.upkeepState)} they could not)` : ''}</dd><dt>Invested</dt><dd>${fmt(mn.invested)}${mn.sold ? ` (${fmt(mn.sold)} to the treasury for materials)` : ''}</dd><dt>Spent on comfort</dt><dd>${fmt(mn.comfort || 0)}${mn.goods ? ` (${fmt(mn.goods)} on goods from your stores)` : ''}</dd>${mn.bought || mn.owed ? `<dt>Bought from townsfolk</dt><dd>${fmt(mn.bought)} gold for what their buildings made${mn.owed > 0.5 ? ` (${fmt(mn.owed)} the treasury could not pay)` : ''}</dd>` : ''}${Object.keys(mn.guild || {}).length ? `<dt>Guild wages</dt><dd>${esc(Object.entries(mn.guild).map(([k, v]) => `${INSTITUTIONS[k].short} ${fmt(v)}`).join(', '))}</dd>` : ''}${mn.poor.length ? `<dt>Too poor to pay</dt><dd>${mn.poor.map(id => esc(state.provinces[id].name)).join(', ')}</dd>` : ''}</dl>`;
     h += `<label class="small row">Private building: <select data-act="privateBuilding" aria-label="Private building">${Object.entries(PRIVATE).map(([k, v]) => `<option value="${k}" ${k === pb ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(PRIVATE[pb].desc)}</p>`;
     h += `<p><button class="btn" ${act('levy')} ${lv ? 'disabled' : ''} title="${esc(lv || `Take a quarter of every town's savings (about ${fmt(sv * LEVY.share)} gold). ${LEVY.happiness} happiness everywhere for ${LEVY.months} months, −${LEVY.legitimacy} legitimacy. Once a year at most.`)}">Levy on savings</button> <span class="small muted">${esc(lv || `about ${fmt(sv * LEVY.share)} gold, at a price in goodwill`)}</span></p>`;
   }
@@ -1203,11 +1207,22 @@ function economyPanel() {
   return h;
 }
 
+const PRICE_WHY = { scarce: 'scarce', plentiful: 'plentiful', unmet: 'need not met', unused: 'little used', steady: 'steady' };
+function priceArrow(m, g) {
+  const v = m.prices?.[g];
+  if (!v || Math.abs(v.idx - 1) < 0.05) return '';
+  return ` <span class="${v.idx > 1 ? 'down' : 'up'}">${v.idx > 1 ? '▲' : '▼'}${v.idx.toFixed(2)}</span>`;
+}
+function priceTip(m, g) {
+  const v = m.prices?.[g];
+  if (!v) return 'Reference price';
+  return `Price ×${v.idx} of the reference (${PRICE_WHY[v.why] || v.why}${v.cover != null ? `: ${v.cover} months in store at last month's use` : ''}); heading for ×${v.target}`;
+}
 function marketBlock() {
   const m = me();
   const t = tinAccess(state, m);
   const tin = `<p class="small muted">Metal: bronze from copper and tin, iron from iron ore with Ironworking. Tin: ${t === 'own' ? 'from your own deposit' : t === 'trade' ? 'through a trade contract with a realm that holds tin' : `none of your own, so merchants sell it for ${METAL.tinImportGold} gold a month per bronze mine`}.</p>`;
-  let h = `<h3>Merchants</h3><p class="small muted">Foreign merchants buy and sell at fixed prices, with limited volume each month. Full trade routes arrive in Prototype D.</p>${tin}<div class="mkt">`;
+  let h = `<h3>Merchants</h3><p class="small muted">Foreign merchants buy and sell around your realm's own prices, with limited volume each month. A price follows how many months your stores would last at last month's use (${PRICES.norm} is normal): scarce goods and needs you could not meet cost more, gluts less, within ×${PRICES.min}–×${PRICES.max} of the reference and at most ${Math.round(PRICES.step * 100)}% a month. Trade contracts keep the reference price.</p>${tin}<div class="mkt">`;
   for (const g of GOODS) {
     const lot = g === 'food' ? 5000 : 20;
     const room = marketRoom(m, g);
@@ -1215,7 +1230,7 @@ function marketBlock() {
     h += `<span>${LABEL[g]} <span class="muted small">(${room.toLocaleString('en')} left)</span></span>
       <button class="btn" ${act('trade', { good: g, qty: lot })} ${whyNotTrade(state, m, g, lot) ? 'disabled' : ''} title="Buy ${lot} for ${bp.toFixed(1)} gold">Buy ${fmt(lot)}</button>
       <button class="btn" ${act('trade', { good: g, qty: -lot })} ${whyNotTrade(state, m, g, -lot) ? 'disabled' : ''} title="Sell ${lot} for ${sp.toFixed(1)} gold">Sell ${fmt(lot)}</button>
-      <span class="num small muted">${bp.toFixed(0)}/${sp.toFixed(0)}g</span>`;
+      <span class="num small muted" title="${esc(priceTip(m, g))}">${bp.toFixed(0)}/${sp.toFixed(0)}g${priceArrow(m, g)}</span>`;
   }
   return h + '</div>';
 }

@@ -16,7 +16,8 @@ import { TOPOLOGIES, crossTravel } from './geography.js';
 import { granaryPost, syncGranary, feedRealm } from './supply.js';
 import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
 import { monthlyMigration, onTheRoad, MOBILITY, ADMISSION, FOREIGN } from './migration.js';
-import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy } from './money.js';
+import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy, privateMade, buyFromTownsfolk } from './money.js';
+import { monthlyPrices, priceIdx } from './prices.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -665,7 +666,7 @@ export function whyNotTradition(state, civ, fam, nodeIdx) {
 export function marketPrice(civ, good, side) {
   const ref = MARKET.ref[good];
   const charters = hasNode(civ, 'prosperity', 'adopt');
-  return ref * (side === 'buy' ? (charters ? 1.25 : MARKET.buyMult) : (charters ? 0.75 : MARKET.sellMult));
+  return ref * priceIdx(civ, good) * (side === 'buy' ? (charters ? 1.25 : MARKET.buyMult) : (charters ? 0.75 : MARKET.sellMult)); // NOD-01: around the realm's own price
 }
 export function marketRoom(civ, good) {
   return MARKET.monthlyLimit[good] - (civ.marketUsed[good] || 0);
@@ -1610,6 +1611,7 @@ function monthly(state) {
     monthlyCharacters(state, civ);
     monthlyReanimation(state, civ);
     payRestoration(state, civ);
+    monthlyPrices(state, civ); // NOD-01: prices follow the month's stores and use
     closeLedger(state, civ);
     openLedger(civ);
     civ.marketUsed = {};
@@ -1667,11 +1669,13 @@ function settleCiv(state, civ) {
     const wet = run.b.type === 'farm' ? waterFarm(run.p) : waterWork(run.p, run.b.type); // NOD-01: dry fields, idle wheels
     for (const k in run.m.out) {
       const q = run.m.out[k] * run.scale * f * run.env * inst * wet;
+      if (run.b.private) privateMade(civ, run.p, k, q); // NOD-01: what the townsfolk's own buildings make, the crown buys
       if (k === 'food') harvest[run.p.id] = (harvest[run.p.id] || 0) + q; // NOD-01: the harvest stays where it grew
       else out[k] = (out[k] || 0) + q;
     }
     run.b.fulfil = f; // kept on the building, so saves replay exactly (a module cache was shared between games)
   }
+  buyFromTownsfolk(state, civ);
   let authExtra = 0;
   for (const k in out) {
     if (k === 'unity') unityGain += out[k];

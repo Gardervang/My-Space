@@ -6,10 +6,13 @@
 // build is theirs: they pay its upkeep. Every payment has its counter-entry: wages are the
 // one recorded source of household money (the value of the month's work), construction and
 // upkeep the recorded sinks; taxes, dues and purchases move money between holders.
-import { ECON, BUILDINGS, MARKET, TIERS } from './data.js';
-import { post, log, productivity, whyNotBuild, whyNotUpgrade, buildCost, workers, jobs, slotsUsed } from './sim.js';
+import { ECON, BUILDINGS, MARKET, TIERS, INSTITUTIONS } from './data.js';
+import { post, log, productivity, whyNotBuild, whyNotUpgrade, buildCost, workers, jobs, slotsUsed, staffing } from './sim.js';
 import { buildDays } from './institutions.js';
 import { shortage } from './supply.js';
+import { priceOf } from './prices.js';
+
+
 
 export const MONEY = {
   wageShare: 1.25,      // a worker's wage carries the tax due on a person, and a quarter more
@@ -20,7 +23,35 @@ export const MONEY = {
   comfortMonths: 24,    // savings beyond this many months of taxes...
   comfortShare: 0.05,   // ...are spent on comfort, this share a month (a recorded sink)
   comfortHappiness: 2,  // and a comfortable town is a little happier
+  comfortGoods: 0.6,    // this share of comfort spending buys goods from the realm's stores, at the local price
+  privateSale: 0.5,     // the crown buys what townsfolk-owned buildings make at this share of the local price
+  guildWage: { share: 0.1, premium: 0.25 }, // a guild pays its workers up to a quarter more, from up to a tenth of its treasury a month
 };
+const wageRate = (p, taxMult = 1) => ECON.taxPerCivilian / ECON.workerShare * MONEY.wageShare * productivity(p) * Math.max(1, taxMult);
+// who employs a building's workers: an institution of its trade, the townsfolk who own it, or the crown
+export function employerOf(civ, b) {
+  if (b.private) return 'townsfolk';
+  for (const id of Object.keys(INSTITUTIONS)) {
+    const i = civ.institutions?.[id];
+    if (i && !i.autonomy && INSTITUTIONS[id].buildings.includes(b.type)) return id;
+  }
+  return 'crown';
+}
+// the town's workers by employer, and the idle
+export function employersOf(civ, p) {
+  const out = { crown: 0, townsfolk: 0, idle: 0 };
+  if (!p.settlement) return out;
+  const st = staffing(p);
+  let used = 0;
+  for (const b of p.settlement.buildings) {
+    const n = Math.round((st.get(b.id) ?? 0) * (BUILDINGS[b.type].jobs || 0));
+    if (!n) continue;
+    const e = employerOf(civ, b);
+    out[e] = (out[e] || 0) + n; used += n;
+  }
+  out.idle = Math.max(0, workers(p) - used);
+  return out;
+}
 export const PRIVATE = {
   allowed: { label: 'Townsfolk may build', desc: 'Households that have saved beyond their reserve fund buildings their town needs (farms, wells, workshops, temples), buying the materials from the realm at merchant reference prices. They own what they build and pay its upkeep.' },
   forbidden: { label: 'Building is the crown\'s alone', desc: 'Only the court builds. Households keep their savings.' },
@@ -32,7 +63,7 @@ export function wagesOf(p, taxMult, food = 1) {
   const living = Math.floor(p.pop.civilians * ECON.workerShare);
   const employed = Math.max(0, Math.min(living, jobs(p) - (p.pop.undead || 0)));
   const idle = living - employed;
-  const rate = ECON.taxPerCivilian / ECON.workerShare * MONEY.wageShare * productivity(p) * Math.max(1, taxMult);
+  const rate = wageRate(p, taxMult);
   return r2((employed + idle * MONEY.idleShare) * rate * (1 - MONEY.hungerCut * (1 - food)));
 }
 
@@ -47,9 +78,17 @@ export function householdsPayTax(civ, p, due, taxMult, food) {
   const spare = p.purse - MONEY.comfortMonths * due;
   const comfort = spare > 1 ? r2(spare * MONEY.comfortShare) : 0;
   p.purse = r2(p.purse - comfort);
-  p.hh = { earned, due: r2(due), paid, poor: paid < due - 0.01, upkeep: 0, dues: 0, comfort };
+  // part of it buys goods from the realm's stores, at the realm's price
+  let goods = 0;
+  if (comfort > 0 && p.occupier == null) {
+    const pr = priceOf(civ, 'civgoods');
+    const q = Math.floor(Math.min(comfort * MONEY.comfortGoods / pr, (civ.stock.civgoods || 0) * 0.05) * 100) / 100;
+    if (q > 0) { post(civ, 'civgoods', -q, 'sold to townsfolk'); goods = r2(q * pr); post(civ, 'gold', goods, 'sales to townsfolk'); }
+  }
+  const sale = civ.money.sales?.[p.id] || 0;
+  p.hh = { earned, due: r2(due), paid, poor: paid < due - 0.01, upkeep: 0, dues: 0, comfort, goods, sale, guild: 0 };
   const M = civ.money;
-  M.earned += earned; M.taxDue += due; M.taxPaid += paid; M.comfort = r2((M.comfort || 0) + comfort); if (p.hh.poor) M.poor.push(p.id);
+  M.earned += earned; M.taxDue += due; M.taxPaid += paid; M.comfort = r2((M.comfort || 0) + comfort); M.goods = r2((M.goods || 0) + goods); if (p.hh.poor) M.poor.push(p.id);
   return paid;
 }
 
@@ -70,7 +109,50 @@ export function householdsPay(state, civ, amt) {
 }
 
 export function startMoneyMonth(state, civ) {
-  civ.money = { day: state.day, earned: 0, taxDue: 0, taxPaid: 0, dues: 0, upkeep: 0, upkeepState: 0, invested: 0, sold: 0, built: [], poor: [] };
+  civ.money = { day: state.day, earned: 0, taxDue: 0, taxPaid: 0, dues: 0, upkeep: 0, upkeepState: 0, invested: 0, sold: 0, built: [], poor: [], made: {}, sales: {}, bought: 0, owed: 0, guild: {} };
+}
+// what a townsfolk-owned building made this month (recorded during production)
+export function privateMade(civ, p, k, q) {
+  if (!MARKET.ref[k] || q <= 0) return;
+  const m = (civ.money.made[p.id] ||= {});
+  m[k] = (m[k] || 0) + q;
+}
+// The crown buys it, at half the local price: gold from the treasury into the owners' purse.
+// What it cannot pay, it owes no more: the owners are left short (and remember it).
+export function buyFromTownsfolk(state, civ) {
+  const M = civ.money;
+  for (const pid of Object.keys(M.made).map(Number).sort((a, b) => a - b)) {
+    let v = 0;
+    for (const k in M.made[pid]) v += M.made[pid][k] * priceOf(civ, k) * MONEY.privateSale;
+    v = r2(v);
+    const pay = r2(Math.min(v, Math.max(0, civ.stock.gold)));
+    if (pay > 0) post(civ, 'gold', -pay, 'bought from townsfolk');
+    const p = state.provinces[pid]; p.purse = r2((p.purse || 0) + pay);
+    M.sales[pid] = pay; M.bought = r2(M.bought + pay); M.owed = r2(M.owed + v - pay);
+  }
+}
+// Guilds and orders pay those who work in their trades a premium from their treasury.
+export function guildWages(state, civ, id, i) {
+  const types = INSTITUTIONS[id].buildings;
+  const towns = state.provinces.filter(p => p.owner === civ.id && p.settlement && p.occupier == null).sort((a, b) => a.id - b.id);
+  const per = [];
+  let total = 0;
+  for (const p of towns) {
+    const st = staffing(p);
+    const n = p.settlement.buildings.filter(b => types.includes(b.type) && !b.private).reduce((s, b) => s + (st.get(b.id) ?? 0) * (BUILDINGS[b.type].jobs || 0), 0);
+    if (n > 0) { const w = n * wageRate(p) * MONEY.guildWage.premium; per.push([p, w]); total += w; }
+  }
+  const budget = Math.min(total, i.treasury * MONEY.guildWage.share);
+  if (budget < 0.01) return 0;
+  let paid = 0;
+  for (const [p, w] of per) {
+    const k = Math.floor(budget * w / total * 100) / 100;
+    p.purse = r2((p.purse || 0) + k); paid = r2(paid + k);
+    if (p.hh) p.hh.guild = r2((p.hh.guild || 0) + k);
+  }
+  i.treasury = r2(i.treasury - paid);
+  if (civ.money) civ.money.guild[id] = paid;
+  return paid;
 }
 
 // The upkeep of what households own comes from their purse; what they cannot pay, the state does.
@@ -117,7 +199,7 @@ export function monthlyInvestment(state, civ, provs) {
     if (slotsUsed(p) >= TIERS[p.settlement.tier].slots && !whyNotUpgrade(state, civ, p, { private: true })) {
       const next = TIERS[p.settlement.tier + 1], cost = next.cost || {};
       let goodsGold = 0, ok = true;
-      for (const k in cost) if (k !== 'gold') { if ((civ.stock[k] || 0) < cost[k]) ok = false; goodsGold += cost[k] * (MARKET.ref[k] || 1); }
+      for (const k in cost) if (k !== 'gold') { if ((civ.stock[k] || 0) < cost[k]) ok = false; goodsGold += cost[k] * priceOf(civ, k); }
       const total = r2((cost.gold || 0) + goodsGold);
       if (ok && p.purse - reserve >= total) {
         p.purse = r2(p.purse - total);
@@ -137,7 +219,7 @@ export function monthlyInvestment(state, civ, provs) {
       if (whyNotBuild(state, civ, p, t, { private: true })) continue;
       const cost = buildCost(p, t, civ);
       let goodsGold = 0, ok = true;
-      for (const k in cost) if (k !== 'gold') { if ((civ.stock[k] || 0) < cost[k]) ok = false; goodsGold += cost[k] * (MARKET.ref[k] || 1); }
+      for (const k in cost) if (k !== 'gold') { if ((civ.stock[k] || 0) < cost[k]) ok = false; goodsGold += cost[k] * priceOf(civ, k); }
       const total = r2((cost.gold || 0) + goodsGold);
       if (!ok || p.purse - reserve < total) continue;
       // buy the materials from the realm's stores, pay the builders

@@ -1340,7 +1340,30 @@ Measured: on Standard maps over 20 years, about 500–750 people a year move bet
 - **Explained.** The *Settlement* tab has a **Households** section: savings, earned, taxes paid of due, dues, upkeep, comfort, and what they own. The Economy screen sums the realm's households and offers the private-building policy and the levy.
 - **The AI** levies savings when its treasury is empty in wartime, and leaves private building allowed.
 
-Measured: over 30 years on a Standard map, treasuries are as before. Each realm's towns hold about 1,500–2,000 gold in savings, and taxes go unpaid only in hungry or workless towns. Private building is rare, because AI towns usually fill their slots. Not yet: wages paid by named employers (guilds, estates), prices that move, and credit.
+Measured: over 30 years on a Standard map, treasuries are as before. Each realm's towns hold about 1,500–2,000 gold in savings, and taxes go unpaid only in hungry or workless towns. Private building is rare, because AI towns usually fill their slots. Employers and prices came in the next slice; credit is still to come.
+
+## Living nodes, fifth slice (NOD-01): employers, wages and prices that move
+
+Every worker has an employer, or is idle, and every realm has its own prices (`src/sim/prices.js`, `src/sim/money.js`).
+
+- **Employers.** A building's workers work for:
+  - the **townsfolk**, if they own it;
+  - an **institution** whose trade it is (the smiths' guild for smithies, mines and workshops; the holy order for temples; the merchant league for markets and granaries; and so on), if that institution exists and still answers to the crown;
+  - otherwise the **crown**.
+
+  The *Settlement* tab lists the town's workers by employer, and the idle.
+- **Guild wages.** An institution pays the people who work its trades a premium, up to a quarter more than their wage. It pays from its own treasury, at most a tenth of it a month. Dues flow into the treasury from the households, and wages flow back out to them.
+- **The crown buys what townsfolk own.** What a townsfolk-owned building makes goes to the realm's stores. The crown pays the owners half the local price for it. If the treasury cannot pay, the owners go short, and the Economy screen shows what was left unpaid.
+- **Comfort buys goods.** Of what comfortable households spend on comfort, 60% buys civilian goods from the realm's stores at the local price (at most 5% of the stock a month). The gold goes to the treasury.
+- **Prices that move.** Each realm has its own price for every good, as a multiple of the merchants' reference price.
+  - The price follows how many months the stores would last at last month's use. Six months is a normal price, and the price varies as the square root of that ratio: scarce goods cost more, gluts less.
+  - A need the realm could not meet (hunger, missing goods or equipment) raises the price to at least one over the share met.
+  - Spoilage, storage losses and exports do not count as use. A good nobody uses settles at the reference price.
+  - Prices move at most 15% of the reference in a month, and stay within ×0.5 and ×2.
+
+  Prices are what merchants charge and pay, what townsfolk pay for materials and goods, and what the crown pays for their output. Trade contracts keep the reference price they were signed at. The Merchants list in the Economy screen marks each price that has moved, with the reason in its tooltip.
+
+Measured: over 30 years on Standard maps, treasuries stay within the usual spread. Food is usually plentiful (about ×0.6–×0.8), and timber and metal are often in glut. Civilian goods and equipment go dear where they are short.
 
 ## World generation: geography first (WGN-01, stage one)
 

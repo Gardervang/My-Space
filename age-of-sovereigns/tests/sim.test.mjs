@@ -2511,6 +2511,80 @@ console.log('NOD-01 money: household purses, wages and taxes, dues, private buil
   }
 }
 
+console.log('NOD-01 employers and prices: who pays the workers, what the townsfolk sell, prices that follow the stores');
+{
+  const Mo = await import('../src/sim/money.js');
+  const Pr = await import('../src/sim/prices.js');
+  const Dt0 = await import('../src/sim/data.js');
+  const { dateOf: dOf, marketPrice: mP, workers: wk } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  for (let i = 0; i < 12 * 4; i++) month(state);
+  const civ = state.civs.slice().sort((a, b) => settledProvinces(state, b).length - settledProvinces(state, a).length || a.id - b.id)[0];
+  // every worker has an employer, or is idle
+  {
+    const s = clone(state), c = s.civs[civ.id], p = s.provinces[c.capital];
+    p.settlement.buildings.find(b => b.type === 'farm').private = true;
+    const e = Mo.employersOf(c, p), sum = Object.values(e).reduce((a, b) => a + b, 0);
+    Math.abs(sum - wk(p)) <= p.settlement.buildings.length && e.townsfolk > 0 && e.crown > 0
+      ? pass(`employers in ${p.name}: ${Object.entries(e).map(([k, v]) => `${k} ${v}`).join(', ')} (of ${wk(p)} workers)`) : fail(`employers ${JSON.stringify(e)} vs ${wk(p)}`);
+    const iid = Object.keys(Dt0.INSTITUTIONS).find(id => Dt0.INSTITUTIONS[id].buildings.includes('farm')) || 'smiths_guild';
+    const t = Dt0.INSTITUTIONS[iid].buildings[0];
+    (c.institutions ||= {})[iid] = { influence: 30, loyalty: 60, treasury: 0, privileges: 0, demand: null, next: 1e9, restricted: 0, autonomy: false };
+    Mo.employerOf(c, { type: t }) === iid && Mo.employerOf(c, { type: t, private: true }) === 'townsfolk' ? pass(`a ${t} is worked for the ${Dt0.INSTITUTIONS[iid].short}; one the townsfolk own, for them`) : fail('employerOf');
+  }
+  // the crown buys what townsfolk-owned buildings make: gold leaves the treasury, the owners' purse gains as much
+  {
+    const s = clone(state), c = s.civs[civ.id], p = s.provinces[c.capital];
+    p.settlement.buildings.filter(b => b.type === 'farm').forEach(b => { b.private = true; });
+    const add = Math.max(0, 2000 - c.stock.gold); c.stock.gold += add; c.ledger.opening.gold += add; // a full treasury, on the books
+    month(s);
+    const M = c.money, flow = -(c.lastLedger.flows.gold['bought from townsfolk'] || 0);
+    M.bought > 0 && Math.abs(flow - M.bought) < 0.05 && p.hh.sale > 0 && s.violations.length === 0
+      ? pass(`the crown buys the townsfolk's harvest at ${Math.round(Mo.MONEY.privateSale * 100)}% of the local price: ${M.bought.toFixed(1)} gold from the treasury, ${p.hh.sale.toFixed(1)} into ${p.name}'s purse; the ledger balances`) : fail(`bought ${M.bought} flow ${flow} sale ${p.hh?.sale} ${s.violations.slice(0, 3)}`);
+  }
+  // guilds pay a premium from their treasury to those who work their trades: what leaves it reaches the purses
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    const iid = Object.keys(Dt0.INSTITUTIONS).find(id => settledProvinces(s, c).some(p => p.settlement.buildings.some(b => Dt0.INSTITUTIONS[id].buildings.includes(b.type))));
+    const i = (c.institutions ||= {})[iid] = { influence: 30, loyalty: 60, treasury: 500, privileges: 0, demand: null, next: 1e9, restricted: 0, autonomy: false };
+    const pre = Mo.savingsOf(s, c);
+    const paid = Mo.guildWages(s, c, iid, i);
+    const gain = Mo.savingsOf(s, c) - pre;
+    paid > 0 && Math.abs(gain - paid) < 0.05 && i.treasury < 500 && paid <= 500 * Mo.MONEY.guildWage.share + 0.01
+      ? pass(`the ${Dt0.INSTITUTIONS[iid].short} pays ${paid.toFixed(1)} gold in wages from its treasury (at most ${Math.round(Mo.MONEY.guildWage.share * 100)}% a month); the townsfolk's savings rise by as much`) : fail(`guild paid ${paid} gain ${gain} treasury ${i.treasury}`);
+  }
+  // prices follow the stores: scarce dearer, plentiful cheaper, unmet need dearest; a step a month, within bounds
+  {
+    const s = clone(state), c = s.civs[civ.id];
+    c.stock.stone = 10;
+    const scarce = Pr.priceTarget(c, 'stone', { construction: -20 });
+    c.stock.stone = 2000;
+    const glut = Pr.priceTarget(c, 'stone', { construction: -20 });
+    scarce.target > 1 && glut.target < 1 && scarce.why === 'scarce' && glut.why === 'plentiful' && scarce.target <= Pr.PRICES.max && glut.target >= Pr.PRICES.min
+      ? pass(`stone at half a month of use: price ×${scarce.target}; at a hundred months: ×${glut.target}`) : fail(`targets ${JSON.stringify(scarce)} ${JSON.stringify(glut)}`);
+    c.prices = { stone: { idx: 1 } };
+    c.stock.stone = 10; c.ledger.flows.stone = { construction: -20 };
+    Pr.monthlyPrices(s, c);
+    const step = c.prices.stone.idx;
+    Math.abs(step - (1 + Pr.PRICES.step)) < 0.001 ? pass(`a price moves at most ${Math.round(Pr.PRICES.step * 100)}% of the reference in a month (×1 → ×${step})`) : fail(`step ${step}`);
+    const ref = Dt0.MARKET.ref.stone * Dt0.MARKET.buyMult;
+    Math.abs(mP(c, 'stone', 'buy') - ref * step) < 1e-6 ? pass(`merchants charge around the realm's price: stone ${mP(c, 'stone', 'buy').toFixed(2)} gold instead of ${ref.toFixed(2)}`) : fail(`market ${mP(c, 'stone', 'buy')}`);
+    c.lastMonth = { ...c.lastMonth, cgFulfil: 0.5 };
+    const un = Pr.priceTarget(c, 'civgoods', {});
+    un.target >= 2 - 1e-9 && un.why === 'unmet' ? pass(`goods the realm could not supply (half its need met) go to ×${un.target}`) : fail(`unmet ${JSON.stringify(un)}`);
+  }
+  // a long run: prices stay within bounds, the ledger balances
+  {
+    const s = clone(state);
+    for (let i = 0; i < 24; i++) month(s);
+    const all = s.civs.flatMap(c => Object.values(c.prices || {}).map(v => v.idx));
+    all.length && all.every(x => x >= Pr.PRICES.min && x <= Pr.PRICES.max) && s.violations.length === 0
+      ? pass(`two years on: ${all.length} prices, all within ×${Pr.PRICES.min}–×${Pr.PRICES.max}; ${civ.short} pays ${Object.entries(s.civs[civ.id].prices).filter(([, v]) => v.idx !== 1).map(([g, v]) => `${g} ×${v.idx}`).join(', ') || 'reference prices'}`) : fail(`prices ${all} violations ${s.violations.slice(0, 2)}`);
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');
