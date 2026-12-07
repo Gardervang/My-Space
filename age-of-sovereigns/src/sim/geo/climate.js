@@ -34,7 +34,7 @@ export function makeBiomes(W, H, L, C, Hy) {
   const rs0 = [];
   for (let c = 0; c < N; c += 3) if (land[c]) rs0.push(rain[c]);
   const rs = Float32Array.from(rs0).sort();
-  const dryT = quantile(rs, 0.14), wetT = quantile(rs, 0.58), fenT = quantile(rs, 0.5);
+  const dryT = quantile(rs, 0.14), wetT = quantile(rs, 0.65), fenT = quantile(rs, 0.5);
   const ter = new Uint8Array(N);
   for (let c = 0; c < N; c++) {
     if (!land[c]) continue;

@@ -1218,7 +1218,7 @@ The game makes **two valid candidates** and keeps the better-scoring one. That i
 - a province inspector (click: moves vs. borders, values, feature, river);
 - a batch view of twelve seeds with their scores and weakest measure.
 
-Saves: a new world has `state.worldGen = 2` and carries `strategy` and `landmarks`; a stage-one world (no `worldGen`) is rebuilt by `geography_v1.js`, a frozen copy of the stage-one generator, so old saves load unchanged. Measured: about 1.2 s per candidate at Standard size and 2.5 s at Grand.
+Saves: a new world has `state.worldGen = 2` and carries `strategy` and `landmarks`; a stage-one world (no `worldGen`) is rebuilt by `geography_v1.js`, a frozen copy of the stage-one generator, so old saves load unchanged. Measured: about 1.2 s per candidate at Standard size and 3 s at Grand, so a new Grand world takes about 6 s (two candidates) and reloading one about 3 s; on Small maps an Archipelago or Shattered World rejects about half its attempts (too few fertile heartlands for four realms, or capitals too crowded).
 
 The design's later phases (civilizations, ages that change what land is worth, gameplay built on the strategic layer) wait until the maps themselves are good to look at; the Forge is there to judge that.
 

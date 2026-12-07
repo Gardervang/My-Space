@@ -67,7 +67,7 @@ export function buildGeography(seed, dims, topology, attempt, params = {}) {
   if (!Pv.ok) return { ...Pv, stage: 'provinces' };
   const { provinces, cells, border, Tr } = Pv;
   for (const f of L.features) {
-    if (f.kind === 'basin') for (const p of provinces) { if (Math.hypot(p.lx - f.x, p.ly - f.y) < f.r * 0.8 && p.terrain !== 'mountains') p._basin = true; }
+    if (f.kind === 'basin') { f.provs = []; for (const p of provinces) if (Math.hypot(p.lx - f.x, p.ly - f.y) < f.r * 0.8 && p.terrain !== 'mountains') { p._basin = true; f.provs.push(p.id); } }
     if (f.kind === 'isthmus') { const c = Math.round(f.y) * W + Math.round(f.x); if (cells[c] >= 0) provinces[cells[c]]._isthmus = true; }
   }
 
@@ -132,7 +132,7 @@ export function buildGeography(seed, dims, topology, attempt, params = {}) {
     const id = near(f.x, f.y), nm = rootName(rng, roots);
     const name = { peninsula: `The ${nm} Peninsula`, islands: `The ${nm} Isles`, inlandsea: f.strait ? `The ${nm} Sea` : `Lake ${nm}`, basin: `The ${nm} Basin`, isthmus: `The Isthmus of ${nm}`, rivervalley: `The ${nm} Valley` }[f.kind];
     if (!name) continue;
-    const ps = f.kind === 'basin' ? provinces.filter(p => p._basin).map(p => p.id) : f.kind === 'islands' ? [...new Set(f.pts.map(q => cells[Math.round(q.y) * W + Math.round(q.x)]).filter(v => v >= 0))] : [id];
+    const ps = f.kind === 'basin' ? f.provs || [] : f.kind === 'islands' ? [...new Set(f.pts.map(q => cells[Math.round(q.y) * W + Math.round(q.x)]).filter(v => v >= 0))] : [id];
     landmarks.push({ kind: f.kind, scale: 'regional', name, provinces: ps.length ? ps : [id], x: f.x, y: f.y });
   }
   for (const k of keyCrossings) landmarks.push({ kind: 'crossing', scale: 'provincial', name: k.name, provinces: [k.a, k.b], x: (provinces[k.a].lx + provinces[k.b].lx) / 2, y: (provinces[k.a].ly + provinces[k.b].ly) / 2 });

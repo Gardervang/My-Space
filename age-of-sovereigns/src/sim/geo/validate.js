@@ -83,11 +83,12 @@ export function scoreWorld(world, realms) {
   const areas = provinces.map(p => p.area), am = areas.reduce((a, b) => a + b, 0) / P;
   const cv = Math.sqrt(areas.reduce((a, v) => a + (v - am) ** 2, 0) / P) / am;
   const comp = world.stats?.compactness ?? 1.5;
-  s.provinces = clamp(50 * band(cv, 0.3, 0.8, 0.5) + 50 * band(comp, 1, 1.7, 0.8));
+  s.provinces = clamp(50 * band(cv, 0.3, 0.45, 0.3) + 50 * band(comp, 1, 1.45, 0.4));
 
   // exploration: many kinds of place
   const feats = new Set(provinces.map(p => p.feature)).size;
-  s.exploration = clamp(7 * Math.min(10, feats) + 6 * Math.min(5, (world.landmarks || []).filter(l => l.kind !== 'crossing').length / 3));
+  const lmKinds = new Set((world.landmarks || []).map(l => l.kind)).size;
+  s.exploration = clamp(60 * Math.min(1, feats / 13) + 40 * Math.min(1, lmKinds / 9));
 
   let tw = 0, tot = 0;
   for (const k in WEIGHT) { tw += WEIGHT[k]; tot += WEIGHT[k] * s[k]; }
