@@ -24,6 +24,7 @@ export const DIFFUSION = {
   archive: 20,      // once, for every town taken from a holder
   perHolder: 0.1, maxDiscount: 0.4,
   secrecy: { gold: 8, factor: 0.5 },
+  immigrants: 2,    // per thousand people settling from a holder, if the realm has scholars to listen
 };
 
 // contact: a border, a treaty, or knowing where their capital lies
@@ -106,6 +107,18 @@ export function captureArchives(state, to, from, p) {
   let n = 0;
   for (const id in from.known) if (absorbable(to, id)) { gain(state, to, id, DIFFUSION.archive * leakFactor(from), from.id); n++; }
   if (n) log(state, to.id, `Scholars sift the archives of ${p.name}: ${n} technique${n > 1 ? 's' : ''} of ${from.short} come closer.`);
+  return n;
+}
+
+// people who settle from another realm bring what they know; a realm with a library or an academy
+// writes it down (points toward the techniques their old realm holds)
+export function immigrantKnowledge(state, to, from, people) {
+  if (!from || from === to || from.fallen || people <= 0) return 0;
+  const learned = state.provinces.some(p => p.owner === to.id && p.settlement?.buildings.some(b => b.type === 'library' || b.type === 'academy'));
+  if (!learned) return 0;
+  const pts = DIFFUSION.immigrants * people / 1000 * leakFactor(from);
+  let n = 0;
+  for (const id in from.known) if (absorbable(to, id)) { gain(state, to, id, pts, from.id); n++; }
   return n;
 }
 

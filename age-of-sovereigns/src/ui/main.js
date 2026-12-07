@@ -7,7 +7,7 @@ import { rc, RC } from './input.js';
 
 import { shortage } from '../sim/supply.js';
 import { waterReport, basinName, droughtOf } from '../sim/water.js';
-import { peopleReport, MOBILITY, onTheRoad } from '../sim/migration.js';
+import { peopleReport, MOBILITY, ADMISSION, FOREIGN, onTheRoad } from '../sim/migration.js';
 import { PRIVATE, MONEY, LEVY, whyNotLevy, savingsOf } from '../sim/money.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
@@ -601,13 +601,17 @@ function householdsBlock(p) {
 // NOD-01: who came, who left, who is on the road, and why
 const WHY_WORD = { 'no work': 'no work', overcrowded: 'overcrowding', hunger: 'hunger', thirst: 'thirst', siege: 'the siege', occupation: 'the occupation', 'enemy army': 'an enemy army', 'a threat nearby': 'a threat nearby', discontent: 'discontent' };
 function peopleBlock(p) {
-  const m = me(), { r, toward, away } = peopleReport(state, m, p);
-  if (!r) return '<h3>People on the move</h3><p class="small muted">Movement between your towns is reckoned at the end of the month.</p>';
+  const m = me(), { r, toward, away, foreign, newcomers } = peopleReport(state, m, p);
+  const nc = newcomers ? Object.values(newcomers).reduce((s, x) => s + x, 0) : 0;
+  const ncLine = nc ? `<p class="small muted">${fmt(nc)} newcomers of another people live here and are settling in (${Math.round(FOREIGN.integrate * 100)}% a month)${nc > p.pop.civilians * FOREIGN.friction ? `; while they are so many the town is unsettled (−${FOREIGN.frictionHappiness} happiness)` : ''}.</p>` : '';
+  const fw = foreign.reduce((s, j) => s + j.people, 0);
+  const fLine = fw ? `<p class="small muted">${fmt(fw)} people of other realms are on the way here: ${esc(foreign.map(j => `${fmt(j.people)} ${j.kind === 'refugee' ? 'refugees' : 'settlers'} from ${state.civs[j.civ].short}`).join('; '))}.</p>` : '';
+  if (!r) return '<h3>People on the move</h3><p class="small muted">Movement between your towns is reckoned at the end of the month.</p>' + fLine + ncLine;
   const row = (k, v, t) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b>${v}</b></div>`;
   const tw = toward.reduce((s, j) => s + j.people, 0), aw = away.reduce((s, j) => s + j.people, 0);
-  let h = `<h3>People on the move</h3><div class="stats">${row('Arrived', fmt(r.in), 'Settlers who reached this town last month')}${row('Sheltered', fmt(r.sheltered), 'Refugees who reached this town last month')}${row('Left', fmt(r.out), 'Moved to another of your towns')}${row('Fled', fmt(r.fled), 'Refugees who left last month')}${row('On the way here', fmt(tw), toward.map(j => `${fmt(j.people)} from ${state.provinces[j.from].name}, about ${Math.max(0, j.arrive - state.day)} days`).join('; '))}${row('On the way out', fmt(aw), away.map(j => `${fmt(j.people)} to ${state.provinces[j.to].name}`).join('; '))}</div>`;
+  let h = `<h3>People on the move</h3><div class="stats">${row('Arrived', fmt(r.in), 'Settlers who reached this town last month')}${row('Sheltered', fmt(r.sheltered), 'Refugees who reached this town last month')}${row('Left', fmt(r.out), 'Moved to another town, yours or (when the way and the welcome allow) another realm\'s')}${r.abroad ? row('Abroad', fmt(r.abroad), 'Left for another realm this month') : ''}${row('Fled', fmt(r.fled), 'Refugees who left last month')}${row('On the way here', fmt(tw), toward.map(j => `${fmt(j.people)} from ${state.provinces[j.from].name}, about ${Math.max(0, j.arrive - state.day)} days`).join('; '))}${row('On the way out', fmt(aw), away.map(j => `${fmt(j.people)} to ${state.provinces[j.to].name}`).join('; '))}</div>`;
   const push = (r.why || []).map(w => WHY_WORD[w] || w), pull = r.draw || [];
-  h += `<p class="small muted">${push.length ? `What drives people away: ${esc(push.join(', '))}. ` : 'Nothing much drives people away. '}${pull.length ? `What draws them here: ${esc(pull.join(', '))}.` : ''}${r.held ? ` ${fmt(r.held)} would leave this month but are bound to the land.` : ''}${r.cause ? ` They flee ${esc(r.cause)}.` : ''}</p>`;
+  h += `<p class="small muted">${push.length ? `What drives people away: ${esc(push.join(', '))}. ` : 'Nothing much drives people away. '}${pull.length ? `What draws them here: ${esc(pull.join(', '))}.` : ''}${r.held ? ` ${fmt(r.held)} would leave this month but are bound to the land.` : ''}${r.cause ? ` They flee ${esc(r.cause)}.` : ''}${r.turnedAway != null ? ` ${esc(state.civs[r.turnedAway].short)} turned them away at the border.` : ''}</p>` + fLine + ncLine;
   return h;
 }
 
@@ -1190,6 +1194,10 @@ function economyPanel() {
   // NOD-01: who may move, and how many are on the road
   const mg = m.migration, mob = m.mobility || 'free';
   h += `<h3>Movement of people</h3><label class="small row">Policy: <select data-act="mobility" aria-label="Movement policy">${Object.entries(MOBILITY).map(([k, v]) => `<option value="${k}" ${k === mob ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(MOBILITY[mob].desc)}</p>`;
+  const adm = m.admission || 'capacity';
+  h += `<label class="small row">Newcomers from other realms: <select data-act="admission" aria-label="Admission policy">${Object.entries(ADMISSION).map(([k, v]) => `<option value="${k}" ${k === adm ? 'selected' : ''}>${v.label}</option>`).join('')}</select></label><p class="small muted">${esc(ADMISSION[adm].desc)}</p>`;
+  const im = m.immigration && m.immigration.day > state.day - 31 ? m.immigration : null;
+  if (mg && (mg.emigrated || mg.fledAbroad || im)) h += `<dl class="kv">${mg.emigrated ? `<dt>Emigrated last month</dt><dd>${fmt(mg.emigrated)}</dd>` : ''}${mg.fledAbroad ? `<dt>Fled abroad</dt><dd>${fmt(mg.fledAbroad)}</dd>` : ''}${im ? `<dt>Settled from abroad</dt><dd>${fmt(im.n + im.refugees)}${im.refugees ? ` (${fmt(im.refugees)} refugees)` : ''}: ${esc(Object.entries(im.from).map(([c, n]) => `${state.civs[c].short} ${fmt(n)}`).join(', '))}</dd>` : ''}</dl>`;
   if (mg) h += `<dl class="kv"><dt>Moved last month</dt><dd>${fmt(mg.moved)}</dd><dt>Fled last month</dt><dd>${fmt(mg.fled)}</dd><dt>Arrived last month</dt><dd>${fmt(mg.arrived)}</dd><dt>On the road now</dt><dd>${fmt(onTheRoad(state, m.id))} (fed from the capital)</dd>${mg.paid ? `<dt>Carts and land grants</dt><dd>−${fmt(mg.paid)} gold</dd>` : ''}</dl>`;
   h += marketBlock();
   return h;
@@ -1551,6 +1559,7 @@ function bindGlobal() {
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'privateBuilding') { cmd({ type: 'setPrivateBuilding', value: s.value }); panelDirty = true; return; }
     if (a === 'mobility') { cmd({ type: 'setMobility', value: s.value }); panelDirty = true; return; }
+    if (a === 'admission') { cmd({ type: 'setAdmission', value: s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }

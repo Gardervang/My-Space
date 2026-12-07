@@ -250,6 +250,11 @@ export function planCiv(state, civ) {
   // NOD-01: with many idle hands and gold to spare the court pays for carts and land grants
   const wantMob = pool > 2500 && civ.stock.gold > 300 && sprov.length > 1 ? 'directed' : 'free';
   if ((civ.mobility || 'free') !== wantMob && civ.mobility !== 'bound') act(state, civ, { type: 'setMobility', value: wantMob }, wantMob === 'directed' ? `Direct settlement: ${Math.round(pool)} idle hands while towns lack workers.` : 'Let people move freely again.');
+  // NOD-01: hungry realms admit no one; realms short of hands welcome newcomers
+  const fed = civ.lastMonth?.foodFulfil ?? 1;
+  const vac = sprov.reduce((s, p) => s + Math.max(0, jobs(p) - workers(p)), 0);
+  const wantAdm = fed < 0.85 ? 'closed' : (fed >= 1 && vac > 1500 && pool < 500 ? 'open' : 'capacity');
+  if ((civ.admission || 'capacity') !== wantAdm) act(state, civ, { type: 'setAdmission', value: wantAdm }, wantAdm === 'closed' ? 'Admit no one: we cannot feed our own.' : wantAdm === 'open' ? `Welcome newcomers: ${Math.round(vac)} places wait for workers.` : 'Admit newcomers within our towns\' capacity.');
   for (const p of sprov) {
     const own = idleOf(p);
     const room = Math.max(0, housingCap(p) - p.pop.civilians) * ECON.workerShare;

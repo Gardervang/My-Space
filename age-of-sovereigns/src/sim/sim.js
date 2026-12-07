@@ -15,7 +15,7 @@ import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './wo
 import { TOPOLOGIES, crossTravel } from './geography.js';
 import { granaryPost, syncGranary, feedRealm } from './supply.js';
 import { monthlyWater, waterFarm, waterWork, waterHome } from './water.js';
-import { monthlyMigration, onTheRoad, MOBILITY } from './migration.js';
+import { monthlyMigration, onTheRoad, MOBILITY, ADMISSION, FOREIGN } from './migration.js';
 import { householdsPayTax, startMoneyMonth, privateUpkeep, monthlyInvestment, PRIVATE, MONEY, whyNotLevy, levy } from './money.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
@@ -902,6 +902,11 @@ export function applyCommand(state, cmd) {
     case 'setMobility': {
       if (!MOBILITY[cmd.value]) { why = 'Unknown policy'; break; }
       civ.mobility = cmd.value;
+      break;
+    }
+    case 'setAdmission': {
+      if (!ADMISSION[cmd.value]) { why = 'Unknown policy'; break; }
+      civ.admission = cmd.value;
       break;
     }
     case 'setMethod': {
@@ -1838,7 +1843,7 @@ function settleCiv(state, civ) {
     const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const ff = fulfilAt(p);
     const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) - 25 * (1 - waterHome(p)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - (p.hh?.poor ? MONEY.poorHappiness : 0) + (p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
+      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - (civ.migration?.byProv?.[p.id]?.friction ? FOREIGN.frictionHappiness : 0) - (p.hh?.poor ? MONEY.poorHappiness : 0) + (p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
     const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));

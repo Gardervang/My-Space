@@ -2315,6 +2315,109 @@ console.log('NOD-01 migration: journeys, bounded moves, refugees, rerouting, pol
   }
 }
 
+console.log('NOD-01 between realms: emigration, refugees abroad, admission, newcomers, what they bring');
+{
+  const Mg = await import('../src/sim/migration.js');
+  const Df = await import('../src/sim/diffusion.js');
+  const { opinionFactors: oF } = await import('../src/sim/diplo.js');
+  const { declareWar: dw } = await import('../src/sim/war.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const people = (st) => st.provinces.reduce((s, p) => s + (p.pop?.civilians || 0), 0) + (st.journeys || []).reduce((s, j) => s + j.people, 0);
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  advanceDays(state, 360 * 6);
+  // a town with foreign towns within reach, in a realm at peace with their owners
+  let A = null, T = null, reach = null;
+  for (const c of state.civs) { for (const p of settledProvinces(state, c)) { const r = Mg.foreignReach(state, c, p.id); if (r.size && p.occupier == null) { A = c; T = p; reach = r; break; } } if (A) break; }
+  if (!A) fail('no town with a foreign town within reach');
+  else {
+    const owners = [...new Set([...reach.keys()].map(id => state.provinces[id].owner))];
+    // the whole realm besieged by a third realm: nowhere safe at home
+    const setup = (adm) => {
+      const s = clone(state), a = s.civs[A.id], foe = s.civs.find(c => c.id !== a.id && !owners.includes(c.id));
+      s.wars = s.wars.filter(w => !(w.att.concat(w.def).includes(a.id))); s.truces = [];
+      for (const id of reach.keys()) a.knowledge[id] = Math.max(1, a.knowledge[id] || 0);
+      for (const o of owners) s.civs[o].admission = adm;
+      dw(s, foe, a.id, T.id);
+      for (const p of settledProvinces(s, a)) p.siege = { civ: foe.id, start: s.day, progress: 0 };
+      return [s, a];
+    };
+    {
+      const [s, a] = setup('capacity');
+      const n0 = people(s), out0 = a.stats.popOut || 0;
+      Mg.monthlyMigration(s, a, settledProvinces(s, a));
+      const ab = s.journeys.filter(j => j.civ === a.id && j.dest != null && j.kind === 'refugee');
+      ab.length && people(s) === n0 ? pass(`nowhere safe at home: ${ab.reduce((x, j) => x + j.people, 0)} refugees of ${a.short} cross the border toward ${s.provinces[ab[0].to].name} (${s.civs[ab[0].dest].short}); nobody created or lost`) : fail(`refugees abroad ${JSON.stringify(ab)} people ${n0}->${people(s)}`);
+      if (ab.length) {
+        const j = ab[0], B = s.civs[j.dest], Q = s.provinces[j.to];
+        const in0 = B.stats.popIn || 0, q0 = Q.pop.civilians, n1 = people(s), k = s.journeys.filter(x => x.dest === B.id && x.to === Q.id && x.civ === a.id).reduce((x, y) => x + y.people, 0);
+        for (const x of s.journeys) if (x.civ === a.id) x.arrive = s.day;
+        Mg.monthlyMigration(s, a, settledProvinces(s, a));
+        const moved = (a.stats.popOut || 0) - out0;
+        people(s) === n1 - 0 && (B.stats.popIn || 0) - in0 >= k && moved >= k && Q.pop.civilians >= q0 + k - 1
+          ? pass(`they arrive: ${Q.name} takes in ${k}; ${a.short} counts them as gone (${moved}), ${B.short} as come; still nobody lost`) : fail(`arrival popIn ${(B.stats.popIn || 0) - in0} popOut ${moved} k ${k} Q ${q0}->${Q.pop.civilians}`);
+        const f = oF(s, a, B).find(x => /refugees/.test(x[0]));
+        f && f[1] > 0 ? pass(`${a.short} remembers it: "${f[0]}" ${f[1] > 0 ? '+' : ''}${f[1]} toward ${B.short}`) : fail(`no sheltered opinion ${JSON.stringify(oF(s, a, B))}`);
+        if (Q.pop.ancestry !== j.ancestry) (Q.pop.newcomers?.[j.ancestry] || 0) >= k - 1 ? pass(`${k} newcomers of another people in ${Q.name}`) : fail(`newcomers ${JSON.stringify(Q.pop.newcomers)}`);
+      }
+    }
+    {
+      const [s, a] = setup('closed');
+      const n0 = people(s);
+      Mg.monthlyMigration(s, a, settledProvinces(s, a));
+      const ab = s.journeys.filter(j => j.civ === a.id && j.dest != null);
+      const B = s.civs[owners[0]], f = oF(s, a, B).find(x => /refugees/.test(x[0]));
+      !ab.length && people(s) === n0 && f && f[1] < 0 ? pass(`borders closed to them: no refugee crosses; "${f[0]}" ${f[1]} toward ${B.short}`) : fail(`closed: ${ab.length} crossed, opinion ${JSON.stringify(f)}`);
+    }
+    {
+      // on the way when the border shuts: turned back home (or left where they stand), nobody lost
+      const [s, a] = setup('capacity');
+      Mg.monthlyMigration(s, a, settledProvinces(s, a));
+      const ab = s.journeys.filter(j => j.civ === a.id && j.dest != null);
+      if (ab.length) {
+        for (const p of settledProvinces(s, a)) delete p.siege;
+        for (const o of owners) s.civs[o].admission = 'closed';
+        const n1 = people(s), ids = ab.map(j => j.id);
+        Mg.monthlyMigration(s, a, settledProvinces(s, a));
+        const still = s.journeys.filter(j => ids.includes(j.id));
+        people(s) === n1 && still.every(j => j.dest == null && j.turnedBack) ? pass(`the border shuts while they travel: ${still.length} parties turn back toward their own towns; nobody lost`) : fail(`turned back ${JSON.stringify(still)} ${n1}->${people(s)}`);
+      }
+    }
+    {
+      // voluntary emigration is bounded: no town sends more than its share abroad in a month
+      const s = clone(state), a = s.civs[A.id];
+      for (const id of reach.keys()) a.knowledge[id] = Math.max(1, a.knowledge[id] || 0);
+      const t = s.provinces[T.id]; t.settlement.buildings = t.settlement.buildings.filter(b => BUILDINGS[b.type].free); t.pop.civilians = Math.max(t.pop.civilians, 8000);
+      for (const o of owners) s.civs[o].admission = 'open';
+      const n0 = people(s), c0 = t.pop.civilians;
+      Mg.monthlyMigration(s, a, settledProvinces(s, a));
+      const ab = s.journeys.filter(j => j.from === t.id && j.dest != null && j.kind === 'migrant').reduce((x, j) => x + j.people, 0);
+      people(s) === n0 && ab <= Math.floor(c0 * Mg.FOREIGN.maxShare) ? pass(`a town without work: ${ab} emigrate abroad this month (at most ${Math.round(Mg.FOREIGN.maxShare * 100)}% of ${c0})`) : fail(`emigrated ${ab} of ${c0}`);
+    }
+  }
+  // newcomers settle in, a share a month; while many, the town is unsettled
+  {
+    const s = clone(state), a = s.civs[A ? A.id : 0], p = settledProvinces(s, a)[0];
+    p.pop.newcomers = { elsewhere: Math.round(p.pop.civilians * 0.3) };
+    const k0 = p.pop.newcomers.elsewhere;
+    Mg.monthlyMigration(s, a, settledProvinces(s, a));
+    const k1 = p.pop.newcomers?.elsewhere || 0, fr = a.migration.byProv[p.id]?.friction;
+    k1 < k0 && k1 >= k0 * (1 - Mg.FOREIGN.integrate) - 1 && fr > 10 ? pass(`newcomers become ${p.name}'s own: ${k0} -> ${k1} in a month; while they are ${fr}% of the town it is unsettled (−${Mg.FOREIGN.frictionHappiness})`) : fail(`integration ${k0}->${k1} friction ${fr}`);
+  }
+  // what they bring: points toward their old realm's knowledge, if someone writes it down
+  {
+    const s = clone(state), [x, y] = s.civs.filter(c => !c.fallen);
+    const lack = Object.keys(y.known).filter(id => Df.absorbable(x, id)).length;
+    for (const p of settledProvinces(s, x)) p.settlement.buildings = p.settlement.buildings.filter(b => b.type !== 'library' && b.type !== 'academy');
+    const none = Df.immigrantKnowledge(s, x, y, 5000);
+    settledProvinces(s, x)[0].settlement.buildings.push({ id: s.nextId++, type: 'library' });
+    const some = Df.immigrantKnowledge(s, x, y, 5000);
+    const pts = Object.values(x.diffusion || {}).reduce((m, v) => Math.max(m, v.from[y.id] || 0), 0);
+    none === 0 && (lack === 0 || (some > 0 && pts > 0)) ? pass(`5,000 settlers from ${y.short}: no library, nothing written down; with one, ${some} techniques come closer (${pts} points)`) : fail(`knowledge none ${none} some ${some} pts ${pts} lack ${lack}`);
+  }
+  const r = applyCommand(state, { civ: 0, type: 'setAdmission', value: 'nonsense' });
+  (r && r.ok === false) || state.civs[0].admission !== 'nonsense' ? pass('admission policy: unknown values are refused') : fail('setAdmission accepted nonsense');
+}
+
 console.log('NOD-01 money: household purses, wages and taxes, dues, private building, the levy, nothing from nowhere');
 {
   const Mo = await import('../src/sim/money.js');

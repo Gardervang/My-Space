@@ -1289,10 +1289,28 @@ People no longer jump between towns: they travel (`src/sim/migration.js`). This 
   - **Bound to the land:** nobody leaves but refugees, and towns people would leave lose 3 happiness.
 
   The AI directs settlement when it has more than 2,500 idle hands and gold to spare.
-- **Explained.** The *Settlement* tab has a **People on the move** section: arrived, sheltered, left, fled, on the way here and on the way out (with origins, destinations and days), what drives people away and what draws them. Towns being fled get an alert.
-- **Not yet:** moving between realms (admission policies, foreign refugees and gradual change of identity) waits for the next slices. A town keeps one people: newcomers of another people join it.
+- **Explained.** The *Settlement* tab has a **People on the move** section: arrived, sheltered, left, fled, on the way here and on the way out (with origins, destinations and days), what drives people away and what draws them. It also shows who left for abroad, foreign settlers on the way, and newcomers still settling in. The Economy screen shows emigrants, refugees abroad and settlers from abroad by realm. Towns being fled get an alert.
+- **Between realms.** People also leave for a foreign town, if:
+  - their realm knows the town;
+  - the two realms are not at war;
+  - the town's realm admits them;
+  - the town lies within a journey over land their realm may cross.
 
-Measured: on Standard maps over 20 years, about 500–750 people a year move between towns in peace. Populations and town counts stay close to before.
+  The foreign town must be clearly better: a gain over 0.35 after the journey, and 0.15 more to settle among another people. No town sends more than 2% of its people abroad in a month. On arrival, the people change realm: the old realm counts them as gone, the new one as come. Nobody is created or lost on the way.
+- **Refugees abroad.** When a realm has no safe town left, its refugees cross the border to the nearest foreign town that lets them in.
+  - A realm remembers who sheltered its refugees (+10 opinion for three years).
+  - It also remembers who turned them away at a closed border (−15). Turned-away refugees stay displaced.
+  - If a border shuts while people are on the way, they turn back to the nearest safe town of their own.
+- **Admission policy** (Economy screen, *Newcomers from other realms*):
+  - **Admit within capacity** (the default): towns take newcomers as far as they have room and work.
+  - **Welcome newcomers:** towns take twice as many in a month, and shelter refugees even where it is crowded.
+  - **Admit no one.**
+
+  The AI admits no one while it cannot feed its own people. It welcomes newcomers when its towns lack workers and it has few idle hands.
+- **Newcomers.** Settlers of another people are counted as newcomers in their new town. They become the town's own at 5% a month. While they are more than a tenth of the town, it is unsettled (−2 happiness).
+- **What they bring.** Settlers from another realm bring what they know. If the receiving realm has a library or an academy, they add 2 diffusion points per 1,000 people toward each technique their old realm holds and the new one could absorb (halved if the old realm keeps its secrets).
+
+Measured: on Standard maps over 20 years, about 500–750 people a year move between towns in peace. Populations and town counts stay close to before. Between realms, 20–60 people a year emigrate in peace on Standard maps; refugees cross borders only when a realm has no safe town left.
 
 ## Living nodes, fourth slice (NOD-01): households and institutions hold their own money
 

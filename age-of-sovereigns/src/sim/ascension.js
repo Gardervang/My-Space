@@ -124,7 +124,8 @@ export function aiAscension(state, civ, act) {
   const c = ascendCost(civ);
   if (civ.unity < c.unity + 100) return;
   // only what the economy can feed: the upkeep must come from the month's surplus, with a year in store
-  const sustainable = (k) => Object.entries(upkeepOf(civ, k)).every(([g, n]) => (civ.stock[g] || 0) >= 12 * n && netFlow(civ, g) >= n);
+  // (or a reserve that would pay it for five years while production comes and goes)
+  const sustainable = (k) => Object.entries(upkeepOf(civ, k)).every(([g, n]) => (civ.stock[g] || 0) >= 12 * n && (netFlow(civ, g) >= n || (civ.stock[g] || 0) >= 60 * n));
   for (const k of PREFER[civ.path || 'conventional'] || PREFER.conventional) {
     if (!whyNotAscend(state, civ, k) && sustainable(k)) { act(state, civ, { type: 'ascend', ascension: k }, `Proclaim ${ASCENSIONS[k].label}: the realm has walked its road.`); return; }
   }
