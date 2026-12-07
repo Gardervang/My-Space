@@ -13,6 +13,7 @@ import { orderPlan, whyNotCommand, setCommander } from './command.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
 import { TOPOLOGIES, crossTravel } from './geography.js';
+import { granaryPost, syncGranary, feedRealm } from './supply.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
 import { CIVICS, AUTHORITIES, techCost } from './data.js';
@@ -227,6 +228,7 @@ export function newGame(seed, opts = {}) {
     state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
   });
   for (const civ of state.civs) {
+    syncGranary(state, civ); // NOD-01: the realm's food starts in the capital's granary
     civ.knownAtStart = Object.keys(civ.known).filter(k => civ.known[k]).length; // the guide's first research aim
     for (const f of FIELDS) drawOffers(state, civ, f);
     // three named adventurers, drawn from the capital's people (CHR-01: no free people)
@@ -387,7 +389,8 @@ export function openLedger(civ) {
   l.opening.authority = civ.authority; l.flows.authority = {};
   civ.ledger = l;
 }
-export function post(civ, res, amt, cat) {
+// `at`: for food, the province whose granary gains or gives it (NOD-01); otherwise the capital's
+export function post(civ, res, amt, cat, at) {
   amt = r2(amt);
   if (amt === 0) return;
   const cur = res === 'unity' ? civ.unity : res === 'authority' ? civ.authority : civ.stock[res];
@@ -396,6 +399,7 @@ export function post(civ, res, amt, cat) {
   if (res === 'unity') civ.unity = next;
   else if (res === 'authority') civ.authority = next;
   else civ.stock[res] = next;
+  if (res === 'food') granaryPost(civ, amt, at);
   const f = civ.ledger.flows[res];
   f[cat] = r2((f[cat] || 0) + amt);
 }
@@ -1620,16 +1624,20 @@ function settleCiv(state, civ) {
   for (const run of runs) for (const k in run.m.in) demand[k] = (demand[k] || 0) + run.m.in[k] * run.scale;
   const avail = {};
   for (const k in demand) avail[k] = Math.min(1, demand[k] > 0 ? Math.max(0, civ.stock[k] - 0.05) / demand[k] : 1);
-  const out = {};
+  const out = {}, harvest = {};
   for (const run of runs) {
     let f = 1;
     for (const k in run.m.in) f = Math.min(f, avail[k]);
     run.f = f;
-    for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs');
+    for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs', run.p.id);
     // institutions (civics, authority, INS-01 guilds and orders) and court offices that favour this work
     const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type)
       * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1);
-    for (const k in run.m.out) out[k] = (out[k] || 0) + run.m.out[k] * run.scale * f * run.env * inst;
+    for (const k in run.m.out) {
+      const q = run.m.out[k] * run.scale * f * run.env * inst;
+      if (k === 'food') harvest[run.p.id] = (harvest[run.p.id] || 0) + q; // NOD-01: the harvest stays where it grew
+      else out[k] = (out[k] || 0) + q;
+    }
     run.b.fulfil = f; // kept on the building, so saves replay exactly (a module cache was shared between games)
   }
   let authExtra = 0;
@@ -1640,6 +1648,7 @@ function settleCiv(state, civ) {
     else if (k === 'scholars') scholarsN += out[k];
     else post(civ, k, out[k], 'production');
   }
+  for (const k of Object.keys(harvest).map(Number).sort((a, b) => a - b)) post(civ, 'food', harvest[k], 'production', k);
   if (has(civ, 'public_archives')) for (const run of runs) if (run.b.type === 'library') scholarsN += SCHOLARS.archives * run.scale * run.f;
   const split = scholarSplit(civ).now;
   for (const f of FIELDS) fieldsGain[f] += scholarsN * split[f] / 100;
@@ -1652,9 +1661,15 @@ function settleCiv(state, civ) {
   const soldiers = civ.troops + civ.troopsAway;
   const named = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead').length;
   const foodNeed = Math.round((civilians + transit + soldiers + named) * ANCESTRIES[civ.ancestry].food);
-  const foodGot = Math.min(foodNeed, civ.stock.food);
-  post(civ, 'food', -foodGot, 'consumption');
-  const foodFulfil = foodNeed ? foodGot / foodNeed : 1;
+  // NOD-01: each town eats from its own granary, after the month's carriage; the army, the court
+  // and people on the road are fed at the capital
+  const needs = {};
+  for (const p of provs) needs[p.id] = p.pop.civilians * ANCESTRIES[civ.ancestry].food;
+  needs[civ.capital] = (needs[civ.capital] || 0) + (transit + soldiers + named) * ANCESTRIES[civ.ancestry].food;
+  for (const k in needs) needs[k] = Math.round(needs[k]);
+  const fed = feedRealm(state, civ, needs, harvest, foodNeed);
+  const foodFulfil = fed.fulfil;
+  const fulfilAt = (p) => (needs[p.id] ? Math.min(1, (fed.got[p.id] || 0) / needs[p.id]) : 1);
 
   const cgNeed = r2(civilians * ECON.civgoodsPerPerson);
   const cgGot = Math.min(cgNeed, civ.stock.civgoods);
@@ -1674,8 +1689,12 @@ function settleCiv(state, civ) {
   if (provs.some(p => p.settlement.buildings.some(b => b.type === 'granary'))) spoil *= 0.85;
   spoil *= physicRelief(state, civ); // a court alchemist's preserves
   const caps = storageCaps(state, civ, foodNeed);
-  const overFood = Math.max(0, civ.stock.food - caps.food);
-  post(civ, 'food', -Math.floor((civ.stock.food - overFood) * spoil + overFood * 0.25), 'spoilage');
+  // each granary spoils its own store, and what it cannot hold rots faster
+  for (const k of Object.keys(civ.granary).map(Number).sort((a, b) => a - b)) {
+    const have = civ.granary[k] || 0, room = civ.foodNet.prov[k]?.cap ?? 0, over = Math.max(0, have - room);
+    const loss = Math.min(have, Math.floor((have - over) * spoil + over * 0.25));
+    if (loss > 0) post(civ, 'food', -loss, 'spoilage', k);
+  }
   for (const g of GOODS) {
     if (g === 'food') continue;
     const over = civ.stock[g] - caps[g];
@@ -1764,7 +1783,8 @@ function settleCiv(state, civ) {
     const K = housingCap(p);
     const n = p.pop.civilians;
     let delta;
-    if (foodFulfil < 0.999) delta = -n * (1 - foodFulfil) * ECON.starvation * famineFactor;
+    const ff = fulfilAt(p);
+    if (ff < 0.999) delta = -n * (1 - ff) * ECON.starvation * famineFactor;
     else if (n < K) delta = n * anc.growth / 12 * (1 - n / K) * (0.7 + 0.3 * cgFulfil) * envGrowth(p) * Math.max(0, 1 + (modSum(civ, 'growth', p.id) + localSum(p, 'growth')) / 100);
     else delta = -(n - K) * 0.02;
     const exact = delta + p.pop.frac;
@@ -1784,7 +1804,8 @@ function settleCiv(state, civ) {
     const temple = p.settlement.buildings.some(b => b.type === 'temple') ? BUILDINGS.temple.amenity + (hasNode(civ, 'prosperity', 'festivals') ? 6 : 0) : 0;
     const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
     const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
-    const happy = 50 + (foodFulfil >= 0.999 ? 8 : -40 * (1 - foodFulfil)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
+    const ff = fulfilAt(p);
+    const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
       envHappiness(p) + reanimationHappiness(civ, p) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
     p.happiness = Math.max(0, Math.min(100, r2(happy)));
     const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));

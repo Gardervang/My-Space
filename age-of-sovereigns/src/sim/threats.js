@@ -81,7 +81,7 @@ function raid(state, from, q, label) {
   const notes = [];
   if (wolves) {
     const food = Math.min(civ.stock.food, Math.round(t.strength * 5));
-    if (food > 0) { post(civ, 'food', -food, 'raids'); notes.push(`${food.toLocaleString('en')} food`); }
+    if (food > 0) { post(civ, 'food', -food, 'raids', q.id); notes.push(`${food.toLocaleString('en')} food`); }
   } else {
     const gold = Math.min(civ.stock.gold, Math.round(t.strength * 0.03));
     if (gold > 0) { post(civ, 'gold', -gold, 'raids'); notes.push(`${gold} gold`); }

@@ -5,6 +5,7 @@ import { rc, RC } from './input.js';
 // dock; alerts along the top say what needs attention. The UI only reads state and issues
 // validated commands; the simulation lives in ../sim.
 
+import { shortage } from '../sim/supply.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
   THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
@@ -538,11 +539,27 @@ function provInspector(p) {
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
-      mine && { id: 'settlement', label: 'Settlement', html: () => settlementBlock(p), dot: freeSlots(p) > 0 && idleWorkers(p) >= 250 },
+      mine && { id: 'settlement', label: 'Settlement', html: () => (shortage(m, p.id) ? foodBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p)), dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) },
       k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
   };
+}
+
+// NOD-01: the town's granary and what reached it this month
+function foodBlock(p) {
+  const m = me(), a = m.foodNet?.prov?.[p.id];
+  if (!a) return '<h3>Food</h3><p class="small muted">The first month\'s carriage is reckoned at the end of the month.</p>';
+  const s = shortage(m, p.id), months = a.need ? a.store / a.need : Infinity;
+  const row = (k, v, t) => `<div class="stat"${t ? ` title="${esc(t)}"` : ''}><small>${k}</small><b>${v}</b></div>`;
+  let h = `<h3>Food</h3><div class="stats">${row('Eats', fmt(a.need) + '/mo')}${row('Harvest here', fmt(a.harvest))}${row('Brought in', fmt(a.in), 'Delivered from other granaries of the realm this month, after losses on the way')}${row('Sent out', fmt(a.out))}${row('In store', fmt(a.store), `Granary room ${fmt(a.cap)}: food above it rots fast`)}${row('Lasts', a.need ? (months > 99 ? '99+ mo' : months.toFixed(1) + ' mo') : '—')}</div>`;
+  if (s) {
+    h += `<div class="note ${s.got < s.need ? 'bad' : ''}"><b>${s.got < s.need ? `Going hungry: ${Math.round(100 * s.got / Math.max(1, s.need))}% of needs met` : `Running low: ${s.months.toFixed(1)} months left`}</b>`;
+    h += `<ul class="small">${s.causes.map(c => `<li>${esc(c.text)}</li>`).join('')}</ul>`;
+    if (s.actions.length) h += `<p class="small"><b>What could help</b> (estimates, not promises)</p><ul class="small">${s.actions.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>`;
+    h += '</div>';
+  } else h += `<p class="small muted">Food lies in the granaries of your towns and is carried between them over roads, passes and sea lanes. A town that is besieged or cut off lives on its own store.</p>`;
+  return h;
 }
 
 const freeSlots = (p) => TIERS[p.settlement.tier].slots - slotsUsed(p);
@@ -838,7 +855,10 @@ function renderAlerts() {
   const pris = prisonersOf(state, m.id);
   if (pris.length) A.push({ i: '⛓', t: `${pris.length} adventurer${pris.length > 1 ? 's' : ''} imprisoned abroad`, a: 'screen', arg: { id: 'ops' }, tone: 'bad' });
   const lm = m.lastMonth;
-  if (lm && lm.foodFulfil < 1) A.push({ i: '🌾', t: 'Famine: your people are starving', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
+  // NOD-01: hunger is local; each town going short is named, with its first cause
+  const shorts = m.foodNet?.short || [];
+  for (const sh of shorts.slice(0, 3)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, tone: sh.got < sh.need ? 'bad' : 'warn' });
+  if (lm && lm.foodFulfil < 1 && !shorts.length) A.push({ i: '🌾', t: 'Famine: your people are starving', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
   if (m.arrears > 0) A.push({ i: '¤', t: 'The treasury cannot pay its bills', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
   for (const p of settledProvinces(state, m)) if (p.pop.civilians > housingCap(p)) A.push({ i: '⌂', t: `${p.name} is overcrowded`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'bad' });
   for (const ex of state.explorers.filter(e => e.civ === m.id && !e.task)) A.push({ i: '✦', t: `${ex.name} await orders`, a: 'selExplorer', arg: { id: ex.id } });
@@ -890,7 +910,10 @@ function resTip(res) {
   if (!l) return `<b>${LABEL[res]}</b><p class="small">The first monthly settlement happens at the end of the month.</p>`;
   const flows = Object.entries(l.flows[res] || {}).filter(([, v]) => Math.abs(v) >= 0.01).sort((a, b) => b[1] - a[1]);
   let extra = '';
-  if (res === 'food') extra = `<p class="small">Feeds ${fmt(m.lastMonth.foodNeed)} people a month · ${(m.stock.food / Math.max(1, m.lastMonth.foodNeed)).toFixed(1)} months in store · storage ${fmt(storageCaps(state, m).food)}</p>`;
+  if (res === 'food') {
+    const fn = m.foodNet || {}, held = Object.values(m.granary || {}).filter(v => v >= 1).length;
+    extra = `<p class="small">Feeds ${fmt(m.lastMonth.foodNeed)} people a month · ${(m.stock.food / Math.max(1, m.lastMonth.foodNeed)).toFixed(1)} months in store, held in ${held} granar${held === 1 ? 'y' : 'ies'} · ${fmt(fn.moved || 0)} carried between towns last month${fn.lost ? `, ${fmt(fn.lost)} lost on the way` : ''}${(fn.short || []).length ? ` · <b style="color:var(--bad)">${fn.short.length} town${fn.short.length > 1 ? 's' : ''} short</b>` : ''}</p>`;
+  }
   else if (GOODS.includes(res)) extra = `<p class="small">Warehouse capacity ${fmt(storageCaps(state, m)[res])}; stock above it decays.</p>`;
   else if (res === 'gold' && m.arrears > 0) extra = `<p class="small" style="color:var(--bad)">${fmt(m.arrears)} gold of bills went unpaid last month. Legitimacy is falling.</p>`;
   else if (res === 'unity') extra = '<p class="small">Earned by staffed temples and civic life. Spent on traditions. Capped at 1,000.</p>';

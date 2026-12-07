@@ -1233,6 +1233,22 @@ Measured: an attempt takes about 1 s at Standard size and 2.5 s at Grand on one 
 
 The design's later phases (civilizations, ages that change what land is worth, gameplay built on the strategic layer) wait until the maps themselves are good to look at; the Forge is there to judge that.
 
+## Living nodes, first slice (NOD-01): food is held and delivered regionally
+
+The first step of the *Living Node Architecture* contract: **ownership is not delivery**. A realm's food is no longer one national heap. It lies in the granaries of its provinces (`civ.granary`), and the food shown at the top of the screen is only their sum (`src/sim/supply.js`).
+
+- **The harvest stays where it grew.** Farms fill the granary of their own province. The army, the court and people on the road are fed at the capital.
+- **Carriage.** Each month, after the harvest, surplus is carried over the movement network in three rounds: this month's eating; a reserve of three months in every town; then food a granary cannot hold, to granaries that can. Each town then eats from its own granary.
+- **Limited, and can be cut.** A connection carries 8,000 food a month in the wilderness, multiplied by its road (×1.5 to ×6 by link level). A river crossing carries ×0.75, a strait ×0.5, a sea lane ×0.6 and a mountain pass ×0.4. Food moves through the realm's own land, unclaimed wilderness and the land of allies or realms granting access, never through land an enemy occupies, besieges or stands on. A blockaded coast loses its sea lanes, and a threat on the road halves what gets through and slows it. Distance costs a little on the way (*carriage losses*, about 1% per day's effort).
+- **Hunger is local.** A besieged or cut-off town lives on its own store, then goes hungry alone; the rest of the realm eats. Growth, starvation and happiness are reckoned town by town.
+- **Storage is local.** A town's granary holds 8 months of its own eating (12 with the *granaries* tradition). Each granary building adds a month of the realm's eating where it stands. Food above a granary's room rots fast, as it did nationally before.
+- **Conservation.** Nothing is created or lost without a cause in the ledger. Moving food between granaries changes no total. A blocked road leaves the stock where it is. A province that changes hands takes its stores with it (*stores lost with land* / *stores captured*). Raids take food from the raided town.
+- **Explained.** Every town that is going hungry, or will be within two months, is reported with its causes: besieged, occupied, an enemy army in the province, cut off (naming the provinces in the way), a road or pass that carries too little (naming it and its capacity), or the realm itself short. It also lists what could help, as estimates, not promises. The estimates are only actions the town could actually take: retake or clear the blocking land, break a blockade, raise a named link (with what it would then carry), clear a threat, build a farm the town could staff, a granary against the next siege, buy food. The province's *Settlement* tab has a **Food** section (eats, harvest, brought in, sent out, in store, months it lasts). Each hungry town gets an alert, and the food ledger shows how much was carried and lost on the way.
+- **The AI reads the same account.** It raises a road named as too narrow before other roads, and favours a farm (or a granary) in a town short for a local reason.
+- **Saves.** Older saves load with all their food in the capital's granary, and it spreads out with the first month's carriage.
+
+Measured: about 12% more simulation time on a Grand map; over 30 years on a Standard map, populations and town counts are close to those under the national stockpile. Next in the contract: water by river basin, then migration, then household and institutional money.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

@@ -10,6 +10,7 @@
 // blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
 // separate and affects willingness to negotiate and happiness, never score.
 
+import { transferGranary } from './supply.js';
 import { anchorAt } from './ambition.js';
 import { covenantForbids } from './reckoning.js';
 import { WAR, TERRAIN, TIERS, DIPLO, INFRA } from './data.js';
@@ -932,6 +933,7 @@ export function transferProvince(state, p, toId) {
     from.stats.undeadOut = (from.stats.undeadOut || 0) + (p.pop.undead || 0);
     to.stats.undeadIn = (to.stats.undeadIn || 0) + (p.pop.undead || 0);
   }
+  transferGranary(state, p, from, to); // NOD-01: the town's stores go with it
   if (!(from.lost ||= []).includes(p.id)) from.lost.push(p.id);
   if (to.lost) to.lost = to.lost.filter(x => x !== p.id);
   p.owner = toId; p.occupier = null; p.siege = null;

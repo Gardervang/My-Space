@@ -2052,6 +2052,97 @@ console.log('WGN-02 guided procedural geography: ranges and passes, movement apa
   }
 }
 
+console.log('NOD-01 living nodes: food held in town granaries, carried over the network, cut by war, explained');
+{
+  const Sp = await import('../src/sim/supply.js');
+  const { transferProvince: transfer } = await import('../src/sim/war.js');
+  const { dateOf: dOf } = await import('../src/sim/sim.js');
+  const month = (st) => { const m0 = dOf(st.day).month; while (dOf(st.day).month === m0) advanceDays(st, 1); };
+  const { state } = newGame(11, { topology: 'continents', mapSize: 'standard' });
+  // conservation: every month the granaries add up to the books, and the books balance
+  let drift = 0, unbalanced = 0, moved = 0, months = 0;
+  for (let i = 0; i < 12 * 8; i++) {
+    month(state); months++;
+    for (const c of state.civs) {
+      drift = Math.max(drift, Math.abs(Sp.granaryTotal(c) - c.stock.food));
+      const l = c.lastLedger || null;
+      if (l && l.opening && l.closing) { const f = Object.values(l.flows.food || {}).reduce((a, b) => a + b, 0); if (Math.abs(l.opening.food + f - l.closing.food) > 0.05) unbalanced++; }
+      moved += c.foodNet?.moved || 0;
+    }
+  }
+  drift < 0.05 && !unbalanced && moved > 0 ? pass(`food is conserved: over ${months} months the town granaries always add up to the realm's food (drift ${drift.toFixed(3)}); ${moved.toLocaleString('en')} food carried between towns`) : fail(`granary drift ${drift}, unbalanced ${unbalanced}, moved ${moved}`);
+  // the harvest stays where it grew
+  const civ = state.civs.slice().sort((a, b) => settledProvinces(state, b).length - settledProvinces(state, a).length || a.id - b.id)[0];
+  const farmTowns = settledProvinces(state, civ).filter(p => p.settlement.buildings.some(b => b.type === 'farm' && b.staffed !== 0));
+  const bare = settledProvinces(state, civ).filter(p => !p.settlement.buildings.some(b => b.type === 'farm'));
+  farmTowns.some(p => civ.foodNet.prov[p.id]?.harvest > 0) && bare.every(p => (civ.foodNet.prov[p.id]?.harvest || 0) === 0)
+    ? pass(`the harvest is located: ${farmTowns.length} farming towns fill their own granaries, ${bare.length} without farms are fed by carriage`) : fail('harvest not located');
+  // a town cut off lives on its store, then goes hungry alone; reopened, it is fed again
+  const T = bare.find(p => p.id !== civ.capital && p.occupier == null && p.neighbors.some(n => state.provinces[n].owner === civ.id));
+  const other = state.civs.find(c => c.id !== civ.id).id;
+  const saved = T.neighbors.map(n => [n, state.provinces[n].occupier]);
+  for (const n of T.neighbors) state.provinces[n].occupier = other;
+  month(state);
+  const s1 = Sp.shortage(civ, T.id), a1 = civ.foodNet.prov[T.id];
+  month(state); month(state);
+  const a3 = civ.foodNet.prov[T.id], capFed = civ.foodNet.prov[civ.capital];
+  s1 && s1.causes[0].kind === 'cut' && a1.in === 0 && a3.got < a3.need && capFed.got >= capFed.need
+    ? pass(`a town cut off by occupation (${T.name}) is named as cut off (“${s1.causes[0].text}”), eats its own store and then goes hungry while the capital is fed`) : fail(`cut-off ${JSON.stringify(s1?.causes)} ${JSON.stringify(a3)}`);
+  for (const [n, o] of saved) state.provinces[n].occupier = o;
+  month(state);
+  const a4 = civ.foodNet.prov[T.id];
+  a4.in > 0 && a4.got >= a4.need ? pass(`reopened, ${T.name} is fed again (${a4.in.toLocaleString('en')} brought in)`) : fail(`not resupplied ${JSON.stringify(a4)}`);
+  // a hostile siege stops deliveries too
+  {
+    const foe = state.civs.find(c => c.id !== civ.id);
+    state.treaties = state.treaties.filter(t => !((t.a === civ.id && t.b === foe.id) || (t.a === foe.id && t.b === civ.id)));
+    state.truces = [];
+    const { declareWar: dw } = await import('../src/sim/war.js');
+    dw(state, foe, civ.id, T.id);
+    // an enemy host camps before the town and lays siege
+    state.armies.push({ id: state.nextId++, civ: foe.id, name: 'Besiegers', prov: T.id, path: [], daysLeft: 0, men: 4000, dead: 0, guns: 0, morale: 100, exp: 1, plan: 'hold', target: 0, rest: 0, arrived: state.day, silent: true, mfrac: 0, dfrac: 0 });
+    for (const k of Object.keys(civ.granary)) if (+k === T.id) { civ.granary[civ.capital] += civ.granary[k]; delete civ.granary[k]; }
+    month(state);
+    const s = Sp.shortage(civ, T.id), a = civ.foodNet.prov[T.id];
+    T.siege = null; T.occupier = null;
+    s && ['siege', 'enemy', 'occupied'].includes(s.causes[0].kind) && a.in === 0 ? pass(`a town with an enemy host before it receives nothing (“${s.causes[0].text}”)`) : fail(`siege ${JSON.stringify(s?.causes)} ${JSON.stringify(a)}`);
+    for (const w of state.wars) if (w.ended == null) w.ended = state.day;
+    state.armies = state.armies.filter(x => x.civ !== foe.id || x.prov === foe.capital);
+  }
+  // a road too narrow: the cause names it, the estimate shows what a better road would carry, and a better road feeds the town
+  {
+    for (const n of T.neighbors) { T.cross ||= {}; T.cross[n] = 'pass'; (state.provinces[n].cross ||= {})[T.id] = 'pass'; const k = T.id < n ? `${T.id}-${n}` : `${n}-${T.id}`; if (state.links?.[k]) state.links[k].level = 0; }
+    T.pop.civilians = 20000;
+    month(state);
+    const s = Sp.shortage(civ, T.id), a = civ.foodNet.prov[T.id];
+    const road = s && s.actions.find(x => x.kind === 'road');
+    for (const n of T.neighbors) { const k = T.id < n ? `${T.id}-${n}` : `${n}-${T.id}`; (state.links ||= {})[k] = { ...(state.links[k] || {}), level: 3 }; }
+    T.pop.civilians = 20000;
+    month(state);
+    const b = civ.foodNet.prov[T.id];
+    s && s.causes.some(c => c.kind === 'capacity') && road && b.in > a.in * 1.5
+      ? pass(`a town behind narrow passes is short for a stated reason (“${s.causes.find(c => c.kind === 'capacity').text}”); with roads raised it receives ${b.in.toLocaleString('en')} instead of ${a.in.toLocaleString('en')}`)
+      : fail(`capacity ${JSON.stringify(s?.causes)} ${a.in} → ${b.in}`);
+  }
+  // land changing hands takes its stores with it; nothing is created or lost
+  {
+    const q = settledProvinces(state, civ).find(p => p.id !== civ.capital && p.id !== T.id);
+    civ.granary[q.id] = (civ.granary[q.id] || 0) + 5000; civ.stock.food += 5000;
+    const to = state.civs.find(c => c.id !== civ.id);
+    const sum = civ.stock.food + to.stock.food, had = civ.granary[q.id];
+    transfer(state, q, to.id);
+    Math.abs(civ.stock.food + to.stock.food - sum) < 0.01 && to.granary[q.id] === had && !civ.granary[q.id]
+      ? pass(`a province ceded with ${had.toLocaleString('en')} food in its granary: the stores go with it, none created or lost`) : fail('transfer of stores');
+  }
+  // old saves: the realm's food is placed in the capital's granary
+  {
+    const { state: s0 } = newGame(3, {});
+    for (const c of s0.civs) delete c.granary;
+    const back = deserialize(serialize(s0)).state;
+    back.civs.every(c => Math.abs((c.granary[c.capital] || 0) - c.stock.food) < 0.01) ? pass('a save from before NOD-01 loads with its food in the capital\'s granary') : fail('old save granary');
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

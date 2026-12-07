@@ -2,6 +2,7 @@
 // the same validators the player sees, scores them and executes through
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
+import { shortage } from './supply.js';
 import { aiGovernment } from './government.js';
 import { aiPolitics } from './politics.js';
 import { anomaliesLeft } from './decisions.js';
@@ -249,7 +250,7 @@ export function planCiv(state, civ) {
     const options = Object.keys(BUILDINGS)
       .filter(t => idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path ? 0.25 : BUILDINGS[t].special ? 0.6 : 0.9)) // staff what is built: an empty building only costs upkeep
       // (a path institution draws its hands from humbler work: staffing is shared, and it makes more with them)
-      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) }))
+      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) + localFood(civ, p, t) }))
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
     if (options.length) {
@@ -336,6 +337,16 @@ export function peaceArmyBudget(state, civ) {
   const admin = ECON.adminBase + ECON.adminPerSettled * provs.length + ECON.adminPerFrontier * frontier + ECON.officeExtraSlotUpkeep * Math.max(0, (civ.offices || 1) - 1);
   const builds = provs.reduce((s, p) => s + p.settlement.buildings.reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0), 0);
   return Math.max(400, (income - admin - builds - 4) * 0.8 / ECON.troopUpkeep);
+}
+
+// NOD-01: a town that cannot be fed from elsewhere grows its own food, and one cut off before keeps a granary
+function localFood(civ, p, t) {
+  const sh = shortage(civ, p.id);
+  if (!sh) return 0;
+  const cause = sh.causes[0]?.kind;
+  if (t === 'farm') return ['cut', 'capacity', 'local', 'siege', 'occupied'].includes(cause) ? 2.5 : 1;
+  if (t === 'granary') return ['cut', 'siege'].includes(cause) ? 1.2 : 0;
+  return 0;
 }
 
 function buildNeeds(state, civ, lm) {
@@ -586,6 +597,11 @@ function planLinks(state, civ, spareBuild) {
     if (whyNotBuildLink(state, civ, a, b) || !spareBuild(linkCost(state, a, b, linkLevel(state, a, b) + 1))) return false;
     return act(state, civ, { type: 'buildLink', from: a, to: b }, why);
   };
+  // NOD-01: a road too narrow to feed a town comes first (the same estimate the player is shown)
+  for (const sh of civ.foodNet?.short || []) {
+    const r = sh.actions.find(x => x.kind === 'road');
+    if (r && tryBuild(r.a, r.b, `Raise the road from ${state.provinces[r.a].name} to ${state.provinces[r.b].name}: it carries too little food for ${state.provinces[sh.prov].name}.`)) return;
+  }
   // a town close to the people of its next tier
   for (const p of sprov) {
     const next = TIERS[p.settlement.tier + 1];

@@ -6,6 +6,7 @@ import { attachGeo, migrate } from './sim.js';
 import { OLD_CLASS, VOCATIONS_VERSION } from './sites.js';
 import { GOODS } from './data.js';
 import { placeCrystals } from './worldgen.js';
+import { syncGranary } from './supply.js';
 
 export function serialize(state) {
   return JSON.stringify(state, (k, v) => (k.startsWith('_') ? undefined : v));
@@ -42,6 +43,8 @@ function migrateGoods(state) {
   if ((state.provinces || []).some(p => p.deposits && p.deposits.mana == null)) placeCrystals(state.seed, state.provinces);
   // saves from before bronze: an old iron seam counts as copper too, so existing mines keep working
   for (const p of state.provinces || []) if (p.deposits && p.deposits.copper == null) { p.deposits.copper = p.deposits.iron || 0; p.deposits.tin = false; }
+  // saves from before NOD-01: the realm's food lies in the capital's granary until the first carriage
+  for (const civ of state.civs || []) if (!civ.granary) syncGranary(state, civ);
 }
 export function deserialize(json) {
   const state = JSON.parse(json);
