@@ -381,6 +381,10 @@ function planSolvency(state, civ, on, lm, cover) {
 }
 // a player's administration: only the delegated housekeeping (never court, war or operations)
 function planDelegatedRest(state, civ, on, lm) {
+  if (on('investment')) { // UX-03: townsfolk build while materials are plentiful; the crown keeps them when short
+    const want = civ.stock.timber >= 60 && civ.stock.stone >= 40 ? 'allowed' : 'forbidden';
+    if ((civ.privateBuilding || 'allowed') !== want) act(state, civ, { type: 'setPrivateBuilding', value: want }, want === 'allowed' ? 'Let the townsfolk build with their savings: timber and stone are plentiful.' : 'Keep timber and stone for the crown\'s works: stocks are low.');
+  }
   const { cover } = planRealm(state, civ, on, lm);
   planForces(state, civ, on);
   planSolvency(state, civ, on, lm, cover);

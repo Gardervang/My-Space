@@ -251,6 +251,28 @@ export function moveArmy(state, a, to) {
   a.daysLeft = stepDays(state, a, a.path[0]);
 }
 
+// UX-03: an army divides where it stands: each kind of soldier, the dead and the guns are shared out,
+// experience and morale go with both halves; the commander stays with the first.
+export function whyNotSplit(state, civ, a) {
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  if (inBattle(state, a)) return 'Engaged in battle';
+  if (a.path.length) return 'Halt the army first';
+  if (a.rest > 0) return `Regrouping after a retreat (${a.rest} days)`;
+  if (a.men < 200) return 'Too few soldiers to divide (200 at least)';
+  return null;
+}
+export function splitArmy(state, civ, a) {
+  syncMix(state, a);
+  const half = {};
+  for (const k of Object.keys(a.mix).sort()) { const n = Math.floor(a.mix[k] / 2); if (n > 0) { half[k] = n; a.mix[k] -= n; } }
+  const men = Object.values(half).reduce((s, n) => s + n, 0), dead = Math.floor((a.dead || 0) / 2), guns = Math.floor((a.guns || 0) / 2);
+  civ.armyCount = (civ.armyCount || 0) + 1;
+  const b = { id: state.nextId++, civ: civ.id, name: `${ORD[(civ.armyCount - 1) % ORD.length]} Army`, prov: a.prov, path: [], daysLeft: 0, men, dead, guns, morale: a.morale, exp: a.exp,
+    plan: a.plan, target: Math.round((a.target || 0) * men / a.men), rest: 0, arrived: state.day, silent: false, mfrac: 0, dfrac: 0, mix: half };
+  a.men -= men; a.dead -= dead; a.guns -= guns; a.target = Math.max(0, (a.target || 0) - b.target);
+  state.armies.push(b);
+  return b;
+}
 export function whyNotDisband(state, civ, a) {
   if (!a || a.civ !== civ.id) return 'Not your army';
   if (inBattle(state, a)) return 'Engaged in battle';

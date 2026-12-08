@@ -2459,7 +2459,8 @@ function olRows(m) {
   const adv = [];
   for (const c of state.companies.filter(c => c.civ === m.id && c.alive !== false && !c.disbanded)) {
     const exp = (state.expeditions || []).find(e => e.company === c.id && e.phase !== 'done');
-    const d = exp ? (exp.phase === 'site' ? `At ${state.provinces[exp.site].name}` : exp.phase === 'home' ? 'Coming home' : `To ${state.provinces[exp.site].name}`) : c.assignment ? (c.assignment.kind === 'guard' ? 'Standing guard' : 'On an operation') : 'Available';
+    const pct = exp && exp.travelDays ? ` · ${Math.round(100 * Math.max(0, 1 - exp.daysLeft / exp.travelDays))}%` : '';
+    const d = exp ? (exp.phase === 'site' ? `Exploring ${state.provinces[exp.site].name}${exp.decision ? ' · awaiting orders' : ''}` : exp.phase === 'home' ? `Coming home${pct}` : `To ${state.provinces[exp.site].name}${pct}`) : c.assignment ? (c.assignment.kind === 'guard' ? 'Standing guard' : 'On an operation') : 'Available';
     adv.push({ k: 'company:' + c.id, name: c.name, d, v: '', size: (c.members || []).length, tone: d === 'Available' ? 'idle' : '' });
   }
   for (const ex of state.explorers.filter(e => e.civ === m.id)) adv.push({ k: 'explorer:' + ex.id, name: ex.name, d: ex.task ? `Surveying ${state.provinces[ex.task.target]?.name || ''}` : 'Awaiting orders', v: '', size: 0, tone: ex.task ? '' : 'idle' });

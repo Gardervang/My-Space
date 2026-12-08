@@ -1790,6 +1790,15 @@ refactor, seed for seed). Each town also keeps the share of its food need met la
 - **The atlas look**: an inner brass rule on every frame, an ornamented window title and headings, a soft vignette at the map's edge, and a compass rose beside the outliner.
 - The council now groups a town's unworked metals into one piece of advice.
 
+## Interface overhaul, sixth slice (UX-03): the remaining interactions
+
+- **Foreign rulers**: right-clicking their land with nothing selected now also offers **Send a gift** (50, 150 or 400 gold, the largest the treasury easily affords) and **Betroth your heir** to their court. A gift moves through both ledgers and buys goodwill (one point per 8 gold, at most 30) that fades over two years and appears as "Gifts" in their opinion of you. A second gift within half a year is refused.
+- **Armies**: **Split into two armies** divides a halted army where it stands. Each kind of soldier, the dead and the guns are shared out; experience and morale go with both halves; the commander stays with the first (`splitArmy`).
+- **Your towns**: the menu toggles **private investment**: townsfolk may build with their savings, or building is reserved to the crown.
+- **Private investment** is a tenth Auto/Manual domain. On Auto, the stewards allow townsfolk to build while timber and stone are plentiful and reserve them for the crown's works when stocks run short.
+- **Outliner**: companies on the road show how far they have come ("To Belmark · 42%"); a company at a ruin shows when it awaits orders.
+- Governors and a per-town development policy are not part of the simulation yet, so the town menu does not offer them.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

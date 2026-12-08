@@ -1146,12 +1146,15 @@ export const POSTS = {
 };
 
 // UX-02: what a player may delegate to the administration (see planCiv in ai.js)
+// UX-03: a gift between courts: gold for goodwill that fades over two years
+export const GIFT = { amounts: [50, 150, 400], every: 180, fade: 730, per: 8, max: 30 };
 export const DOMAINS = {
   research: { label: 'Research', desc: 'Choose what the scholars study when a field falls idle, and where they focus.' },
   construction: { label: 'Public construction', desc: 'Build where there are idle hands and a need, raise towns a tier, roads, production methods.' },
   trade: { label: 'Trade and distribution', desc: 'Import materials the realm cannot make; sell surplus when the treasury runs low.' },
   finance: { label: 'Credit and levies', desc: 'Borrow when the treasury is empty, repay dear loans, levy savings in wartime.' },
   settlement: { label: 'Population and settlement', desc: 'Charter land, found villages, set the movement and admission policies.' },
+  investment: { label: 'Private investment', desc: 'Let townsfolk build with their savings while timber and stone are plentiful; keep the materials for the crown when they run short.' },
   relief: { label: 'Regional relief', desc: 'Buy food when the granaries run low; turn workshops into farms when famine looms.' },
   exploration: { label: 'Surveyors', desc: 'Send idle surveyors to the nearest land not yet surveyed.' },
   threats: { label: 'Local threats', desc: 'Send troops against lairs and bands when the odds are good.' },

@@ -3387,6 +3387,41 @@ console.log('UX-02 council and delegation: advice comes from the realm as it sta
     ? pass(`with every domain delegated the stewards keep the realm (${qlog.length} recent acts, e.g. "${qlog.find(x => /^Build /.test(x)).slice(0, 50)}")`) : fail(`full delegation: ${t.violations[0] || qlog.slice(-3).join(' | ')}`);
 }
 
+console.log('UX-03 interactions: gifts between courts, splitting an army, private investment on Auto');
+{
+  const { opinionOf } = await import('../src/sim/diplo.js');
+  const { GIFT } = await import('../src/sim/data.js');
+  const { state: s } = newGame(4, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv], o = s.civs.find(c => c.id !== m.id && !c.fallen);
+  m.stock.gold = 1000;
+  const before = opinionOf(s, o, m), g0 = o.stock.gold;
+  const r = applyCommand(s, { civ: m.id, type: 'gift', to: o.id, amount: 150 });
+  const after = opinionOf(s, o, m);
+  r.ok && after > before && m.stock.gold === 850 && o.stock.gold === g0 + 150 ? pass(`a gift of 150 gold lifts ${o.short}'s opinion ${before} → ${after}; the gold moves through both ledgers`) : fail(`gift ${r.reason} ${before} ${after}`);
+  applyCommand(s, { civ: m.id, type: 'gift', to: o.id, amount: 50 }).ok === false ? pass('a second gift within half a year is refused') : fail('gift spam allowed');
+  advanceDays(s, GIFT.fade + 5);
+  const { opinionFactors } = await import('../src/sim/diplo.js');
+  !opinionFactors(s, o, m).some(([l]) => l === 'Gifts') ? pass('two years on, the goodwill has faded') : fail('gift opinion never faded');
+  const { state: t } = newGame(6, { mapSize: 'standard' });
+  const q = t.civs[t.playerCiv]; q.troops = Math.max(q.troops, 1200); q.stock.gold += 2000; for (const k of ['equipment', 'iron', 'horses']) q.stock[k] = (q.stock[k] || 0) + 2000;
+  const mr = applyCommand(t, { civ: q.id, type: 'muster', men: 900 });
+  const a = t.armies.find(x => x.civ === q.id);
+  const men0 = a?.men, n0 = t.armies.length;
+  const sr = a ? applyCommand(t, { civ: q.id, type: 'splitArmy', army: a.id }) : { ok: false, reason: mr.reason };
+  const b = t.armies[t.armies.length - 1];
+  const mixSum = (x) => Object.values(x.mix).reduce((u, v) => u + v, 0);
+  sr.ok && t.armies.length === n0 + 1 && a.men + b.men === men0 && b.prov === a.prov && mixSum(a) === a.men && mixSum(b) === b.men && Math.abs(a.men - b.men) <= Object.keys(a.mix).length + 1
+    ? pass(`an army of ${men0} divides into ${a.men} and ${b.men} where it stands, each kind of soldier shared out`) : fail(`split ${sr.reason} ${a?.men} ${b?.men}`);
+  advanceDays(t, 30);
+  !t.violations.length ? pass('both halves march on through a month without a ledger fault') : fail(t.violations[0]);
+  const { state: u } = newGame(5, { mapSize: 'standard' });
+  const w = u.civs[u.playerCiv];
+  applyCommand(u, { civ: w.id, type: 'delegateDomain', domain: 'investment', on: true });
+  w.stock.timber = 5; w.privateBuilding = 'allowed';
+  advanceDays(u, 40);
+  w.privateBuilding === 'forbidden' && w.aiLog.some(e => /Keep timber and stone/.test(e.text)) ? pass('with private investment on Auto, the stewards keep scarce timber for the crown') : fail(`investment ${w.privateBuilding} ${w.stock.timber}`);
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

@@ -15,7 +15,10 @@ import {
 import { whyNotAssault, whyNotQueue, orderEnd, threatOdds, threatStrength, whyNotExplore, whyNotSettle, whyNotClaim, whyNotRecruit } from '../sim/sim.js';
 import { supplyOf } from '../sim/attrition.js';
 import { whyNotSail, fleetPath, fleetPathDays } from '../sim/navy.js';
-import { THREATS, TERRAIN, WAR } from '../sim/data.js';
+import { THREATS, TERRAIN, WAR, GIFT } from '../sim/data.js';
+import { whyNotGift } from '../sim/diplo.js';
+import { whyNotPolitics } from '../sim/politics.js';
+import { whyNotSplit } from '../sim/war.js';
 import { STANCES, whyNotStance, borderAt } from '../sim/stances.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
@@ -235,6 +238,8 @@ function idleActions(state, civ, t) {
         acts.push({ key: 'recruit', label: 'Recruit soldiers', icon: '⚔', ok: !rw, why: rw, cmds: rw ? [] : [{ type: 'recruit' }] });
       }
       acts.push({ key: 'trade', label: 'Trade and markets', icon: '⚖', ok: true, open: { screen: 'economy' } });
+      const priv = (civ.privateBuilding || 'allowed') === 'allowed';
+      acts.push({ key: 'invest', label: priv ? 'Reserve building to the crown' : 'Let townsfolk build with their savings', icon: '¤', ok: true, cmds: [{ type: 'setPrivateBuilding', value: priv ? 'forbidden' : 'allowed' }] });
     } else {
       const why = whyNotSettle(state, civ, p);
       acts.push({ key: 'settle', label: `Found a settlement in ${p.name}…`, icon: '⌂', ok: !why, why, open: { inspect: { kind: 'prov', id: pid, tab: 'land' } } });
@@ -243,6 +248,9 @@ function idleActions(state, civ, t) {
     acts.push({ key: 'diplo', label: `Relations with ${owner.short}`, icon: '✉', ok: true, open: { screen: 'diplomacy', civ: owner.id } });
     acts.push({ key: 'accord', label: `Propose an accord to ${owner.short}…`, icon: '✍', ok: !atWar(state, civ.id, owner.id), why: atWar(state, civ.id, owner.id) ? 'You are at war with them: only peace can be talked of' : null, open: { screen: 'order', civ: owner.id } });
     const comp = state.companies.find(c => c.civ === civ.id && !c.assignment);
+    const gAmt = GIFT.amounts.find(n => n * 4 <= civ.stock.gold) || GIFT.amounts[0], gw = whyNotGift(state, civ, owner.id, gAmt);
+    acts.push({ key: 'gift', label: `Send a gift of ${gAmt} gold to ${owner.short}`, icon: '❦', ok: !gw, why: gw, cmds: gw ? [] : [{ type: 'gift', to: owner.id, amount: gAmt }] });
+    if (civ.pol?.heir && civ.pol.heir.match == null) { const mw = whyNotPolitics(state, civ, { action: 'marry', target: owner.id }); acts.push({ key: 'marry', label: `Betroth your heir to the court of ${owner.short}`, icon: '♡', ok: !mw, why: mw, cmds: mw ? [] : [{ type: 'politics', action: 'marry', target: owner.id }] }); }
     acts.push({ key: 'court', label: `Investigate the court of ${owner.short}`, icon: '◉', ok: !!comp, why: comp ? null : 'No company of yours is free for an operation', open: { screen: 'ops' } });
     if (!atWar(state, civ.id, owner.id)) {
       const cands = [pid, ...warObjectives(state, civ, owner.id).map(q => q.id ?? q.prov ?? q)];
@@ -271,6 +279,7 @@ function ownArmyMenu(state, civ, a) {
     { key: 'command', label: `Command the ${a.name}`, icon: '➜', ok: true, open: { armies: [a.id] } },
     { key: 'commander', label: 'Plan and commander', icon: '♛', ok: true, open: { inspect: { kind: 'army', id: a.id } } },
     { key: 'reinforce', label: 'Reinforce', icon: '+', ok: atCap, why: atCap ? null : 'Armies are reinforced at the capital', open: { inspect: { kind: 'army', id: a.id, tab: 'reinforce' } } },
+    { key: 'split', label: 'Split into two armies', icon: '⑂', ok: !whyNotSplit(state, civ, a), why: whyNotSplit(state, civ, a), cmds: [{ type: 'splitArmy', army: a.id }] },
     { key: 'home', label: 'Return to garrison', icon: '⌂', ok: !atCap, why: atCap ? 'Already at the capital' : null, cmds: [{ type: 'march', army: a.id, to: civ.capital }] },
   ];
   const w = whyNotStance(state, civ, a, { kind: 'defend', prov: a.prov });

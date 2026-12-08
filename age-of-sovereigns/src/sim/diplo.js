@@ -7,7 +7,7 @@
 import { bonus } from './bonus.js';
 import { marriageOpinion } from './politics.js';
 import { ambitionOpinion } from './ambition.js';
-import { DIPLO, MARKET, WAR, GOODS, OPS, DORMANT_GOODS } from './data.js';
+import { DIPLO, MARKET, WAR, GOODS, OPS, DORMANT_GOODS, GIFT } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
 import {
   atWar, warsOf, hasTreaty, truceUntil, bordering, realmPower, controller, sideOf, warBetween,
@@ -71,6 +71,7 @@ export function opinionFactors(state, civ, other) {
   const shared = warsOf(state, a).some(w => { const s = sideOf(w, a); const enemy = s === 'att' ? w.def : w.att; return enemy.some(e => atWar(state, b, e)); });
   if (shared) f.push(['Common enemy', 20]);
   const wed = marriageOpinion(state, civ, other); if (wed) f.push(['Royal marriage', wed]); // GOV-01
+  const gv = giftOpinion(state, civ, other); if (gv) f.push(['Gifts', gv]); // UX-03
   f.push(...compatibility(state, civ, other));
   const t = trustOf(civ, b);
   if (t) f.push(['Trust', Math.round(t / 2)]);
@@ -96,6 +97,28 @@ export function opinionFactors(state, civ, other) {
   return f;
 }
 // what the accord designer needs to weigh clauses as a court would
+// UX-03: a gift between courts. The goodwill it buys fades over two years; gifts add up to a ceiling.
+export function giftOpinion(state, civ, other) {
+  const g = civ.gifts?.[other.id]; if (!g) return 0;
+  return Math.round(g.v * Math.max(0, 1 - (state.day - g.day) / GIFT.fade));
+}
+export function whyNotGift(state, civ, to, amount) {
+  const other = state.civs[to];
+  if (!other || other === civ || other.fallen) return 'No such realm';
+  if (!GIFT.amounts.includes(amount)) return 'Choose a gift';
+  if (atWar(state, civ.id, other.id)) return 'You are at war with them';
+  if (civ.stock.gold < amount) return `Needs ${amount} gold`;
+  const g = other.gifts?.[civ.id];
+  if (g && state.day - g.day < GIFT.every) return `A gift was sent ${state.day - g.day} days ago; another so soon would look like tribute`;
+  return null;
+}
+export function sendGift(state, civ, other, amount) {
+  const now = giftOpinion(state, other, civ);
+  (other.gifts ||= {})[civ.id] = { v: Math.min(GIFT.max, now + Math.round(amount / GIFT.per)), day: state.day };
+  post(civ, 'gold', -amount, 'gifts'); post(other, 'gold', amount, 'gifts');
+  log(state, civ.id, `A gift of ${amount} gold goes to the court of ${other.short}.`);
+  log(state, other.id, `${civ.short} sends a gift of ${amount} gold.`);
+}
 export const accordHooks = {
   opinion: (state, a, b) => opinionOf(state, a, b),
   fear: (state, a, b) => fearOf(state, a, b),

@@ -37,7 +37,7 @@ import {
 import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
 import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS } from './data.js';
 import {
-  tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotPlan,
+  tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotSplit, splitArmy, whyNotPlan,
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
 } from './war.js';
 import { syncMix } from './units.js';
@@ -47,7 +47,7 @@ import { monthlyOrder } from './order.js';
 import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord } from './accords.js';
 import { monthlyInfluence } from './influence.js';
 import { monthlySituations, whyNotInitiative, initiative, answerDemand, answerInspection } from './situations.js';
-import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty, accordHooks, diploUsed, diploCapacity } from './diplo.js';
+import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty, accordHooks, diploUsed, diploCapacity, whyNotGift, sendGift } from './diplo.js';
 import {
   tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
   whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom, readyMembers, busyWhy, sendHomeToRest,
@@ -1478,6 +1478,16 @@ export function applyCommand(state, cmd) {
     case 'crisis': {
       why = whyNotCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0); if (why) break;
       startCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0);
+      break;
+    }
+    case 'splitArmy': {
+      why = whyNotSplit(state, civ, army); if (why) break;
+      detail = { army: splitArmy(state, civ, army).id };
+      break;
+    }
+    case 'gift': {
+      why = whyNotGift(state, civ, cmd.to, cmd.amount); if (why) break;
+      sendGift(state, civ, state.civs[cmd.to], cmd.amount);
       break;
     }
     case 'delegateDomain': {
