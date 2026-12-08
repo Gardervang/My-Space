@@ -1901,6 +1901,14 @@ A young realm used to begin with 1,000 gold, about four years of its surplus, an
   The early years are slower and steadier, with no hoard to spend: expansion is paid for out of income.
 - **AI courts hire to match.** An AI court hired adventurers only with 350 gold in hand and 300 kept after, a rule made for the old treasury. With the lean start AI courts hover near 150 gold, so by year eight only 2 of 8 had hired beyond their first two classes. It now hires with 180 gold in hand and keeps 120 (a hire costs 30–60), and 8 of 8 do. AI expeditions were not affected (12–13 in eight years either way).
 
+## A review of the first years
+
+A playthrough from the title screen, then the first decade, with long AI-only runs to check the wider world.
+
+- **Research keeps its notes.** A field with no subject chosen used to lose its scholars' work every month. A new player whose first steps follow the intro (explore, expand, delve) could lose months in all four fields. The work is now kept, up to a year's worth, and starts the first project the player chooses. Council Advice says how much is saved and names each field's offer.
+- **Surveyors can keep surveying.** The surveyors' card has *Keep surveying*: they go on to the nearest land not yet surveyed, again and again. It is the council's Surveyors domain, which until now was found only in Government → Administration. Before this, the first aim (survey four provinces) meant re-sending them every 45 days.
+- **Stores warn before they run out.** The starting workshop uses metal and the garrison wears out equipment, and a realm without a mine and a smithy ran out of both within its first year. The only hint was an *Optional* note about deposits, and soldiers' readiness then fell month by month. Council Advice now names equipment or metal that will last fewer than six months at last month's use (Important under three months, or once gone), and the deposit advice rises to Recommended while metal is being used up.
+
 ## Moving armies: seeing where to go and whom to fight
 
 A playtest of selecting an army, choosing a target and attacking an enemy army in the next province.
