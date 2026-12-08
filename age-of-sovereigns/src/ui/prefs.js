@@ -20,6 +20,7 @@ export const DEFAULTS = {
   allPanels: false,     // show every realm panel from the start (otherwise each opens when it matters)
   autoInspect: false,   // the full inspector opens with every selection (otherwise from the selection card's Details, or Enter)
   dragPan: false,       // left-drag moves the map (otherwise it draws a box to select armies)
+  sound: '0.5',         // volume of the interface's cues: '0' (off) | '0.25' | '0.5' | '1'
 };
 export const settings = { ...DEFAULTS };
 

@@ -86,6 +86,7 @@ export function openSettings() {
     <label class="set"><span><b>Left-drag moves the map</b><small>Otherwise a left-drag draws a box that selects your armies, and the map moves with the middle or right button, the arrow keys, or a touch drag.</small></span>${chk('dragPan')}</label>
     <label class="set"><span><b>Danger warning</b><small>The edges of the screen glow red while your realm is in danger: invasion, siege, battle, blockade, famine.</small></span>${chk('dangerEdge')}</label>
     <label class="set"><span><b>Fold the news</b><small>Start with the news box folded (N).</small></span>${chk('newsFolded')}</label>
+    <label class="set"><span><b>Interface sounds</b><small>Short cues when you select, give an order, build, declare war, or when an order cannot be carried out.</small></span>${sel('sound', [['0', 'Off'], ['0.25', 'Quiet'], ['0.5', 'Normal'], ['1', 'Loud']])}</label>
     <label class="set"><span><b>Text size</b></span>${sel('textSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']])}</label>
     <label class="set"><span><b>Map detail</b><small>Trees, peaks and roads when zoomed in. Lower it on slow devices.</small></span>${sel('mapDetail', [['high', 'High'], ['low', 'Low']])}</label>
   </div>`;

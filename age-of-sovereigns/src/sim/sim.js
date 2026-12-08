@@ -41,6 +41,7 @@ import {
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
 } from './war.js';
 import { syncMix } from './units.js';
+import { stanceOrders, whyNotStance, setStance, RISK } from './stances.js';
 import { whyNotBuildFleet, buildFleet, whyNotSail, sailFleet, whyNotDisbandFleet, disbandFleet, tickFleets, monthlyFleets } from './navy.js';
 import { monthlyOrder } from './order.js';
 import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord } from './accords.js';
@@ -812,8 +813,20 @@ export function applyCommand(state, cmd) {
       if (cmd.task === 'clear') { why = whyNotAssault(state, civ, army, cmd.to); if (why) break; }
       else if (army?.prov !== cmd.to || !cmd.task) { why = whyNotMove(state, civ, army, cmd.to); if (why) break; }
       army.queue = [];
+      army.stance = null; // a direct order takes the army back from its commander's standing order
       army.task = cmd.task === 'clear' ? { kind: 'clear', prov: cmd.to } : null;
       if (army.prov !== cmd.to) moveArmy(state, army, cmd.to);
+      break;
+    }
+    case 'stance': {
+      // UX-01: a standing order for the army's commander (defend, patrol, guard, secure, relieve, hunt, withdraw, support)
+      if (cmd.kind == null) {
+        if (!army || army.civ !== civ.id) { why = 'Not your army'; break; }
+        if (cmd.risk) { if (!RISK[cmd.risk]) { why = 'No such risk'; break; } if (army.stance) army.stance.risk = cmd.risk; break; } // only the risk changes
+        army.stance = null; break;
+      }
+      why = whyNotStance(state, civ, army, cmd); if (why) break;
+      setStance(state, civ, army, cmd);
       break;
     }
     case 'buildFleet': {
@@ -1645,6 +1658,7 @@ export function tick(state) {
   for (const k of state.companies) if (k.assignment && k.assignment.kind === 'rest' && state.day >= k.assignment.until) k.assignment = null;
   tickArmies(state);
   armyOrders(state); // UX-01: assaults on arrival and queued marches
+  stanceOrders(state); // UX-01: commanders carry out their standing orders
   tickFleets(state);
   tickOps(state);
 

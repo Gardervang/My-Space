@@ -1,9 +1,11 @@
 import { rc, RC } from './input.js';
+const fmtK = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n));
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA } from '../sim/data.js';
 import { linkLevel } from '../sim/links.js';
+import { STANCES, region } from '../sim/stances.js';
 import { housingCap } from '../sim/sim.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
@@ -598,7 +600,9 @@ export class MapView {
         ctx.fillStyle = '#f3ead2'; ctx.fillText(txt, gx, ty + 0.5);
         this.hits.push({ kind: 'garrison', id: me.id, x: gx, y: gy - ls * 0.3, w: ls * 2, h: ls * 2.8 });
       }
-      const showName = focus || z >= 1.25 || p.settlement || (z >= 0.95 && owner);
+      // semantic zoom: the world view keeps capitals and what is in focus; the local view adds detail
+      const world = z < 0.86;
+      const showName = focus || (world ? isCap : (z >= 1.25 || p.settlement || (z >= 0.95 && owner)));
       if (showName) {
         const size = p.settlement ? ls : ls * 0.86;
         ctx.font = `${p.settlement ? 700 : 600} ${size}px "Saira Condensed", sans-serif`;
@@ -609,6 +613,19 @@ export class MapView {
         ctx.fillStyle = focus ? '#f6e7b8' : k === 2 ? (p.settlement ? '#f1e8d2' : '#ddd3bb') : 'rgba(232,225,208,.6)';
         ctx.fillText(p.name.toUpperCase(), x, y + ls * 0.55);
         if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+        // close in, a town shows its people, and for your own its food and stability
+        if (p.settlement && (z >= 1.8 || (focus && z >= 1.2))) {
+          const mine = owner === me, sh = mine && (me.foodNet?.short || []).some(q => q.prov === p.id);
+          const n = p.pop.civilians, ppl = mine ? fmtK(n) : '~' + fmtK(Math.round(n / 100) * 100);
+          const bits = [[ppl, '#e8dfc8']];
+          if (mine) { bits.push([sh ? 'short' : 'fed', sh ? '#e0806e' : '#9cc68e']); bits.push(['⚖' + Math.round(p.stability), p.stability < 40 ? '#e0806e' : '#d8cfb4']); }
+          ctx.font = `600 ${ls * 0.62}px "Space Mono", monospace`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+          const parts = bits.map(([t]) => ctx.measureText(t).width), gap = ls * 0.45;
+          const tw = parts.reduce((a, b) => a + b, 0) + gap * (bits.length - 1);
+          let tx = x - tw / 2; const ty = y + ls * 1.35;
+          ctx.fillStyle = 'rgba(12,11,9,.72)'; ctx.fillRect(tx - ls * 0.25, ty - ls * 0.38, tw + ls * 0.5, ls * 0.76);
+          bits.forEach(([t, c], i) => { ctx.fillStyle = c; ctx.fillText(t, tx, ty + 0.5); tx += parts[i] + gap; });
+        }
       }
       // what the survey found
       const marks = [];
@@ -632,12 +649,14 @@ export class MapView {
       const anc = anchorAt(st, p.id);
       if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) marks.push([anc.amb.kind === 'mortality' ? '☠' : '⌬', st.civs[anc.amb.civ].color]);
       if (st.crisis && st.crisis.src === p.id && st.crisis.provs.includes(p.id) && k >= 1) marks.push(['❦', '#2f5a2a']);
+      if (world && !focus) for (let i = marks.length - 1; i >= 0; i--) if (!['⚔', '✹', '❦', '☠', '⌬'].includes(marks[i][0])) marks.splice(i, 1);
+      const detailY = p.settlement && (z >= 1.8 || (focus && z >= 1.2)) && showName ? ls * 0.75 : 0;
       let mx = x - (marks.length - 1) * ls * 0.7;
       for (const [t, col] of marks) {
         const clickable = t === '⚔' || t === '◈' || t === '▣';
         const hovB = clickable && this.hoverObj && this.hoverObj.kind === 'site' && this.hoverObj.id === p.id;
-        this.badge(ctx, mx, y + ls * 1.75, t, col, ls * (hovB ? 1.1 : 0.92));
-        if (clickable) this.hits.push({ kind: 'site', id: p.id, x: mx, y: y + ls * 1.75, w: ls * 1.4, h: ls * 1.4 });
+        this.badge(ctx, mx, y + ls * 1.75 + detailY, t, col, ls * (hovB ? 1.1 : 0.92));
+        if (clickable) this.hits.push({ kind: 'site', id: p.id, x: mx, y: y + ls * 1.75 + detailY, w: ls * 1.4, h: ls * 1.4 });
         mx += ls * 1.4;
       }
       // charter progress ring
@@ -885,6 +904,15 @@ export class MapView {
         if (afloat) this.drawBoat(ctx, x, y + ls * 1.05, ls * 1.5, st.civs[a.civ].color);
         const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
         this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
+        // UX-01: a standing order shows on the banner; for the selected army, the area it answers for
+        if (a.civ === me.id && a.stance) {
+          this.badge(ctx, x + box.w / 2 + ls * 0.5, y - ls * 0.6, STANCES[a.stance.kind].icon, '#3d5a7a', ls * 0.85);
+          if (a.id === this.selArmy && a.stance.prov != null && (a.stance.kind === 'defend' || a.stance.kind === 'patrol')) {
+            ctx.save(); ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(122,174,224,.7)'; ctx.lineWidth = 1.5;
+            for (const pid of region(st, me, a.stance.prov)) { const q = st.provinces[pid]; ctx.beginPath(); ctx.arc(X(this.ax(q)), Y(this.ay(q)), ls * 1.4, 0, Math.PI * 2); ctx.stroke(); }
+            ctx.restore();
+          }
+        }
       });
     }
     for (const b of st.battles) {

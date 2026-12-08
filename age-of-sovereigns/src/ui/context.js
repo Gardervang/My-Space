@@ -16,6 +16,7 @@ import { whyNotAssault, whyNotQueue, orderEnd, threatOdds, threatStrength, whyNo
 import { supplyOf } from '../sim/attrition.js';
 import { whyNotSail, fleetPath, fleetPathDays } from '../sim/navy.js';
 import { THREATS, TERRAIN, WAR } from '../sim/data.js';
+import { STANCES, whyNotStance, borderAt } from '../sim/stances.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
 const name = (state, civ, pid) => civ.knowledge[pid] ? state.provinces[pid].name : 'the unknown land';
@@ -40,7 +41,7 @@ export function marchPreview(state, civ, armies, pid, from = null) {
     const start = from ?? a.prov;
     const p = armyPath(state, civ, start, pid);
     if (!p) continue;
-    const d = pathDays(state, a, p);
+    const d = pathDays(state, a, p.slice(1));
     if (d > slowest) { slowest = d; path = p; }
   }
   if (!path) return out;
@@ -112,8 +113,10 @@ function armyActions(state, civ, armies, t) {
   // 3. the land itself
   if (owner && owner.id !== civ.id && !atWar(state, civ.id, owner.id) && !canEnter(state, civ, p)) {
     acts.push({ key: 'move', label: `March into ${p.name}`, icon: '➜', ok: false, why: `${owner.short}'s land: you need passage (an access treaty or alliance), or war` });
-    const obj = warObjectives(state, civ, owner.id).find(q => q.id === pid) ? pid : warObjectives(state, civ, owner.id)[0]?.id;
-    const dw = whyNotDeclare(state, civ, owner.id, obj ?? -1);
+    // the objective: this province if it can be one, else the first of their provinces that can
+    const cands = [pid, ...warObjectives(state, civ, owner.id).map(q => q.id ?? q.prov ?? q)];
+    const obj = cands.find(x => x != null && !whyNotDeclare(state, civ, owner.id, x)) ?? pid;
+    const dw = whyNotDeclare(state, civ, owner.id, obj);
     acts.push({ key: 'declare', label: `Declare war on ${owner.short}…`, icon: '⚑', ok: !dw, why: dw, confirm: true, cmds: dw ? [] : [{ type: 'declare', target: owner.id, objective: obj }], alt: true });
   } else {
     const hostile = p.settlement && controller(p) !== null && atWar(state, controller(p), civ.id);
@@ -129,9 +132,35 @@ function armyActions(state, civ, armies, t) {
     const from = armies.length === 1 ? orderEnd(lead) : null;
     main.queued = { ...main, key: main.key + ':queue', label: `Then: ${main.label[0].toLowerCase()}${main.label.slice(1)}`, ok: !qWhy, why: qWhy, cmds: main.cmds.map(c => ({ ...c, queue: true })), preview: qWhy ? null : marchPreview(state, civ, armies, pid, from) };
   }
+  acts.push(...stanceActions(state, civ, armies, t, pid));
   acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } }, alt: true });
   if (owner && owner.id !== civ.id) acts.push({ key: 'diplo', label: `Relations with ${owner.short}`, icon: '✉', ok: true, open: { screen: 'diplomacy' }, alt: true });
   return acts;
+}
+
+// UX-01: the standing orders that fit the place (alternatives: hold right-click). The risk the
+// commander may take is the player's current choice (sel.risk), shown on the army card.
+let riskPref = 'balanced';
+export const setRiskPref = (r) => { riskPref = r; };
+export const getRiskPref = () => riskPref;
+function stanceActions(state, civ, armies, t, pid) {
+  const p = state.provinces[pid], out = [];
+  const one = (kind, extra, label, quiet = false) => {
+    const cmds = armies.map(a => ({ type: 'stance', army: a.id, kind, risk: riskPref, ...extra }));
+    let why = null; for (const a of armies) { why = whyNotStance(state, civ, a, cmds.find(c => c.army === a.id)); if (why) break; }
+    if (why && quiet) return; // the general orders are offered only where they can be given
+    out.push({ key: 'stance:' + kind, label: `${label} (standing order)`, icon: STANCES[kind].icon, ok: !why, why, cmds, alt: true, note: STANCES[kind].desc });
+  };
+  const tArmy = t.kind === 'army' ? state.armies.find(x => x.id === t.id) : null;
+  if (tArmy && tArmy.civ === civ.id && !armies.some(a => a.id === tArmy.id)) one('support', { target: tArmy.id }, `Support the ${tArmy.name}`);
+  if (!civ.knowledge[pid]) return out;
+  if (p.owner === civ.id && p.settlement && p.siege && atWar(state, p.siege.civ, civ.id)) one('relieve', { prov: pid }, `Relieve the siege of ${p.name}`);
+  if (p.threat && civ.knowledge[pid] >= 2) one('hunt', { prov: pid }, `Hunt the ${THREATS[p.threat.kind].label.toLowerCase()}`);
+  if (p.owner != null && p.owner !== civ.id && atWar(state, civ.id, p.owner)) one('secure', { prov: pid }, `Secure ${p.name}`);
+  one('defend', { prov: pid }, `Defend the region of ${p.name}`, true);
+  one('patrol', { prov: pid }, `Patrol the frontier around ${p.name}`, true);
+  if (armies.length === 1 && armies[0].prov !== pid) one('guard', { prov: pid }, `Guard the route to ${p.name}`, true);
+  return out;
 }
 
 // ------------------------------------------------------------------ fleets

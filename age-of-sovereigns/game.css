@@ -142,7 +142,7 @@ table.ledger tr.total td{border-top:1px solid var(--line);font-weight:700}
 .chron li.pub{border-left-color:var(--ash)}
 .chron .d{display:block;font-family:var(--data);font-size:11px;color:var(--ash)}
 
-.tip{position:fixed;z-index:20;max-width:300px;background:#0e0d0a;border:1px solid var(--brass);border-radius:4px;padding:8px 10px;font-size:13px;pointer-events:none;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+.tip{position:fixed;z-index:20;max-width:300px;background:#0e0d0a;border:1px solid var(--brass);border-radius:4px;padding:8px 10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .tip table{border-collapse:collapse;width:100%;font-family:var(--data);font-size:11.5px}
 .tip td{padding:1px 0}.tip td+td{text-align:right;padding-left:12px}
 .tip b{font-family:var(--display);letter-spacing:.06em;text-transform:uppercase;font-size:13px;color:var(--brass-hi)}
@@ -343,7 +343,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh}
 .direct{gap:6px;align-items:center;margin:4px 0}
 
 /* alerts */
-.alerts{position:absolute;top:10px;left:86px;right:390px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.alerts{position:absolute;top:46px;left:86px;right:390px;z-index:4;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
 .alerts button{pointer-events:auto;display:flex;align-items:center;gap:7px;max-width:100%;background:rgba(27,26,22,.95);border:1px solid var(--line);border-left:3px solid var(--brass);border-radius:4px;padding:5px 10px 5px 8px;font-size:13px;text-align:left;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .alerts button:hover{border-color:var(--brass);background:var(--slate-3)}
 .alerts button i{font-style:normal;font-size:14px;width:16px;text-align:center;flex:none}
@@ -803,3 +803,42 @@ body.insp-open .alerts{right:390px}
 .legend .netl{display:inline-flex;gap:3px;flex-wrap:wrap;margin-right:8px}
 .legend .netl button{font-family:var(--display);font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:3px 8px;border:1px solid var(--line);border-radius:3px;background:rgba(27,26,22,.9)}
 .legend .netl button.on{background:var(--brass);color:#1a1712;border-color:var(--brass)}
+
+/* UX-01 navigation: history, pins, saved views, search */
+.pins{position:absolute;top:10px;left:86px;right:390px;z-index:4;display:flex;flex-wrap:nowrap;gap:4px;overflow:hidden;pointer-events:none}
+.pins>*{pointer-events:auto}
+.pin{display:inline-flex;align-items:center;background:rgba(27,26,22,.92);border:1px solid var(--line);border-radius:14px;font-size:12px;color:var(--bone);white-space:nowrap;min-width:0}
+.pin button{background:none;border:0;color:inherit;padding:4px 8px;font:inherit;max-width:150px;overflow:hidden;text-overflow:ellipsis}
+.pin .x{padding:4px 7px 4px 2px;color:var(--bone-dim)}
+.pin .x:hover{color:var(--brass-hi)}
+.pin--tool{padding:4px 9px;min-width:28px;justify-content:center;color:var(--bone-dim)}
+.pin--tool:hover:not(:disabled),.pin button:hover{color:var(--brass-hi)}
+.pin--tool:disabled{opacity:.4}
+.pin.view{border-style:dashed}
+.selcard__pin{background:none;border:0;font-size:13px;opacity:.45;padding:0 6px;filter:grayscale(1)}
+.selcard__pin.on{opacity:1;filter:none}
+.searchbox{position:absolute;top:44px;left:50%;transform:translateX(-50%);width:min(440px,calc(100% - 32px));z-index:9;background:rgba(24,23,19,.98);border:1px solid var(--brass);border-radius:6px;box-shadow:0 18px 50px rgba(0,0,0,.6);padding:8px}
+.searchbox[hidden]{display:none}
+.searchbox input{width:100%;box-sizing:border-box;background:var(--slate-2,#222);border:1px solid var(--line);color:var(--bone);padding:8px 10px;font-size:15px;border-radius:4px}
+#search-r{display:flex;flex-direction:column;margin-top:6px;max-height:50vh;overflow-y:auto}
+#search-r button{display:flex;justify-content:space-between;gap:10px;background:none;border:0;border-radius:3px;color:var(--bone);text-align:left;padding:6px 8px}
+#search-r button:hover,#search-r button:first-child{background:var(--slate-3)}
+#search-r small{color:var(--bone-dim)}
+@media (max-width:720px){.pins{right:10px}}
+.tip[hidden]{display:none}
+.tip--2{z-index:21;border-color:var(--bone-dim);max-width:260px}
+.tip .term,.tip [data-tip]{border-bottom:1px dotted var(--brass);cursor:help}
+.tip .term:hover,.tip [data-tip]:hover{color:var(--brass-hi)}
+
+/* UX-01: accents by age (the world grows stranger and darker) and by the realm's path. Only
+   accent colours move; text and surfaces keep their contrast. */
+body[data-age="2"]{--brass:#a99a5a;--brass-hi:#d6c47a}
+body[data-age="3"]{--brass:#8f8fb8;--brass-hi:#c0b8ec;--line:rgba(143,143,184,.24)}
+body[data-age="4"]{--brass:#c0884a;--brass-hi:#f0b46a;--line:rgba(192,136,74,.26)}
+body[data-age="5"]{--brass:#a65a4a;--brass-hi:#e08a70;--line:rgba(166,90,74,.28);--ink:#110d0c}
+body[data-path="magical"] .hud{box-shadow:inset 0 -2px 0 rgba(150,130,230,.45)}
+body[data-path="deathly"] .hud{box-shadow:inset 0 -2px 0 rgba(120,150,110,.45)}
+body[data-path="verdant"] .hud{box-shadow:inset 0 -2px 0 rgba(110,170,90,.45)}
+body[data-path="industrial"] .hud{box-shadow:inset 0 -2px 0 rgba(200,140,70,.5)}
+body[data-path="martial"] .hud{box-shadow:inset 0 -2px 0 rgba(190,70,55,.45)}
+.hud__crest{box-shadow:inset 3px 0 0 var(--realm,transparent)}

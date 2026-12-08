@@ -3223,6 +3223,86 @@ console.log('UX-01 building on the map: a road planned from one province to anot
   poor.why ? pass(`with an empty treasury the plan says what is missing: “${poor.why}”`) : fail('poor');
 }
 
+console.log('UX-01 strategic orders: commanders carry out standing orders through the same moves as the player');
+{
+  const ST = await import('../src/sim/stances.js');
+  const W = await import('../src/sim/war.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state: base } = newGame(5, { mapSize: 'standard' });
+  const m0 = base.civs[base.playerCiv];
+  m0.ai = true; advanceDays(base, 365 * 6); m0.ai = false; base.pendingEvent = null;
+  m0.troops = Math.max(m0.troops, 2500);
+  applyCommand(base, { civ: m0.id, type: 'muster', men: 900 });
+  applyCommand(base, { civ: m0.id, type: 'muster', men: 400 });
+  const days = (s, n) => { for (let i = 0; i < n; i++) tick(s); };
+  // a weaker enemy entering the region is met; a much stronger one makes a cautious commander fall back
+  {
+    const s = clone(base), m = s.civs[s.playerCiv], [a] = s.armies.filter(x => x.civ === m.id);
+    const foe = s.civs.find(c => c.id !== m.id && !c.fallen);
+    W.declareWar(s, m, foe.id, W.warObjectives(s, m, foe.id)[0]?.id ?? foe.capital);
+    const r = applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'defend', prov: m.capital, risk: 'balanced' });
+    const reg = ST.region(s, m, m.capital);
+    const spot = reg.find(x => x !== a.prov && s.provinces[x].owner === m.id && !W.whyNotMove(s, m, a, x));
+    applyCommand(s, { civ: foe.id, type: 'muster', men: 200 });
+    const e = s.armies.filter(x => x.civ === foe.id).at(-1);
+    if (!r.ok || !spot || !e) fail(`setup ${JSON.stringify(r)} ${spot} ${!!e}`);
+    else {
+      e.prov = spot; e.path = [];
+      days(s, 4);
+      (a.path.at(-1) ?? a.prov) === spot ? pass(`defending ${s.provinces[m.capital].name}, the ${a.name} moves on its own to meet the ${e.name} (200) in ${s.provinces[spot].name}`) : fail(`defend ${a.prov} ${JSON.stringify(a.path)} → ${spot}`);
+      const s2 = clone(base), m2 = s2.civs[s2.playerCiv], [a2] = s2.armies.filter(x => x.civ === m2.id);
+      W.declareWar(s2, m2, foe.id, W.warObjectives(s2, m2, foe.id)[0]?.id ?? foe.capital);
+      s2.civs[foe.id].troops = 20000; applyCommand(s2, { civ: foe.id, type: 'muster', men: 9000 });
+      const e2 = s2.armies.filter(x => x.civ === foe.id).at(-1);
+      const far = ST.region(s2, m2, m2.capital).find(x => x !== m2.capital && s2.provinces[x].owner === m2.id);
+      applyCommand(s2, { civ: m2.id, type: 'march', army: a2.id, to: far }); a2.prov = far; a2.path = [];
+      applyCommand(s2, { civ: m2.id, type: 'stance', army: a2.id, kind: 'defend', prov: m2.capital, risk: 'cautious' });
+      const spot2 = ST.region(s2, m2, m2.capital).find(x => x !== far && x !== m2.capital && s2.provinces[x].owner === m2.id) ?? far;
+      if (e2) { e2.prov = spot2; e2.path = []; }
+      days(s2, 4);
+      e2 && (a2.path.at(-1) ?? a2.prov) !== spot2 ? pass(`against ${e2.men} the cautious commander does not give battle: it falls back on ${s2.provinces[a2.path.at(-1) ?? a2.prov].name}`) : fail(`cautious ${JSON.stringify(a2.path)} ${spot2}`);
+    }
+  }
+  // a direct order takes the army back; a patrol walks the frontier; support follows
+  {
+    const s = clone(base), m = s.civs[s.playerCiv], [a, b] = s.armies.filter(x => x.civ === m.id);
+    applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'defend', prov: m.capital });
+    const to = s.provinces.find(p => p.owner === m.id && p.id !== a.prov && !W.whyNotMove(s, m, a, p.id));
+    applyCommand(s, { civ: m.id, type: 'march', army: a.id, to: to.id });
+    !a.stance ? pass('a direct march releases the standing order') : fail('stance kept');
+    const pr = applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'patrol', prov: m.capital });
+    if (!pr.ok) pass(`(no frontier to patrol: ${pr.reason})`);
+    else { const seen = new Set(); for (let i = 0; i < 240; i++) { tick(s); seen.add(a.prov); } seen.size >= 2 ? pass(`on patrol the ${a.name} has walked ${seen.size} provinces of the frontier in eight months`) : fail(`patrol ${[...seen]}`); }
+    const sr = applyCommand(s, { civ: m.id, type: 'stance', army: b.id, kind: 'support', target: a.id });
+    const far = s.provinces.find(p => p.owner === m.id && p.id !== a.prov && p.id !== b.prov && !W.whyNotMove(s, m, a, p.id));
+    applyCommand(s, { civ: m.id, type: 'march', army: a.id, to: far.id });
+    days(s, 4);
+    sr.ok && (b.path.at(-1) ?? b.prov) === far.id ? pass(`supporting, the ${b.name} follows the ${a.name} to ${far.name}`) : fail(`support ${JSON.stringify(sr)} ${b.prov} ${JSON.stringify(b.path)} ${far.id}`);
+    const bad = applyCommand(s, { civ: m.id, type: 'stance', army: b.id, kind: 'support', target: b.id });
+    !bad.ok ? pass(`refused with the reason: “${bad.reason}”`) : fail('self support');
+    const rt = deserialize(serialize(s)).state;
+    rt.armies.find(x => x.id === b.id)?.stance?.kind === 'support' ? pass('standing orders survive a save') : fail('save');
+  }
+  // the hunt goes on until the creature is gone, then the order ends
+  {
+    const s = clone(base), m = s.civs[s.playerCiv], [a] = s.armies.filter(x => x.civ === m.id);
+    const p = s.provinces.find(q => q.owner === m.id && q.id !== a.prov && !W.whyNotMove(s, m, a, q.id));
+    p.threat = { kind: 'bandits', strength: 150 }; m.knowledge[p.id] = 2;
+    const r = applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'hunt', prov: p.id });
+    for (let i = 0; i < 300 && a.stance; i++) tick(s);
+    r.ok && !p.threat && !a.stance ? pass(`hunting in ${p.name}, the ${a.name} cleared the bandit camp and the order ended`) : fail(`hunt ${JSON.stringify(r)} ${JSON.stringify(p.threat)} ${JSON.stringify(a.stance)}`);
+  }
+  // a fighting withdrawal ends at a safe town, defending it
+  {
+    const s = clone(base), m = s.civs[s.playerCiv], [a] = s.armies.filter(x => x.civ === m.id);
+    const out = s.provinces.find(q => q.owner === m.id && !q.settlement && !W.whyNotMove(s, m, a, q.id));
+    if (out) { applyCommand(s, { civ: m.id, type: 'march', army: a.id, to: out.id }); for (let i = 0; i < 200 && a.path.length; i++) tick(s); }
+    const r = applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'withdraw' });
+    for (let i = 0; i < 200 && a.stance?.kind === 'withdraw'; i++) tick(s);
+    r.ok && a.stance?.kind === 'defend' && s.provinces[a.prov].settlement ? pass(`withdrawing, the ${a.name} fell back on ${s.provinces[a.prov].name} and now defends it`) : fail(`withdraw ${JSON.stringify(r)} ${JSON.stringify(a.stance)}`);
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

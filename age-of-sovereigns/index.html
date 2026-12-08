@@ -32,6 +32,8 @@
   <canvas id="map" aria-label="Map of the realms"></canvas>
   <div class="maptip" id="maptip" hidden></div>
   <div class="ctxmenu" id="ctxmenu" role="menu" hidden></div>
+  <nav class="pins" id="pins" aria-label="Pinned and history"></nav>
+  <div class="searchbox" id="searchbox" hidden><input id="search" type="search" placeholder="Search the world…" autocomplete="off" aria-label="Search"><div id="search-r"></div></div>
 
   <nav class="dock" id="dock" aria-label="Realm screens">
     <button data-screen="realm" title="Realm (R)"><i>♜</i><span>Realm</span></button>
@@ -91,6 +93,7 @@
 </main>
 
 <div class="tip" id="tip" hidden></div>
+<div class="tip tip--2" id="tip2" hidden></div>
 
 <!-- Title screen -->
 <section class="home" id="home" hidden>
@@ -160,7 +163,9 @@
       <li><b>Hold right-click</b> (or keep pressing on a touch screen) for the other things you could do there. <b>Shift+right-click</b> queues an order after the ones an army already has (up to eight); numbered waypoints show the queue.</li>
       <li><b>The card at the bottom left</b> shows whatever you selected, with its key figures (hover them for how they are made up) and its most common actions. <b>Details</b> or Enter opens the full inspector. The <b>situation centre</b> at the upper right gathers what needs you, one entry per problem, with its cause and buttons that take you to the remedy.</li>
       <li><b>Roads</b> (T, or the button in the map bar): click where a road starts and where it should go; the route, cost, time and what it changes show before you confirm. The <b>Networks</b> map mode shows supply, migration, water, military, trade and wellbeing as lines and rings on the map.</li>
-      <li><b>Select several armies</b>: drag a box on the map with the left button, Shift+click to add or take one out, or double-click an army for all of yours in view. <b>Ctrl+1–9</b> makes a group; the digit selects it again, twice to look at it. Move the map with the middle or right button, the arrow keys or a touch drag (Settings can make the left drag move the map instead).</li>
+      <li><b>Select several armies</b>: drag a box on the map with the left button, Shift+click to add or take one out, or double-click an army for all of yours in view. <b>Shift+1–9</b> (or Ctrl+1–9) makes a group; the digit selects it again, twice to look at it. Move the map with the middle or right button, the arrow keys or a touch drag (Settings can make the left drag move the map instead).</li>
+      <li><b>Standing orders</b>: hold right-click with armies selected for orders their commander carries out alone: defend or patrol a region, guard a road, secure enemy land, relieve a siege, hunt a threat, support another army, withdraw. <b>Risk</b> on the card sets how much stronger they want to be before they fight.</li>
+      <li><b>Getting around</b>: <b>/</b> searches the world by name; <b>Backspace</b> or Alt+← goes back to what you selected before (Alt+→ forward); 📌 on the card pins it to the strip at the top; ☆+ remembers a view of the map; <b>Home</b> returns to your capital. Underlined words in a tooltip open a second tip.</li>
       <li><b>Everything on the map is clickable</b>: the garrison banner beside your capital (recruit, muster an army), armies, settlements, ruins ◈ and lairs ⚔.</li>
       <li><b>Events</b> pause the game with a story when something important happens: first contact, discoveries, research, treasure, war, envoys, companies coming home.</li>
       <li><b>Your society</b> has a life of its own: festivals, plagues, guild quarrels, fires, comets, strangers at the gates. Such events ask for a decision. Each choice shows what it costs and what it brings. Unanswered, the court decides after two months.</li>

@@ -1633,6 +1633,52 @@ go next), **trade** (contracts capital to capital, red when a war closes the rou
 **wellbeing** (towns by happiness and stability, overcrowded ones marked). A beginner can select a
 hungry town and see where its food normally comes from; a veteran can read the whole web.
 
+## Contextual play, fourth slice (UX-01): standing orders, navigation, nested tips, the living interface
+
+**Standing orders.** Hold right-click with armies selected (or use the card) and, besides moving,
+attacking and besieging, you can hand a commander a task to carry out by himself: **defend** a
+region (the province and two steps around it), **patrol** its border, **guard** a road between
+two towns, **secure** enemy land in a war, **relieve** a besieged town of yours, **hunt** a known
+threat, **support** another of your armies, or **withdraw** to safety. Each order is checked by
+`whyNotStance` and refused with a reason. Every three days (`stanceOrders` in `stances.js`) each
+army with an order looks at its situation and acts through the very moves the player has
+(`whyNotMove`, `moveArmy`, the clearing task): it engages what it can beat and falls back on the
+chief town when it cannot, follows the army it supports, sits on the midpoint of the road it
+guards. How much stronger it wants to be before it fights is the **risk** you set: cautious (1.5×
+the enemy, weighted by terrain), balanced (1×) or bold (0.7×). The card shows the order and
+offers *Release order*, *Withdraw* and the risk; the map shows a small badge on the banner and,
+for a selected army that defends or patrols, its region ringed. A plain march order ends a
+standing order. Orders that are fulfilled end themselves (a relieved town becomes a defence of
+it; a hunted threat gone or an army under 100 men ends the hunt).
+
+**Getting around.** Above the alerts sit the navigation strip and your pins. ‹ and › (or
+Backspace, Alt+← and Alt+→) step back and forward through what you have selected; things that no
+longer exist are skipped. The 📌 on the selection card pins a province or army to the strip, one
+click away; ☆+ remembers the current view of the map (with its zoom) under the name of the place
+in the middle. Pins and views are kept with the campaign in its save. **/** (or ⌕) searches the
+world by name: provinces you know, armies you can see, realms you have met, techniques known or
+on offer, adventurers, institutions and windows; Enter takes the first. **Home** returns to the
+capital. Control groups are made with **Shift+1–9** as well as Ctrl+1–9 (browsers keep Ctrl+digit
+for their tabs).
+
+**Tips inside tips.** A tooltip stays open while the pointer travels into it. Words of the
+glossary within it (supply, stability, unity, authority, upkeep, arrears, granary, famine, siege,
+occupation, morale, migration, standing order) are underlined; hovering one opens a second tip
+beside the first. The selection card's figures lead with their glossary word, so *Supply 82%*
+explains the number and, one level down, what supply is.
+
+**The map by distance.** Zoomed far out, the map keeps realm names, capitals, armies and dangers
+(threats, crises, ambitions) and drops minor marks and town names. Close in, each town shows its
+people, and for your own whether it is fed and its stability, under its name.
+
+**Feedback and character.** Short synthesised cues (WebAudio, no sound files) answer a selection,
+an order, building, a declaration of war, and an order that cannot be carried out; the volume is a
+setting (off, quiet, normal, loud). The interface's accent colour follows the age, from the
+bronze of Embers through the pale gold of Awakening, the violet of Wonders and the burning copper
+of Ascendancy to the blood-rust of the Reckoning, and the HUD carries a line in the colour of your
+realm's path and your realm's own colour beside its crest. Only accents change; text keeps its
+contrast.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

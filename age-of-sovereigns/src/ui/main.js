@@ -1,3 +1,4 @@
+import { cue } from './sound.js';
 import { rc, RC, TOUCH } from './input.js';
 // Age of Sovereigns — browser front end (Prototypes A–D).
 // Map first: the map fills the screen. Clicking a province, army, surveyor or company opens one
@@ -42,12 +43,13 @@ import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { worldPanel } from './world_ui.js';
 import { orderPanel } from './order_ui.js';
-import { contextAction, contextActions, targetProvince } from './context.js';
+import { contextAction, contextActions, targetProvince, setRiskPref, getRiskPref } from './context.js';
+import { stanceLine, RISK_LABEL } from '../sim/stances.js';
 import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
 import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
@@ -153,8 +155,9 @@ function start(s, g) {
   state = s; geo = g;
   seenChron = state.chronicle[state.chronicle.length - 1];
   news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
-  if (!map) { map = new MapView($('#map'), geo, state); bindMap(); }
+  if (!map) { map = new MapView($('#map'), geo, state); bindMap(); bindNav(); }
   else map.setState(state, geo);
+  nav.hist = []; nav.i = -1; renderPins();
   map.detail = settings.mapDetail;
   map.resize();
   map.selected = null; map._hlKey = null; ui.selArmy = null; map.selArmy = null;
@@ -353,6 +356,7 @@ function signature() {
 function cmd(c) {
   const r = applyCommand(state, { civ: state.playerCiv, ...c });
   if (!r.ok) toast(r.reason, true);
+  sound(!r.ok ? 'error' : c.type === 'declareWar' ? 'war' : /^(build|buildLink|upgrade|found|settle|charter|wonder)/.test(c.type) ? 'build' : 'order');
   // GOV-01: a measure the political body rejected waits in its window, to be carried by force or dropped
   if (!r.ok && / rejects? it \(/.test(r.reason || '') && !c.force) { polDraft.pending = { ...c }; openScreen('politics', true); }
   panelDirty = hudDirty = decisionDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
@@ -409,6 +413,11 @@ function importFile() {
 // ------------------------------------------------------------------ HUD
 function renderHud() {
   hudDirty = false;
+  // UX-01: the interface takes on the age and the realm's path (colour accents in game.css)
+  const B = document.body.dataset, ag = String(currentAge(state)), pa = me().path || 'conventional';
+  if (B.age !== ag) B.age = ag;
+  if (B.path !== pa) B.path = pa;
+  document.documentElement.style.setProperty('--realm', me().color);
   const m = me();
   const items = GOODS.filter(g => goodVisible(m, g)).map(g => {
     const net = m.lastLedger ? netFlow(m, g) : 0;
@@ -492,6 +501,9 @@ function select(s, tab = null) {
     if (a && a.civ === me().id) { ui.selArmy = a.id; map.selArmy = a.id; if (!(ui.group || []).includes(a.id)) { ui.group = [a.id]; map.selArmies = new Set([a.id]); } }
   }
   if (!same) $('#insp-body').scrollTop = 0;
+  if (s && !same && !navMoving) navPush(s);
+  if (!same) renderPins();
+  if (s && !same) sound('select');
   inspDirty = true; panelDirty = true;
   updateHint();
 }
@@ -506,7 +518,7 @@ function updateHint() {
   const fleet = nui.selFleet != null && (state.fleets || []).find(f => f.id === nui.selFleet);
   if (fleet) $('#insp').classList.add('ordering');
   if (fleet) h.innerHTML = `<b>${esc(fleet.name)}</b> selected · ${rc} a sea (or a coast) to sail there · Esc to release`;
-  else if (army && armySel().length > 1) h.innerHTML = `<b>${armySel().length} armies</b> selected · ${rc} to order them all · Shift+${rc} to queue · Ctrl+1–9 to make a group · Esc to release`;
+  else if (army && armySel().length > 1) h.innerHTML = `<b>${armySel().length} armies</b> selected · ${rc} to order them all · Shift+${rc} to queue · Shift+1–9 to make a group · Esc to release`;
   else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} to give the shown order · Shift+${rc} to queue · hold for more · Esc to release`;
   else if (sel && sel.kind === 'explorer') h.innerHTML = `<b>Surveyors</b> selected · ${rc} a province to survey it`;
   else h.textContent = `Click to select · drag to select armies · ${rc} to send surveyors`;
@@ -552,7 +564,7 @@ function cardModel() {
     const low = armies.reduce((x, a) => Math.min(x, a.morale), 100);
     return { color: m.color, arms: armsOf(m), title: `${armies.length} armies`, sub: armies.map(a => a.name).join(', '),
       stats: [stat('Soldiers', fmt(men)), stat('Strength', fmt(pow), 'Combined fighting strength, with formations, experience and equipment'), stat('Morale', Math.round(low), 'The lowest among them: the army most likely to break first', low < 40 ? 'bad' : ''), stat('Marching', armies.filter(a => a.path.length).length)],
-      actions: [cact(`${RC} to order all`, null, {}, { hint: true }), cact('Return home', 'armiesHome', { ids: armies.map(a => a.id) }), cact('Details', 'details')] };
+      actions: [cact(`${RC} to order all`, null, {}, { hint: true }), cact('Return home', 'armiesHome', { ids: armies.map(a => a.id) }), cact(`Risk: ${RISK_LABEL[getRiskPref()]}`, 'riskPref'), cact('Details', 'details')] };
   }
   if (armies.length === 1 && (!sel || sel.kind === 'army' || sel.kind === 'prov')) return armyCardModel(armies[0]);
   if (!sel) return null;
@@ -605,7 +617,7 @@ function armyCardModel(a) {
   const atCap = a.prov === m.capital;
   const supply = Math.round(100 * (1 - su.share));
   return { color: c.color, arms: armsOf(c), title: a.name,
-    sub: `${fmt(a.men + a.dead)} soldiers${cmd0 ? ` · ${cmd0.name}` : ''} · ${dest ? `to ${dest.name}, ${a.daysLeft + pathDays(state, a, a.path)} days` : `at ${p.name}`}${a.queue?.length ? ` · ${a.queue.length} more queued` : ''}${a.task?.kind === 'clear' ? ' · to attack the lair' : ''}`,
+    sub: `${fmt(a.men + a.dead)} soldiers${cmd0 ? ` · ${cmd0.name}` : ''} · ${dest ? `to ${dest.name}, ${a.daysLeft + pathDays(state, a, a.path)} days` : `at ${p.name}`}${a.queue?.length ? ` · ${a.queue.length} more queued` : ''}${a.task?.kind === 'clear' ? ' · to attack the lair' : ''}${a.stance ? ` · ⚐ ${stanceLine(state, a)}` : ''}`,
     stats: [stat('Strength', fmt(armyPower(state, a)), 'Soldiers weighted by formation, experience, equipment and commander'),
       stat('Morale', Math.round(a.morale), 'Below 25 an army breaks', a.morale < 40 ? 'bad' : ''),
       stat('Supply', supply + '%', `${fmt(su.cap)} for ${fmt(su.need)}: ${su.parts.join(' + ')}${su.connected ? '' : ' · cut off'}`, supply < 100 ? 'bad' : ''),
@@ -613,6 +625,8 @@ function armyCardModel(a) {
     actions: [cact(`${RC} to march`, null, {}, { hint: true }),
       cact(`Return to ${state.provinces[m.capital].name}`, 'armyHome', { army: a.id }, { why: atCap ? 'Already home' : dest && dest.id === m.capital ? 'Already on its way' : null }),
       atCap ? cact('Reinforce', 'details', { tab: 'reinforce' }) : null,
+      a.stance ? cact('Release order', 'stance', { army: a.id }, { title: 'The commander stops its standing order and waits for yours' }) : cact('Withdraw', 'stance', { army: a.id, kind: 'withdraw', risk: getRiskPref() }, { title: 'Fighting withdrawal: falls back on the nearest safe town of yours, then defends it' }),
+      cact(`Risk: ${RISK_LABEL[getRiskPref()]}`, 'riskPref', {}, { title: 'How much the commanders you give standing orders may risk: cautious engages only a clearly weaker enemy, bold one somewhat stronger. Hold right-click on the map for standing orders.' }),
       cact('Plan & commander', 'details', { tab: 'overview' })].filter(Boolean) };
 }
 function provCardModel(p) {
@@ -646,8 +660,8 @@ function renderSelCard() {
   document.body.classList.toggle('has-sel', !!c);
   if (!c) { el.hidden = true; return; }
   const mark = c.arms ? `<div class="mark mark--arms">${armsSVG(c.color, c.arms, 40)}</div>` : `<div class="mark" style="background:${c.color}">${c.glyph || ''}</div>`;
-  el.innerHTML = `<header class="selcard__h">${mark}<div class="ttl"><h2>${esc(c.title)}</h2><p>${esc(c.sub || '')}</p></div><button class="window__x" data-act="deselect" aria-label="Release (Esc)">×</button></header>
-    ${c.stats.length ? `<div class="selcard__stats">${c.stats.map(x => `<div class="${x.tone}" ${x.tip ? `data-tip="${esc(x.tip)}"` : ''}><small>${esc(x.k)}</small><b>${esc(String(x.v))}</b></div>`).join('')}</div>` : ''}
+  el.innerHTML = `<header class="selcard__h">${mark}<div class="ttl"><h2>${esc(c.title)}</h2><p>${esc(c.sub || '')}</p></div>${sel ? `<button class="selcard__pin ${isPinned(sel) ? 'on' : ''}" data-act="pin" title="${isPinned(sel) ? 'Unpin' : 'Pin it to the top of the map'}">📌</button>` : ''}<button class="window__x" data-act="deselect" aria-label="Release (Esc)">×</button></header>
+    ${c.stats.length ? `<div class="selcard__stats">${c.stats.map(x => `<div class="${x.tone}" ${x.tip || GLOSSARY[x.k.toLowerCase()] ? `data-tip="${esc(statTip(x))}"` : ''}><small>${esc(x.k)}</small><b>${esc(String(x.v))}</b></div>`).join('')}</div>` : ''}
     <div class="selcard__acts">${c.actions.map(x => x.hint ? `<span class="selcard__hint">${esc(x.label)}</span>` : `<button class="btn ${x.a === 'details' && x.label === 'Details' ? 'ghost' : ''}" data-act="${x.a}" data-arg='${esc(JSON.stringify(x.arg))}' ${x.why ? `aria-disabled="true" data-tip="${esc(x.why)}"` : x.title ? `data-tip="${esc(x.title)}"` : ''}>${esc(x.label)}</button>`).join('')}</div>`;
   el.hidden = false;
 }
@@ -1140,7 +1154,7 @@ function resTip(res) {
   let extra = '';
   if (res === 'food') {
     const fn = m.foodNet || {}, held = Object.values(m.granary || {}).filter(v => v >= 1).length;
-    extra = `<p class="small">Feeds ${fmt(m.lastMonth.foodNeed)} people a month · ${(m.stock.food / Math.max(1, m.lastMonth.foodNeed)).toFixed(1)} months in store, held in ${held} granar${held === 1 ? 'y' : 'ies'} · ${fmt(fn.moved || 0)} carried between towns last month${fn.lost ? `, ${fmt(fn.lost)} lost on the way` : ''}${(fn.short || []).length ? ` · <b style="color:var(--bad)">${fn.short.length} town${fn.short.length > 1 ? 's' : ''} short</b>` : ''}</p>`;
+    extra = `<p class="small">Food travels by road between granaries; see the supply layer of the Networks map. Feeds ${fmt(m.lastMonth.foodNeed)} people a month · ${(m.stock.food / Math.max(1, m.lastMonth.foodNeed)).toFixed(1)} months in store, held in ${held} granar${held === 1 ? 'y' : 'ies'} · ${fmt(fn.moved || 0)} carried between towns last month${fn.lost ? `, ${fmt(fn.lost)} lost on the way` : ''}${(fn.short || []).length ? ` · <span style="color:var(--bad)">${fn.short.length} town${fn.short.length > 1 ? 's' : ''} short, famine looms</span>` : ''}</p>`;
   }
   else if (GOODS.includes(res)) extra = `<p class="small">Warehouse capacity ${fmt(storageCaps(state, m)[res])}; stock above it decays.</p>`;
   else if (res === 'gold' && m.arrears > 0) extra = `<p class="small" style="color:var(--bad)">${fmt(m.arrears)} gold of bills went unpaid last month. Legitimacy is falling.</p>`;
@@ -1795,9 +1809,13 @@ function bindGlobal() {
     if (!state || frontOpen()) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     if (e.code === 'Escape') { if (closeCtxMenu()) return; if (tool && $('#confirm').hidden) { if (tool.from != null) { tool.from = null; map.preview = null; pvKey = null; updateHint(); } else setTool(null); return; } if (!$('#confirm').hidden) { $('#confirm').hidden = true; return; } if (!closeTop()) { setSpeed(0); $('#gamemenu').hidden = false; } return; }
-    if (/^Digit[1-9]$/.test(e.code) && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); groupKey(+e.code.slice(5), true); return; }
+    if (/^Digit[1-9]$/.test(e.code) && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) { e.preventDefault(); groupKey(+e.code.slice(5), true); return; } // Shift: browsers keep Ctrl+digit for their tabs
+    if (e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); navStep(e.code === 'ArrowLeft' ? -1 : 1); renderPins(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^Digit[1-9]$/.test(e.code) && groupKey(+e.code.slice(5), false)) return;
+    if (e.code === 'Slash') { e.preventDefault(); openSearch(); return; }
+    if (e.code === 'Backspace') { e.preventDefault(); navStep(-1); renderPins(); return; }
+    if (e.code === 'Home') { map.centerOn(me().capital); return; }
     if (e.code === 'KeyT') { setTool(tool ? null : { kind: 'road', from: null }); return; }
     if (e.code === 'Enter' && sel) { inspOpen = !inspOpen; inspDirty = true; return; }
     if (/^Arrow/.test(e.code)) { e.preventDefault(); const d = 80; map.pan(e.code === 'ArrowLeft' ? d : e.code === 'ArrowRight' ? -d : 0, e.code === 'ArrowUp' ? d : e.code === 'ArrowDown' ? -d : 0); return; }
@@ -1809,20 +1827,80 @@ function bindGlobal() {
   });
   window.addEventListener('resize', () => { if (map) map.resize(); });
 
-  // tooltips
-  const tip = $('#tip');
+  // tooltips, two levels deep: a tip stays open while the pointer travels into it, and the terms
+  // underlined inside it (glossary words, or anything carrying its own data-tip) open a second tip.
+  const tip = $('#tip'), tip2 = $('#tip2');
+  let anchor = null, hideT = 0;
+  const place = (el, rc, side) => {
+    const tw = Math.min(300, window.innerWidth - 16);
+    let left = side ? rc.right + 6 : rc.left;
+    if (left + tw > window.innerWidth - 8) left = side ? Math.max(8, rc.left - tw - 6) : window.innerWidth - tw - 8;
+    el.style.left = Math.max(8, left) + 'px';
+    const top = side ? rc.top : rc.bottom + 6;
+    el.style.top = (top + el.offsetHeight > window.innerHeight ? Math.max(8, (side ? rc.bottom : rc.top - 6) - el.offsetHeight) : top) + 'px';
+  };
+  const hideAll = () => { tip.hidden = true; tip2.hidden = true; anchor = null; };
   document.addEventListener('mouseover', (e) => {
     if (!state) return;
+    if (e.target.closest('#tip2')) { clearTimeout(hideT); return; }
+    if (e.target.closest('#tip')) {
+      clearTimeout(hideT);
+      const t = e.target.closest('[data-tip],[data-term]');
+      if (!t) { tip2.hidden = true; return; }
+      tip2.innerHTML = t.dataset.term ? termTip(t.dataset.term) : t.dataset.tip;
+      tip2.hidden = false; place(tip2, t.getBoundingClientRect(), true);
+      return;
+    }
     const r = e.target.closest('[data-tipres],[data-tip]');
-    if (!r) { tip.hidden = true; return; }
-    tip.innerHTML = r.dataset.tipres ? resTip(r.dataset.tipres) : r.dataset.tip;
-    tip.hidden = false;
-    const rc = r.getBoundingClientRect();
-    const tw = Math.min(300, window.innerWidth - 16);
-    tip.style.left = Math.max(8, Math.min(window.innerWidth - tw - 8, rc.left)) + 'px';
-    const below = rc.bottom + 6;
-    tip.style.top = (below + tip.offsetHeight > window.innerHeight ? Math.max(8, rc.top - tip.offsetHeight - 6) : below) + 'px';
+    if (!r) { if (!tip.hidden) { clearTimeout(hideT); hideT = setTimeout(hideAll, 220); } return; }
+    clearTimeout(hideT);
+    if (r === anchor) return;
+    anchor = r; tip2.hidden = true;
+    tip.innerHTML = linkTerms(r.dataset.tipres ? resTip(r.dataset.tipres) : r.dataset.tip);
+    tip.hidden = false; place(tip, r.getBoundingClientRect(), false);
   });
+  document.addEventListener('mousedown', (e) => { if (!e.target.closest('#tip,#tip2')) hideAll(); }, true);
+  document.addEventListener('scroll', hideAll, true);
+}
+
+// The glossary: words that recur in tips, each explained one level down.
+const GLOSSARY = {
+  supply: ['Supply', 'Food and equipment an army draws from the land and roads it stands on. Out of supply, men fall sick and desert; better roads and nearby granaries carry more.'],
+  stability: ['Stability', 'How settled a province is (0 to 100). Low stability slows growth and taxes; under 25, unrest can turn into revolt.'],
+  unity: ['Unity', 'The realm\'s shared purpose, spent on traditions and great decisions. It grows with victories, festivals and a fed, settled people.'],
+  authority: ['Authority', 'The crown\'s reach, spent on edicts, claims and changing laws. Kept up by officials and a stable court.'],
+  upkeep: ['Upkeep', 'What buildings, armies and officials cost every month. Unpaid upkeep becomes arrears.'],
+  arrears: ['Arrears', 'Upkeep you could not pay. While in arrears, stability falls and soldiers and officials grow restless.'],
+  famine: ['Famine', 'A town whose granary is empty. People starve or leave until food comes in.'],
+  granary: ['Granary', 'Each town\'s food store. Surpluses travel to neighbours along roads; the supply layer of the Networks map shows it.'],
+  siege: ['Siege', 'An army encamped before walls. The defenders hold while their food lasts; an assault is faster but bloody.'],
+  occupation: ['Occupation', 'Land held by an enemy army in war. It counts toward the war\'s outcome but is not theirs until peace.'],
+  morale: ['Morale', 'Will to fight. It drops with losses, hunger and long marches, and breaks before men do.'],
+  migration: ['Migration', 'People moving between towns and realms, drawn by food, work and safety, pushed by war and want.'],
+  'standing order': ['Standing order', 'A task you give an army (defend, patrol, hunt...) that its commander carries out by himself every few days until it is done or you order otherwise.'],
+};
+const TERM_ALIAS = { granaries: 'granary', sieges: 'siege', famines: 'famine', upkeeps: 'upkeep', 'standing orders': 'standing order' };
+const TERM_RE = new RegExp(`\\b(${[...Object.keys(GLOSSARY), ...Object.keys(TERM_ALIAS)].sort((a, b) => b.length - a.length).join('|')})\\b`, 'i');
+// a card stat's tip: its own explanation, led by the glossary word (one level down) when there is one
+function statTip(x) {
+  const k = x.k.toLowerCase();
+  return GLOSSARY[k] ? `<p class="small"><span class="term" data-term="${k}">${esc(x.k)}</span>${x.tip ? ': ' + esc(x.tip) : ''}</p>` : esc(x.tip);
+}
+function termTip(k) { const g = GLOSSARY[k]; return g ? `<b>${g[0]}</b><p class="small">${g[1]}</p>` : ''; }
+function linkTerms(html) {
+  if (!html) return html;
+  const box = document.createElement('div'); box.innerHTML = html;
+  const seen = new Set(), walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walk.nextNode()) nodes.push(walk.currentNode);
+  for (const n of nodes) {
+    if (n.parentElement.closest('[data-tip],[data-term],b')) continue;
+    const m = TERM_RE.exec(n.nodeValue); if (!m) continue;
+    const k = TERM_ALIAS[m[1].toLowerCase()] || m[1].toLowerCase(); if (seen.has(k)) continue; seen.add(k);
+    const after = n.splitText(m.index); after.nodeValue = after.nodeValue.slice(m[1].length);
+    const u = document.createElement('span'); u.className = 'term'; u.dataset.term = k; u.textContent = m[1];
+    n.parentNode.insertBefore(u, after);
+  }
+  return box.innerHTML;
 }
 
 const NET_LAYERS = {
@@ -1887,6 +1965,8 @@ function handle(a, arg) {
       if (arg.prov != null && cmd({ type: 'declare', target: arg.target, objective: arg.prov })) { panelDirty = alertsDirty = true; toast('War is declared: the Engine must not run.'); }
       break;
     case 'screen': openScreen(arg.id, true); break;
+    case 'riskPref': { const order = ['cautious', 'balanced', 'bold']; setRiskPref(order[(order.indexOf(getRiskPref()) + 1) % 3]); for (const id of armySel()) { const a = state.armies.find(x => x.id === id); if (a?.stance) cmd({ type: 'stance', army: id, risk: getRiskPref() }); } pvKey = null; inspDirty = true; break; }
+    case 'pin': if (sel) togglePin(sel); break;
     case 'alertsMore': alertsMore = !alertsMore; alertsDirty = true; break;
     case 'details': inspOpen = true; if (arg.tab) inspTab = arg.tab; $('#insp-body').scrollTop = 0; inspDirty = true; break;
     case 'deselect': closeTop(); break;
@@ -2112,7 +2192,7 @@ function openCtxMenu(x, y) {
   if (!acts.length) return;
   const menu = $('#ctxmenu');
   menu._acts = acts;
-  menu.innerHTML = acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? '' : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
+  menu.innerHTML = acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? (a.note ? `title="${esc(a.note)}"` : '') : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
   menu.hidden = false;
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px'; menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
@@ -2133,6 +2213,123 @@ function orderOn(t, queue = false) {
 const orderTarget = (x, y, queue = false) => orderOn(targetAt(x, y), queue);
 function orderAt(pid) { orderOn({ kind: 'prov', id: pid }); }
 function orderSea(sid) { orderOn({ kind: 'sea', id: sid }); }
+
+// ------------------------------------------------------------------ UX-01: navigation
+// Back and forward through what you have selected (Backspace / Alt+arrows, or the arrows on the
+// card), pinned places and armies at the top left, search (/), and saved views of the map.
+const nav = { hist: [], i: -1 };
+let navMoving = false;
+const sound = (name) => cue(name, +settings.sound || 0);
+function navPush(s) {
+  const k = `${s.kind}:${s.id}`;
+  if (nav.hist[nav.i] === k) return;
+  nav.hist = nav.hist.slice(0, nav.i + 1); nav.hist.push(k);
+  if (nav.hist.length > 60) nav.hist.shift();
+  nav.i = nav.hist.length - 1;
+}
+function whereOf(s) {
+  if (!s) return null;
+  if (s.kind === 'prov' || s.kind === 'settlement' || s.kind === 'site') return s.id;
+  if (s.kind === 'army') return state.armies.find(a => a.id === s.id)?.prov ?? null;
+  if (s.kind === 'explorer') return state.explorers.find(e => e.id === s.id)?.prov ?? null;
+  if (s.kind === 'garrison') return state.civs[s.id]?.capital ?? null;
+  return null;
+}
+function goTo(s, push = true) {
+  if (!s) return;
+  navMoving = !push;
+  const mine = s.kind === 'army' && state.armies.some(a => a.id === s.id && a.civ === me().id);
+  if (mine) setArmies([s.id]); else { releaseUnits(); select(s); }
+  navMoving = false;
+  const at = whereOf(s); if (at != null) map.centerOn(at);
+}
+function navStep(d) {
+  let j = nav.i + d;
+  while (j >= 0 && j < nav.hist.length) {
+    const [kind, id] = nav.hist[j].split(':'); const s = { kind, id: +id };
+    if (objName(s)) { nav.i = j; goTo(s, false); return true; }
+    nav.hist.splice(j, 1); if (d < 0) j--; // gone (an army disbanded): skip it
+  }
+  toast(d < 0 ? 'Nothing further back.' : 'Nothing further forward.'); return false;
+}
+function objName(s) {
+  if (s.kind === 'prov') return me().knowledge[s.id] ? state.provinces[s.id]?.name : null;
+  if (s.kind === 'army') return state.armies.find(a => a.id === s.id)?.name || null;
+  if (s.kind === 'fleet') return (state.fleets || []).find(f => f.id === s.id)?.name || null;
+  if (s.kind === 'explorer') return state.explorers.find(e => e.id === s.id)?.name || null;
+  if (s.kind === 'company') return state.companies.find(k => k.id === s.id)?.name || null;
+  if (s.kind === 'garrison') return 'Garrison';
+  if (s.kind === 'sea') return state.seas[s.id]?.name || null;
+  return null;
+}
+// pins and saved views belong to the campaign, so they are kept with it (state.ui: not simulation)
+const uiStore = () => (state.ui ||= { pins: [], views: [] });
+function togglePin(s) {
+  const P = uiStore().pins, k = `${s.kind}:${s.id}`, i = P.indexOf(k);
+  if (i >= 0) P.splice(i, 1); else { P.push(k); if (P.length > 10) P.shift(); }
+  renderPins(); renderSelCard();
+}
+const isPinned = (s) => !!s && uiStore().pins.includes(`${s.kind}:${s.id}`);
+function renderPins() {
+  const el = $('#pins'); if (!el || !state) return;
+  const U = uiStore();
+  const pins = U.pins.map(k => { const [kind, id] = k.split(':'); return { kind, id: +id, k }; }).filter(s => objName(s));
+  el.innerHTML = `<button class="pin pin--tool" data-nav="search" title="Search provinces, armies, realms, techniques and people (/)">⌕</button>`
+    + `<button class="pin pin--tool" data-nav="back" title="Back (Backspace or Alt+←)" ${nav.i > 0 ? '' : 'disabled'}>‹</button><button class="pin pin--tool" data-nav="fwd" title="Forward (Alt+→)" ${nav.i < nav.hist.length - 1 ? '' : 'disabled'}>›</button>`
+    + pins.map(s => `<span class="pin"><button data-nav="pin" data-k="${s.k}" title="Go to it">${s.kind === 'army' ? '⚔' : s.kind === 'prov' ? '◆' : '•'} ${esc(objName(s))}</button><button class="x" data-nav="unpin" data-k="${s.k}" aria-label="Unpin">×</button></span>`).join('')
+    + U.views.map((v, i) => `<span class="pin view"><button data-nav="view" data-i="${i}" title="Return to this view of the map">☆ ${esc(v.name)}</button><button class="x" data-nav="unview" data-i="${i}" aria-label="Forget">×</button></span>`).join('')
+    + `<button class="pin pin--tool" data-nav="saveview" title="Remember this view of the map">☆+</button>`;
+}
+function bindNav() {
+  $('#pins').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nav]'); if (!b || !state) return;
+    const a = b.dataset.nav, U = uiStore();
+    if (a === 'search') openSearch();
+    else if (a === 'back') navStep(-1);
+    else if (a === 'fwd') navStep(1);
+    else if (a === 'pin') { const [kind, id] = b.dataset.k.split(':'); goTo({ kind, id: +id }); }
+    else if (a === 'unpin') { U.pins = U.pins.filter(k => k !== b.dataset.k); }
+    else if (a === 'saveview') {
+      const r = map.canvas.getBoundingClientRect(), c = map.toMap(r.left + r.width / 2, r.top + r.height / 2);
+      const pid = map.provinceAt(r.left + r.width / 2, r.top + r.height / 2);
+      U.views.push({ name: pid != null && me().knowledge[pid] ? state.provinces[pid].name : `View ${U.views.length + 1}`, x: c.x, y: c.y, scale: map.view.scale });
+      if (U.views.length > 6) U.views.shift();
+      toast('View remembered.');
+    } else if (a === 'view') {
+      const v = U.views[+b.dataset.i]; if (!v) return;
+      const r = map.canvas.getBoundingClientRect();
+      map.view.scale = v.scale; map.view.ox = r.width / 2 - v.x * v.scale; map.view.oy = r.height / 2 - v.y * v.scale;
+    } else if (a === 'unview') U.views.splice(+b.dataset.i, 1);
+    renderPins();
+  });
+  $('#search').addEventListener('input', () => renderSearch());
+  $('#search').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { closeSearch(); e.stopPropagation(); }
+    if (e.key === 'Enter') { const f = $('#search-r [data-sr]'); if (f) f.click(); }
+  });
+  $('#search-r').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sr]'); if (!b) return;
+    const r = searchHits[+b.dataset.sr]; closeSearch(); if (r) r.go();
+  });
+}
+let searchHits = [];
+function openSearch() { const w = $('#searchbox'); w.hidden = false; const i = $('#search'); i.value = ''; renderSearch(); i.focus(); }
+function closeSearch() { $('#searchbox').hidden = true; $('#search').blur(); }
+function renderSearch() {
+  const q = $('#search').value.trim().toLowerCase(), m = me(), out = [];
+  if (q.length >= 1) {
+    const hit = (t) => t && t.toLowerCase().includes(q);
+    for (const p of state.provinces) if (m.knowledge[p.id] && hit(p.name)) out.push({ t: p.name, k: p.owner != null ? `Province · ${state.civs[p.owner].short}` : 'Province', go: () => goTo({ kind: 'prov', id: p.id }) });
+    for (const a of state.armies) if ((a.civ === m.id || m.knowledge[a.prov]) && hit(a.name + ' ' + state.civs[a.civ].short)) out.push({ t: `${a.name}`, k: `Army · ${state.civs[a.civ].short}`, go: () => goTo({ kind: 'army', id: a.id }) });
+    for (const c of state.civs) if (c.id !== m.id && c.alive !== false && state.provinces.some(p => p.owner === c.id && m.knowledge[p.id]) && hit(c.name + ' ' + c.short)) out.push({ t: c.name, k: 'Realm', go: () => { goTo({ kind: 'prov', id: c.capital }); openScreen('diplomacy', true); } });
+    for (const [id, T] of Object.entries(TECHS)) if ((m.known[id] || FIELDS.some(f => m.research[f].offers.includes(id))) && hit(T.label)) out.push({ t: T.label, k: m.known[id] ? 'Technique · known' : 'Technique · on offer', go: () => openScreen('knowledge', true) });
+    for (const c of state.characters) if (c.civ === m.id && c.health !== 'dead' && hit(c.name)) out.push({ t: c.name, k: 'Adventurer', go: () => openScreen('companies', true) });
+    for (const [id, I] of Object.entries(INSTITUTIONS)) if (m.institutions?.[id] && hit(I.label)) out.push({ t: I.label, k: 'Institution', go: () => openScreen('realm', true) });
+    for (const [id, S] of Object.entries(SCREENS)) if (hit(S.label)) out.push({ t: S.label, k: 'Window', go: () => openScreen(id, true) });
+  }
+  searchHits = out.slice(0, 12);
+  $('#search-r').innerHTML = searchHits.map((r, i) => `<button data-sr="${i}"><b>${esc(r.t)}</b><small>${esc(r.k)}</small></button>`).join('') || (q ? '<p class="muted small">Nothing by that name.</p>' : '<p class="muted small">Type a province, army, realm, technique, adventurer, institution or window.</p>');
+}
 
 // ------------------------------------------------------------------ UX-01: building on the map
 // The road tool (T, or the Roads button): click where the road starts, hover where it should go
@@ -2200,11 +2397,11 @@ function roadClick(x, y) {
   roadReview(plan);
 }
 
-// Control groups: Ctrl+1–9 stores the selected armies, the digit recalls them (twice: the camera follows)
+// Control groups: Shift+1–9 (or Ctrl+1–9 where the browser allows) stores the selected armies, the digit recalls them (twice: the camera follows)
 const groups = {};
 let lastGroupKey = { k: null, t: 0 };
 function groupKey(n, store) {
-  if (store) { const ids = armySel(); if (!ids.length) { toast('Select armies first, then Ctrl+' + n + '.', true); return true; } groups[n] = ids; toast(`Group ${n}: ${ids.length} ${ids.length > 1 ? 'armies' : 'army'}.`); return true; }
+  if (store) { const ids = armySel(); if (!ids.length) { toast('Select armies first, then Shift+' + n + ' (or Ctrl+' + n + ').', true); return true; } groups[n] = ids; toast(`Group ${n}: ${ids.length} ${ids.length > 1 ? 'armies' : 'army'}.`); return true; }
   const ids = (groups[n] || []).filter(id => state.armies.some(a => a.id === id && a.civ === me().id));
   if (!ids.length) return false;
   setArmies(ids);
@@ -2327,6 +2524,7 @@ window.__aos = {
   get state() { return state; }, get map() { return map; },
   select(pid) { select({ kind: 'prov', id: pid }); map.centerOn(pid); },
   inspect(kind, id) { select({ kind, id }); },
+  get sel() { return sel; },
   order(pid) { orderAt(pid); },
   cmd(c) { return cmd(c); },
   screen(id) { openScreen(id); },
