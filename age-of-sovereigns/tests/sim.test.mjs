@@ -5735,6 +5735,143 @@ console.log('The Covenant against the end of the world, and the Age of Legacy ep
   s2.legacy && s2.legacy.outcome === 'survived' ? pass('the epilogue survives a save and load') : fail('save legacy');
 }
 
+console.log('Story origins (ASP-1): an opening questline, a map situation and a legacy');
+{
+  const OR = await import('../src/sim/origins.js');
+  const { ORIGINS: OG, ORIGIN_LEGACIES: OL } = await import('../src/sim/data.js');
+  const { bonus: BN } = await import('../src/sim/bonus.js');
+  const stories = Object.keys(OG).filter(k => OG[k].story);
+  stories.length === 7 && stories.every(k => OR.STORIES[k] && OR.STORIES[k].chapters.length === 3 && DECISIONS[OR.STORIES[k].finale]
+    && DECISIONS[OR.STORIES[k].finale].options.every(o => OL[o.eff.legacy || o.eff.risk?.good.legacy]?.story === k))
+    ? pass('seven story origins, each with three chapters and a finale of three legacies of its own') : fail('story defs');
+  const mk = (o) => newGame(11, { faction: { name: 'T', ancestry: 'human', origin: o } }).state;
+  const sa = mk('ancients'), ca = sa.civs[0], ta = sa.provinces[ca.story.target];
+  ta.ruin && ta.site && ta.owner === null && ca.knowledge[ta.id] === 1 && sa.provinces[ca.capital].neighbors.concat(...sa.provinces[ca.capital].neighbors.map(n => sa.provinces[n].neighbors)).includes(ta.id)
+    ? pass('Heirs of the Ancients: a ruin of the ancients stands within two steps of the capital') : fail('ancients ruin');
+  const sb = mk('one_banner'), cb = sb.civs[0];
+  settledProvinces(sb, cb).length === 2 && sb.provinces[cb.story.target].owner === cb.id ? pass('Under One Banner: a second clan settlement from the start') : fail('one banner');
+  const sc = mk('cursed_line'), cc = sc.civs[0];
+  const gCurse = BN(cc, 'growth'); cc.legacy = 'adapted'; const gFree = BN(cc, 'growth') - 2; delete cc.legacy;
+  sc.provinces[cc.story.target].envActor === 'barrow' && gFree - gCurse === 5 ? pass('The Cursed Bloodline: a barrow field nearby, and the affliction slows growth') : fail('cursed');
+  const sg = mk('sacred_grove');
+  sg.provinces[sg.civs[0].story.target].envActor === 'grove' ? pass('Children of the Sacred Grove: an ancient grove beside the capital') : fail('grove');
+  const se = mk('exiled'), ce = se.civs[0], plain = mk('first_kingdom');
+  se.provinces[ce.story.target].ruin && se.provinces[ce.capital].pop.civilians < plain.provinces[plain.civs[0].capital].pop.civilians
+    ? pass('The Exiled: fewer people, and the ruined homeland far away') : fail('exiled');
+  // chapter I of the Heirs, met for real: a library, a research project, the ruin surveyed
+  const cap = sa.provinces[ca.capital];
+  cap.settlement.buildings.push({ id: sa.nextId++, type: 'library', method: 'traditional' });
+  ca.known.mechanical_principles = 0; delete ca.known.mechanical_principles;
+  const extra = Object.keys(TECHS).find(k => !ca.known[k] && k !== 'mechanical_principles'); ca.known[extra] = 1;
+  ca.knowledge[ta.id] = 2;
+  const bank0 = ca.research.engineering.bank || 0;
+  advanceDays(sa, 31);
+  ca.story.chapter === 1 && (ca.research.engineering.bank || 0) >= bank0 + 40 && (ca.inbox || []).some(e => e.kind === 'chapter')
+    ? pass('meeting every objective closes the chapter, pays its reward and tells the story') : fail(`chapter ${ca.story.chapter} bank ${ca.research.engineering.bank}`);
+  // latched: losing the library later does not undo it; set aside, nothing is tracked
+  OR.setAsideStory(sa, ca, true);
+  ca.story.done['1:delve'] = 1; ca.story.done['1:grow'] = 1; advanceDays(sa, 31);
+  ca.story.chapter === 1 ? pass('a story set aside does not advance') : fail('aside');
+  OR.setAsideStory(sa, ca, false);
+  advanceDays(sa, 31);
+  ca.story.done['2:learn3'] = 1; ca.story.done['2:evidence'] = 1; advanceDays(sa, 62);
+  const pe = (ca.pending || []).find(e => e.ev === 'story_ancients');
+  ca.story.chapter === 3 && pe && pe.due - pe.day === 180 ? pass('after the third chapter the concluding decision waits half a year') : fail(`finale ${ca.story.chapter} ${JSON.stringify(ca.pending)}`);
+  const r0 = BN(ca, 'research');
+  applyCommand(sa, { civ: ca.id, type: 'chooseEvent', id: pe.id, option: 0 });
+  ca.legacy === 'reclaimed' && ca.story.finished && ca.known.mechanical_principles && BN(ca, 'research') === r0 + 1
+    ? pass('the decision sets the legacy: its techniques and a standing bonus') : fail(`legacy ${ca.legacy}`);
+  const s2 = deserialize(serialize(sa)).state;
+  s2.civs[0].legacy === 'reclaimed' && s2.civs[0].story.finished ? pass('the story and its legacy survive a save and load') : fail('save story');
+  // the curse lifts with its ending
+  cc.legacy = 'purified'; cc.story.finished = true;
+  BN(cc, 'growth') === gCurse + 8 ? pass('ending the Cursed Bloodline lifts the affliction') : fail(`curse ${BN(cc, 'growth')}`);
+  // rivals take no story; an AI-run story realm completes its opening within a few decades
+  const { state: sr } = newGame(11, { allAI: true, faction: { name: 'T', ancestry: 'human', origin: 'great_voyage' } });
+  sr.civs.slice(1).every(c => !c.story) ? pass('rival courts take no story origin') : fail('rival story');
+  advanceDays(sr, 360 * 12);
+  sr.civs[0].legacy && OL[sr.civs[0].legacy].story === 'great_voyage' ? pass(`an AI-run Great Voyage reaches its legacy (${OL[sr.civs[0].legacy].label})`) : fail(`voyage ${JSON.stringify(sr.civs[0].story)}`);
+}
+
+console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
+{
+  const MG = await import('../src/sim/magic.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  const all = Object.values(MG.SPELLS);
+  all.length === 10 && all.every(S => TECHS[S.tech]) ? pass('ten spells, each opened by a technique the realm can learn') : fail('spell defs');
+  A.stock.mana = 2000; A.stock.essence = 200;
+  MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
+  for (const S of all) A.known[S.tech] = 1;
+  // Verdant Renewal: the town's harvest is larger than in an identical world without it
+  const twin = deserialize(serialize(state)).state;
+  const farmTown = settledProvinces(state, A).filter(p => p.settlement.buildings.some(b => b.type === 'farm')).sort((x, y) => y.settlement.buildings.filter(b => b.type === 'farm').length - x.settlement.buildings.filter(b => b.type === 'farm').length)[0];
+  const r1 = MG.castSpell(state, A, 'verdant_renewal', { prov: farmTown.id });
+  advanceDays(state, 45); advanceDays(twin, 45);
+  const hv = (s) => s.civs[0].lastLedger?.flows?.food?.production ?? 0;
+  const food1 = hv(state), food0 = hv(twin);
+  !r1 && food1 > food0 ? pass(`Verdant Renewal: a richer harvest (${Math.round(food1 - food0).toLocaleString('en')} more food in a month)`) : fail(`verdant ${r1} ${food1} ${food0} ${hv(state)}`);
+  MG.whyNotCast(state, A, 'verdant_renewal', { prov: farmTown.id })?.startsWith('The casters are spent') ? pass('the casters must rest between castings') : fail('cooldown');
+  // Summon Rain breaks the basin's drought and doubles the rain
+  const { basins } = await import('../src/sim/water.js');
+  const rp = state.provinces[A.capital], root = basins(state).root[rp.id];
+  state.droughts ||= {}; state.droughts[root] = { f: 0.5, start: state.day, until: state.day + 900 };
+  MG.castSpell(state, A, 'summon_rain', { prov: rp.id });
+  !state.droughts[root] && rp.rain2 && rp.rain2.until > state.day ? pass('Summon Rain: the drought breaks and the rain doubles for half a year') : fail('rain');
+  // Farsight: divination surveys from afar
+  const far = state.provinces.find(p => A.knowledge[p.id] === 0);
+  MG.castSpell(state, A, 'farsight', { prov: far.id });
+  A.knowledge[far.id] === 2 && far.neighbors.every(n => A.knowledge[n] >= 1) ? pass('Farsight: the province is surveyed and the land around it seen') : fail('farsight');
+  // war: Firestorm needs a war and reach, and a ward turns it aside
+  const host = muster(state, B, { men: 1600, dead: 0, guns: 0 });
+  MG.whyNotCast(state, A, 'firestorm', { army: host.id }) === 'Choose an enemy army at war with you' ? pass('hostile spells need a war') : fail('fire war');
+  const objective = state.provinces.find(p => p.owner === B.id && p.id !== B.capital);
+  declareWar(state, A, B.id, objective.id);
+  const edge = state.provinces.find(p => p.owner === B.id && p.settlement && p.neighbors.some(n => state.provinces[n].owner === A.id))
+    || state.provinces.find(p => p.owner === B.id && p.settlement);
+  const nb = state.provinces[A.capital].neighbors[0];
+  if (!edge.neighbors.some(n => state.provinces[n].owner === A.id)) { state.provinces[nb].owner = B.id; } // a fixture border
+  host.prov = edge.neighbors.some(n => state.provinces[n].owner === A.id) ? edge.id : nb;
+  B.stock.mana = 500; B.known.warding_circles = 1;
+  const bTown = state.provinces.find(p => p.owner === B.id && p.settlement && p.id !== B.capital) || state.provinces[B.capital];
+  MG.castSpell(state, B, 'greater_ward', { prov: bTown.id });
+  const keep = host.prov; host.prov = bTown.id;
+  const wardWhy = MG.whyNotCast(state, A, 'firestorm', { army: host.id }), blightWhy = MG.whyNotCast(state, A, 'blight', { prov: bTown.id });
+  /warded|Too far/.test(wardWhy || '') && /warded/.test(blightWhy || '') ? pass('a Greater Ward turns hostile spells aside') : fail(`ward ${wardWhy} ${blightWhy}`);
+  host.prov = keep; delete bTown.ward;
+  const men0 = host.men, fw = MG.castSpell(state, A, 'firestorm', { army: host.id });
+  !fw && host.men === men0 - Math.floor(men0 * MG.MAGIC.fireShare) ? pass(`Firestorm: ${men0 - host.men} of ${men0} fall`) : fail(`fire ${fw} ${host.men}`);
+  // Veil: other courts' war councils do not see the army
+  const mine = muster(state, A, { men: 600, dead: 0, guns: 0 });
+  MG.castSpell(state, A, 'veil_of_shadows', { army: mine.id });
+  mine.veil > state.day ? pass('Veil of Shadows: the army is hidden for three months') : fail('veil');
+  // Gateway: from one town to another at once
+  const [t1, t2] = settledProvinces(state, A).filter(p => p.id !== mine.prov);
+  const gw = MG.castSpell(state, A, 'arcane_gateway', { army: mine.id, to: t1.id });
+  !gw && mine.prov === t1.id ? pass('Arcane Gateway: an army steps from one town to another') : fail(`gate ${gw}`);
+  // Raise the Fallen: a recent battlefield, once
+  const war = state.wars.find(w => w.ended == null);
+  war.battles.push({ day: state.day - 5, prov: mine.prov, lost: { att: { men: 800, dead: 0 }, def: { men: 400, dead: 0 } } });
+  const d0 = mine.dead || 0, rf = MG.castSpell(state, A, 'raise_fallen', { army: mine.id });
+  !rf && mine.dead === d0 + 300 && MG.battlefieldAt(state, mine.prov) === null ? pass('Raise the Fallen: a quarter of the 1,200 fallen rise, and only once') : fail(`raise ${rf} ${mine.dead}`);
+  // Blight: the enemy's farms wither
+  const bt = state.provinces.find(p => p.owner === B.id && p.settlement && !MG.warded(state, p.id));
+  MG.castSpell(state, A, 'blight', { prov: bt.id });
+  (B.mods || []).some(x => x.key === 'b_farm' && x.amt < 0 && x.prov === bt.id) ? pass('Blight: the enemy town\'s farms yield 40% less for half a year') : fail('blight');
+  // Divine Restoration and Greater Ward on your own towns
+  const t3 = t2 || state.provinces[A.capital];
+  t3.stability = 30; MG.castSpell(state, A, 'divine_restoration', { prov: t3.id });
+  t3.stability === 45 ? pass('Divine Restoration: +15 stability') : fail(`restore ${t3.stability}`);
+  A.stock.mana < 2000 - 500 && ((A.ledger.flows.mana.spells || 0) < 0 || (A.lastLedger?.flows?.mana?.spells || 0) < 0) ? pass('the crystals are spent on the books') : fail('mana');
+  // save, and rival courts cast too
+  const s2 = deserialize(serialize(state)).state;
+  s2.armies.find(a => a.id === mine.id).veil === mine.veil ? pass('spells survive a save and load') : fail('save spells');
+  const { state: w } = newGame(9, { allAI: true });
+  for (const c of w.civs) { c.known.grove_rites = 1; c.stock.mana = 400; }
+  advanceDays(w, 360);
+  w.civs.some(c => (c.stats?.spells || 0) > 0) ? pass(`rival courts cast their spells (${w.civs.reduce((t, c) => t + (c.stats?.spells || 0), 0)} in a year)`) : fail('ai magic');
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

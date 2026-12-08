@@ -20,6 +20,7 @@ import { whyNotGift } from '../sim/diplo.js';
 import { whyNotPolitics } from '../sim/politics.js';
 import { whyNotSplit } from '../sim/war.js';
 import { STANCES, whyNotStance } from '../sim/stances.js';
+import { spellActs } from './magic_ui.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
 const name = (state, civ, pid) => civ.knowledge[pid] ? state.provinces[pid].name : 'the unknown land';
@@ -216,6 +217,7 @@ function idleActions(state, civ, t) {
   if (t.kind === 'army') {
     const a = armyOf(state, t.id);
     if (a && a.civ === civ.id) return ownArmyMenu(state, civ, a);
+    if (a) { const sp = spellActs(state, civ, t); if (sp.length) return [{ key: 'inspect', label: `Inspect the ${a.name}`, icon: '⌕', ok: true, open: { inspect: { kind: 'army', id: a.id } } }, ...sp]; }
   }
   if (t.kind === 'garrison' && t.id === civ.id) return garrisonMenu(state, civ);
   const pid = targetProvince(state, t);
@@ -270,6 +272,7 @@ function idleActions(state, civ, t) {
     acts.push({ key: 'claim', label: `Claim ${p.name} (frontier charter)`, icon: '⚐', ok: !cw, why: cw, cmds: cw ? [] : [{ type: 'claim', prov: pid }] });
     acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
   } else acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+  acts.push(...spellActs(state, civ, { prov: pid })); // ASP-2: the spells that can be cast here
   // the first entry is what a plain right-click would have done before; the rest are alternatives
   return acts.map((x, i) => i ? { ...x, alt: true } : x);
 }
@@ -285,6 +288,7 @@ function ownArmyMenu(state, civ, a) {
   const w = whyNotStance(state, civ, a, { kind: 'defend', prov: a.prov });
   acts.push({ key: 'stance:defend', label: `Defend this region (standing order)`, icon: STANCES.defend.icon, ok: !w, why: w, cmds: [{ type: 'stance', army: a.id, kind: 'defend', prov: a.prov, risk: 'balanced' }] });
   if (a.stance) acts.push({ key: 'stance:off', label: 'Release its standing order', icon: '✕', ok: true, cmds: [{ type: 'stance', army: a.id }] });
+  acts.push(...spellActs(state, civ, { kind: 'army', id: a.id })); // ASP-2
   return acts.map((x, i) => i ? { ...x, alt: true } : x);
 }
 function garrisonMenu(state, civ) {

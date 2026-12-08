@@ -7,6 +7,7 @@ import { formatDate } from '../sim/sim.js';
 import { VARIANTS } from '../sim/sites.js';
 import { treatyDesc, termsLine } from './war_ui.js';
 import { armsOf } from './heraldry.js';
+import { chapterEvent } from './origin_ui.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pick = (seed, arr) => arr[Math.abs(seed) % arr.length];
@@ -78,6 +79,7 @@ export function eventView(state, ev) {
           <p>Your surveyors judge them about <b>${Math.round(p.threat.strength / 50) * 50}</b> strong. Until they are driven out, nobody can lawfully claim ${esc(p.name)}, and the land around it suffers.</p>`,
         buttons: [go('Plan an attack', { prov: p.id, tab: 'land' }), ok('Leave them for now')] };
     }
+    case 'chapter': return chapterEvent(state, ev, base, when, ok, go); // ASP-1
     case 'age': {
       const A = AGES[ev.age];
       const why = ev.why === 'time' ? 'Long years have passed, and the world has drifted on.' : 'Its signs have spread across the realms of the world.';

@@ -1928,6 +1928,56 @@ Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the
 
 A war lasts three months to a year. Most end with one to three provinces ceded; some end in reparations or a white peace. Allies join the defence, and a court weakened by one war may be set upon by several neighbours at once. From the eighth year a neighbour may also march on the player.
 
+## Story origins (ASP-1)
+
+An origin can now be a playable opening, not only a starting bonus. When you found a realm, the creator offers seven **story origins** (marked 📜). The old origins remain as **starting traditions**: a bonus, no story. A new realm starts as The First Kingdom unless you choose otherwise.
+
+| Origin | Starting situation | Legacies to choose from |
+|---|---|---|
+| The First Kingdom | none: a conventional start | Kingdom of Law, of Arms or of Learning |
+| Heirs of the Ancients | a ruin of the ancients within two steps of the capital | Inheritors of the Machine, Keepers of the Seal, What Lies Beneath (a gamble) |
+| The Exiled | a sixth fewer people; the ruined old homeland 5–8 provinces away | Restoration, Vengeance, A New Identity |
+| Under One Banner | a second, restless clan settlement, but lower legitimacy | The High Crown, Confederation of Clans, The Great Warband |
+| The Cursed Bloodline | a barrow field nearby; an affliction (−5% growth, −1 happiness) until the story ends | The Blood Made Clean, Bearers of the Mark, Blood of the Barrows |
+| Children of the Sacred Grove | an ancient grove beside the capital | Communion with the Grove, The Great Clearing, Wardens of the Grove |
+| The Great Voyage | +200 timber; a far shore across the water where a sister ship burned | Masters of the Sea, Seekers of the Homeland, One People Here |
+
+Each story origin has five parts:
+
+- **An introductory narrative.** The opening screen tells it, with the first chapter's objectives.
+- **A starting situation on the map**, as in the table above.
+- **Three chapters**, each of two or three concrete objectives. Between them they teach the game without a tutorial: building, research, surveying, the adventuring company, settling, fleets and contact with other courts. Heirs of the Ancients, for example:
+  - *Establishing the Realm*: construct your first library, complete a research project, survey the ancient works next door;
+  - *Forgotten Knowledge*: send your company into the ancient works, hold two settlements;
+  - *The Inheritance*: learn three techniques, bring home a relic, treasure or discovery.
+
+  Each chapter pays a small reward when done (research, Unity, gold, timber or legitimacy).
+- **A concluding decision.** It is a decision event like any other, and it waits half a year for your answer.
+- **A lasting legacy.** The legacy you choose is a standing bonus, and some come with a technique (Mechanical principles, Death lore, Grove rites).
+
+The story's current chapter heads the outliner's situations. The **Story** tab (Chronicle window, key Y) shows every chapter, its objectives with their progress, and the legacies still possible. Objectives stay met once met: a company that has come home still delved. The story is optional: **Set it aside** stops tracking it, and you can take it up again. Rival courts take no story origin. The rules live in `src/sim/origins.js`, and the interface in `src/ui/origin_ui.js`.
+
+## The strategic spellbook (ASP-2)
+
+Magic is now a set of verbs, not just a column of bonuses. Each art of magic your scholars master opens a **spell**: something you cast on a place or an army on the map. Open the **Spellbook** (Knowledge window, key **Q**), press **Cast…** and click a target; or right-click a town or an army and pick a spell from the menu. The hover tip says what the spell will do there, or why it can't.
+
+Spells cost **mana crystals** (from crystal works, after Crystal lore). The two necromantic spells also cost **soul essence**. The casters must rest between castings (a cooldown per spell).
+
+| Spell | Art | Cost | Target | Effect |
+|---|---|---|---|---|
+| Verdant Renewal | Grove rites | 60 mana | your town | its farms yield 30% more for a year |
+| Summon Rain | Stormcalling | 90 mana | any land | ends the drought in the river basin; the land's runoff doubles for half a year |
+| Divine Restoration | Liturgy | 50 mana | your town | +15 stability, +6 happiness for half a year |
+| Farsight | Crystal lore | 40 mana | anywhere | the province is surveyed, its neighbours come into view |
+| Greater Ward | Warding circles | 120 mana | your town | for two years, hostile spells on the town, or on armies standing in it, are turned aside |
+| Veil of Shadows | Veil studies | 80 mana | your army | for three months, rival realms cannot see the army |
+| Arcane Gateway | Arcane theory | 150 mana | your army, then your town | the army steps through to the town at once |
+| Raise the Fallen | Reanimation | 30 mana + 20 essence | your army on a recent battlefield | a quarter of the fallen rise and join it |
+| Firestorm | Elemental binding | 140 mana | an enemy army in reach | an eighth of it burns, its morale drops by 20 |
+| Blight | Death lore | 100 mana + 10 essence | an enemy town | its farms yield 40% less for a year |
+
+**Counterplay.** Greater Ward turns aside Firestorm and Blight. Veiled armies are hidden from rival AI and from the map. Rival realms cast too: they renew fields, restore stability, ward their towns and burn armies at war with them.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

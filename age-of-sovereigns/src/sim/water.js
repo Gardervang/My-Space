@@ -101,7 +101,7 @@ function demands(p) {
 }
 function localRunoff(state, p, b, month, drought) {
   const area = b.meanArea && p.area ? Math.max(0.4, Math.min(2.5, p.area / b.meanArea)) : 1;
-  return WATER.runoff * rainOf(p) * area * WATER.season[month] * drought;
+  return WATER.runoff * rainOf(p) * area * WATER.season[month] * drought * (p.rain2 && p.rain2.until > state.day ? 2 : 1); // ASP-2: Summon Rain
 }
 export function droughtOf(state, pid) {
   const d = state.droughts?.[basins(state).root[pid]];

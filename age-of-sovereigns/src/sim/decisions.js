@@ -8,7 +8,8 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
-import { FIELDS, CAPS, TECHS } from './data.js';
+import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES } from './data.js';
+import { endStory } from './origins.js';
 import { bonus } from './bonus.js';
 
 export const DECIDE = {
@@ -560,6 +561,71 @@ export const DECISIONS = {
       { label: 'Warn the settlers and stay away', eff: { threat: 'wolves' }, ai: 1, auto: true },
     ],
   },
+
+  // ---- ASP-1: the concluding decisions of the story origins (raised by origins.js, never at random) ----
+  story_first_kingdom: {
+    title: 'What the kingdom stands for', glyph: '👑', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The kingdom has grown from one town into a realm that others know. At the great hall in {prov}, {ruler} must say what {realm} will be remembered for.',
+    options: [
+      { label: 'A kingdom of law', eff: { legitimacy: 5, authority: 60, legacy: 'law' }, ai: 1, auto: true },
+      { label: 'A kingdom of arms', eff: { troops: 300, equipment: 30, legacy: 'arms' }, ai: 1 },
+      { label: 'A kingdom of learning', eff: { research: { society: 40, nature: 40 }, legacy: 'learning' }, ai: 1 },
+    ],
+  },
+  story_ancients: {
+    title: 'The inheritance', glyph: '⚙', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'Below the ancient works, your company found the heart of the machine: a vault of metal and light, still waiting. The scholars of {prov} beg {ruler} to choose before rumour does it for them.',
+    options: [
+      { label: 'Reclaim their knowledge', eff: { tech: 'mechanical_principles', research: { engineering: 60 }, legacy: 'reclaimed' }, ai: 2, auto: true },
+      { label: 'Seal away their secrets', eff: { legitimacy: 8, unity: 80, legacy: 'sealed' }, ai: 1 },
+      { label: 'Awaken what lies beneath', eff: { risk: { p: 0.6, good: { research: { supernatural: 120, engineering: 60 }, mana: 30, legacy: 'awakened' }, bad: { pop: -0.04, research: { supernatural: 80 }, legacy: 'awakened' } } }, ai: 1 },
+    ],
+  },
+  story_exiled: {
+    title: 'The truth of the fall', glyph: '🕯', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'From the ruins of the homeland your company brought back the truth: the old kingdom fell to its own pride and to the greed of its neighbours. In {prov} the exiles gather to hear what {ruler} will make of it.',
+    options: [
+      { label: 'Restore what was lost', eff: { legitimacy: 8, authority: 80, legacy: 'restoration' }, ai: 1, auto: true },
+      { label: 'Swear vengeance', eff: { troops: 400, equipment: 40, legacy: 'vengeance' }, ai: 1 },
+      { label: 'Become a new people', eff: { unity: 150, legacy: 'new_identity' }, ai: 1 },
+    ],
+  },
+  story_one_banner: {
+    title: 'Crown or council', glyph: '⚑', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The clans have held together through the hard first years. Their chiefs meet in {prov} to settle, once and for all, how {realm} will be ruled.',
+    options: [
+      { label: 'One crown over all', eff: { legitimacy: 10, authority: 100, legacy: 'crown' }, ai: 1, auto: true },
+      { label: 'A confederation of clans', eff: { unity: 150, legacy: 'confederation' }, ai: 1 },
+      { label: 'A warband under one banner', eff: { troops: 400, equipment: 40, legacy: 'warband' }, ai: 1 },
+    ],
+  },
+  story_cursed_line: {
+    title: 'Curse or gift', glyph: '🩸', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The barrows hold the answer: long ago, your ancestors made a bargain with the dead, and the bargain is in their blood. The priests of {prov} say it can be broken. Others say it can be used.',
+    options: [
+      { label: 'Purify the bloodline', eff: { gold: -60, unity: 60, legacy: 'purified' }, ai: 2, auto: true },
+      { label: 'Adapt and live with it', eff: { research: { nature: 60 }, legacy: 'adapted' }, ai: 1 },
+      { label: 'Embrace the forbidden power', eff: { tech: 'death_lore', essence: 30, legacy: 'forbidden' }, ai: 1 },
+    ],
+  },
+  story_sacred_grove: {
+    title: 'Root and axe', glyph: '🌳', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The grove has spoken through its priests: it will share its land, or it will defend it. The woodcutters of {prov} wait with their axes for the crown\'s word.',
+    options: [
+      { label: 'Live in communion with the grove', eff: { tech: 'grove_rites', legacy: 'communion' }, ai: 2, auto: true },
+      { label: 'Harvest its land', eff: { timber: 300, legacy: 'harvest' }, ai: 1 },
+      { label: 'Become its wardens', eff: { troops: 200, unity: 60, legacy: 'wardens' }, ai: 1 },
+    ],
+  },
+  story_great_voyage: {
+    title: 'Who else survived', glyph: '⚓', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The tracks from the far shore led to the graves of the sister ship\'s crew, and to a chart that shows the way home across the ocean. In {prov}, the captains await {ruler}\'s course.',
+    options: [
+      { label: 'Rule the seas', eff: { timber: 200, gold: 80, legacy: 'thalassocracy' }, ai: 1, auto: true },
+      { label: 'Seek the homeland', eff: { research: { nature: 60, society: 60 }, legacy: 'homeward' }, ai: 1 },
+      { label: 'Become one people here', eff: { unity: 150, legacy: 'one_people' }, ai: 1 },
+    ],
+  },
 };
 
 function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
@@ -613,7 +679,7 @@ function raise(state, civ, ev, prov) {
   if (civ.ai || civ.id !== state.playerCiv) { resolve(state, civ, { ev, prov }, aiChoice(state, civ, ev, prov)); return; }
   civ.pending ||= [];
   civ.eventSeq = (civ.eventSeq || 0) + 1;
-  civ.pending.push({ id: civ.eventSeq, ev, prov, day: state.day, due: state.day + DECIDE.waitDays });
+  civ.pending.push({ id: civ.eventSeq, ev, prov, day: state.day, due: state.day + (DECISIONS[ev].wait || DECIDE.waitDays) });
   while (civ.pending.length > DECIDE.maxPending) {
     const old = civ.pending[0];
     resolve(state, civ, old, autoChoice(state, civ, old));
@@ -734,6 +800,7 @@ function apply(state, civ, e, p, d) {
     civ.classesOpen.push(e.classOpen);
     notes.push(`${e.classOpen.replace(/_/g, ' ')}s may now join the hall`);
   }
+  if (e.legacy && ORIGIN_LEGACIES[e.legacy]) { endStory(civ, e.legacy); notes.push(`the realm's legacy: ${ORIGIN_LEGACIES[e.legacy].label}`); }
   if (e.next && DECISIONS[e.next.ev]) {
     (civ.chainQ ||= []).push({ ev: e.next.ev, prov: p ? p.id : null, due: state.day + e.next.days });
   }
@@ -806,6 +873,7 @@ export function effectText(eff, civ) {
   if (eff.threat) t.push('a beast pack makes its lair here');
   if (eff.tech) t.push(`learn ${TECHS[eff.tech] ? TECHS[eff.tech].label : eff.tech}`);
   if (eff.classOpen) t.push(`${eff.classOpen.replace(/_/g, ' ')}s may join the hall`);
+  if (eff.legacy && ORIGIN_LEGACIES[eff.legacy]) t.push(`legacy: ${ORIGIN_LEGACIES[eff.legacy].label} (${ORIGIN_LEGACIES[eff.legacy].desc})`);
   if (eff.next) t.push('the story goes on');
   return t.length ? t.join(', ') : 'no effect';
 }

@@ -4,6 +4,7 @@ import { rc, RC } from './input.js';
 // scene, the player's own banner over their capital.
 
 import { ageStarts } from '../sim/ages.js';
+import { storyView } from '../sim/origins.js';
 import { ANCESTRIES, HERALDRY, ORIGINS, PLAYER_COLORS, START, DIVISIONS, SHIELDS, TINCTURES, sanitizeArms, AUTHORITIES, CIVICS, GOV } from '../sim/data.js';
 import { sanitizeGovernment } from '../sim/government.js';
 import { effectText } from './gov_ui.js';
@@ -73,7 +74,7 @@ function presetDraft(slot) {
   const d = CIV_DEFS[slot];
   return {
     slot, name: d.name, short: d.short, ruler: rnd(RULERS[d.ancestry]), ancestry: d.ancestry,
-    color: d.color, heraldry: d.heraldry, origin: 'granaries', seed: String(Math.floor(Math.random() * 99999) + 1),
+    color: d.color, heraldry: d.heraldry, origin: 'first_kingdom', seed: String(Math.floor(Math.random() * 99999) + 1),
     arms: sanitizeArms(d.arms, d.heraldry),
     authority: d.authority || 'hereditary_monarchy', civics: [...(d.civics || [])],
   };
@@ -109,8 +110,11 @@ function renderCreate() {
       </div></div>
     <div class="fset"><h4>People</h4>
       <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}. First callings: ${(a.classes || ['warrior', 'ranger']).join(' and ')}.</span></button>`).join('')}</div></div>
-    <div class="fset"><h4>Origin</h4>
-      <div class="cards">${Object.entries(ORIGINS).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
+    <div class="fset"><h4>Origin · a story</h4>
+      <p class="sub">An opening questline of three chapters, a starting situation on the map, and a legacy chosen at its end.</p>
+      <div class="cards">${Object.entries(ORIGINS).filter(([, o]) => o.story).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>📜 ${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div>
+      <p class="sub">Or a starting tradition: a bonus, no story.</p>
+      <div class="cards">${Object.entries(ORIGINS).filter(([, o]) => !o.story).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Government</h4>
       <div class="cards">${Object.entries(AUTHORITIES).map(([k, a]) => `<button class="${d.authority === k ? 'on' : ''}" data-auth="${k}"><b>${esc(a.label)}</b><span>${esc(a.desc)}</span></button>`).join('')}</div>
       <p class="sub">Civics: choose ${GOV.slots} (${d.civics.length} chosen)</p>
@@ -273,6 +277,7 @@ export function showIntro(state, onDone) {
     <div class="intro__h">${armsSVG(m.color, m.arms, 64)}<div><h2 id="intro-title">${esc(m.name)}</h2>${m.arms && m.arms.motto ? `<i class="motto">“${esc(m.arms.motto)}”</i>` : ''}</div></div>
     <p class="lore">The old world ended in the Sundering. Its cities fell silent, its roads were lost and its magic passed into rumour. Four generations on, the survivors are building again. Whoever restarts the engines of the old world will own the age.</p>
     <p>${m.ruler ? `<b>${esc(m.ruler)}</b> rules` : 'You rule'} <b>${esc(cap.name)}</b>, a ${A.label.toLowerCase()} town of about ${Math.round(cap.pop.civilians / 1000)},000 people on the ${cap.terrain}${cap.river ? ' beside a river' : ''}. No map survived the dark years: beyond your walls, every valley is unknown. Somewhere out there ${rivals} other courts are rising, and the ruins of the ancients still hold their secrets.${O ? ` ${esc(O.desc.split('. ')[0].replace(/\.$/, ''))}.` : ''}</p>
+    ${storyIntro(state, m)}
     <ul class="intro__steps">
       <li><b>Explore</b>${RC} the dark land around ${esc(cap.name)} to send the Royal Surveyors.</li>
       <li><b>Expand</b>Claim surveyed land with Authority, then found villages with settlers from your capital.</li>
@@ -283,6 +288,16 @@ export function showIntro(state, onDone) {
   paintScene($('#intro-art'), lastIntro);
   $('#intro-go').onclick = () => { $('#intro').hidden = true; onDone && onDone(); };
   $('#intro-go').focus();
+}
+
+// ASP-1: a story origin's opening: its tale and the first chapter's objectives
+function storyIntro(state, m) {
+  const v = storyView(state, m);
+  if (!v) return '';
+  return `<div class="intro__story"><h3>${esc(v.title)}</h3><p class="lore">${esc(v.intro)}</p>
+    <p><b>Chapter I · ${esc(v.chTitle)}.</b> ${esc(v.chText)}</p>
+    <ul class="story__steps">${v.steps.map(x => `<li><i>○</i><span>${esc(x.text)}</span></li>`).join('')}</ul>
+    <p class="small muted">The story is optional and can be set aside in the Chronicle window (Story tab).</p></div>`;
 }
 
 // ------------------------------------------------------------------ procedural paintings

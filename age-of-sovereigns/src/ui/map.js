@@ -291,7 +291,7 @@ export class MapView {
     g.strokeRect(ox + x0 * k, oy + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
     const me = this.state.civs[this.state.playerCiv];
     for (const a of this.state.armies) {
-      if (a.civ !== me.id && !me.knowledge[a.prov]) continue;
+      if (a.civ !== me.id && (!me.knowledge[a.prov] || a.veil > this.state.day)) continue;
       const p = this.state.provinces[a.prov];
       g.fillStyle = a.civ === me.id ? '#f3ead2' : '#e0806e';
       g.fillRect(ox + p.lx * k - 1.5, oy + p.ly * k - 1.5, 3, 3);
@@ -1050,7 +1050,7 @@ export class MapView {
     } else if (L === 'military') {
       links();
       for (const a of st.armies) {
-        if (!known(a.prov) && a.civ !== me.id) continue;
+        if (a.civ !== me.id && (!known(a.prov) || a.veil > st.day)) continue;
         const hostile = atWar(st, a.civ, me.id), mine = a.civ === me.id;
         if (!hostile && !mine) continue;
         const p = P[a.prov];
@@ -1098,7 +1098,7 @@ export class MapView {
       }
     }
     const per = {};
-    for (const a of st.armies) if (a.civ === me.id || me.knowledge[a.prov] > 0) (per[a.prov] ||= []).push(a);
+    for (const a of st.armies) if (a.civ === me.id || (me.knowledge[a.prov] > 0 && !(a.veil > st.day))) (per[a.prov] ||= []).push(a); // ASP-2: a veiled army is unseen
     for (const [pid, list] of Object.entries(per)) {
       const p = st.provinces[pid];
       list.forEach((a, i) => {
@@ -1472,7 +1472,7 @@ export class MapView {
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
     if (battleAt(st, pid)) t += ' · battle raging';
-    const here = st.armies.filter(a => a.prov === pid && (a.civ === me.id || k > 0));
+    const here = st.armies.filter(a => a.prov === pid && (a.civ === me.id || (k > 0 && !(a.veil > st.day))));
     if (here.length) t += ' · ' + here.map(a => `${st.civs[a.civ].short} ${a.men + a.dead}${a.guns ? ` +${a.guns} guns` : ''}`).join(', ');
     const mine = here.find(a => a.civ === me.id);
     if (mine) { const at = attritionHere(st, mine); if (at.rate > 0) t += ` · attrition −${(at.rate * 100).toFixed(1)}%/month`; }

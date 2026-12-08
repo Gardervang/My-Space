@@ -71,7 +71,7 @@ function keepArmy(state, civ) {
 }
 
 function visibleEnemyArmies(state, civ) {
-  return state.armies.filter(a => atWar(state, a.civ, civ.id) && civ.knowledge[a.prov] >= 1);
+  return state.armies.filter(a => atWar(state, a.civ, civ.id) && civ.knowledge[a.prov] >= 1 && !(a.veil > state.day)); // ASP-2: veiled armies are not seen
 }
 
 function orderArmies(state, civ) {

@@ -864,6 +864,14 @@ export const OPS = {
 // ---- Faction creation (player-made realm) ----
 // Origins are small, concrete starting differences; none is a hidden bonus.
 export const ORIGINS = {
+  // ASP-1 story origins: an opening questline, a map situation and a legacy chosen at its end (origins.js)
+  first_kingdom: { story: true, label: 'The First Kingdom', desc: 'A conventional start: your people have built their first lasting town and have no predetermined destiny. An opening story of three chapters ends with the kingdom choosing what it stands for: law, arms or learning.' },
+  ancients: { story: true, label: 'Heirs of the Ancients', desc: 'Your town stands beside the ruined works of an advanced civilisation. Investigate its machinery across three chapters, then reclaim its knowledge, seal it away, or awaken what lies beneath.' },
+  exiled: { story: true, label: 'The Exiled', desc: 'Your people fled a fallen kingdom: fewer people at the start, and the ruins of the old homeland far away. Build a new hearth, return to the ruins and learn what destroyed your ancestors. Legacy: restoration, vengeance or a new identity.' },
+  one_banner: { story: true, label: 'Under One Banner', desc: 'Several clans have just united under one ruler: you start with a second, restless clan village but lower legitimacy. Hold them together, then decide between a centralised crown, a confederation of clans or a warband.' },
+  cursed_line: { story: true, label: 'The Cursed Bloodline', desc: 'An affliction haunts your people (−5% growth, −1 happiness until it is resolved), and a barrow field lies nearby. Find its origin and choose: purification, adaptation or forbidden power.', untilLegacy: { growth: -5, happiness: -1 } },
+  sacred_grove: { story: true, label: 'Children of the Sacred Grove', desc: 'Your people live beside an ancient living grove. Learn what it wants, then choose communion with it, harvest of its land, or to become its wardens.' },
+  great_voyage: { story: true, label: 'The Great Voyage', desc: 'Your people crossed an unknown ocean (+200 timber); a sister ship was seen burning on a far shore. Rebuild the fleet, find the shore and choose: rule the seas, seek the homeland across the water, or become one people here.' },
   granaries: { label: 'Keepers of the Granaries', desc: 'Your people saved the seed-stores through the dark years. +60,000 food at the start.', stock: { food: 60000 } },
   charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +200 gold at the start.', stock: { gold: 200 } },
   delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and mages may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'mage' },
@@ -879,6 +887,30 @@ export const ORIGINS = {
   exiles: { label: 'The Exiles', desc: 'A challenging start: cast out of an old kingdom, your founders came with little. A fifth fewer people in the capital, but +120 gold, +100 Unity and the sympathy of other courts (opinion +5).', popMult: 0.8, stock: { gold: 120 }, unity: 100, bonus: { opinion: 5 }, hard: true },
   bloodlust: { label: 'Cursed with Bloodlust', desc: 'A challenging start: an old curse makes your people thirst for battle. +10% combat and recruits start seasoned (+10), but other realms fear you (opinion −10), and in peace the curse gnaws at the realm: −1 Unity a month, +1 while at war.', bonus: { combat: 10, recruitExp: 10, opinion: -10 }, bloodlust: true, hard: true },
   great_famine: { label: 'Survivors of the Hunger', desc: 'A challenging start: the realm was born from a famine. Half the usual food, but the shared hardship binds the people: +150 Unity.', foodMult: 0.5, unity: 150, hard: true },
+};
+// ASP-1: the lasting legacy a story origin's concluding decision leaves (a standing bonus)
+export const ORIGIN_LEGACIES = {
+  restoration: { story: 'exiled', label: 'Restoration', desc: 'The exiles reclaim their heritage: +10 legitimacy target, +5 frontier control.', bonus: { legit: 10, control: 5 } },
+  vengeance: { story: 'exiled', label: 'Vengeance', desc: 'The realm remembers who wronged it: +6% combat, recruits start seasoned (+5).', bonus: { combat: 6, recruitExp: 5 } },
+  new_identity: { story: 'exiled', label: 'A New Identity', desc: 'The past is let go: +6% growth, +1 happiness.', bonus: { growth: 6, happiness: 1 } },
+  reclaimed: { story: 'ancients', label: 'Inheritors of the Machine', desc: 'The ancients\' engineering lives again: +1 research a month, workshops +15%.', bonus: { research: 1, b_workshop: 15 } },
+  sealed: { story: 'ancients', label: 'Keepers of the Seal', desc: 'The realm guards the world against dangerous knowledge: +8 legitimacy target, +10% defence, other courts trust you (+5 opinion).', bonus: { legit: 8, defence: 10, opinion: 5 } },
+  awakened: { story: 'ancients', label: 'What Lies Beneath', desc: 'Something old is awake and listens to the crown: +2 research a month, but other courts are uneasy (−4 opinion).', bonus: { research: 2, opinion: -4 } },
+  crown: { story: 'one_banner', label: 'The High Crown', desc: 'The clans bow to one throne: +2 Authority a month, +10 legitimacy target.', bonus: { authority: 2, legit: 10 } },
+  confederation: { story: 'one_banner', label: 'Confederation of Clans', desc: 'The clans rule together: +2 Unity a month, +1 happiness.', bonus: { unity: 2, happiness: 1 } },
+  warband: { story: 'one_banner', label: 'The Great Warband', desc: 'The clans are united by the spear: +5% combat, recruits 10% cheaper.', bonus: { combat: 5, recruitCost: -10 } },
+  purified: { story: 'cursed_line', label: 'The Blood Made Clean', desc: 'The curse is lifted: +3% growth, +1 happiness.', bonus: { growth: 3, happiness: 1 } },
+  adapted: { story: 'cursed_line', label: 'Bearers of the Mark', desc: 'The people live with their gift: +10% defence, +2% growth.', bonus: { defence: 10, growth: 2 } },
+  forbidden: { story: 'cursed_line', label: 'Blood of the Barrows', desc: 'The curse is embraced as power: +8% combat, but other courts fear you (−6 opinion).', bonus: { combat: 8, opinion: -6 } },
+  communion: { story: 'sacred_grove', label: 'Communion with the Grove', desc: 'Realm and grove live as one: +2 happiness, farms +10%.', bonus: { happiness: 2, b_farm: 10 } },
+  harvest: { story: 'sacred_grove', label: 'The Great Clearing', desc: 'The grove\'s land feeds the realm: forests yield 30% more, but its friends abroad frown (−3 opinion).', bonus: { b_forest: 30, opinion: -3 } },
+  wardens: { story: 'sacred_grove', label: 'Wardens of the Grove', desc: 'The realm guards the living land: +12% defence, +1 Unity a month.', bonus: { defence: 12, unity: 1 } },
+  thalassocracy: { story: 'great_voyage', label: 'Masters of the Sea', desc: 'The realm lives by its ships: +3 gold a month per port, marches 10% faster.', bonus: { portGold: 3, march: -10 } },
+  homeward: { story: 'great_voyage', label: 'Seekers of the Homeland', desc: 'The realm looks across the water for where it came from: +1 research a month, surveys 15% faster.', bonus: { research: 1, survey: -15 } },
+  one_people: { story: 'great_voyage', label: 'One People Here', desc: 'The voyagers put down roots: +5% growth, +1 happiness.', bonus: { growth: 5, happiness: 1 } },
+  law: { story: 'first_kingdom', label: 'Kingdom of Law', desc: '+10 legitimacy target, +5% taxes.', bonus: { legit: 10, tax: 5 } },
+  arms: { story: 'first_kingdom', label: 'Kingdom of Arms', desc: '+5% combat, recruits start seasoned (+5).', bonus: { combat: 5, recruitExp: 5 } },
+  learning: { story: 'first_kingdom', label: 'Kingdom of Learning', desc: '+1 research a month, +1 happiness.', bonus: { research: 1, happiness: 1 } },
 };
 // Arms: a charge (the symbol), a field division, a second tincture, a charge colour and a shield shape.
 // ︎ asks for the plain text form of symbols some systems would draw as emoji.

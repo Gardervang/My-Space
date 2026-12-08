@@ -65,6 +65,8 @@ import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, 
 import { fightWyrm } from './creatures.js';
 import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldCrisis, whyNotReckon, startReckon, stepReckonOp, whyNotCovenant, joinCovenant, leaveCovenant } from './reckoning.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
+import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
+import { castSpell, aiMagic } from './magic.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
@@ -236,6 +238,7 @@ export function newGame(seed, opts = {}) {
       if (O.bank) for (const f of FIELDS) civ.research[f].bank = (civ.research[f].bank || 0) + O.bank;
       if (O.classOpen) civ.classesOpen = [...new Set([...(civ.classesOpen || []), O.classOpen])];
     }
+    if (isStory(civ.origin)) setupStory(state, civ, { newSite: (v) => newSite(v) }); // ASP-1: the origin's starting situation and opening story
     state.explorers.push({ id: state.nextId++, civ: i, prov: cap, path: [], daysLeft: 0, task: null, name: 'Royal Surveyors' });
   });
   for (const civ of state.civs) {
@@ -1249,6 +1252,8 @@ export function applyCommand(state, cmd) {
     case 'autoTrain': civ.autoTrain = !!cmd.on; break;
     case 'ackEvent': why = ackEvent(civ, cmd.id); break;
     case 'chooseEvent': why = chooseEvent(state, civ, cmd.id, cmd.option); break;
+    case 'setAsideStory': why = setAsideStory(state, civ, cmd.on !== false); break;
+    case 'cast': why = castSpell(state, civ, cmd.spell, { prov: cmd.prov, army: cmd.army, to: cmd.to }); break; // ASP-2
     case 'sellFind': {
       const i = (state.finds || []).findIndex(f => f.id === cmd.id && f.holder === civ.id);
       if (i < 0) { why = 'Not in your treasury'; break; }
@@ -1860,6 +1865,8 @@ function monthly(state) {
   monthlyInfluence(state); // ORD-01: who depends on whom, and the great powers
   monthlyDiffusion(state);
   monthlyOps(state);
+  aiMagic(state); // ASP-2: rival courts cast their spells
+  monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);
@@ -1924,7 +1931,8 @@ function settleCiv(state, civ) {
     for (const k in run.m.in) post(civ, k, -Math.floor(run.m.in[k] * run.scale * f * 100) / 100, 'production inputs', run.p.id);
     // institutions (civics, authority, INS-01 guilds and orders) and court offices that favour this work
     const inst = pct(civ, 'b_' + run.b.type) * instOutput(civ, run.b.type) * worksOutput(state, civ, run.b.type) * physicOutput(state, civ, run.b.type)
-      * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1);
+      * (run.b.type === 'academy' || run.b.type === 'library' ? scholars : 1)
+      * Math.max(0, 1 + (civ.mods || []).reduce((t, m) => t + (m.key === 'b_' + run.b.type && m.prov === run.p.id ? m.amt : 0), 0) / 100); // ASP-2: spells on one town's work
     const wet = run.b.type === 'farm' ? waterFarm(run.p) : waterWork(run.p, run.b.type); // NOD-01: dry fields, idle wheels
     for (const k in run.m.out) {
       const q = run.m.out[k] * run.scale * f * run.env * inst * wet;
