@@ -3584,7 +3584,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
     ? pass('an origin\'s fourth adventurer follows the people\'s callings; the origin opens its own') : fail(`delvers ${delv.characters.filter(x => x.civ === 0).map(x => x.profession)} ${dm.origin}`);
   advanceDays(state, 365 * 8);
   const beyond = state.civs.filter(c => own(c).some(x => !two(c).includes(x.profession)));
-  beyond.length >= 3 && !state.violations.length ? pass(`after eight years ${beyond.length} courts have hired beyond their first two callings`) : fail(`varied ${varied.length}`);
+  beyond.length >= 3 && !state.violations.length ? pass(`after eight years ${beyond.length} courts have hired beyond their first two callings`) : fail(`varied ${beyond.length} of ${state.civs.length} courts; violations ${JSON.stringify(state.violations.slice(0, 3))}`);
   // rulers have a class too: founders are fighters, heirs take any class the realm has opened
   const G = await import('../src/sim/government.js');
   const { RULER_CLASS } = await import('../src/sim/data.js');

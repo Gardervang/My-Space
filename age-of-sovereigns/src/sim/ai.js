@@ -519,10 +519,11 @@ function planAdventurers(state, civ) {
     if (discoveryAvailable(state, civ, d)) act(state, civ, { type: 'researchDiscovery', tech: d.tech }, `Study the discovery: ${d.tech}.`);
   }
   // hire to cover missing professions
-  if (roster.length < 5 && civ.stock.gold > 350 && civ.hall && civ.hall.length) {
+  // a young court hires cheaply (30-60 gold) and keeps a small purse after (the lean start: realms hover near 150 gold)
+  if (roster.length < 5 && civ.stock.gold > 180 && civ.hall && civ.hall.length) {
     const have = new Set(roster.map(c => c.profession));
     const idx = civ.hall.findIndex(c => !have.has(c.profession));
-    if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 300) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
+    if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 120) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
   }
   // one expedition at a time
   if (state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) return;

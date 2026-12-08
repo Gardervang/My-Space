@@ -1899,6 +1899,7 @@ A young realm used to begin with 1,000 gold, about four years of its surplus, an
   | Realms in debt, year 12 | 1–3 of 4 | none |
 
   The early years are slower and steadier, with no hoard to spend: expansion is paid for out of income.
+- **AI courts hire to match.** An AI court hired adventurers only with 350 gold in hand and 300 kept after, a rule made for the old treasury. With the lean start AI courts hover near 150 gold, so by year eight only 2 of 8 had hired beyond their first two classes. It now hires with 180 gold in hand and keeps 120 (a hire costs 30–60), and 8 of 8 do. AI expeditions were not affected (12–13 in eight years either way).
 
 ## Moving armies: seeing where to go and whom to fight
 
