@@ -15,7 +15,8 @@ import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../
 import { seaCharted } from '../sim/sim.js';
 import { anomaliesLeft } from '../sim/decisions.js';
 import { BIOMES, biomeOf } from './biome.js';
-import { buildInk, INK } from './ink.js';
+import { buildInk } from './ink.js';
+import { buildBorders, borderPath } from './borders.js';
 import { anchorAt } from '../sim/ambition.js';
 
 // The inked-map palette: olive grass, cream earth, ink-dark woods, grey-blue water (lit from the upper left)
@@ -198,6 +199,7 @@ export class MapView {
     }
     // the inked land: woods, peaks, hills, reeds and dunes, drawn once per world
     this.ink = typeof document !== 'undefined' ? buildInk(this.geo, provs, R, biome, pix).canvas : null;
+    this.borders = buildBorders(this.geo);
     this.overlay = this.overlay || document.createElement('canvas');
     this.overlay.width = W; this.overlay.height = H;
   }
@@ -431,6 +433,17 @@ export class MapView {
         if (q !== p && ownerOf(q) !== own) band[i] = 1;
       }
     }
+    // the realms' coloured ribbons inside their borders, at raster resolution: smoothed when drawn larger
+    const rb = this.ribbon || (this.ribbon = document.createElement('canvas'));
+    rb.width = w; rb.height = h;
+    const rctx = rb.getContext('2d'), rimg = rctx.createImageData(w, h), rd = rimg.data;
+    for (let i = 0; i < w * h; i++) {
+      const p = cells[i]; if (p < 0 || !known(p) || ownerOf(p) == null) continue;
+      const a = edge[i] & 15 ? 0.62 : band[i] ? 0.3 : 0; if (!a) continue;
+      const col = hexRgb(st.civs[ownerOf(p)].color), o = i * 4;
+      rd[o] = col[0]; rd[o + 1] = col[1]; rd[o + 2] = col[2]; rd[o + 3] = a * 255;
+    }
+    rctx.putImageData(rimg, 0, 0);
     const W = w * RES, H = h * RES, G = this.ground, F = this.field;
     const img = ctx.createImageData(W, H), d = img.data;
     // the overlay above the inked land: fog, realm borders and ribbons, occupation, a light realm wash
@@ -438,6 +451,15 @@ export class MapView {
     const colorOf = st.civs.map(c => hexRgb(c.color));
     // the cleared, trodden ground around each town you know
     const clearing = st.provinces.map(p => p.settlement && known(p.id) ? { ...(this.relief ? this.relief.townPt[p.id] : { x: p.lx, y: p.ly }), r: 2.6 + p.settlement.tier * 1.3 } : null);
+    // the edge of the unknown is cut along a bilinear field, so it reads as a soft diagonal line, not stairs
+    const Uu = new Float32Array(w * h), Uk = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { const q = cells[i]; Uu[i] = q < 0 || !known(q) ? 1 : 0; Uk[i] = q >= 0 && !known(q) ? 1 : 0; }
+    const sampleU = (U, X, Y) => {
+      const fx = Math.min(w - 1.001, Math.max(0, (X + 0.5) / RES - 0.5)), fy = Math.min(h - 1.001, Math.max(0, (Y + 0.5) / RES - 0.5));
+      const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, i0 = y0 * w + x0;
+      return (U[i0] * (1 - tx) + U[i0 + 1] * tx) * (1 - ty) + (U[i0 + w] * (1 - tx) + U[i0 + w + 1] * tx) * ty;
+    };
+    const cut = (u) => Math.max(0, Math.min(1, (u - 0.3) / 0.4));
     let or = 0, og = 0, ob = 0, oa = 0;
     const over = (col, a) => { const na = a + oa * (1 - a); if (na <= 0) return; or = (col[0] * a + or * oa * (1 - a)) / na; og = (col[1] * a + og * oa * (1 - a)) / na; ob = (col[2] * a + ob * oa * (1 - a)) / na; oa = na; };
     for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
@@ -463,7 +485,7 @@ export class MapView {
         c = mix(c, [86, 78, 58], Math.max(0, cl - 0.42) * (explorable[p] ? 1.3 : 0.9));
         if (((X - Y + 8000) % 9) < 1) c = mix(c, [96, 86, 62], explorable[p] ? 0.45 : 0.22);
         if (border[gi] && cells[gi] === p) c = mix(c, [10, 10, 8], 0.3);
-        over(c, 1);
+        over(c, cut(sampleU(Uu, X, Y)));
       } else {
         const pc = provColor[p], r = ratio[p];
         c = [G[go] * r[0], G[go + 1] * r[1], G[go + 2] * r[2]];
@@ -482,14 +504,10 @@ export class MapView {
         if (own) over(own, st.provinces[p].settlement ? 0.13 : 0.06);
         if (pc.frontier && ((X + Y) % 16 < 2)) over(colorOf[pc.owner.id], 0.28);
         if (pc.occ && ((X - Y + 2000) % 14 < 5)) over(pc.occ, 0.8);
-        const m = edge[gi], sx = X % RES, sy = Y % RES;
-        const side = (bits) => ((bits & 1) && sx === 0) || ((bits & 2) && sx === RES - 1) || ((bits & 4) && sy === 0) || ((bits & 8) && sy === RES - 1);
-        if (m & 15) {
-          const oc2 = colorOf[ownerOf(p)];
-          if (side(m & 15)) over(INKRGB, 0.95); else over(oc2, 0.85);
-        } else if (band[gi]) over(colorOf[ownerOf(p)], 0.45);
-        if ((m >> 4) && side(m >> 4)) over(INKRGB, 0.42);
-        if (fogN[gi]) over(FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
+        if (fogN[gi]) {
+          over(FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
+          const a = cut(sampleU(Uk, X, Y)); if (a > 0) over(explorable[cells[gi]] ? [46, 44, 36] : FOG, a);
+        }
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
       od[o] = or; od[o + 1] = og; od[o + 2] = ob; od[o + 3] = oa * 255;
@@ -518,7 +536,44 @@ export class MapView {
       ctx.drawImage(this.ink, ox, oy, this.geo.w * s, this.geo.h * s);
       ctx.restore();
     }
+    if (this.ribbon) ctx.drawImage(this.ribbon, ox, oy, this.geo.w * s, this.geo.h * s);
     if (this.overlay) ctx.drawImage(this.overlay, ox, oy, this.geo.w * s, this.geo.h * s);
+    // province and realm borders as smooth inked lines, crisp at any zoom
+    if (this.borders) {
+      const political = this.mode === 'political' || this.mode === 'expansion';
+      const kn = (id) => me.knowledge[id] > 0;
+      const prov = [], realm = [];
+      const fogEdge = [], coast = [];
+      for (const e of this.borders.values()) {
+        if (e.b < 0) { if (kn(e.a)) coast.push(e); continue; }
+        if (kn(e.a) !== kn(e.b)) { fogEdge.push(e); continue; }
+        if (e.b < 0 || !kn(e.a) || !kn(e.b)) continue;
+        const oa = st.provinces[e.a].owner, ob = st.provinces[e.b].owner;
+        (political && oa !== ob ? realm : prov).push(e);
+      }
+      ctx.save();
+      ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * ox, dpr * oy);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      const px = 1 / s;
+      ctx.strokeStyle = 'rgba(28,28,22,.5)'; ctx.lineWidth = Math.max(0.8, s * 0.16) * px;
+      for (const e of prov) ctx.stroke(borderPath(e));
+      // the coast you know, as a smooth inked shoreline over the painted one
+      ctx.strokeStyle = 'rgba(20,21,17,.7)'; ctx.lineWidth = Math.max(1, s * 0.26) * px;
+      for (const e of coast) ctx.stroke(borderPath(e));
+      ctx.strokeStyle = 'rgba(16,16,12,.6)'; ctx.lineWidth = Math.max(1, s * 0.22) * px;
+      for (const e of fogEdge) ctx.stroke(borderPath(e));
+      ctx.strokeStyle = 'rgba(22,22,16,.95)'; ctx.lineWidth = Math.max(1.6, s * 0.5) * px;
+      for (const e of realm) ctx.stroke(borderPath(e));
+      ctx.strokeStyle = 'rgba(240,228,192,.35)'; ctx.lineWidth = Math.max(0.5, s * 0.12) * px;
+      for (const e of realm) ctx.stroke(borderPath(e));
+      // the selected and hovered province, outlined along its borders and its coast
+      for (const [id, col, wd] of [[this.hover, 'rgba(255,248,226,.75)', 1.4], [this.selected, 'rgba(240,215,140,.95)', 2.4]]) {
+        if (id == null) continue;
+        ctx.strokeStyle = col; ctx.lineWidth = wd * px;
+        for (const e of this.borders.values()) if (e.a === id || e.b === id) ctx.stroke(borderPath(e));
+      }
+      ctx.restore();
+    }
     { // a dark vignette at the edges of the view, as on an old inked sheet
       const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
       const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.45, cw / 2, ch / 2, Math.hypot(cw, ch) * 0.62);
@@ -698,11 +753,13 @@ export class MapView {
       }
     }
 
+    // the towns themselves: inked clusters of houses in their clearings, once you are close enough to see them
+    if (z >= 1.15 && this.relief) this.drawHouses(ctx, X, Y, s, Math.min(1, (z - 1.15) / 0.35));
     // province names, settlements, markers (decluttered by zoom)
     for (const p of st.provinces) {
       const k = me.knowledge[p.id];
       if (k === 0) continue;
-      const x = X(this.ax(p)), y = Y(this.ay(p));
+      const x = X(this.ax(p)); let y = Y(this.ay(p));
       const owner = p.owner !== null ? st.civs[p.owner] : null;
       const isCap = owner && owner.capital === p.id;
       const focus = this.selected === p.id || this.hover === p.id;
@@ -717,7 +774,7 @@ export class MapView {
           ctx.beginPath(); ctx.moveTo(x, y - ls * 0.5); ctx.lineTo(bx, by); ctx.stroke();
           this.drawBoat(ctx, bx, by, ls * 0.75, owner ? owner.color : '#999');
         }
-        this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap);
+        this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap, z >= 1.5 && !!this.relief);
         this.hits.push({ kind: 'settlement', id: p.id, x, y: y - ls * 0.9, w: ls * 2.4, h: ls * 2 });
       }
       // the realm's home garrison stands beside its capital
@@ -738,6 +795,9 @@ export class MapView {
       const world = z < 0.86;
       const showName = focus || (world ? isCap : (z >= 1.25 || p.settlement || (z >= 0.95 && owner)));
       if (showName) {
+        // when the houses are drawn the name hangs below the town instead of over it
+        const hd = p.settlement && z >= 1.5 && this.relief ? Math.max(0, (2.6 + p.settlement.tier * 1.3) * 0.62 * Math.max(s, 8) - ls * 0.2) : 0;
+        const y0 = y; y += hd;
         const size = p.settlement ? ls : ls * 0.86;
         ctx.font = `${p.settlement ? 700 : 600} ${size}px "Saira Condensed", sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -760,6 +820,7 @@ export class MapView {
           ctx.fillStyle = 'rgba(12,11,9,.72)'; ctx.fillRect(tx - ls * 0.25, ty - ls * 0.38, tw + ls * 0.5, ls * 0.76);
           bits.forEach(([t, c], i) => { ctx.fillStyle = c; ctx.fillText(t, tx, ty + 0.5); tx += parts[i] + gap; });
         }
+        y = y0;
       }
       // what the survey found
       const marks = [];
@@ -1155,19 +1216,27 @@ export class MapView {
     const text = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
     ctx.save();
     ctx.font = `700 ${size * 0.8}px "Space Mono", monospace`;
-    const w = Math.max(size * 2.2, ctx.measureText(text).width + size * 1.2), h = size * 1.35;
+    const w = Math.max(size * 2.6, ctx.measureText(text).width + size * 1.7), h = size * 1.35;
     ctx.translate(x, y);
-    ctx.fillStyle = 'rgba(10,9,7,.7)'; ctx.fillRect(-w / 2 + 1.5, -h / 2 + 1.5, w, h);
-    ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, w, h);
-    ctx.lineWidth = sel ? 2.5 : 1.2; ctx.strokeStyle = sel ? '#f0d78c' : '#e8dcb5'; ctx.strokeRect(-w / 2, -h / 2, w, h);
-    // pole
-    ctx.fillStyle = '#e8dcb5'; ctx.fillRect(-w / 2 - 2, -h / 2 - size * 0.4, 2, h + size * 0.8);
-    ctx.fillStyle = '#f3ead2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText((dead ? '☠' : '') + text, guns ? -size * 0.15 : 0, 0.5);
-    if (guns) { ctx.fillStyle = '#1b1914'; ctx.beginPath(); ctx.arc(w / 2 - size * 0.35, 0, size * 0.22, 0, Math.PI * 2); ctx.fill(); }
+    // an inked pennant: cream cloth with a swallow-tail, a band in the realm's colour, an ink outline
+    const band = size * 0.55, tail = size * 0.4;
+    const cloth = () => { ctx.beginPath(); ctx.moveTo(-w / 2, -h / 2); ctx.lineTo(w / 2 + tail, -h / 2); ctx.lineTo(w / 2, 0); ctx.lineTo(w / 2 + tail, h / 2); ctx.lineTo(-w / 2, h / 2); ctx.closePath(); };
+    ctx.save(); ctx.translate(1.5, 1.5); cloth(); ctx.fillStyle = 'rgba(10,9,7,.55)'; ctx.fill(); ctx.restore();
+    cloth(); ctx.fillStyle = dead ? '#b8b3a0' : '#e8dbb2'; ctx.fill();
+    ctx.save(); cloth(); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, band, h);
+    ctx.strokeStyle = 'rgba(28,28,22,.18)'; ctx.lineWidth = 1; for (let k = -w; k < w + h; k += 4) { ctx.beginPath(); ctx.moveTo(-w / 2 + band + k, h / 2); ctx.lineTo(-w / 2 + band + k + h, -h / 2); ctx.stroke(); }
+    ctx.restore();
+    cloth(); ctx.lineJoin = 'round'; ctx.lineWidth = sel ? 2.6 : 1.3; ctx.strokeStyle = sel ? '#f0d78c' : '#1c1c16'; ctx.stroke();
+    if (sel) { cloth(); ctx.lineWidth = 1; ctx.strokeStyle = '#1c1c16'; ctx.stroke(); }
+    // the pole
+    ctx.fillStyle = '#1c1c16'; ctx.fillRect(-w / 2 - 2.2, -h / 2 - size * 0.45, 2.2, h + size * 0.9);
+    ctx.beginPath(); ctx.arc(-w / 2 - 1.1, -h / 2 - size * 0.5, 1.8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1c1c16'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText((dead ? '☠' : '') + text, band / 2 + (guns ? -size * 0.15 : 0), 0.5);
+    if (guns) { ctx.fillStyle = '#1b1914'; ctx.beginPath(); ctx.arc(w / 2 - size * 0.3, 0, size * 0.2, 0, Math.PI * 2); ctx.fill(); }
     // Review: an enemy at war wears a red frame and crossed swords; your own armies a small pennant
     if (hostile) {
-      ctx.lineWidth = 2; ctx.strokeStyle = '#d6453a'; ctx.strokeRect(-w / 2 - 2.5, -h / 2 - 2.5, w + 5, h + 5);
+      ctx.lineWidth = 2; ctx.strokeStyle = '#c23a2e'; ctx.strokeRect(-w / 2 - 2.5, -h / 2 - 2.5, w + 5 + tail, h + 5);
       ctx.fillStyle = '#9a2a20'; ctx.beginPath(); ctx.arc(w / 2 + 1, -h / 2 - 1, size * 0.5, 0, Math.PI * 2); ctx.fill();
       ctx.font = `700 ${size * 0.6}px sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('⚔', w / 2 + 1, -h / 2 - 0.5);
     } else if (own) {
@@ -1226,10 +1295,10 @@ export class MapView {
         }
         if (p === this.selected) {
           const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
-          img.data[o] = 240; img.data[o + 1] = 215; img.data[o + 2] = 140; img.data[o + 3] = edge ? 255 : 46;
+          img.data[o] = 240; img.data[o + 1] = 215; img.data[o + 2] = 140; img.data[o + 3] = edge ? 40 : 26;
         } else if (p === this.hover) {
           const edge = cells[i - 1] !== p || cells[i + 1] !== p || cells[i - w] !== p || cells[i + w] !== p;
-          img.data[o] = 255; img.data[o + 1] = 250; img.data[o + 2] = 230; img.data[o + 3] = edge ? 120 : 30;
+          img.data[o] = 255; img.data[o + 1] = 250; img.data[o + 2] = 230; img.data[o + 3] = edge ? 26 : 18;
         }
       }
       hc.putImageData(img, 0, 0);
@@ -1238,11 +1307,74 @@ export class MapView {
     ctx.drawImage(this._hl, X(0), Y(0), this.geo.w * s, this.geo.h * s);
   }
 
-  drawSettlement(ctx, x, y, tier, color, s, capital = false) {
+  // Houses for every known town, laid out once per town and size: a deterministic scatter in its clearing,
+  // larger towns denser and with a hall at the middle. Drawn as small inked gables, as on the old maps.
+  drawHouses(ctx, X, Y, s, alpha) {
+    const st = this.state, me = st.civs[st.playerCiv];
+    const cache = this._houses || (this._houses = new Map());
+    const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineJoin = 'round';
+    for (const p of st.provinces) {
+      if (!p.settlement || me.knowledge[p.id] === 0) continue;
+      const t = this.relief.townPt[p.id]; if (!t) continue;
+      const cx = X(t.x), cy = Y(t.y), K = Math.max(s, 8); // never smaller than a legible house
+      if (cx < -60 || cy < -60 || cx > cw + 60 || cy > ch + 60) continue;
+      const tier = p.settlement.tier, key = `${p.id}:${tier}`;
+      let hs = cache.get(p.id);
+      if (!hs || hs.key !== key) {
+        let a = (p.id * 2654435761) >>> 0;
+        const rnd = () => { a = (a + 0x6d2b79f5) >>> 0; let q = a; q = Math.imul(q ^ (q >>> 15), q | 1); q ^= q + Math.imul(q ^ (q >>> 7), q | 61); return ((q ^ (q >>> 14)) >>> 0) / 4294967296; };
+        const r = 2.6 + tier * 1.3, n = 4 + tier * 5, list = [];
+        for (let k = 0, tries = 0; k < n && tries < n * 12; tries++) {
+          const ang = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * r * 0.82;
+          const hx = t.x + Math.cos(ang) * d, hy = t.y + Math.sin(ang) * d * 0.8;
+          const sz = 0.55 + rnd() * 0.3 + (d < r * 0.35 ? 0.15 : 0);
+          if (list.some(o => Math.abs(o.x - hx) < (o.s + sz) * 1.05 && Math.abs(o.y - hy) < (o.s + sz) * 0.75)) continue;
+          list.push({ x: hx, y: hy, s: sz, w: 0.9 + rnd() * 0.6, hall: false }); k++;
+        }
+        if (tier >= 2) list.push({ x: t.x, y: t.y - 0.3, s: 0.95 + tier * 0.12, w: 1.3, hall: true });
+        list.sort((u, v) => u.y - v.y);
+        hs = { key, list }; cache.set(p.id, hs);
+      }
+      const owner = p.owner !== null ? st.civs[p.owner] : null;
+      const roof = owner ? owner.color : '#6a6150';
+      for (const hh of hs.list) {
+        const x = cx + (hh.x - t.x) * K, y = cy + (hh.y - t.y) * K, u = hh.s * K * 1.3, w = u * hh.w;
+        // walls, then a gabled roof; the hall gets a tower
+        ctx.fillStyle = '#e2d4a6'; ctx.strokeStyle = '#1c1c16'; ctx.lineWidth = Math.max(0.7, u * 0.14);
+        ctx.beginPath(); ctx.rect(x - w / 2, y - u * 0.55, w, u * 0.55); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(x - w / 2 - u * 0.12, y - u * 0.5); ctx.lineTo(x - w / 2 + u * 0.25, y - u * 1.05); ctx.lineTo(x + w / 2 - u * 0.25, y - u * 1.05); ctx.lineTo(x + w / 2 + u * 0.12, y - u * 0.5); ctx.closePath();
+        ctx.fillStyle = hh.hall ? roof : '#3a3428'; ctx.fill(); ctx.stroke();
+        if (hh.hall) {
+          ctx.fillStyle = '#e2d4a6'; ctx.beginPath(); ctx.rect(x - u * 0.22, y - u * 1.75, u * 0.44, u * 0.75); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(x - u * 0.3, y - u * 1.72); ctx.lineTo(x, y - u * 2.15); ctx.lineTo(x + u * 0.3, y - u * 1.72); ctx.closePath(); ctx.fill(); ctx.stroke();
+        } else if (u > 4) { ctx.fillStyle = '#1c1c16'; ctx.fillRect(x - u * 0.08, y - u * 0.32, u * 0.16, u * 0.32); }
+      }
+    }
+    ctx.restore();
+  }
+
+  // the town marker: a small inked keep, cream walls, a flag in the owner's colour
+  drawSettlement(ctx, x, y, tier, color, s, capital = false, housesShown = false) {
     const r = 3 + tier * 1.6 + Math.min(4, s);
     ctx.save();
     ctx.translate(x, y);
-    ctx.fillStyle = '#1b1914'; ctx.strokeStyle = '#d9c99a'; ctx.lineWidth = 1.4;
+    ctx.lineJoin = 'round';
+    if (housesShown) {
+      // the houses are the town now: only its flag stands over them
+      ctx.translate(0, r * 0.9);
+      ctx.strokeStyle = '#1c1c16'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(0, -r * 0.6); ctx.lineTo(0, -r * 2.1); ctx.stroke();
+      ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, -r * 2.1); ctx.lineTo(r * 1.05, -r * 1.82); ctx.lineTo(0, -r * 1.5); ctx.closePath(); ctx.fill(); ctx.lineWidth = 1.1; ctx.stroke();
+      if (capital) { ctx.fillStyle = '#e8c76a'; ctx.beginPath(); ctx.arc(0, -r * 2.2, r * 0.22, 0, Math.PI * 2); ctx.fill(); ctx.lineWidth = 1; ctx.stroke(); }
+      ctx.restore();
+      return;
+    }
+    // the flag on its pole
+    ctx.strokeStyle = '#1c1c16'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0, -r * 0.7); ctx.lineTo(0, -r * 1.7); ctx.stroke();
+    ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, -r * 1.7); ctx.lineTo(r * 0.85, -r * 1.48); ctx.lineTo(0, -r * 1.22); ctx.closePath(); ctx.fill(); ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#e2d4a6'; ctx.strokeStyle = '#1c1c16'; ctx.lineWidth = 1.5;
     // a small keep: towers increase with tier
     ctx.beginPath();
     ctx.moveTo(-r, r * 0.7); ctx.lineTo(-r, -r * 0.2);
@@ -1255,10 +1387,14 @@ export class MapView {
     }
     ctx.lineTo(r, -r * 0.2); ctx.lineTo(r, r * 0.7); ctx.closePath();
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = color; ctx.fillRect(-r * 0.3, r * 0.05, r * 0.6, r * 0.65);
+    // stonework hatching and a dark gate
+    ctx.strokeStyle = 'rgba(28,28,22,.45)'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.moveTo(-r, r * 0.25); ctx.lineTo(r, r * 0.25); ctx.stroke();
+    ctx.fillStyle = '#1c1c16'; ctx.beginPath(); ctx.moveTo(-r * 0.25, r * 0.7); ctx.lineTo(-r * 0.25, r * 0.2); ctx.arc(0, r * 0.2, r * 0.25, Math.PI, 0); ctx.lineTo(r * 0.25, r * 0.7); ctx.closePath(); ctx.fill();
     if (capital) {
       ctx.fillStyle = '#e8c76a'; ctx.strokeStyle = '#1b1914'; ctx.lineWidth = 1;
-      const cy = -r * 0.75 - r * 0.55, cw = r * 0.55;
+      const cy = -r * 0.75 - r * 1.35, cw = r * 0.5;
+      ctx.translate(-r * 0.75, 0);
       ctx.beginPath();
       ctx.moveTo(-cw, cy + r * 0.35); ctx.lineTo(-cw, cy); ctx.lineTo(-cw / 2, cy + r * 0.18); ctx.lineTo(0, cy - r * 0.12);
       ctx.lineTo(cw / 2, cy + r * 0.18); ctx.lineTo(cw, cy); ctx.lineTo(cw, cy + r * 0.35); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -1300,7 +1436,8 @@ export class MapView {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.beginPath(); ctx.arc(x, y, size * 0.62, 0, Math.PI * 2);
     ctx.fillStyle = color; ctx.fill();
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(232,225,208,.7)'; ctx.stroke();
+    ctx.lineWidth = 1.6; ctx.strokeStyle = '#1c1c16'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, size * 0.62 - 1.6, 0, Math.PI * 2); ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(232,219,178,.55)'; ctx.stroke();
     ctx.fillStyle = '#f3ead2'; ctx.fillText(text, x, y + 0.5);
     ctx.restore();
   }

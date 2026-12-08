@@ -1941,7 +1941,20 @@ The map is redrawn as a hand-inked fantasy map: olive grassland with cream clear
   - grey-blue shallows over slate sea, with inked ripple lines.
   
   Every town you know stands in a cleared, trodden patch that grows with its size.
-- **Realms over the land.** Realms are no longer flooded with their colour. The land keeps its natural look under a light wash. Realm borders are an inked line with a coloured ribbon inside, and occupation, frontier claims and fog are drawn above the trees.
+- **Realms over the land.** Realms are no longer flooded with their colour. The land keeps its natural look under a light wash. Occupation, frontier claims and fog are drawn above the trees.
+- **Smooth borders** (`borders.js`). Once per world, every boundary between two provinces, and between land and sea, is traced along the raster's cell edges. The traces are chained into lines and rounded off by corner cutting. They are drawn as vector ink at any zoom, with no stair-steps:
+  - province edges are a fine line;
+  - realm borders are a heavy ink line with a pale core, and the realm's coloured ribbon is blended smoothly inside them;
+  - the known coast has an inked shoreline;
+  - the edge of the unknown is a soft cut with a line of its own.
+- **Towns and markers.** Once you zoom in, each town you know shows as an inked cluster of gabled houses in its clearing. Bigger towns get more houses and a hall roofed in the owner's colour, and the name hangs below the cluster. The houses are laid out once per town and size, so they stay put as you pan. From further out a town is a small cream keep with a flag in its owner's colour. Armies carry swallow-tailed cream pennants with an ink outline and a band in the realm's colour.
+- **Windows.** Windows, the inspector, the outliner and the dock are framed sheets:
+  - an ink rule with a cream hairline inside;
+  - corner marks;
+  - square corners and a faint hatched grain;
+  - a parchment title cartouche with inked lettering.
+
+  The main action button is a parchment plate.
 - **Rivers and roads.** Rivers are drawn as continuous strokes: a sandy bank, inked edges, grey-blue water and pale riffles. They widen toward the sea. Roads are cream dirt tracks with inked edges.
 - **The edges and the interface.** A dark vignette frames the view. The interface's colours move a little toward the same olive-black and cream.
 - **Map modes.** In the data map modes (economy, environment, diplomacy, networks) the ink fades back so the colours carry the data.
