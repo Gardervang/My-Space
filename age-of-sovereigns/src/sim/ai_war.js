@@ -195,11 +195,19 @@ export function fleetOrders(state, civ) {
 // How much stronger a court wants to be before it starts a war (personality changes
 // weights, never eligibility).
 const AGGRESSION = { conventional: 1.25, industrial: 1.2, verdant: 1.35, deathly: 1.2, martial: 1.1 };
+// What a court can put behind a war: gold in hand and half a year of its steady surplus. AI
+// courts spend down to a small reserve, so gold in hand alone (200) almost never sufficed.
+const WAR_CHEST = 200;
+function warChest(civ) {
+  const f = civ.lastLedger?.flows.gold || {};
+  const net = ['taxes', 'exports', 'sea trade', 'administration', 'military upkeep', 'building upkeep', 'adventurers'].reduce((s, k) => s + (f[k] || 0), 0) - (civ.arrears || 0);
+  return civ.stock.gold + 6 * Math.max(0, net);
+}
 function considerWar(state, civ) {
   if (state.rules?.noWar) return;
   if (stopTheEngine(state, civ)) return;
   if (warsOf(state, civ.id).length || state.day < 8 * 365) return;
-  if (civ.authority < WAR.declareAuthority + 10 || (civ.exhaustion || 0) > 10 || civ.stock.gold < 200) return;
+  if (civ.authority < WAR.declareAuthority + 10 || (civ.exhaustion || 0) > 10 || warChest(civ) < WAR_CHEST) return;
   if (!armiesOf(state, civ.id).length) return;
   const myPower = realmPower(state, civ);
   const cands = [];

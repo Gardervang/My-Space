@@ -3556,6 +3556,21 @@ console.log('A lean start: a young realm has little gold, and earns more by work
   ro.length && ro.every(x => /month|out of/.test(x.title)) ? pass(`before the stores run dry the council warns: ${ro.map(x => x.title).join('; ')}`) : fail(`runout ${JSON.stringify(ro.map(x => x.title))} eq ${rm.stock.equipment} iron ${rm.stock.iron}`);
 }
 
+console.log('AI warfare: courts mine their own metal, keep their soldiers ready, and go to war');
+{
+  const W = await import('../src/sim/war.js');
+  const { state: s } = newGame(3, { mapSize: 'standard', allAI: true });
+  advanceDays(s, 365 * 12);
+  const live = s.civs.filter(c => !c.fallen);
+  const mined = live.filter(c => settledProvinces(s, c).some(p => p.settlement.buildings.some(b => b.type === 'mine')));
+  mined.length >= live.length - 1 ? pass(`by year twelve ${mined.length} of ${live.length} courts work a mine`) : fail(`mines ${mined.length}/${live.length}`);
+  const ready = live.filter(c => c.readiness >= 0.6);
+  ready.length >= live.length - 1 ? pass(`and ${ready.length} keep their soldiers ready (readiness ${live.map(c => Math.round(c.readiness * 100) + '%').join(', ')})`) : fail(`readiness ${live.map(c => c.readiness)}`);
+  advanceDays(s, 365 * 14);
+  const wars = s.wars.length, fallen = s.civs.filter(c => c.fallen).length;
+  wars >= 1 && fallen === 0 ? pass(`in 26 years the courts fought ${wars} war${wars > 1 ? 's' : ''} (${s.wars.map(w => w.result || 'ongoing').join('; ')}), and none fell`) : fail(`wars ${wars} fallen ${fallen}`);
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

@@ -309,6 +309,7 @@ function planRealm(state, civ, on, lm) {
   if (mand) for (const [t, w] of Object.entries(MANDATE.focus[mand.focus]?.weight || {})) if (need[t] > 0) need[t] *= w;
   if (on('construction')) makeRoomForPath(state, civ, need);
   if (on('relief')) relieveFamine(state, civ, lm, act);
+  if (civ.ai && on('construction')) makeRoomForMine(state, civ, lm, act); // a ruler's own buildings are not pulled down for them: the council warns instead
   // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
   // in for the work (people follow work) as far as the town can house them
   const sprov = settledProvinces(state, civ);
@@ -643,6 +644,32 @@ function relieveFamine(state, civ, lm, act) {
     if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Famine looms: pull down the ${BUILDINGS[b.type].label.toLowerCase()} in ${p.name} for a farm.`)) {
       act(state, civ, { type: 'build', prov: p.id, building: 'farm' }, `Build a Farm in ${p.name} against the famine.`);
       civ.famineFix = state.day;
+      return;
+    }
+  }
+}
+
+// Metal: smithies stand idle and soldiers lose their edge when the realm has no mine. The towns
+// that hold a seam are often the oldest and full; once a year, while metal is short, the first
+// such town gives up what it can best spare (a watchtower or the like, a farm the realm does
+// not need, a second workshop) for a mine.
+function makeRoomForMine(state, civ, lm, act) {
+  if (state.day - (civ.mineFix ?? -1e9) < 365) return;
+  if (civ.stock.iron >= 40 || netFlow(civ, 'iron') > 0) return;
+  const towns = settledProvinces(state, civ);
+  if (towns.some(p => countType(p, 'mine') > 0)) return;
+  if (Object.entries(BUILDINGS.mine.cost || {}).some(([k, v]) => (civ.stock[k] || 0) < v)) return;
+  const fed = netFlow(civ, 'food') > lm.foodNeed * 0.1 && civ.stock.food > lm.foodNeed * 8;
+  for (const p of towns) {
+    if (slotsUsed(p) < TIERS[p.settlement.tier].slots || slotCap(state, civ, p, 'mine') <= countType(p, 'mine')) continue;
+    const bs = p.settlement.buildings;
+    const b = SPARE.map(t => bs.find(x => x.type === t)).find(Boolean)
+      || (fed && countType(p, 'farm') > 1 ? bs.find(x => x.type === 'farm') : null)
+      || (bs.filter(x => x.type === 'workshop').length > 1 ? bs.find(x => x.type === 'workshop') : null);
+    if (!b) continue;
+    if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `No metal: pull down the ${BUILDINGS[b.type].label.toLowerCase()} in ${p.name} for a mine.`)) {
+      act(state, civ, { type: 'build', prov: p.id, building: 'mine' }, `Build a Mine in ${p.name}: the smithies need metal.`);
+      civ.mineFix = state.day;
       return;
     }
   }

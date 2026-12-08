@@ -1901,6 +1901,33 @@ A young realm used to begin with 1,000 gold, about four years of its surplus, an
   The early years are slower and steadier, with no hoard to spend: expansion is paid for out of income.
 - **AI courts hire to match.** An AI court hired adventurers only with 350 gold in hand and 300 kept after, a rule made for the old treasury. With the lean start AI courts hover near 150 gold, so by year eight only 2 of 8 had hired beyond their first two classes. It now hires with 180 gold in hand and keeps 120 (a hire costs 30–60), and 8 of 8 do. AI expeditions were not affected (12–13 in eight years either way).
 
+## AI courts go to war
+
+In 30-year runs with AI courts only, on every map size and with both the old and the lean start, no AI court ever declared war, even with eight realms sharing a map. At year 50 the AI realms held 0–1 armies, a few hundred troops and almost no gold. The cause was a chain:
+
+1. **No metal.** The towns that hold a copper or iron seam are the oldest and their building slots are full, mostly with farms. The newer villages with free slots are too small to staff a mine. So courts built smithies that stood idle, and their equipment sat at zero.
+2. **No readiness.** Without equipment, soldiers' readiness fell toward nothing. That lowered the odds of clearing a brigand camp, so camps beside the towns were never cleared.
+3. **No army.** A court keeps enough soldiers at home to meet any camp or raiding pack next to its towns. With the camps never cleared, troops stayed home, no field army was mustered, and without a field army there is no war.
+4. **No war chest.** War also needed 200 gold in hand, while AI courts spend down to a 150-gold reserve.
+
+The fix:
+
+- **Room for a mine** (`makeRoomForMine` in `ai.js`). Once a year, while metal is short and the court has no mine, the first full town with a workable seam gives up what it can best spare for a mine: a watchtower, walls, infirmary or granary, else a farm the realm does not need, else a second workshop. This applies to AI courts only; a ruler's own buildings are never pulled down for them, and the council warns instead.
+- **A war chest** (`warChest` in `ai_war.js`). What a court can put behind a war is its gold in hand plus half a year of its steady surplus, against the same 200.
+
+Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the large map):
+
+| | Before | After |
+| --- | --- | --- |
+| Courts working a mine, year 12 (large map) | 1 of 8 | 8 of 8 |
+| Readiness, year 12 | mostly 2–50% | mostly 99–100% |
+| Wars, standard map | 0 | 1–3 |
+| Wars, large map | 0 | 4–12 |
+| Towns at year 30, standard map | 25–29 | 30–42 |
+| Courts destroyed | 0 | 0 |
+
+A war lasts three months to a year. Most end with one to three provinces ceded; some end in reparations or a white peace. Allies join the defence, and a court weakened by one war may be set upon by several neighbours at once. From the eighth year a neighbour may also march on the player.
+
 ## A review of the first years
 
 A playthrough from the title screen, then the first decade, with long AI-only runs to check the wider world.
