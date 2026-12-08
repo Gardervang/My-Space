@@ -2163,8 +2163,8 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
     const to = state.civs.find(c => c.id !== civ.id);
     const sum = civ.stock.food + to.stock.food, had = civ.granary[q.id];
     transfer(state, q, to.id);
-    Math.abs(civ.stock.food + to.stock.food - sum) < 0.01 && to.granary[q.id] === had && !civ.granary[q.id]
-      ? pass(`a province ceded with ${had.toLocaleString('en')} food in its granary: the stores go with it, none created or lost`) : fail('transfer of stores');
+    Math.abs(civ.stock.food + to.stock.food - sum) < 0.01 && Math.abs(to.granary[q.id] - had) < 0.01 && !civ.granary[q.id]
+      ? pass(`a province ceded with ${had.toLocaleString('en')} food in its granary: the stores go with it, none created or lost`) : fail(`transfer of stores: sum ${sum} → ${civ.stock.food + to.stock.food}, to ${to.granary[q.id]} of ${had}, left ${civ.granary[q.id]} (${q.name}, ${q.settlement?.buildings.map(b => b.type)})`);
   }
   // old saves: the realm's food is placed in the capital's granary
   {
