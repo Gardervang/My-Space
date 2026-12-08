@@ -18,6 +18,8 @@ export const DEFAULTS = {
   battleSize: '0',      // your battles pause only when your armies there number at least this many
   guide: true,          // the current aim of the opening, shown first among the alerts
   allPanels: false,     // show every realm panel from the start (otherwise each opens when it matters)
+  autoInspect: false,   // the full inspector opens with every selection (otherwise from the selection card's Details, or Enter)
+  dragPan: false,       // left-drag moves the map (otherwise it draws a box to select armies)
 };
 export const settings = { ...DEFAULTS };
 

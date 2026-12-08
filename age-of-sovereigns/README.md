@@ -1550,6 +1550,89 @@ A court's influence over another is its strongest kind plus a quarter of the oth
 
 Measured: on Standard maps after 30 AI years, one or two great powers, one or two regional powers and the rest minor, with reaches of 60–200. On Vertical maps after 45 years, two or three great powers. A court with half the strength of another but wide scientific and cultural reach can stand above it.
 
+## Contextual play, first slice (UX-01): selection, the right-click and its preview
+
+*The map is where you play; windows are where you plan, investigate and manage.* One resolver,
+`src/ui/context.js`, answers for whatever is selected and whatever the cursor is on: what a
+right-click would do, what else could be done there, what it would mean, and, when it cannot be
+done, why. It invents no rules. Every answer comes from the simulation's own validators
+(`whyNotMove`, `whyNotAssault`, `whyNotQueue`, `whyNotSail`, `whyNotExplore`, `whyNotDeclare`) and
+measures (`armyPath`, `pathDays`, `supplyOf`, `threatOdds`, `armyPower`), and every action is an
+ordinary command through `applyCommand`, the same one the AI uses. Asking changes nothing.
+
+| Selected | Under the cursor | Right-click |
+|---|---|---|
+| Armies | your land, or land open to you | move (to a fortified town of yours: move and defend) |
+| Armies | an enemy army, at war | engage |
+| Armies | an enemy settlement, at war | besiege |
+| Armies | a surveyed lair or creature | attack it: the army marches and assaults on arrival |
+| Armies | an army of yours | join it |
+| Armies | foreign land or armies at peace | refused, with the reason; *Declare war…* is an alternative that opens a review and asks for confirmation |
+| Fleet | a sea; an enemy fleet at war; an enemy port at war | sail; intercept; blockade |
+| Surveyors | land not yet surveyed | survey |
+| Company | a ruin or a creature | plan an expedition (opens the plan with the site chosen) |
+| Nothing | unknown land; anything else | send surveyors; inspect |
+
+**The preview.** Hovering with something selected draws the route on the map (gold, red when it
+cannot be done), rings the destination and any enemy armies that lie on or beside the route, and
+shows at the cursor the action, travel time, supply on arrival, risk (from known enemy strength
+and the defender's terrain, or the odds against a lair), and warnings. When an order is given a
+ring closes on its destination.
+
+**Orders.** *Hold right-click* (or keep pressing) lists the alternatives, the impossible ones
+with their reasons. *Shift+right-click* queues an order after those an army already has; the
+queue is part of the simulation (`army.queue`, at most eight, each checked again when its turn
+comes; an order that is no longer possible cancels the rest, with a note in the chronicle). A
+plain order replaces the queue. An attack on a lair is an army task: the army fights it on
+arrival with the same odds as the clearing operation.
+
+**Selection.** Left-drag on the map draws a box that selects your armies; Shift+click adds or
+removes one; double-click selects all of yours in view; Ctrl+1–9 stores a group and the digit
+recalls it (twice: the camera follows). Several armies take the same order together; the preview
+follows the slowest. The map moves with the middle or right button, the arrow keys, or a touch
+drag (a setting gives left-drag back to the map). Esc closes the menu, then releases the selection.
+
+## Contextual play, second slice (UX-01): the selection card and the situation centre
+
+**Three layers of information.** Selecting anything (an army, several armies, a town, foreign
+land, a fleet, surveyors, a company, the garrison, a sea) shows the same card at the bottom left:
+its mark, name, a line on what it is doing, up to four figures, and the few things you would most
+often do with it (*Construct*, *Return home*, *Reinforce*, *Recruit*, *Relations*, *Survey*…). That
+is the quick layer. Hover a figure for how it is made up (supply: what the land and the lines
+give against what the army eats). *Details* (or Enter) opens the full inspector on the right, the
+third layer, at the tab the action needs. The inspector no longer opens by itself, so about four
+fifths of the screen stays map; a setting restores the old behaviour. Esc closes the inspector,
+then the selection. A plain left-click elsewhere lets go of the armies waiting for orders.
+
+**The situation centre** (upper right) lists what needs you as situations, not symptoms. Every
+problem in one town (hunger, flight, thirst, overcrowding) becomes one entry for that town: what
+is wrong, the first cause the supply network finds and its suggested remedy, and buttons that go
+straight to it (*Inspect supply*, *Arrange imports*, *See why*). Many of the same small thing
+(surveyors waiting, provinces ready for settlers, towns with idle hands and a free slot) become
+one line naming them. Serious entries come first; past six, *more…* shows the rest.
+
+## Contextual play, third slice (UX-01): building on the map, and the networks made visible
+
+**Roads on the map.** *Roads* in the map bar (or T) picks up the road tool. Click the province
+where the road starts, hover where it should go: the route is drawn and the cursor shows how many
+links would be raised and to what level, the cost, how long the works take, the travel time along
+it before and after, and the transport capacity. Click to review (a table of requirements and
+estimates, and each link on the route) and *Build*. The plan is the simulation's own
+(`roadPlan` in `links.js`): it follows land you may build on (yours or a treaty partner's) by the
+quickest way, raises every link on it that stands at the weakest level by one, and refuses with
+the reason (no treaty, a level that needs a technique, what is missing from the treasury). Each
+segment is an ordinary `buildLink` command. Esc restarts, then puts the tool away.
+
+**The networks.** The *Networks* map mode draws the realm's living networks over a quiet ground,
+one layer at a time, from the simulation's records rather than tables: **supply** (the food the
+granaries sent each other last month, thicker for more, with your roads by level and towns going
+short ringed red), **migration** (settlers, migrants and refugees on the road, each marker where
+they are), **water** (what each town gets of the water its households and fields need),
+**military** (roads by the supply they carry, your armies and enemies at war with where they can
+go next), **trade** (contracts capital to capital, red when a war closes the route) and
+**wellbeing** (towns by happiness and stability, overcrowded ones marked). A beginner can select a
+hungry town and see where its food normally comes from; a veteran can read the whole web.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

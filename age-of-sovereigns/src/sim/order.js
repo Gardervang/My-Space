@@ -16,6 +16,7 @@
 // pacts, investigation, trade), never a hidden modifier.
 
 import { accordHas } from './accords.js';
+import { BRANCH_AVOID } from './ai.js';
 import { has, settledProvinces, dateOf } from './sim.js';
 import { permits, totalUndead } from './paths.js';
 import { stageOf } from './env.js';
@@ -355,7 +356,7 @@ export function aiOrder(state, civ, act) {
     if (o && (o.fallen || atWar(state, civ.id, o.id))) continue;
     // 1. study what answers it
     if (i.cap) {
-      const t = CAPS[i.cap].counter.find(x => !civ.known[x] && TECHS[x]);
+      const t = CAPS[i.cap].counter.find(x => !civ.known[x] && TECHS[x] && !shunned(civ, x)); // only an answer the realm would study
       if (t) {
         (civ.counterTechs ||= {})[t] = state.day;
         if (!log.some(e => e.text.includes(TECHS[t].label) && state.day - e.day < 3 * 365)) note(i, `The scholars are told to study ${TECHS[t].label}.`);
@@ -418,7 +419,8 @@ export function aiOrder(state, civ, act) {
   }
 }
 // techniques a court has been told to study (fades after five years)
+const shunned = (civ, t) => (BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[t]?.branch);
 export function counterPriority(state, civ) {
-  return Object.entries(civ.counterTechs || {}).filter(([t, d]) => state.day - d < 5 * 365 && !civ.known[t]).map(([t]) => t);
+  return Object.entries(civ.counterTechs || {}).filter(([t, d]) => state.day - d < 5 * 365 && !civ.known[t] && !shunned(civ, t)).map(([t]) => t);
 }
 void has;

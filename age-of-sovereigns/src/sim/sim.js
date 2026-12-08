@@ -38,8 +38,9 @@ import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
 import { INFLUENCES, ENV, WAR, DIPLO } from './data.js';
 import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotPlan,
-  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader,
+  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
 } from './war.js';
+import { syncMix } from './units.js';
 import { whyNotBuildFleet, buildFleet, whyNotSail, sailFleet, whyNotDisbandFleet, disbandFleet, tickFleets, monthlyFleets } from './navy.js';
 import { monthlyOrder } from './order.js';
 import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord } from './accords.js';
@@ -716,6 +717,69 @@ export function whyNotClear(state, civ, p, troops) {
   return null;
 }
 
+// UX-01: an army may march on a lair or a creature and assault it, as a garrison force would
+export function whyNotAssault(state, civ, a, pid) {
+  const p = state.provinces[pid];
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  if (!p?.threat) return 'No known threat there';
+  if (civ.knowledge[pid] < 2) return 'Survey the province to locate it';
+  if (a.men < 100) return 'At least 100 soldiers are needed';
+  if (a.prov === pid) return inBattle(state, a) ? 'Engaged in battle' : null;
+  return whyNotMove(state, civ, a, pid);
+}
+// the end of an army's orders so far: where a queued march would start from
+export const orderEnd = (a) => a.queue?.length ? a.queue[a.queue.length - 1].to : a.path.length ? a.path[a.path.length - 1] : a.prov;
+export function whyNotQueue(state, civ, a, pid) {
+  if (!a || a.civ !== civ.id) return 'Not your army';
+  if ((a.queue || []).length >= 8) return 'At most eight orders may wait';
+  const from = orderEnd(a);
+  if (from === pid) return 'Already its last destination';
+  if (civ.knowledge[pid] < 1) return 'Unknown land';
+  if (!canEnter(state, civ, state.provinces[pid])) return `${state.civs[state.provinces[pid].owner].short} grants you no access`;
+  if (!armyPath(state, civ, from, pid)) return 'No route your army may take';
+  return null;
+}
+// each day, after the marches: assaults on arrival, then the next queued order
+function armyOrders(state) {
+  for (const a of state.armies) {
+    if (a.path.length || inBattle(state, a) || a.rest > 0) continue;
+    const civ = state.civs[a.civ];
+    if (a.task?.kind === 'clear') {
+      const p = state.provinces[a.task.prov];
+      if (a.prov === p.id && p.threat) armyAssault(state, civ, a, p);
+      a.task = null;
+    }
+    while (a.queue?.length && !a.path.length) {
+      const next = a.queue.shift();
+      const why = next.task === 'clear' ? whyNotAssault(state, civ, a, next.to) : whyNotMove(state, civ, a, next.to);
+      if (why) { log(state, civ.id, `The ${a.name} cannot go on to ${state.provinces[next.to].name}: ${why}. Its remaining orders are cancelled.`); a.queue = []; break; }
+      a.task = next.task === 'clear' ? { kind: 'clear', prov: next.to } : null;
+      if (a.prov !== next.to) moveArmy(state, a, next.to);
+      else break;
+    }
+  }
+}
+function armyAssault(state, civ, a, p) {
+  const T = THREATS[p.threat.kind].label.toLowerCase();
+  const men = a.men;
+  if (p.threat.kind === 'wyrm') {
+    const r = fightWyrm(state, civ, men, p.threat.strength);
+    const losses = Math.min(a.men, r.lost);
+    a.men -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses; syncMix(state, a);
+    revealBranch(state, civ, 'draconic', 'Your soldiers brought back scales, torn membrane and the measure of its breath from the wyrm');
+    if (r.win) { p.threat = null; log(state, civ.id, `The ${a.name} drove the wyrm from its roost in ${p.name}, losing ${losses}.`, true); }
+    else { p.threat.strength = Math.max(200, Math.round(p.threat.strength * (0.6 + 0.4 * r.hpShare))); log(state, civ.id, `The ${a.name}'s assault on the wyrm in ${p.name} failed; ${losses} soldiers died.`, true); }
+    return;
+  }
+  const odds = threatOdds(civ, men, threatStrength(state, civ, p));
+  const win = rand(state, 'war:' + civ.id) < odds;
+  const cr = rand(state, 'war:' + civ.id);
+  const losses = Math.min(a.men, Math.round(p.threat.strength * (win ? 0.15 + 0.2 * cr : 0.35 + 0.3 * cr) * (has(civ, 'comparative_anatomy') ? 2 / 3 : 1)));
+  a.men -= losses; civ.troopsAway -= losses; civ.stats.deaths += losses; syncMix(state, a);
+  if (win) { log(state, civ.id, `The ${a.name} cleared the ${T} in ${p.name}, losing ${losses}.`, true); p.threat = null; }
+  else { p.threat.strength = Math.max(100, Math.round(p.threat.strength - men * 0.3)); log(state, civ.id, `The ${a.name}'s assault on the ${T} in ${p.name} failed; ${losses} soldiers died.`, true); }
+}
+
 // ------------------------------------------------------------------ commands
 export function applyCommand(state, cmd) {
   const civ = state.civs[cmd.civ];
@@ -739,8 +803,17 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'march': {
-      why = whyNotMove(state, civ, army, cmd.to); if (why) break;
-      moveArmy(state, army, cmd.to);
+      // UX-01: a march may be queued after the current one (Shift + right-click), and may carry a task
+      if (cmd.queue && army && army.civ === civ.id && (army.path.length || army.queue?.length)) {
+        why = whyNotQueue(state, civ, army, cmd.to); if (why) break;
+        (army.queue ||= []).push({ to: cmd.to, task: cmd.task === 'clear' ? 'clear' : null });
+        break;
+      }
+      if (cmd.task === 'clear') { why = whyNotAssault(state, civ, army, cmd.to); if (why) break; }
+      else if (army?.prov !== cmd.to || !cmd.task) { why = whyNotMove(state, civ, army, cmd.to); if (why) break; }
+      army.queue = [];
+      army.task = cmd.task === 'clear' ? { kind: 'clear', prov: cmd.to } : null;
+      if (army.prov !== cmd.to) moveArmy(state, army, cmd.to);
       break;
     }
     case 'buildFleet': {
@@ -1571,6 +1644,7 @@ export function tick(state) {
   // rested companies are ready again
   for (const k of state.companies) if (k.assignment && k.assignment.kind === 'rest' && state.day >= k.assignment.until) k.assignment = null;
   tickArmies(state);
+  armyOrders(state); // UX-01: assaults on arrival and queued marches
   tickFleets(state);
   tickOps(state);
 

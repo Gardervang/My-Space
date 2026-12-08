@@ -14,7 +14,7 @@
 // railways (Manufactories), leyroads (Arcane theory) or living roads (Heartwood pact).
 
 import { INFRA, TECHS, TIERS } from './data.js';
-import { post, log, has, missingText } from './sim.js';
+import { post, log, has, missingText, moveDays } from './sim.js';
 import { hasTreaty, atWar } from './war.js';
 import { buildDays } from './institutions.js';
 
@@ -103,6 +103,56 @@ export function buildLink(state, civ, a, b) {
   for (const k in cost) post(civ, k, -cost[k], 'infrastructure');
   l.build = { level, civ: civ.id, daysLeft: days, total: days, kind: level === 5 ? specializedName(civ) : null };
   return l;
+}
+
+// UX-01: a road planned on the map, from one province to another. The route follows land you
+// may build on (yours, or a treaty partner's), preferring the quicker way; every link on it below
+// the target level is raised to it (by default one level above the weakest link on the route).
+// Nothing is decided here: each segment is an ordinary buildLink command, checked on its own.
+export function roadPlan(state, civ, from, to, level = null) {
+  const P = state.provinces;
+  if (from === to) return { why: 'Choose a different province' };
+  const ok = (pid) => { const p = P[pid]; return p && p.occupier == null && p.owner !== null && (p.owner === civ.id || ['nap', 'alliance', 'access', 'trade'].some(k => hasTreaty(state, k, civ.id, p.owner))); };
+  if (!ok(from)) return { why: `${P[from].name} is not land you may build on` };
+  if (!ok(to)) return { why: P[to].owner === null ? `${P[to].name} is not held by anyone: claim it first` : `${P[to].name} is not land you may build on (yours, or a treaty partner's)` };
+  // Dijkstra over buildable land, by travel days
+  const dist = new Map([[from, 0]]), prev = new Map(), open = [from], done = new Set();
+  while (open.length) {
+    open.sort((a, b) => dist.get(a) - dist.get(b));
+    const u = open.shift(); if (done.has(u)) continue; done.add(u);
+    if (u === to) break;
+    for (const n of P[u].neighbors) {
+      if (!ok(n) || done.has(n) || !civ.knowledge[n]) continue;
+      const d = dist.get(u) + moveDays(state, n, u);
+      if (d < (dist.get(n) ?? Infinity)) { dist.set(n, d); prev.set(n, u); open.push(n); }
+    }
+  }
+  if (!dist.has(to)) return { why: 'No route over land you may build on' };
+  const path = [to]; while (path[0] !== from) path.unshift(prev.get(path[0]));
+  const cur = path.slice(1).map((b, i) => linkLevel(state, path[i], b));
+  const L = Math.min(5, level ?? Math.min(...cur) + 1);
+  const segs = [];
+  let before = 0, after = 0;
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], lv = cur[i - 1], d = moveDays(state, b, a);
+    before += d;
+    const l = linkOf(state, a, b);
+    const raise = lv < L && !(l && l.build);
+    // each segment is raised one level at a time: only the next level is planned now
+    const next = lv + 1;
+    after += raise ? Math.max(2, Math.round(d * INFRA.travel[next] / INFRA.travel[lv])) : d;
+    if (!raise) { segs.push({ a, b, level: lv, skip: l && l.build ? 'already being built' : 'already at this level' }); continue; }
+    const tech = INFRA.tech[next];
+    const why = tech && !has(civ, tech) ? `Level ${next} needs ${TECHS[tech].label}` : next === 5 && !specializedName(civ) ? 'Level 5 needs railways, leyroads or living roads' : null;
+    segs.push({ a, b, level: lv, to: next, cost: linkCost(state, a, b, next), days: linkDays(state, a, b, next), why });
+  }
+  const build = segs.filter(x => x.to && !x.why);
+  const cost = {};
+  for (const x of build) for (const k in x.cost) cost[k] = (cost[k] || 0) + x.cost[k];
+  const blocked = segs.find(x => x.why);
+  const why = !build.length ? (blocked ? blocked.why : 'Every link on this route is already at that level or being built') : missingText(civ, cost);
+  const supplyBefore = Math.min(...cur.map(l => INFRA.supply[l])), supplyAfter = Math.min(...segs.map(x => INFRA.supply[x.to && !x.why ? x.to : x.level]));
+  return { path, segs, level: L, cost, days: Math.max(0, ...build.map(x => x.days)), before, after, supplyBefore, supplyAfter, upkeep: build.reduce((t, x) => t + INFRA.upkeep[x.to] - INFRA.upkeep[x.level], 0), why, cmds: build.map(x => ({ type: 'buildLink', from: x.a, to: x.b })) };
 }
 
 // war: an army standing at one end damages a link of its enemy (repair is building it again)

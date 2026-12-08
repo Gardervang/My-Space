@@ -602,7 +602,7 @@ svg.arms{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,
 .news.folded{max-height:none}
 .news.folded .news__list{display:none}
 .news.folded .news__h{border-bottom:0}
-.legend{left:456px}
+.legend{left:476px;right:340px}
 .list{list-style:none;margin:4px 0 10px;padding:0}
 .list li{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)}
 @media (max-width:1100px){.legend{left:86px;bottom:auto;top:52px}}
@@ -728,3 +728,78 @@ label.unitrow { display: flex; width: 100%; justify-content: space-between; alig
 /* ORD-01: interests and beliefs */
 ul.plain { list-style: none; margin: 4px 0; padding: 0; }
 ul.plain li { margin: 2px 0; }
+
+/* UX-01: the contextual command preview at the cursor, the menu of alternatives and the war review */
+.maptip.ctx{white-space:normal;max-width:300px;padding:7px 10px;font-family:var(--body,inherit);font-size:12.5px;line-height:1.35}
+.maptip .ctx-h{font-family:var(--display);font-size:14px;font-weight:700;color:#f0d78c}
+.maptip .ctx-h.bad{color:#e09a8c}
+.maptip .ctx-why{color:#e8c9bf;margin-top:2px}
+.maptip .ctx-facts{display:flex;flex-wrap:wrap;gap:4px 10px;margin:4px 0 2px;font-family:var(--display)}
+.maptip .ctx-facts i{font-style:normal;opacity:.6;margin-right:3px;text-transform:uppercase;font-size:10.5px;letter-spacing:.05em}
+.maptip .risk-high,.maptip .risk-severe{color:#e09a8c}.maptip .risk-moderate{color:#e8c86c}.maptip .risk-low{color:#9cc98e}
+.maptip .ctx-note{opacity:.85;margin-top:2px}
+.maptip .ctx-more{opacity:.55;font-size:11px;margin-top:4px}
+.maptip .ctx-what{opacity:.55;font-size:11px;margin-top:4px;border-top:1px solid var(--line);padding-top:3px}
+.ctxmenu{position:fixed;z-index:40;min-width:220px;max-width:320px;background:rgba(19,18,14,.97);border:1px solid var(--line);border-radius:4px;padding:4px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+.ctxmenu button{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;padding:6px 8px;border-radius:3px;font-family:var(--display);font-size:13.5px;background:none;border:0;color:inherit}
+.ctxmenu button:hover:not(.off){background:var(--slate-3)}
+.ctxmenu button.off{opacity:.55;cursor:not-allowed}
+.ctxmenu .ic{width:16px;text-align:center;flex:none}
+.ctxmenu small{display:block;font-family:var(--body,inherit);font-size:11.5px;opacity:.8;text-transform:none}
+.confirm{position:fixed;inset:0;z-index:45;display:grid;place-items:center;background:rgba(10,10,8,.7);padding:16px}
+.confirm[hidden]{display:none}
+.confirm__card{max-width:440px;background:var(--slate-2,#1d1c18);border:1px solid var(--oxblood,#7a2a22);border-radius:6px;padding:18px 20px}
+.confirm__card h2{font-family:var(--display);margin:0 0 8px}
+.confirm__b{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+/* UX-01: the selection card, bottom left: the same shape for an army, a town, a fleet or a lair */
+.selcard{position:absolute;left:86px;bottom:52px;width:min(380px,calc(100% - 100px));z-index:5;background:rgba(24,23,19,.97);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 34px rgba(0,0,0,.45);padding:9px 11px 10px}
+.selcard[hidden]{display:none}
+body.has-sel .news{display:none}
+.selcard__h{display:flex;gap:10px;align-items:flex-start}
+.selcard__h .ttl{flex:1;min-width:0}
+.selcard__h h2{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:.03em;text-transform:uppercase;margin:0;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selcard__h p{margin:2px 0 0;font-size:12.5px;opacity:.75;line-height:1.3}
+.selcard__h .mark{width:30px;height:36px;flex:none;display:grid;place-items:center;clip-path:polygon(0 0,100% 0,100% 58%,50% 100%,0 58%);font-size:16px;color:#f3ead2}
+.selcard__h .mark.mark--arms{clip-path:none;background:none;width:auto;height:auto;line-height:0}
+.selcard__stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:9px 0 8px}
+.selcard__stats>div{background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.06);border-radius:3px;padding:4px 6px;cursor:default;min-width:0}
+.selcard__stats small{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.06em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.selcard__stats b{font-family:var(--display);font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.selcard__stats .bad b{color:#e09a8c}.selcard__stats .good b{color:#9cc98e}
+.selcard__acts{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.selcard__acts .btn{padding:5px 9px;font-size:12px}
+.selcard__acts .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}
+.selcard__acts .btn.ghost{background:none}
+.selcard__hint{font-size:11.5px;opacity:.6;margin-right:4px}
+@media (max-width:860px){.selcard{left:8px;right:8px;width:auto;bottom:50px}.selcard__stats b{font-size:14px}}
+
+/* UX-01: the situation centre, upper right */
+.alerts{left:auto;right:10px;width:min(330px,calc(100% - 100px));flex-direction:column;flex-wrap:nowrap;align-items:stretch;max-height:calc(100% - 130px);overflow-y:auto;scrollbar-width:thin}
+body.insp-open .alerts{right:390px}
+.alerts .sit{pointer-events:auto;background:rgba(27,26,22,.95);border:1px solid var(--line);border-left:3px solid var(--brass);border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.35);padding:0 0 4px}
+.alerts .sit.bad{border-left-color:var(--bad)}.alerts .sit.warn{border-left-color:#c8a04a}.alerts .sit.good{border-left-color:var(--good)}
+.alerts .sit.aim{background:rgba(40,34,22,.96)}
+.alerts .sit__h{display:flex;width:100%;gap:7px;align-items:center;background:none;border:0;box-shadow:none;padding:5px 9px 3px 7px;font-size:13px;text-align:left}
+.alerts .sit__h:hover{background:var(--slate-3)}
+.alerts .sit__h span{white-space:normal}
+.alerts .sit.bad .sit__h i{color:var(--bad)}.alerts .sit.aim .sit__h i{color:var(--brass)}
+.alerts .sit p{margin:0 10px 2px 30px;font-size:11.5px;opacity:.75;line-height:1.3}
+.alerts .sit .sit__fix{opacity:.9;color:#d8c690}
+.alerts .sit__a{display:flex;flex-wrap:wrap;gap:4px;margin:4px 8px 2px 30px}
+.alerts .sit__a button{font-size:11px;padding:2px 7px;border:1px solid var(--line);border-radius:3px;background:var(--slate-3);box-shadow:none}
+.alerts .sit__a button:hover{border-color:var(--brass)}
+.alerts .sit__more{pointer-events:auto;align-self:flex-end;font-size:11.5px;padding:3px 8px;background:rgba(27,26,22,.95);border:1px solid var(--line);border-radius:3px}
+@media (max-width:860px){.alerts{right:8px;left:8px;width:auto;max-height:40%}.alerts .sit p,.alerts .sit__a{display:none}}
+
+/* UX-01: building on the map */
+.toolbtn{font-family:var(--display);font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:6px 10px;background:rgba(27,26,22,.95);border:1px solid var(--line);border-radius:4px;white-space:nowrap}
+.toolbtn.on{background:var(--brass);color:#1a1712;border-color:var(--brass)}
+.confirm__card.road{border-color:var(--brass);max-width:480px}
+.road__t{width:100%;border-collapse:collapse;margin:6px 0;font-size:13px}
+.road__t th{text-align:left;font-family:var(--display);font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.6;font-weight:400;padding:2px 4px}
+.road__t td{padding:3px 4px;border-top:1px solid rgba(255,255,255,.06)}
+.road__t td.down,.road__t .down{color:#e09a8c}
+.maptip.ctx{z-index:9}
+.legend .netl{display:inline-flex;gap:3px;flex-wrap:wrap;margin-right:8px}
+.legend .netl button{font-family:var(--display);font-size:11px;text-transform:uppercase;letter-spacing:.05em;padding:3px 8px;border:1px solid var(--line);border-radius:3px;background:rgba(27,26,22,.9)}
+.legend .netl button.on{background:var(--brass);color:#1a1712;border-color:var(--brass)}

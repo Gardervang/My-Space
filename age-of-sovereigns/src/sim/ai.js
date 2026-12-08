@@ -29,7 +29,7 @@ import { planOps } from './ai_ops.js';
 import { warsOf } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
-import { aiVigil, aiWorldCrisis, crisisTechs } from './reckoning.js';
+import { aiVigil, aiWorldCrisis, crisisTechs, worldCrisis } from './reckoning.js';
 import { aiSecrecy } from './diffusion.js';
 import { aiInstitutions } from './institutions.js';
 import { aiCredit } from './credit.js';
@@ -137,8 +137,16 @@ export function planCiv(state, civ) {
     // what the age's crisis demands is pursued deliberately when chance does not offer it (EKP directed research)
     const urgent = crisisTechs(state).find(id => TECHS[id]?.field === f && !r.offers.includes(id) && !whyNotDirect(state, civ, f, id));
     if (urgent && act(state, civ, { type: 'directResearch', field: f, tech: urgent }, `Pursue ${TECHS[urgent].label} deliberately: the crisis demands it.`)) continue;
+    // a realm on a path seeks out its keystones when chance withholds them (after its first years)
+    // (not while a world crisis rages: then the gold and the scholars go to the crisis)
+    const wc = worldCrisis(state), calm = !wc || wc.stage === 'ended';
+    const keys = calm ? PATH_KEYS[civ.path] : null;
+    if (keys && state.day > PATH_KEY_AFTER && !r.offers.some(id => keys.includes(id))) {
+      const key = keys.find(id => TECHS[id]?.field === f && !whyNotDirect(state, civ, f, id));
+      if (key && civ.stock.gold > 50 && act(state, civ, { type: 'directResearch', field: f, tech: key }, `Pursue ${TECHS[key].label} deliberately: the realm's path depends on it.`)) continue;
+    }
     if (!r.offers.length) continue;
-    const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...counterPriority(state, civ), ...researchPriority(civ)];
+    const prio = [...crisisTechs(state), ...(calm && PATH_KEYS[civ.path] || []), ...lessonTechs(state, civ), ...counterPriority(state, civ), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     // a long study counts against its rank: one deep project must not hold a field for decades
@@ -485,6 +493,10 @@ export function autoTrain(state, civ) {
 
 // ------------------------------------------------------------------ development paths (Prototype C)
 // Personalities lean toward a path; every action still passes the same validators.
+// the techniques the industrial path cannot become itself without (pursued deliberately if never offered;
+// the green and deathly paths find theirs by chance often enough, and chasing them weakens the world's answer to a crisis)
+const PATH_KEYS = { industrial: ['mechanical_principles', 'coal_prospecting', 'blast_furnace', 'manufactories'] };
+const PATH_KEY_AFTER = 8 * 365;
 const PATH_TECHS = {
   conventional: [],
   industrial: ['masonry', 'mechanical_principles', 'coal_prospecting', 'ironworking', 'blast_furnace', 'manufactories', 'clockwork', 'automata', 'water_mills', 'steel_making', 'guild_charters', 'mechanized_agriculture', 'enchanted_machinery'],
@@ -494,7 +506,7 @@ const PATH_TECHS = {
 };
 // branches a court leaves alone, by its identity: a martial realm rejects the supernatural (its road is Mortal Sovereignty),
 // industry distrusts the groves and the dead, the green realms the machine (EKP)
-const BRANCH_AVOID = {
+export const BRANCH_AVOID = {
   conventional: ['deathly', 'verdant', 'leyline', 'planar'], martial: ['deathly', 'verdant', 'leyline', 'planar', 'divine', 'machine'],
   industrial: ['deathly', 'verdant', 'divine'], verdant: ['deathly', 'machine'], deathly: ['verdant', 'divine'],
 };

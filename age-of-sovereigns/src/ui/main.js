@@ -1,4 +1,4 @@
-import { rc, RC } from './input.js';
+import { rc, RC, TOUCH } from './input.js';
 // Age of Sovereigns — browser front end (Prototypes A–D).
 // Map first: the map fills the screen. Clicking a province, army, surveyor or company opens one
 // compact inspector (overview first, details on tabs); realm screens open one at a time from the
@@ -35,15 +35,19 @@ import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, metho
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND, FIELD_INFO, SCHOLARS } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
-import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink } from '../sim/links.js';
+import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink, roadPlan } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
 import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { worldPanel } from './world_ui.js';
 import { orderPanel } from './order_ui.js';
+import { contextAction, contextActions, targetProvince } from './context.js';
+import { supplyOf } from '../sim/attrition.js';
+import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
+import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
@@ -82,6 +86,7 @@ let speedIdx = 0, lastSpeed = 2, acc = 0, lastT = 0;
 let screen = null;                 // the open realm screen, if any
 let sel = null;                    // what the inspector shows: { kind: 'prov'|'army'|'explorer'|'company', id }
 let inspTab = 'overview';
+let inspOpen = false;               // UX-01: the full inspector (level 3) opens on request; the selection card is always there
 let panelDirty = true, hudDirty = true, inspDirty = true, alertsDirty = true;
 let lastSig = '', seenChron = null, lastPanelDay = -1, lastInspDay = -1;
 let decisionKey = '', decisionHidden = false, decisionDirty = true;
@@ -474,8 +479,8 @@ function select(s, tab = null) {
   }
   const same = sel && s && sel.kind === s.kind && sel.id === s.id;
   sel = s;
-  if (!same) inspTab = 'overview';
-  if (tab) inspTab = tab;
+  if (!same) { inspTab = 'overview'; inspOpen = false; }
+  if (tab) { inspTab = tab; inspOpen = true; }
   map.selected = s && s.kind === 'prov' ? s.id : null;
   map.selObj = s && s.kind !== 'prov' ? s : null;
   if (s && s.kind === 'fleet') {
@@ -484,7 +489,7 @@ function select(s, tab = null) {
   }
   if (s && s.kind === 'army') {
     const a = state.armies.find(x => x.id === s.id);
-    if (a && a.civ === me().id) { ui.selArmy = a.id; map.selArmy = a.id; }
+    if (a && a.civ === me().id) { ui.selArmy = a.id; map.selArmy = a.id; if (!(ui.group || []).includes(a.id)) { ui.group = [a.id]; map.selArmies = new Set([a.id]); } }
   }
   if (!same) $('#insp-body').scrollTop = 0;
   inspDirty = true; panelDirty = true;
@@ -497,18 +502,22 @@ function updateHint() {
   const army = ui.selArmy != null && state.armies.find(a => a.id === ui.selArmy);
   // Waiting for an order on the map: keep the sheet small so the map stays in view (phones).
   $('#insp').classList.toggle('ordering', !!army || (sel && sel.kind === 'explorer'));
+  if (tool) { h.innerHTML = tool.from == null ? '<b>Roads</b> · click the province where the road starts · Esc to put the tool away' : `<b>Roads</b> from <b>${esc(state.provinces[tool.from].name)}</b> · hover the destination for the route and cost, click to review · Esc to restart`; return; }
   const fleet = nui.selFleet != null && (state.fleets || []).find(f => f.id === nui.selFleet);
   if (fleet) $('#insp').classList.add('ordering');
   if (fleet) h.innerHTML = `<b>${esc(fleet.name)}</b> selected · ${rc} a sea (or a coast) to sail there · Esc to release`;
-  else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} a province to march · Esc to release`;
+  else if (army && armySel().length > 1) h.innerHTML = `<b>${armySel().length} armies</b> selected · ${rc} to order them all · Shift+${rc} to queue · Ctrl+1–9 to make a group · Esc to release`;
+  else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} to give the shown order · Shift+${rc} to queue · hold for more · Esc to release`;
   else if (sel && sel.kind === 'explorer') h.innerHTML = `<b>Surveyors</b> selected · ${rc} a province to survey it`;
-  else h.textContent = `Click to inspect · ${rc} to send surveyors`;
+  else h.textContent = `Click to select · drag to select armies · ${rc} to send surveyors`;
 }
 
 function renderInspector() {
   inspDirty = false; lastInspDay = state.day;
+  renderSelCard();
   const el = $('#insp'), body = $('#insp-body');
-  if (!sel) { el.hidden = true; return; }
+  document.body.classList.toggle('insp-open', !!(sel && (inspOpen || settings.autoInspect)));
+  if (!sel || !(inspOpen || settings.autoInspect)) { el.hidden = true; return; }
   const active = document.activeElement && body.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   if (active) return;
   const view = sel.kind === 'prov' ? provInspector(state.provinces[sel.id])
@@ -526,6 +535,120 @@ function renderInspector() {
   const scroll = body.scrollTop;
   body.innerHTML = tabs.find(t => t.id === inspTab).html();
   body.scrollTop = scroll;
+  el.hidden = false;
+}
+
+// ------------------------------------------------------------------ UX-01: the selection card
+// Whatever is selected, the same card at the bottom left: a mark, a name, a line on what it is
+// doing, up to four figures (hover any for how it is made up) and the few things you would most
+// often do with it. "Details" opens the full inspector. The quick layer of the three.
+const stat = (k, v, tip = '', tone = '') => ({ k, v, tip, tone });
+const cact = (label, a, arg = {}, o = {}) => ({ label, a, arg, ...o });
+function cardModel() {
+  const m = me();
+  const armies = armySel().map(id => state.armies.find(a => a.id === id));
+  if (armies.length > 1) {
+    const men = armies.reduce((t, a) => t + a.men + a.dead, 0), pow = armies.reduce((t, a) => t + armyPower(state, a), 0);
+    const low = armies.reduce((x, a) => Math.min(x, a.morale), 100);
+    return { color: m.color, arms: armsOf(m), title: `${armies.length} armies`, sub: armies.map(a => a.name).join(', '),
+      stats: [stat('Soldiers', fmt(men)), stat('Strength', fmt(pow), 'Combined fighting strength, with formations, experience and equipment'), stat('Morale', Math.round(low), 'The lowest among them: the army most likely to break first', low < 40 ? 'bad' : ''), stat('Marching', armies.filter(a => a.path.length).length)],
+      actions: [cact(`${RC} to order all`, null, {}, { hint: true }), cact('Return home', 'armiesHome', { ids: armies.map(a => a.id) }), cact('Details', 'details')] };
+  }
+  if (armies.length === 1 && (!sel || sel.kind === 'army' || sel.kind === 'prov')) return armyCardModel(armies[0]);
+  if (!sel) return null;
+  if (sel.kind === 'army') { const a = state.armies.find(x => x.id === sel.id); return a ? armyCardModel(a) : null; }
+  if (sel.kind === 'fleet') {
+    const f = (state.fleets || []).find(x => x.id === sel.id); if (!f) return null;
+    const c = state.civs[f.civ], mine = f.civ === m.id;
+    return { color: c.color, glyph: '⛵', title: f.name, sub: `${c.short} · ${state.seas[f.sea]?.name || ''}${!fleetReady(state, f) ? ' · fitting out' : inSeaBattle(state, f) ? ' · in battle' : f.path.length ? ' · under sail' : ''}`,
+      stats: [stat('Ships', f.ships), stat('Strength', fmt(Math.round(fleetPower(state, f) / (mine ? 1 : 50)) * (mine ? 1 : 50)), mine ? '' : 'An estimate'), stat('Relation', mine ? 'Yours' : atWar(state, m.id, c.id) ? 'At war' : 'At peace', '', !mine && atWar(state, m.id, c.id) ? 'bad' : '')],
+      actions: mine ? [cact(`${RC} a sea to sail`, null, {}, { hint: true }), cact('Details', 'details')] : [cact('Relations', 'screen', { id: 'diplomacy' }), cact('Details', 'details')] };
+  }
+  if (sel.kind === 'explorer') {
+    const ex = state.explorers.find(x => x.id === sel.id); if (!ex) return null;
+    const near = ex.civ === m.id ? state.provinces.filter(p => m.knowledge[p.id] < 2 && !whyNotExplore(state, m, p.id)).map(p => { const path = findPath(state, ex.prov, p.id); return { p, d: path ? routeDays(state, path) : Infinity }; }).filter(x => x.d < Infinity).sort((a, b) => a.d - b.d)[0] : null;
+    return { color: state.civs[ex.civ].color, glyph: '✦', title: ex.name, sub: ex.task ? (ex.task.surveying ? `Surveying ${state.provinces[ex.prov].name}` : `Travelling to ${state.provinces[ex.task.target].name}`) : `Waiting in ${state.provinces[ex.prov].name}`,
+      stats: [stat('State', ex.task ? 'Busy' : 'Idle', '', ex.task ? '' : 'good'), ex.task?.surveying ? stat('Days left', ex.daysLeft) : null, stat('Survey takes', `${surveyDays(m)} d`, 'Days spent on the ground in each province')].filter(Boolean),
+      actions: ex.civ === m.id ? [near ? cact(`Survey ${m.knowledge[near.p.id] ? near.p.name : 'the nearest unknown'}`, 'explore', { explorer: ex.id, target: near.p.id }, { title: `${near.d + surveyDays(m)} days` }) : null, cact(`${RC} land to survey`, null, {}, { hint: true }), cact('Details', 'details')].filter(Boolean) : [] };
+  }
+  if (sel.kind === 'company') {
+    const k = state.companies.find(x => x.id === sel.id); if (!k) return null;
+    const P = companyProfile(state, k), exp = state.expeditions.find(e => e.company === k.id && e.phase !== 'done');
+    return { color: m.color, glyph: '⚑', title: k.name, sub: exp ? `On an expedition to ${state.provinces[exp.site]?.name || 'a ruin'}` : P.title,
+      stats: [stat('Members', k.members.length), stat('Ready', readyMembers(state, k).length, 'Healthy and at home'), stat('State', exp ? 'Abroad' : 'At home')],
+      actions: [cact(`${RC} a ruin to plan`, null, {}, { hint: true }), cact('Companies', 'screen', { id: 'companies' }), cact('Details', 'details')] };
+  }
+  if (sel.kind === 'garrison') {
+    const whyR = whyNotRecruit(state, m);
+    return { color: m.color, arms: armsOf(m), title: `Garrison of ${state.provinces[m.capital].name}`, sub: 'The reserve at home',
+      stats: [stat('At home', fmt(m.troops)), stat('Readiness', Math.round(m.readiness * 100) + '%', '', m.readiness < 0.7 ? 'bad' : ''), stat('Equipment', fmt(m.stock.equipment), '', m.stock.equipment < 30 ? 'bad' : ''), stat('Armies', state.armies.filter(a => a.civ === m.id).length)],
+      actions: [cact(`Recruit ${MILITARY.recruitBatch}`, 'recruit', {}, { why: whyR }), cact('Muster an army', 'details', { tab: 'overview' }), cact('Details', 'details')] };
+  }
+  if (sel.kind === 'sea') {
+    const sea = state.seas[sel.id]; const ch = seaCharted(state, m, sel.id);
+    return { color: '#1f3a44', glyph: '≈', title: ch ? sea.name : 'Uncharted waters', sub: ch ? 'Sea' : 'Beyond the maps',
+      stats: [stat('Fishing', '◆'.repeat(sea.fish) + '◇'.repeat(3 - sea.fish)), stat('Ships here', (state.fleets || []).filter(f => f.sea === sel.id && (f.civ === m.id || ch)).length)], actions: [cact('Details', 'details')] };
+  }
+  if (sel.kind === 'prov') return provCardModel(state.provinces[sel.id]);
+  return null;
+}
+function armyCardModel(a) {
+  const m = me(), c = state.civs[a.civ], mine = a.civ === m.id, p = state.provinces[a.prov];
+  if (!mine) {
+    const war = atWar(state, m.id, c.id);
+    return { color: c.color, arms: armsOf(c), title: a.name, sub: `${c.short} · at ${p.name}${a.path.length ? ' · marching' : ''}`,
+      stats: [stat('Soldiers', '~' + fmt(roundStrength(a.men + a.dead))), stat('Strength', '~' + fmt(Math.round(armyPower(state, a) / 50) * 50), 'What your officers judge it at'), stat('Relation', war ? 'At war' : 'At peace', war ? 'Select your armies and right-click it to engage' : 'Engaging it needs a declaration of war', war ? 'bad' : '')],
+      actions: [cact('Relations', 'screen', { id: 'diplomacy' }), cact('Details', 'details')] };
+  }
+  const su = supplyOf(state, a), cmd0 = commanderOf(state, a);
+  const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
+  const atCap = a.prov === m.capital;
+  const supply = Math.round(100 * (1 - su.share));
+  return { color: c.color, arms: armsOf(c), title: a.name,
+    sub: `${fmt(a.men + a.dead)} soldiers${cmd0 ? ` · ${cmd0.name}` : ''} · ${dest ? `to ${dest.name}, ${a.daysLeft + pathDays(state, a, a.path)} days` : `at ${p.name}`}${a.queue?.length ? ` · ${a.queue.length} more queued` : ''}${a.task?.kind === 'clear' ? ' · to attack the lair' : ''}`,
+    stats: [stat('Strength', fmt(armyPower(state, a)), 'Soldiers weighted by formation, experience, equipment and commander'),
+      stat('Morale', Math.round(a.morale), 'Below 25 an army breaks', a.morale < 40 ? 'bad' : ''),
+      stat('Supply', supply + '%', `${fmt(su.cap)} for ${fmt(su.need)}: ${su.parts.join(' + ')}${su.connected ? '' : ' · cut off'}`, supply < 100 ? 'bad' : ''),
+      stat('Stores', Math.round(su.stores) + ' d', 'Days the army can live on what it carries', su.stores < 15 ? 'bad' : '')],
+    actions: [cact(`${RC} to march`, null, {}, { hint: true }),
+      cact(`Return to ${state.provinces[m.capital].name}`, 'armyHome', { army: a.id }, { why: atCap ? 'Already home' : dest && dest.id === m.capital ? 'Already on its way' : null }),
+      atCap ? cact('Reinforce', 'details', { tab: 'reinforce' }) : null,
+      cact('Plan & commander', 'details', { tab: 'overview' })].filter(Boolean) };
+}
+function provCardModel(p) {
+  const m = me(), k = m.knowledge[p.id], owner = p.owner !== null ? state.civs[p.owner] : null;
+  if (!k) return { color: '#2a2925', glyph: '?', title: 'Unknown land', sub: 'Unexplored', stats: [], actions: [cact('Send surveyors', 'survey', { prov: p.id }), cact('Details', 'details')] };
+  const sub = `${owner ? owner.short : 'Unclaimed'} · ${TERRAIN[p.terrain].label}${p.settlement ? ` · ${TIERS[p.settlement.tier].name}${owner && owner.capital === p.id ? ', capital' : ''}` : owner ? ' · frontier' : ''}`;
+  const mark = owner ? { color: owner.color, arms: armsOf(owner) } : { color: '#4a463c', glyph: '◇' };
+  const threat = p.threat && k >= 2 ? stat('Threat', THREATS[p.threat.kind].label, `About ${fmt(roundStrength(p.threat.strength))} strong. Select an army and right-click to attack it.`, 'bad') : null;
+  if (p.owner === m.id && p.settlement) {
+    const short = shortage(m, p.id), free = freeSlots(p), idle = idleWorkers(p);
+    return { ...mark, title: p.name, sub,
+      stats: [stat('Residents', fmt(p.pop.civilians), `Housing for ${fmt(housingCap(p))}`, p.pop.civilians > housingCap(p) ? 'bad' : ''),
+        stat('Food', short ? 'Short' : 'Fed', short ? 'Its granary cannot cover what it eats: see the Settlement tab for why and what could help' : 'Its granary covers what it eats', short ? 'bad' : 'good'),
+        stat('Stability', Math.round(p.stability), '', p.stability < 40 ? 'bad' : ''),
+        threat || stat('Slots', `${slotsUsed(p)}/${TIERS[p.settlement.tier].slots}`, idle < 0 ? `Short of ${fmt(-idle)} workers: not every building is staffed` : `${fmt(Math.max(0, idle))} idle workers`, idle < 0 ? 'bad' : free > 0 ? 'good' : '')],
+      actions: [cact(free > 0 ? `Construct · ${free} free` : 'Buildings', 'details', { tab: 'settlement' }), owner.capital === p.id ? cact('Garrison', 'inspectGarrison') : null, cact('Details', 'details')].filter(Boolean) };
+  }
+  if (p.owner === m.id) return { ...mark, title: p.name, sub, stats: [threat, stat('Survey', k === 2 ? 'Done' : 'Not yet', '', k === 2 ? '' : 'bad')].filter(Boolean), actions: [cact('Found a settlement…', 'details', { tab: 'land' }, { why: whyNotSettle(state, m, p) }), k < 2 ? cact('Survey', 'survey', { prov: p.id }) : null, cact('Details', 'details')].filter(Boolean) };
+  if (owner) {
+    const war = atWar(state, m.id, owner.id);
+    return { ...mark, title: p.name, sub, stats: [stat('Relation', war ? 'At war' : hasTreaty(state, 'alliance', m.id, owner.id) ? 'Ally' : 'At peace', '', war ? 'bad' : ''), p.settlement ? stat('People', '~' + fmt(roundStrength(p.pop.civilians))) : null, threat].filter(Boolean),
+      actions: [cact(`Relations with ${owner.short}`, 'screen', { id: 'diplomacy' }), k < 2 ? cact('Survey', 'survey', { prov: p.id }) : null, cact('Details', 'details')].filter(Boolean) };
+  }
+  return { ...mark, title: p.name, sub, stats: [threat, p.ruin && k >= 1 ? stat('Ruin', 'Ancient', 'A company can explore it: select one and right-click the ruin') : null, stat('Survey', k === 2 ? 'Done' : 'Not yet', '', k === 2 ? '' : 'bad')].filter(Boolean),
+    actions: [k < 2 ? cact('Survey', 'survey', { prov: p.id }) : cact('Claim…', 'details', { tab: 'overview' }), cact('Details', 'details')] };
+}
+function renderSelCard() {
+  const el = $('#selcard');
+  if (!el) return;
+  const c = state ? cardModel() : null;
+  document.body.classList.toggle('has-sel', !!c);
+  if (!c) { el.hidden = true; return; }
+  const mark = c.arms ? `<div class="mark mark--arms">${armsSVG(c.color, c.arms, 40)}</div>` : `<div class="mark" style="background:${c.color}">${c.glyph || ''}</div>`;
+  el.innerHTML = `<header class="selcard__h">${mark}<div class="ttl"><h2>${esc(c.title)}</h2><p>${esc(c.sub || '')}</p></div><button class="window__x" data-act="deselect" aria-label="Release (Esc)">×</button></header>
+    ${c.stats.length ? `<div class="selcard__stats">${c.stats.map(x => `<div class="${x.tone}" ${x.tip ? `data-tip="${esc(x.tip)}"` : ''}><small>${esc(x.k)}</small><b>${esc(String(x.v))}</b></div>`).join('')}</div>` : ''}
+    <div class="selcard__acts">${c.actions.map(x => x.hint ? `<span class="selcard__hint">${esc(x.label)}</span>` : `<button class="btn ${x.a === 'details' && x.label === 'Details' ? 'ghost' : ''}" data-act="${x.a}" data-arg='${esc(JSON.stringify(x.arg))}' ${x.why ? `aria-disabled="true" data-tip="${esc(x.why)}"` : x.title ? `data-tip="${esc(x.title)}"` : ''}>${esc(x.label)}</button>`).join('')}</div>`;
   el.hidden = false;
 }
 
@@ -914,31 +1037,31 @@ function renderAlerts() {
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) A.push({ i: '✉', t: `${state.civs[o.from].short} sends a proposal`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const w of warsOf(state, m.id)) {
     const foes = (w.att.includes(m.id) ? w.def : w.att).map(id => state.civs[id].short).join(', ');
-    A.push({ i: '⚔', t: `At war with ${foes}`, a: 'screen', arg: { id: 'war' }, tone: 'bad' });
+    A.push({ i: '⚔', t: `At war with ${foes}`, d: `War score ${Math.round(w.att.includes(m.id) ? w.score : -w.score)}`, a: 'screen', arg: { id: 'war' }, acts: [['War', 'screen', { id: 'war' }]], tone: 'bad' });
   }
   const pris = prisonersOf(state, m.id);
   if (pris.length) A.push({ i: '⛓', t: `${pris.length} adventurer${pris.length > 1 ? 's' : ''} imprisoned abroad`, a: 'screen', arg: { id: 'ops' }, tone: 'bad' });
   const lm = m.lastMonth;
   // NOD-01: hunger is local; each town going short is named, with its first cause
   const shorts = m.foodNet?.short || [];
-  for (const sh of shorts.slice(0, 3)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, tone: sh.got < sh.need ? 'bad' : 'warn' });
+  for (const sh of shorts.slice(0, 4)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, d: [sh.got < sh.need ? `Reserves last about ${sh.months.toFixed(1)} months` : null, sh.causes?.[0]].filter(Boolean).join('. '), fix: sh.actions?.[0], a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, acts: [['Inspect supply', 'goto', { prov: sh.prov, tab: 'settlement' }], ['Arrange imports', 'screen', { id: 'diplomacy' }]], place: sh.prov, s: sh.got < sh.need ? `hungry, ${sh.months.toFixed(1)} months of reserves` : `food for ${sh.months.toFixed(1)} months`, tone: sh.got < sh.need ? 'bad' : 'warn' });
   // NOD-01: people fleeing a town
-  for (const [pid, r] of Object.entries(m.migration?.byProv || {})) if (r.fled > 0) A.push({ i: '⇢', t: `${fmt(r.fled)} flee ${state.provinces[pid].name}${r.cause ? ` (${r.cause})` : ''}`, a: 'goto', arg: { prov: +pid, tab: 'settlement' }, tone: 'bad' });
+  for (const [pid, r] of Object.entries(m.migration?.byProv || {})) if (r.fled > 0) A.push({ i: '⇢', t: `${fmt(r.fled)} flee ${state.provinces[pid].name}`, d: r.cause ? `Because of ${r.cause}` : '', a: 'goto', arg: { prov: +pid, tab: 'settlement' }, acts: [['See why', 'goto', { prov: +pid, tab: 'settlement' }]], place: +pid, s: `${fmt(r.fled)} have fled${r.cause ? ` (${r.cause})` : ''}`, tone: 'bad' });
   // NOD-01: thirsty towns (households short) and fields left dry
   for (const p of settledProvinces(state, m)) {
     const w = p.water;
     if (!w || w.fH == null) continue;
-    if (w.fH < 0.999) A.push({ i: '💧', t: `${p.name} is short of water (${Math.round(100 * w.fH)}%)`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'bad' });
-    else if (w.I && w.fI < 0.7) A.push({ i: '💧', t: `${p.name}: fields are drying out`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'warn' });
+    if (w.fH < 0.999) A.push({ i: '💧', t: `${p.name} is short of water (${Math.round(100 * w.fH)}%)`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, acts: [['Inspect water', 'goto', { prov: p.id, tab: 'settlement' }]], place: p.id, s: `short of water (${Math.round(100 * w.fH)}%)`, tone: 'bad' });
+    else if (w.I && w.fI < 0.7) A.push({ i: '💧', t: `${p.name}: fields are drying out`, d: `Irrigation gets ${Math.round(100 * w.fI)}% of what it needs`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, place: p.id, s: 'fields drying out', tone: 'warn' });
   }
   if (lm && lm.foodFulfil < 1 && !shorts.length) A.push({ i: '🌾', t: 'Famine: your people are starving', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
   if (m.arrears > 0) A.push({ i: '¤', t: 'The treasury cannot pay its bills', a: 'screen', arg: { id: 'economy' }, tone: 'bad' });
-  for (const p of settledProvinces(state, m)) if (p.pop.civilians > housingCap(p)) A.push({ i: '⌂', t: `${p.name} is overcrowded`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, tone: 'bad' });
-  for (const ex of state.explorers.filter(e => e.civ === m.id && !e.task)) A.push({ i: '✦', t: `${ex.name} await orders`, a: 'selExplorer', arg: { id: ex.id } });
+  for (const p of settledProvinces(state, m)) if (p.pop.civilians > housingCap(p)) A.push({ i: '⌂', t: `${p.name} is overcrowded`, d: `${fmt(p.pop.civilians)} people, housing for ${fmt(housingCap(p))}: growth stops and people leave`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, acts: [['Promote or build', 'goto', { prov: p.id, tab: 'settlement' }]], place: p.id, s: 'overcrowded', tone: 'bad' });
+  for (const ex of state.explorers.filter(e => e.civ === m.id && !e.task)) A.push({ i: '✦', t: `${ex.name} await orders`, a: 'selExplorer', arg: { id: ex.id }, d: `Select them, then ${rc} land to survey`, g: 'survey', gt: (n) => `${n} groups of surveyors await orders` });
   const idleF = FIELDS.filter(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f)));
   if (idleF.length) A.push({ i: '✎', t: `Choose research: ${idleF.map(f => LABEL[f]).join(', ')}`, a: 'screen', arg: { id: 'knowledge' } });
-  for (const p of ownedProvinces(state, m)) if (!p.settlement && !whyNotSettle(state, m, p)) A.push({ i: '⌂', t: `${p.name} is ready for settlers`, a: 'goto', arg: { prov: p.id }, tone: 'good' });
-  for (const p of settledProvinces(state, m)) if (freeSlots(p) > 0 && idleWorkers(p) >= 250 && BUILDING_ORDER.some(t => !whyNotBuild(state, m, p, t))) A.push({ i: '⚒', t: `${p.name}: ${fmt(idleWorkers(p))} idle workers, free building slot`, a: 'goto', arg: { prov: p.id, tab: 'settlement' } });
+  for (const p of ownedProvinces(state, m)) if (!p.settlement && !whyNotSettle(state, m, p)) A.push({ i: '⌂', t: `${p.name} is ready for settlers`, a: 'goto', arg: { prov: p.id, tab: 'overview' }, tone: 'good', g: 'settle', gt: (n) => `${n} provinces are ready for settlers` });
+  for (const p of settledProvinces(state, m)) if (freeSlots(p) > 0 && idleWorkers(p) >= 250 && BUILDING_ORDER.some(t => !whyNotBuild(state, m, p, t))) A.push({ i: '⚒', t: `${p.name}: ${fmt(idleWorkers(p))} idle workers, free building slot`, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, acts: [['Construct', 'goto', { prov: p.id, tab: 'settlement' }]], g: 'build', gt: (n) => `${n} towns have idle workers and a free slot` });
   const sites = knownSites(state, m);
   const readyK = companiesOf(state, m.id).find(k => !k.assignment && readyMembers(state, k).length && sites.some(p => !whyNotCompanyExpedition(state, m, p.id, k.id, 'balanced')));
   if (readyK && !state.expeditions.some(e => e.civ === m.id && e.phase !== 'done')) {
@@ -948,7 +1071,39 @@ function renderAlerts() {
   if (!m.autoTrain && state.characters.some(c => c.civ === m.id && c.health !== 'dead' && (c.talentPoints || c.attrPoints))) A.push({ i: '★', t: 'Adventurers have points to spend', a: 'screen', arg: { id: 'companies' } });
   if (m.charters.length < charterSlots(m) && state.provinces.some(p => !whyNotClaim(state, m, p))) A.push({ i: '⚐', t: 'Land is ready to be claimed', a: 'mapMode', arg: { mode: 'expansion' }, tone: 'good' });
   const el = $('#alerts');
-  el.innerHTML = A.slice(0, 7).map(x => `<button class="${x.tone || ''}" ${act(x.a, x.arg || {})}><i>${x.i}</i><span>${esc(x.t)}</span></button>`).join('');
+  const S = situations(A);
+  const shown = alertsMore ? S : S.slice(0, 6);
+  el.innerHTML = shown.map(x => `<div class="sit ${x.tone || ''}"><button class="sit__h" ${act(x.a, x.arg || {})}><i>${x.i}</i><span>${esc(x.t)}</span></button>${x.d ? `<p>${esc(x.d)}</p>` : ''}${x.fix ? `<p class="sit__fix">${esc(x.fix)}</p>` : ''}${(x.acts || []).length ? `<div class="sit__a">${x.acts.map(([l, a, arg]) => `<button ${act(a, arg || {})}>${esc(l)}</button>`).join('')}</div>` : ''}</div>`).join('')
+    + (S.length > 6 ? `<button class="sit__more" ${act('alertsMore')}>${alertsMore ? 'Fewer' : `${S.length - 6} more…`}</button>` : '');
+}
+// UX-01: the situation centre. What needs you is one entry per problem, not one per symptom:
+// everything wrong in one town becomes that town's situation, with the causes and the ways out;
+// many of the same small thing (surveyors waiting, towns ready to build) become one line.
+let alertsMore = false;
+function situations(A) {
+  const out = [], byPlace = new Map(), byG = new Map();
+  for (const x of A) {
+    if (x.place != null && (x.tone === 'bad' || x.tone === 'warn')) { if (!byPlace.has(x.place)) byPlace.set(x.place, []); byPlace.get(x.place).push(x); out.push({ ref: 'p' + x.place }); }
+    else if (x.g) { if (!byG.has(x.g)) byG.set(x.g, []); byG.get(x.g).push(x); out.push({ ref: 'g' + x.g }); }
+    else out.push(x);
+  }
+  const seen = new Set(), res = [];
+  for (const o of out) {
+    if (!o.ref) { res.push(o); continue; }
+    if (seen.has(o.ref)) continue; seen.add(o.ref);
+    const list = o.ref[0] === 'p' ? byPlace.get(+o.ref.slice(1)) : byG.get(o.ref.slice(1));
+    if (list.length === 1) { res.push(list[0]); continue; }
+    if (o.ref[0] === 'p') {
+      const p = state.provinces[+o.ref.slice(1)], bad = list.some(x => x.tone === 'bad');
+      const acts = []; for (const x of list) for (const z of x.acts || []) if (!acts.some(y => y[0] === z[0])) acts.push(z);
+      res.push({ i: '⚠', t: `${p.name}: ${list.length} problems`, d: list.map(x => x.s || x.t).join(' · '), fix: list.find(x => x.fix)?.fix, a: 'goto', arg: { prov: p.id, tab: 'settlement' }, acts: acts.slice(0, 3), tone: bad ? 'bad' : 'warn' });
+    } else {
+      const f = list[0];
+      res.push({ ...f, t: f.gt(list.length), d: list.map(x => x.t.split(/ is | await |: /)[0]).slice(0, 5).join(', ') + (list.length > 5 ? '…' : ''), acts: f.acts ? [[f.acts[0][0] + ' (first)', f.acts[0][1], f.acts[0][2]]] : [] });
+    }
+  }
+  const rank = (x) => x.tone === 'aim' ? 0 : x.tone === 'bad' ? 1 : x.tone === 'warn' ? 2 : 3;
+  return res.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([x]) => x);
 }
 
 // ------------------------------------------------------------------ panels kept from earlier prototypes
@@ -1541,8 +1696,9 @@ function closeTop() {
   if (!$('#help').hidden) { $('#help').hidden = true; return true; }
   if (!$('#decision').hidden) { decisionHidden = true; decisionDirty = true; return true; }
   if (screen) { openScreen(null); return true; }
+  if (sel && inspOpen && !settings.autoInspect) { inspOpen = false; inspDirty = true; return true; }
   if (sel) { select(null); return true; }
-  if (ui.selArmy != null) { ui.selArmy = null; map.selArmy = null; updateHint(); inspDirty = true; return true; }
+  if (ui.selArmy != null) { ui.selArmy = null; map.selArmy = null; ui.group = []; map.selArmies = null; map.preview = null; pvKey = null; updateHint(); inspDirty = true; return true; }
   if (nui.selFleet != null) { nui.selFleet = null; map.selFleet = null; updateHint(); inspDirty = panelDirty = true; return true; }
   return false;
 }
@@ -1555,6 +1711,8 @@ function bindGlobal() {
   $('#menu').addEventListener('click', () => { if (state) { setSpeed(0); $('#gamemenu').hidden = false; } });
   $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) setSpeed(+b.dataset.speed); });
   document.querySelector('.modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && map) setMode(b.dataset.mode); });
+  $('#legend').addEventListener('click', (e) => { const b = e.target.closest('[data-layer]'); if (b && map) { map.layer = b.dataset.layer; setMode('network'); } });
+  $('#tool-road').addEventListener('click', () => { if (state) setTool(tool ? null : { kind: 'road', from: null }); });
   document.querySelector('.zoom').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !map) return;
     if (b.dataset.zoom === 'fit') map.fit();
@@ -1575,13 +1733,13 @@ function bindGlobal() {
     if (c) {
       const w = c.dataset.close;
       if (w === 'screen') openScreen(null);
-      else if (w === 'insp') select(null);
+      else if (w === 'insp') { if (settings.autoInspect) select(null); else { inspOpen = false; inspDirty = true; renderInspector(); } }
       else $('#' + w).hidden = true;
       return;
     }
     const t = e.target.closest('[data-itab]');
     if (t) { inspTab = t.dataset.itab; $('#insp-body').scrollTop = 0; inspDirty = true; renderInspector(); return; }
-    const b = e.target.closest('#panel [data-act], #insp [data-act], #decision [data-act], #alerts [data-act], #event [data-act]');
+    const b = e.target.closest('#panel [data-act], #insp [data-act], #selcard [data-act], #decision [data-act], #alerts [data-act], #event [data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
     if (b.tagName === 'A') e.preventDefault();
     handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
@@ -1636,8 +1794,13 @@ function bindGlobal() {
   window.addEventListener('keydown', (e) => {
     if (!state || frontOpen()) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
-    if (e.code === 'Escape') { if (!closeTop()) { setSpeed(0); $('#gamemenu').hidden = false; } return; }
+    if (e.code === 'Escape') { if (closeCtxMenu()) return; if (tool && $('#confirm').hidden) { if (tool.from != null) { tool.from = null; map.preview = null; pvKey = null; updateHint(); } else setTool(null); return; } if (!$('#confirm').hidden) { $('#confirm').hidden = true; return; } if (!closeTop()) { setSpeed(0); $('#gamemenu').hidden = false; } return; }
+    if (/^Digit[1-9]$/.test(e.code) && (e.ctrlKey || e.metaKey) && !e.altKey) { e.preventDefault(); groupKey(+e.code.slice(5), true); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^Digit[1-9]$/.test(e.code) && groupKey(+e.code.slice(5), false)) return;
+    if (e.code === 'KeyT') { setTool(tool ? null : { kind: 'road', from: null }); return; }
+    if (e.code === 'Enter' && sel) { inspOpen = !inspOpen; inspDirty = true; return; }
+    if (/^Arrow/.test(e.code)) { e.preventDefault(); const d = 80; map.pan(e.code === 'ArrowLeft' ? d : e.code === 'ArrowRight' ? -d : 0, e.code === 'ArrowUp' ? d : e.code === 'ArrowDown' ? -d : 0); return; }
     if (e.code === 'Space') { e.preventDefault(); if (!eventShown) setSpeed(speedIdx ? 0 : lastSpeed); return; }
     if (/^Digit[1-4]$/.test(e.code)) { setSpeed(+e.code.slice(5)); return; }
     if (e.code === 'KeyN') { news.folded = !news.folded; newsDirty = true; return; }
@@ -1662,11 +1825,24 @@ function bindGlobal() {
   });
 }
 
+const NET_LAYERS = {
+  supply: ['Supply', 'Food carried between granaries last month (thicker: more), and your roads by level. Red rings: towns going short.'],
+  migration: ['Migration', 'People on the road: blue settlers and migrants, red refugees. Each marker moves as they travel.'],
+  water: ['Water', 'What each town gets of the water its households (and fields) need. Blue: enough; amber and red: short.'],
+  military: ['Military', 'Roads by the supply they carry; your armies (blue) and enemies at war (red) with the provinces they can reach next.'],
+  trade: ['Trade', 'Your trade contracts, capital to capital. Red: a war between the parties closes the route.'],
+  wellbeing: ['Wellbeing', 'Your towns by happiness (ring) with stability, and where they are overcrowded.'],
+};
+function networkLegend() {
+  const L = map.layer || 'supply';
+  return `<span class="netl">${Object.entries(NET_LAYERS).map(([k, [lab]]) => `<button data-layer="${k}" class="${k === L ? 'on' : ''}">${lab}</button>`).join('')}</span><span class="muted">${esc(NET_LAYERS[L][1])}</span>`;
+}
 function setMode(mode) {
   map.mode = mode; map.dirtyBase = true;
   const lg = $('#legend');
-  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion';
-  lg.innerHTML = mode === 'diplomacy'
+  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion' && mode !== 'network';
+  lg.innerHTML = mode === 'network' ? networkLegend()
+    : mode === 'diplomacy'
     ? [['#4f8a48', 'Allied'], ['#4f6f98', 'Non-aggression pact'], ['#b89a52', 'Trade partner'], ['#a83a2e', 'At war'], ['#77736b', 'Truce']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('') + '<span class="muted">· stripes: occupied</span>'
     : mode === 'expansion'
       ? [[me().color, 'Yours'], ['#78be6e', 'Can be claimed now'], ['#c8aa5a', 'Charter under way'], ['#3a3833', 'Held by others']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('')
@@ -1711,6 +1887,12 @@ function handle(a, arg) {
       if (arg.prov != null && cmd({ type: 'declare', target: arg.target, objective: arg.prov })) { panelDirty = alertsDirty = true; toast('War is declared: the Engine must not run.'); }
       break;
     case 'screen': openScreen(arg.id, true); break;
+    case 'alertsMore': alertsMore = !alertsMore; alertsDirty = true; break;
+    case 'details': inspOpen = true; if (arg.tab) inspTab = arg.tab; $('#insp-body').scrollTop = 0; inspDirty = true; break;
+    case 'deselect': closeTop(); break;
+    case 'survey': orderOn({ kind: 'prov', id: arg.prov }); break;
+    case 'inspectGarrison': select({ kind: 'garrison', id: me().id }); inspOpen = true; inspDirty = true; break;
+    case 'armiesHome': { let n = 0; for (const id of arg.ids) { const a = state.armies.find(x => x.id === id); if (a && a.prov !== me().capital && cmd({ type: 'march', army: a.id, to: me().capital })) n++; } if (n) toast(`${n} ${n > 1 ? 'armies turn' : 'army turns'} for home.`); break; }
     case 'itab': inspTab = arg.tab; $('#insp-body').scrollTop = 0; inspDirty = true; break;
     case 'mapMode': setMode(arg.mode); toast('Green provinces can be claimed now. Click one to open a charter.'); break;
     case 'armyHome': { const a = state.armies.find(x => x.id === arg.army); if (a && cmd({ type: 'march', army: a.id, to: me().capital })) toast(`The ${a.name} turns for home.`); break; }
@@ -1829,56 +2011,245 @@ function handle(a, arg) {
   }
 }
 
-// Right-click (or long-press) a province: act on it with what is selected.
-function orderSea(sid) {
-  const f = nui.selFleet != null && (state.fleets || []).find(x => x.id === nui.selFleet && x.civ === me().id);
-  if (!f) { select({ kind: 'sea', id: sid }); return; }
-  if (cmd({ type: 'sailFleet', fleet: f.id, to: sid })) toast(`The ${f.name} sets sail for ${state.seas[sid].name}.`);
+// ------------------------------------------------------------------ UX-01: selection and contextual orders
+// The selection manager: which of your armies are selected (several at once), and the other
+// selectable things (a fleet, surveyors, a company) through the inspector's selection.
+function armySel() {
+  if (ui.selArmy == null) return [];
+  const ids = (ui.group || []).includes(ui.selArmy) ? ui.group : [ui.selArmy];
+  return ids.filter(id => state.armies.some(a => a.id === id && a.civ === me().id));
 }
-function orderAt(pid) {
-  const m = me();
-  const fl = nui.selFleet != null && (state.fleets || []).find(x => x.id === nui.selFleet && x.civ === m.id);
-  if (fl) { const s = (state.provinces[pid].seas || [])[0]; if (s != null) orderSea(s); else toast('Fleets sail on the sea: pick a sea or a coastal province.', true); return; }
-  const army = ui.selArmy != null && state.armies.find(a => a.id === ui.selArmy && a.civ === m.id);
-  if (army) { if (army.prov !== pid && cmd({ type: 'march', army: army.id, to: pid })) toast(`The ${army.name} marches on ${m.knowledge[pid] ? state.provinces[pid].name : 'the unknown'}.`); return; }
-  let ex = sel && sel.kind === 'explorer' ? state.explorers.find(x => x.id === sel.id && x.civ === m.id) : null;
-  const p = state.provinces[pid];
-  const resurvey = m.knowledge[pid] === 2 && has(m, 'deep_excavation') && !m.deepSurveyed[pid] && (p.terrain === 'hills' || p.terrain === 'mountains');
-  if (!ex) {
-    if (m.knowledge[pid] === 2 && !resurvey) { select({ kind: 'prov', id: pid }); return; }
-    const b = bestExplorer(pid); ex = b && b.ex;
+function setArmies(ids, inspect = true) {
+  ids = [...new Set(ids)].filter(id => state.armies.some(a => a.id === id && a.civ === me().id));
+  ui.group = ids; ui.selArmy = ids[0] ?? null; map.selArmy = ui.selArmy; map.selArmies = new Set(ids);
+  if (ids.length) { nui.selFleet = null; map.selFleet = null; }
+  if (inspect && ids.length) select({ kind: 'army', id: ids[0] });
+  updateHint(); inspDirty = true; pvKey = null;
+}
+// a plain click on anything else lets go of the armies and fleet that were waiting for orders
+function releaseUnits() {
+  ui.selArmy = null; ui.group = []; map.selArmy = null; map.selArmies = null;
+  nui.selFleet = null; map.selFleet = null; map.preview = null; pvKey = null;
+}
+function selection() {
+  return { armies: armySel(), fleet: nui.selFleet ?? null, explorer: sel && sel.kind === 'explorer' ? sel.id : null, company: sel && sel.kind === 'company' ? sel.id : null };
+}
+const hasOrders = (s) => s.armies.length || s.fleet != null || s.explorer != null || s.company != null;
+// what the cursor is on: a marker, else the province, else the sea
+function targetAt(x, y) {
+  const hit = map.hitAt(x, y);
+  if (hit && hit.kind !== 'explorer' && hit.kind !== 'company') return hit;
+  const pid = map.provinceAt(x, y);
+  if (pid !== null) return { kind: 'prov', id: pid };
+  const sid = map.seaAt(x, y);
+  return sid !== null ? { kind: 'sea', id: sid } : null;
+}
+// The command preview under the cursor: computed once per target (and per day), drawn by the map.
+let pvKey = null, pvAct = null;
+function previewAt(x, y, queue) {
+  const s = selection();
+  if (!hasOrders(s)) { map.preview = null; pvKey = null; return null; }
+  const t = targetAt(x, y);
+  if (!t) { map.preview = null; pvKey = null; return null; }
+  const key = `${t.kind}:${t.id}:${queue}:${state.day}:${s.armies.join(',')}:${s.fleet}:${s.explorer}:${s.company}`;
+  if (key !== pvKey) {
+    pvKey = key; pvAct = contextAction(state, me(), s, t, queue);
+    const pv = pvAct && pvAct.preview;
+    map.preview = pvAct ? { ok: pvAct.ok, path: pv && pv.path, seaPath: pv && pv.seaPath, at: targetProvince(state, t), danger: pv && pv.intercept ? pv.intercept.map(id => state.armies.find(a => a.id === id)?.prov) : [] } : null;
   }
-  if (!ex) { toast('You have no surveyors.', true); return; }
-  const why = whyNotExplore(state, m, pid);
-  if (why) { toast(why, true); return; }
-  if (cmd({ type: 'explore', explorer: ex.id, target: pid })) toast(`${ex.name} set out to survey ${m.knowledge[pid] ? p.name : 'the unknown land'}.`);
+  return pvAct;
+}
+function actTip(a) {
+  const head = `<div class="ctx-h ${a.ok ? '' : 'bad'}">${a.ok ? (a.icon || '➜') : '✕'} ${esc(a.label)}</div>`;
+  if (!a.ok) return head + `<div class="ctx-why">${esc(a.why || 'Not possible now')}</div>`;
+  const pv = a.preview;
+  const facts = pv ? [pv.days ? `<span><i>Travel</i> ${Math.max(1, Math.ceil(pv.days))} days</span>` : '', pv.supply != null ? `<span><i>Supply</i> ${pv.supply}%</span>` : '', pv.risk ? `<span class="risk-${pv.risk.toLowerCase()}"><i>Risk</i> ${pv.risk}</span>` : ''].join('') : '';
+  const notes = pv && pv.notes ? pv.notes.slice(0, 3).map(n => `<div class="ctx-note">${esc(n)}</div>`).join('') : '';
+  const more = (a.alts || []).length ? `<div class="ctx-more">${TOUCH ? 'Long-press' : 'Hold right-click'} for ${a.alts.length} more · Shift to queue</div>` : '';
+  return head + (facts ? `<div class="ctx-facts">${facts}</div>` : '') + notes + (a.confirm ? '<div class="ctx-note">Asks for confirmation</div>' : '') + more;
+}
+// Carry out a resolved action: an order through the shared command path, a window, or a review.
+function runAction(act) {
+  if (!act) return false;
+  if (!act.ok) { toast(act.why || 'That cannot be done now.', true); return false; }
+  if (act.confirm) { confirmWar(act); return false; }
+  if (act.open) {
+    if (act.open.plan) Object.assign(cui.exp, { company: act.open.plan.company, site: act.open.plan.site, open: true });
+    if (act.open.screen) openScreen(act.open.screen, true);
+    if (act.open.inspect) select({ kind: act.open.inspect.kind, id: act.open.inspect.id }, act.open.inspect.tab || null);
+    return true;
+  }
+  for (const c of act.cmds || []) {
+    const cc = c.type === 'explore' && c.explorer == null ? { ...c, explorer: bestExplorer(c.target)?.ex.id } : c;
+    if (!cmd(cc)) return false;
+  }
+  const t = act.preview && act.preview.path ? act.preview.path[act.preview.path.length - 1] : null;
+  if (t != null) map.ping = { prov: t, at: performance.now() };
+  toast(`${act.label}${act.preview && act.preview.days ? ` · ${Math.max(1, Math.ceil(act.preview.days))} days` : ''}.`);
+  pvKey = null;
+  return true;
+}
+// Declaring war is never a side effect of a click: it is reviewed and confirmed on its own.
+function confirmWar(act) {
+  const c = act.cmds && act.cmds[0];
+  if (!c) return;
+  const m = me(), them = state.civs[c.target];
+  const allies = state.civs.filter(x => x.alive !== false && x.id !== them.id && x.id !== m.id && hasTreaty(state, x.id, them.id, 'alliance'));
+  const obj = c.objective != null ? state.provinces[c.objective] : null;
+  const box = $('#confirm');
+  box.innerHTML = `<div class="confirm__card" role="dialog" aria-modal="true"><h2>Declare war on ${esc(them.name)}?</h2>
+    <p>${obj ? `Objective: <b>${esc(obj.name)}</b>. ` : ''}Your strength ${Math.round(realmPower(state, m))} against theirs ${Math.round(realmPower(state, them))}${allies.length ? `, and their allies ${allies.map(x => esc(x.short)).join(', ')} may join them` : ''}.</p>
+    <p class="muted">War ends treaties with them, weighs on the opinion of other courts and cannot be taken back. Moving armies never declares war; only this does.</p>
+    <div class="confirm__b"><button class="btn" data-cf="no">Cancel</button><button class="btn danger" data-cf="yes">Declare war</button></div></div>`;
+  box.hidden = false;
+  box.onclick = (e) => { const b = e.target.closest('[data-cf]'); if (!b && e.target !== box) return; box.hidden = true; if (b && b.dataset.cf === 'yes') handle('declare', { target: c.target, objective: c.objective }); };
+}
+// The menu of alternatives: right-click and hold (or long-press)
+function openCtxMenu(x, y) {
+  const s = selection(), t = targetAt(x, y);
+  if (!t) return;
+  const acts = contextActions(state, me(), s, t);
+  if (!acts.length) return;
+  const menu = $('#ctxmenu');
+  menu._acts = acts;
+  menu.innerHTML = acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? '' : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
+  menu.hidden = false;
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px'; menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+}
+function closeCtxMenu() { const m = $('#ctxmenu'); if (m && !m.hidden) { m.hidden = true; return true; } return false; }
+// Right-click (or long-press on touch): the contextual order
+function orderOn(t, queue = false) {
+  if (!t) return;
+  const s = selection();
+  if (!hasOrders(s)) {
+    // with nothing selected a right-click surveys the unknown, and otherwise just inspects
+    const act = contextAction(state, me(), s, t);
+    if (act && act.key === 'survey') runAction(act); else select(t);
+    return;
+  }
+  runAction(contextAction(state, me(), s, t, queue));
+}
+const orderTarget = (x, y, queue = false) => orderOn(targetAt(x, y), queue);
+function orderAt(pid) { orderOn({ kind: 'prov', id: pid }); }
+function orderSea(sid) { orderOn({ kind: 'sea', id: sid }); }
+
+// ------------------------------------------------------------------ UX-01: building on the map
+// The road tool (T, or the Roads button): click where the road starts, hover where it should go
+// for the route, its cost, time and what it changes, click to review and build. Esc or a
+// right-click puts the tool away. The plan is the simulation's (roadPlan); each segment is built
+// with the ordinary buildLink command.
+let tool = null;
+function setTool(t) {
+  tool = t; map.preview = null; pvKey = null;
+  document.body.classList.toggle('tool-road', !!tool);
+  const b = $('#tool-road'); if (b) b.classList.toggle('on', !!tool);
+  if (tool) { releaseUnits(); toast('Roads: click the province where the road starts.'); }
+  updateHint();
+}
+function roadTip(plan) {
+  if (plan.why && !plan.path) return `<div class="ctx-h bad">✕ Road</div><div class="ctx-why">${esc(plan.why)}</div>`;
+  const n = plan.segs.filter(x => x.to && !x.why).length;
+  const head = `<div class="ctx-h ${plan.why ? 'bad' : ''}">${plan.why ? '✕' : '⚒'} ${n ? `Raise ${n} link${n > 1 ? 's' : ''} to level ${plan.level}` : 'Road'} · ${plan.path.length - 1} step${plan.path.length > 2 ? 's' : ''}</div>`;
+  return head + (plan.why ? `<div class="ctx-why">${esc(plan.why)}</div>` : '') + (n ? `<div class="ctx-facts"><span><i>Cost</i> ${esc(costLine(plan.cost))}</span><span><i>Works</i> ${plan.days} d</span><span><i>Travel</i> ${plan.before} → ${plan.after} d</span><span><i>Supply</i> ×${plan.supplyBefore} → ×${plan.supplyAfter}</span></div><div class="ctx-more">Click to review and build · Esc to put the tool away</div>` : '');
+}
+function roadReview(plan) {
+  const m = me(), P = state.provinces;
+  const rows = plan.segs.map(x => `<tr><td>${esc(P[x.a].name)} → ${esc(P[x.b].name)}</td><td>${x.to ? `${esc(INFRA.names[x.level])} → <b>${esc(INFRA.names[x.to])}</b>` : esc(INFRA.names[x.level])}</td><td class="muted">${x.why ? `<span class="down">${esc(x.why)}</span>` : x.skip ? esc(x.skip) : `${esc(costLine(x.cost))} · ${x.days} d`}</td></tr>`).join('');
+  const box = $('#confirm');
+  box.innerHTML = `<div class="confirm__card road" role="dialog" aria-modal="true"><h2>Road from ${esc(P[plan.path[0]].name)} to ${esc(P[plan.path.at(-1)].name)}</h2>
+    <table class="road__t"><tr><th>Requirement</th><th>Estimate</th></tr>
+      ${Object.entries(plan.cost).map(([k, v]) => `<tr><td>${esc(goodName(k))}</td><td class="${(m.stock[k] ?? 0) < v ? 'down' : ''}">${fmt(v)} <span class="muted">of ${fmt(Math.floor(m.stock[k] ?? 0))}</span></td></tr>`).join('')}
+      <tr><td>Construction</td><td>${plan.days} days</td></tr><tr><td>Travel time</td><td>${plan.before} → ${plan.after} days</td></tr>
+      <tr><td>Transport capacity</td><td>×${plan.supplyBefore} → ×${plan.supplyAfter}</td></tr><tr><td>Upkeep</td><td>+${plan.upkeep} gold a year</td></tr></table>
+    <details><summary class="small">The ${plan.segs.length} links on the route</summary><table class="road__t small">${rows}</table></details>
+    ${plan.why ? `<p class="why">${esc(plan.why)}</p>` : ''}
+    <div class="confirm__b"><button class="btn" data-cf="no">Cancel</button><button class="btn solid" data-cf="yes" ${plan.why ? 'disabled' : ''}>Build</button></div></div>`;
+  box.hidden = false;
+  box.onclick = (e) => {
+    const b = e.target.closest('[data-cf]'); if (!b && e.target !== box) return; if (b && b.disabled) return;
+    box.hidden = true;
+    if (b && b.dataset.cf === 'yes') {
+      let n = 0; for (const c of plan.cmds) { if (!cmd(c)) break; n++; }
+      if (n) { toast(`Road works begin on ${n} link${n > 1 ? 's' : ''}: ${plan.days} days.`); map.ping = { prov: plan.path.at(-1), at: performance.now() }; map.dirtyBase = true; }
+      tool = { kind: 'road', from: null }; map.preview = null; updateHint();
+    }
+  };
+}
+function roadHover(x, y) {
+  const pid = map.provinceAt(x, y);
+  if (pid === null || !tool) { map.preview = null; return null; }
+  if (tool.from == null) { map.preview = { ok: true, at: pid }; return null; }
+  const key = `road:${tool.from}:${pid}:${state.day}`;
+  if (key !== pvKey) {
+    pvKey = key; pvAct = roadPlan(state, me(), tool.from, pid);
+    map.preview = pvAct.path ? { ok: !pvAct.why, path: pvAct.path, at: pid } : { ok: false, at: pid };
+  }
+  return pvAct;
+}
+function roadClick(x, y) {
+  const pid = map.provinceAt(x, y);
+  if (pid === null) return;
+  if (tool.from == null || pid === tool.from) {
+    const p = state.provinces[pid];
+    if (p.owner !== me().id) { toast(`${me().knowledge[pid] ? p.name : 'That land'}: start the road on your own land.`, true); return; }
+    tool.from = pid; pvKey = null; updateHint(); return;
+  }
+  const plan = roadPlan(state, me(), tool.from, pid);
+  if (!plan.path) { toast(plan.why, true); return; }
+  roadReview(plan);
+}
+
+// Control groups: Ctrl+1–9 stores the selected armies, the digit recalls them (twice: the camera follows)
+const groups = {};
+let lastGroupKey = { k: null, t: 0 };
+function groupKey(n, store) {
+  if (store) { const ids = armySel(); if (!ids.length) { toast('Select armies first, then Ctrl+' + n + '.', true); return true; } groups[n] = ids; toast(`Group ${n}: ${ids.length} ${ids.length > 1 ? 'armies' : 'army'}.`); return true; }
+  const ids = (groups[n] || []).filter(id => state.armies.some(a => a.id === id && a.civ === me().id));
+  if (!ids.length) return false;
+  setArmies(ids);
+  const now = performance.now();
+  if (lastGroupKey.k === n && now - lastGroupKey.t < 450) { const a = state.armies.find(x => x.id === ids[0]); map.centerOn(a.prov); }
+  lastGroupKey = { k: n, t: now };
+  return true;
 }
 
 function bindMap() {
   const c = map.canvas;
-  let down = null, moved = false, longT = null;
+  let down = null, moved = false, longT = null, holdT = null, lastClick = { t: 0, id: null };
   const pointers = new Map();
   c.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+  document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctxmenu')) closeCtxMenu(); }, true);
+  $('#ctxmenu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-ctx]'); if (!b) return;
+    const a = $('#ctxmenu')._acts[+b.dataset.ctx]; closeCtxMenu();
+    runAction(a);
+  });
   c.addEventListener('pointerdown', (e) => {
     c.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    down = { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType }; moved = false;
-    clearTimeout(longT);
+    down = { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType, shift: e.shiftKey }; moved = false;
+    clearTimeout(longT); clearTimeout(holdT);
     if (e.pointerType === 'touch' && pointers.size === 1) {
-      longT = setTimeout(() => { if (down && !moved) { const pid = map.provinceAt(down.x, down.y); if (pid !== null) orderAt(pid); else { const sid = map.seaAt(down.x, down.y); if (sid !== null) orderSea(sid); } down = null; } }, 550);
+      // long-press: the contextual order; hold on longer for the alternatives
+      longT = setTimeout(() => { if (down && !moved) { down.longed = true; holdT = setTimeout(() => { if (down && !moved) { openCtxMenu(down.x, down.y); down.menu = true; } }, 450); } }, 450);
     }
+    if (e.pointerType === 'mouse' && e.button === 2 && !tool) holdT = setTimeout(() => { if (down && !moved) { openCtxMenu(down.x, down.y); down.menu = true; } }, 450);
   });
   c.addEventListener('pointermove', (e) => {
     const tipEl = $('#maptip');
     if (pointers.has(e.pointerId)) {
       const prev = pointers.get(e.pointerId);
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { moved = true; clearTimeout(longT); clearTimeout(holdT); }
       if (pointers.size === 2) {
         const other = [...pointers.entries()].find(([id]) => id !== e.pointerId)[1];
         const d0 = Math.hypot(prev.x - other.x, prev.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
         if (d0 > 0) map.zoomAt((e.clientX + other.x) / 2, (e.clientY + other.y) / 2, d1 / d0);
+      } else if (down && down.type === 'mouse' && down.button === 0 && !settings.dragPan && !tool) {
+        // left-drag on the map: a selection box for your armies
+        if (moved) map.box = { x0: down.x, y0: down.y, x1: e.clientX, y1: e.clientY };
       } else map.pan(e.clientX - prev.x, e.clientY - prev.y);
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { moved = true; clearTimeout(longT); }
       tipEl.hidden = true;
       return;
     }
@@ -1888,37 +2259,67 @@ function bindMap() {
     map.hover = hit ? null : pid;
     map.hoverObj = hit;
     map.hoverSea = sea;
-    c.style.cursor = hit || sea !== null ? 'pointer' : 'crosshair';
+    const road = tool ? roadHover(e.clientX, e.clientY) : null;
+    const act = tool ? null : previewAt(e.clientX, e.clientY, e.shiftKey);
+    c.style.cursor = act ? (act.ok ? 'pointer' : 'not-allowed') : hit || sea !== null ? 'pointer' : 'crosshair';
     if (pid === null && !hit && sea === null) { tipEl.hidden = true; return; }
     const r = map.canvas.getBoundingClientRect();
-    tipEl.textContent = hit ? map.objTooltip(hit) : sea !== null ? map.seaTooltip(sea) : map.tooltip(pid);
+    const plain = hit ? map.objTooltip(hit) : sea !== null ? map.seaTooltip(sea) : map.tooltip(pid);
+    tipEl.innerHTML = road ? `${roadTip(road)}<div class="ctx-what">${esc(plain)}</div>` : act ? `${actTip(act)}<div class="ctx-what">${esc(plain)}</div>` : esc(plain);
+    tipEl.classList.toggle('ctx', !!(act || road));
+    if (tool) c.style.cursor = 'cell';
     tipEl.hidden = false;
-    const x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
-    tipEl.style.left = Math.min(x, r.width - tipEl.offsetWidth - 6) + 'px'; tipEl.style.top = Math.min(y, r.height - tipEl.offsetHeight - 6) + 'px';
+    // beside the cursor, flipping above or to the left when it would run under the bars at the edges
+    let x = e.clientX - r.left + 16, y = e.clientY - r.top + 16;
+    if (y + tipEl.offsetHeight > r.height - 56) y = e.clientY - r.top - tipEl.offsetHeight - 12;
+    if (x + tipEl.offsetWidth > r.width - 8) x = e.clientX - r.left - tipEl.offsetWidth - 12;
+    tipEl.style.left = Math.max(4, x) + 'px'; tipEl.style.top = Math.max(4, y) + 'px';
   });
   const up = (e) => {
     pointers.delete(e.pointerId);
-    clearTimeout(longT);
-    if (down && !moved && pointers.size === 0) {
-      if (down.button === 2) { const pid = map.provinceAt(e.clientX, e.clientY); if (pid !== null) orderAt(pid); else { const sid = map.seaAt(e.clientX, e.clientY); if (sid !== null) orderSea(sid); } }
-      else {
+    clearTimeout(longT); clearTimeout(holdT);
+    if (down && map.box && pointers.size === 0) {
+      const b = map.box; map.box = null;
+      const ids = map.hitsIn('army', b.x0, b.y0, b.x1, b.y1).filter(id => state.armies.some(a => a.id === id && a.civ === me().id));
+      if (ids.length) setArmies(down.shift ? [...armySel(), ...ids] : ids);
+      else if (!down.shift) toast('No armies of yours in that box. Drag with the middle or right button to move the map.', true);
+    } else if (down && !moved && !down.menu && pointers.size === 0) {
+      if (tool) { if (down.button === 2 || (down.type === 'touch' && down.longed)) setTool(null); else roadClick(e.clientX, e.clientY); }
+      else if (down.type === 'touch' && down.longed) orderTarget(down.x, down.y);
+      else if (down.button === 2) orderTarget(e.clientX, e.clientY, e.shiftKey);
+      else if (down.button === 0) {
         const hit = map.hitAt(e.clientX, e.clientY);
-        if (hit) select(hit);
+        const mine = hit && hit.kind === 'army' && state.armies.some(a => a.id === hit.id && a.civ === me().id);
+        const now = performance.now();
+        if (mine && e.shiftKey) {
+          // Shift+click adds an army to the selection, or takes it out
+          const cur = armySel();
+          setArmies(cur.includes(hit.id) ? cur.filter(x => x !== hit.id) : [...cur, hit.id], false);
+          if (!armySel().length) select(null);
+        } else if (mine && lastClick.id === hit.id && now - lastClick.t < 380) {
+          // double-click: every army of yours in view
+          const r = c.getBoundingClientRect();
+          setArmies([hit.id, ...map.hitsIn('army', r.left, r.top, r.right, r.bottom).filter(id => state.armies.some(a => a.id === id && a.civ === me().id))]);
+          toast(`${armySel().length} armies selected.`);
+        } else if (hit) { if (mine) setArmies([hit.id]); else { releaseUnits(); select(hit); } }
         else {
+          releaseUnits();
           const pid = map.provinceAt(e.clientX, e.clientY);
           const sea = pid === null ? map.seaAt(e.clientX, e.clientY) : null;
           if (pid !== null) select({ kind: 'prov', id: pid });
           else if (sea !== null) select({ kind: 'sea', id: sea });
           else select(null);
         }
+        lastClick = { t: now, id: mine ? hit.id : null };
       }
     }
     if (pointers.size === 0) down = null;
   };
   c.addEventListener('pointerup', up);
-  c.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; clearTimeout(longT); });
-  c.addEventListener('pointerleave', () => { map.hover = null; map.hoverObj = null; map.hoverSea = null; $('#maptip').hidden = true; });
+  c.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); down = null; map.box = null; clearTimeout(longT); clearTimeout(holdT); });
+  c.addEventListener('pointerleave', () => { map.hover = null; map.hoverObj = null; map.hoverSea = null; map.preview = null; pvKey = null; $('#maptip').hidden = true; });
   c.addEventListener('wheel', (e) => { e.preventDefault(); map.zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
+  c.addEventListener('auxclick', (e) => e.preventDefault());
 }
 
 // Read-only handle for automated playtests and the browser console.

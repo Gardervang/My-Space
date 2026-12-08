@@ -2,7 +2,9 @@ import { rc, RC } from './input.js';
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
-import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES } from '../sim/data.js';
+import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA } from '../sim/data.js';
+import { linkLevel } from '../sim/links.js';
+import { housingCap } from '../sim/sim.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
@@ -302,6 +304,13 @@ export class MapView {
         else c = mix(ground, [70, 66, 60], 0.3);
         if (k === 1) c = mix(c, FOG, 0.3);
         return { c, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
+      }
+      if (this.mode === 'network') {
+        // UX-01: the networks are drawn over a quiet ground, your land a little lighter
+        const ground = mix(c, [42, 40, 36], 0.62);
+        c = owner === me ? mix(ground, hexRgb(me.color), 0.28) : owner ? mix(ground, hexRgb(owner.color), 0.12) : ground;
+        if (k === 1) c = mix(c, FOG, 0.3);
+        return { c, owner };
       }
       if (owner) c = mix(c, hexRgb(owner.color), p.settlement ? 0.62 : 0.32);
       if (k === 1) c = mix(c, FOG, 0.3);
@@ -695,11 +704,132 @@ export class MapView {
     }
     this.drawArmies(ctx, X, Y, ls);
     this.drawFleets(ctx, X, Y, ls, now);
+    if (this.mode === 'network') this.drawNetwork(ctx, X, Y, ls, now);
+    this.drawPreview(ctx, X, Y, ls, now);
     for (const op of st.operations) {
       if (op.type !== 'settle' || me.knowledge[op.prov] === 0) continue;
       const p = st.provinces[op.prov];
       this.badge(ctx, X(this.ax(p)), Y(this.ay(p)) - ls * 0.9, '⌂', st.civs[op.civ].color, ls);
     }
+  }
+
+  // UX-01: what a right-click here would do: the route it would take (gold when it can be done,
+  // red when it cannot), the destination ringed, and the box being dragged to select armies.
+  drawPreview(ctx, X, Y, ls, now) {
+    const st = this.state, pv = this.preview;
+    if (pv && (pv.path || pv.seaPath || pv.at != null)) {
+      const col = pv.ok ? 'rgba(240,215,140,.95)' : 'rgba(214,90,70,.9)';
+      const pts = pv.path ? pv.path.map(id => [X(this.ax(st.provinces[id])), Y(this.ay(st.provinces[id]))])
+        : pv.seaPath ? pv.seaPath.map(z => [X(st.seas[z].lx), Y(st.seas[z].ly)]) : [];
+      if (pts.length > 1) {
+        ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(15,12,8,.55)'; ctx.lineWidth = 5; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+        ctx.setLineDash([8, 6]); ctx.lineDashOffset = -((now / 60) % 14);
+        ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+        ctx.restore();
+        for (const id of pv.danger || []) { const p = st.provinces[id]; if (!p) continue; ctx.beginPath(); ctx.arc(X(this.ax(p)), Y(this.ay(p)), ls * 0.9, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(214,90,70,.8)'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      }
+      const end = pts.length ? pts[pts.length - 1] : pv.at != null ? [X(this.ax(st.provinces[pv.at])), Y(this.ay(st.provinces[pv.at]))] : null;
+      if (end) { ctx.beginPath(); ctx.arc(end[0], end[1], ls * 1.1, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.stroke(); }
+    }
+    // the order was given: a ring closes on its destination
+    const pg = this.ping;
+    if (pg && now - pg.at < 900 && st.provinces[pg.prov]) {
+      const t = (now - pg.at) / 900, p = st.provinces[pg.prov];
+      ctx.beginPath(); ctx.arc(X(this.ax(p)), Y(this.ay(p)), ls * (2.6 - 1.6 * t), 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(240,215,140,${(1 - t).toFixed(2)})`; ctx.lineWidth = 2.5; ctx.stroke();
+    } else if (pg) this.ping = null;
+    const b = this.box;
+    if (b) {
+      const r = this.canvas.getBoundingClientRect();
+      const x0 = Math.min(b.x0, b.x1) - r.left, y0 = Math.min(b.y0, b.y1) - r.top;
+      ctx.fillStyle = 'rgba(240,215,140,.08)'; ctx.fillRect(x0, y0, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0));
+      ctx.strokeStyle = 'rgba(240,215,140,.8)'; ctx.lineWidth = 1; ctx.setLineDash([4, 3]); ctx.strokeRect(x0, y0, Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); ctx.setLineDash([]);
+    }
+  }
+  // UX-01: the living networks of the realm, one layer at a time, from the simulation's own records:
+  // supply (food carried between granaries, and the roads), migration (people on the road),
+  // water (what each town gets of what it needs), military (supply capacity of the links, armies
+  // and their reach), trade (contracts and whether their routes are open), wellbeing (towns).
+  drawNetwork(ctx, X, Y, ls, now) {
+    const st = this.state, me = st.civs[st.playerCiv], P = st.provinces, L = this.layer || 'supply';
+    const at = (p) => [X(this.ax(p)), Y(this.ay(p))];
+    const known = (pid) => me.knowledge[pid] > 0;
+    const arrow = (a, b, w, col, t = null) => {
+      const [x0, y0] = at(a), [x1, y1] = at(b), mx = (x0 + x1) / 2 - (y1 - y0) * 0.12, my = (y0 + y1) / 2 + (x1 - x0) * 0.12;
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(mx, my, x1, y1); ctx.strokeStyle = 'rgba(10,8,6,.55)'; ctx.lineWidth = w + 2.5; ctx.stroke();
+      ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+      const head = Math.atan2(y1 - my, x1 - mx), hs = 4 + w;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 - hs * Math.cos(head - 0.45), y1 - hs * Math.sin(head - 0.45)); ctx.lineTo(x1 - hs * Math.cos(head + 0.45), y1 - hs * Math.sin(head + 0.45)); ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+      // a small marker travels the route (restrained: one per route, slow)
+      const u = t ?? ((now / 2600 + (a.id * 0.37 + b.id * 0.11)) % 1);
+      const qx = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * mx + u * u * x1, qy = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * my + u * u * y1;
+      ctx.beginPath(); ctx.arc(qx, qy, 1.6 + w * 0.35, 0, Math.PI * 2); ctx.fillStyle = '#f4ead0'; ctx.fill();
+    };
+    const ring = (p, col, r = ls * 0.95, w = 3) => { const [x, y] = at(p); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(10,8,6,.6)'; ctx.lineWidth = w + 2; ctx.stroke(); ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); };
+    const tag = (p, text, col) => { const [x, y] = at(p); ctx.font = `700 ${Math.round(ls * 0.72)}px "Space Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const tw = ctx.measureText(text).width + 6; ctx.fillStyle = 'rgba(14,12,9,.85)'; ctx.fillRect(x - tw / 2, y + ls * 1.15, tw, ls * 0.95); ctx.fillStyle = col; ctx.fillText(text, x, y + ls * 1.62); };
+    const links = () => {
+      for (const p of P) for (const n of p.neighbors) {
+        if (n < p.id || !known(p.id) || !known(n)) continue;
+        const lv = linkLevel(st, p.id, n); if (!lv) continue;
+        const [x0, y0] = at(p), [x1, y1] = at(P[n]);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        ctx.strokeStyle = ['', 'rgba(170,150,110,.55)', 'rgba(200,175,120,.7)', 'rgba(225,195,130,.8)', 'rgba(240,210,140,.9)', 'rgba(250,225,160,1)'][lv]; ctx.lineWidth = 1 + lv * 0.9; ctx.stroke();
+      }
+    };
+    ctx.save(); ctx.lineCap = 'round';
+    if (L === 'supply') {
+      links();
+      const flows = me._foodFlows || [];
+      const max = Math.max(1, ...flows.map(f => f[2]));
+      for (const [a, b, q] of flows) if (P[a] && P[b] && a !== b) arrow(P[a], P[b], 1.2 + 4 * Math.sqrt(q / max), 'rgba(214,186,96,.95)');
+      for (const sh of me.foodNet?.short || []) { ring(P[sh.prov], sh.got < sh.need ? '#d0503c' : '#d6a23c'); tag(P[sh.prov], sh.got < sh.need ? 'hungry' : `${sh.months.toFixed(1)} mo`, '#f0b8a8'); }
+    } else if (L === 'migration') {
+      const js = (st.journeys || []).filter(j => (j.civ === me.id || P[j.to]?.owner === me.id) && known(j.from) && known(j.to));
+      const max = Math.max(1, ...js.map(j => j.people));
+      for (const j of js) { const t = Math.max(0, Math.min(1, (st.day - j.depart) / Math.max(1, j.arrive - j.depart))); arrow(P[j.from], P[j.to], 1 + 4 * Math.sqrt(j.people / max), j.kind === 'refugee' ? 'rgba(214,92,70,.9)' : 'rgba(110,160,210,.9)', t); }
+      for (const [pid, r] of Object.entries(me.migration?.byProv || {})) if (r.fled > 0) tag(P[pid], `−${r.fled} fled`, '#f0b8a8');
+    } else if (L === 'water') {
+      for (const p of P) {
+        if (p.owner !== me.id || !p.settlement || !p.water || p.water.fH == null) continue;
+        const f = Math.min(p.water.fH, p.water.fI ?? 1);
+        ring(p, f >= 0.999 ? '#5aa0c8' : f >= 0.7 ? '#d6a23c' : '#d0503c', ls * 0.95, 3.5);
+        tag(p, `${Math.round(100 * p.water.fH)}%${p.water.I ? ` · fields ${Math.round(100 * p.water.fI)}%` : ''}`, f >= 0.999 ? '#bcdcef' : '#f0c8a0');
+      }
+    } else if (L === 'military') {
+      links();
+      for (const a of st.armies) {
+        if (!known(a.prov) && a.civ !== me.id) continue;
+        const hostile = atWar(st, a.civ, me.id), mine = a.civ === me.id;
+        if (!hostile && !mine) continue;
+        const p = P[a.prov];
+        for (const n of p.neighbors) { if (!known(n)) continue; const [x0, y0] = at(p), [x1, y1] = at(P[n]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + (x1 - x0) * 0.55, y0 + (y1 - y0) * 0.55); ctx.strokeStyle = hostile ? 'rgba(214,80,60,.55)' : 'rgba(120,170,220,.45)'; ctx.lineWidth = 3; ctx.stroke(); }
+        ring(p, hostile ? '#d0503c' : '#7aaee0', ls * 1.3, 2.5);
+      }
+    } else if (L === 'trade') {
+      for (const t of st.treaties.filter(x => x.kind === 'trade' && (x.a === me.id || x.b === me.id))) {
+        const seller = st.civs[t.a], buyer = st.civs[t.b];
+        if (!seller || !buyer) continue;
+        const open = !st.wars.some(w => !w.ended && [w.att, w.def].some(sd => sd.includes(t.a) && sd.includes(t.b)));
+        arrow(P[seller.capital], P[buyer.capital], 2.5, open ? 'rgba(214,186,96,.95)' : 'rgba(214,92,70,.9)');
+        const [x0, y0] = at(P[seller.capital]), [x1, y1] = at(P[buyer.capital]);
+        ctx.font = `600 ${Math.round(ls * 0.75)}px var(--body, serif)`; ctx.textAlign = 'center'; ctx.fillStyle = '#f0e2b8'; ctx.fillText(`${t.good || 'goods'}${t.qty ? ' ' + t.qty : ''}`, (x0 + x1) / 2, (y0 + y1) / 2 - 6);
+      }
+    } else if (L === 'wellbeing') {
+      for (const p of P) {
+        if (p.owner !== me.id || !p.settlement || !p.pop) continue;
+        const h = p.happiness ?? 50, crowded = p.pop.civilians > housingCap(p);
+        ring(p, h >= 60 ? '#78be6e' : h >= 40 ? '#d6a23c' : '#d0503c', ls * (0.8 + 0.12 * p.settlement.tier), 3.5);
+        tag(p, `☺ ${Math.round(h)} · ⚖ ${Math.round(p.stability)}${crowded ? ' · crowded' : ''}`, h >= 60 ? '#cfe8c8' : '#f0c8a0');
+      }
+    }
+    ctx.restore();
+  }
+  // Markers of a kind inside a screen rectangle (client coordinates): for box selection
+  hitsIn(kind, x0, y0, x1, y1) {
+    const r = this.canvas.getBoundingClientRect();
+    const lx = Math.min(x0, x1) - r.left, hx = Math.max(x0, x1) - r.left, ly = Math.min(y0, y1) - r.top, hy = Math.max(y0, y1) - r.top;
+    return (this.hits || []).filter(h => h.kind === kind && h.x >= lx && h.x <= hx && h.y >= ly && h.y <= hy).map(h => h.id);
   }
 
   // Armies (own always; others where your realm knows the land), battles and sieges.
@@ -738,9 +868,22 @@ export class MapView {
             ctx.stroke(); ctx.setLineDash([]);
           }
         }
+        // UX-01: queued orders follow the march, fainter, ending in a numbered waypoint
+        if (a.civ === me.id && a.queue && a.queue.length) {
+          const end = a.path.length ? st.provinces[a.path[a.path.length - 1]] : p;
+          let qx = X(this.ax(end)), qy = Y(this.ay(end)) - ls * 2.6;
+          ctx.setLineDash([2, 5]); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(240,215,140,.55)';
+          a.queue.forEach((q, k) => {
+            const t = st.provinces[q.to], tx = X(this.ax(t)), ty = Y(this.ay(t)) - ls * 2.6;
+            ctx.beginPath(); ctx.moveTo(qx, qy); ctx.lineTo(tx, ty); ctx.stroke();
+            this.badge(ctx, tx, ty + ls * 1.4, String(k + 1), q.task === 'clear' ? '#8a3a2a' : '#5a5040', ls * 0.8);
+            qx = tx; qy = ty;
+          });
+          ctx.setLineDash([]);
+        }
         const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
         if (afloat) this.drawBoat(ctx, x, y + ls * 1.05, ls * 1.5, st.civs[a.civ].color);
-        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
+        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
         this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
       });
     }

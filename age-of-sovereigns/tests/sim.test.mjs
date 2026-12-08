@@ -31,7 +31,7 @@ import { anomaliesLeft, fullyExplored, modSum, DECISIONS } from '../src/sim/deci
 import { monthlyThreats, GROWTH } from '../src/sim/threats.js';
 import { AMB, whyNotProclaim, ambitionOf, anchorsNeeded, monthlyAmbitions, endingFor, ackEnding, historicalScores, knownAmbitions, anchorAt } from '../src/sim/ambition.js';
 import { CRISIS, monthlyCrisis, whyNotCrisis, crisisActive } from '../src/sim/crisis.js';
-import { transferProvince } from '../src/sim/war.js';
+import { transferProvince, hasTreaty as W_hasTreaty } from '../src/sim/war.js';
 import { moveDays, formatDate, dateOf } from '../src/sim/sim.js';
 import { whyNotMove, attritionHere, armyPath, isSeaLeg, isPort, seaLinks, pathDays } from '../src/sim/war.js';
 import { TRADITIONS } from '../src/sim/data.js';
@@ -3100,6 +3100,127 @@ console.log('ORD-01 influence and great powers: what others depend on a court fo
     const s4 = clone(w);
     JSON.stringify(s4.influence.standing) === JSON.stringify(w.influence.standing) ? pass('the reading survives a save and load') : fail('save');
   }
+}
+
+console.log('UX-01 contextual orders: one resolver answers what a right-click would do, why not, and what it would mean');
+{
+  const CX = await import('../src/ui/context.js');
+  const S = await import('../src/sim/sim.js');
+  const W = await import('../src/sim/war.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state: base } = newGame(5, { mapSize: 'standard' });
+  const me0 = base.civs[base.playerCiv];
+  me0.ai = true; advanceDays(base, 365 * 6); me0.ai = false; base.pendingEvent = null;
+  me0.troops = Math.max(me0.troops, 1500);
+  applyCommand(base, { civ: me0.id, type: 'muster', men: 700 });
+  const s = clone(base), m = s.civs[s.playerCiv];
+  const army = s.armies.find(a => a.civ === m.id);
+  const sel = { armies: [army.id] };
+  const own = s.provinces.find(p => p.owner === m.id && p.id !== army.prov && !W.whyNotMove(s, m, army, p.id));
+  // 1. move to own land: a route, a time, a supply forecast, a risk, and nothing changed by asking
+  {
+    const h0 = stateHash(s);
+    const a = CX.contextAction(s, m, sel, { kind: 'prov', id: own.id });
+    a && a.key === 'move' && a.ok && a.preview.path[0] === army.prov && a.preview.path.at(-1) === own.id && a.preview.days > 0 && typeof a.preview.supply === 'number' && a.preview.risk && stateHash(s) === h0
+      ? pass(`right-click on ${own.name}: “${a.label}”, ${a.preview.path.length - 1} steps, ${Math.ceil(a.preview.days)} days, supply ${a.preview.supply}%, risk ${a.preview.risk}; asking changes nothing`) : fail(`move ${JSON.stringify(a && { ...a, alts: 0 })}`);
+    const r = applyCommand(s, { civ: m.id, ...a.cmds[0] });
+    r.ok && army.path.length && army.path.at(-1) === own.id ? pass('the action is an ordinary march command through the shared command path') : fail(`march ${JSON.stringify(r)}`);
+  }
+  // 2. foreign land at peace: refused at the cursor, with the reason; war only as a separate, confirmed alternative
+  {
+    const s2 = clone(base), m2 = s2.civs[s2.playerCiv], a2 = s2.armies.find(a => a.civ === m2.id);
+    const foe = s2.provinces.find(p => p.owner != null && p.owner !== m2.id && !W.atWar(s2, m2.id, p.owner) && !W.canEnter(s2, m2, p));
+    if (!foe) pass('(no closed foreign land in this world)');
+    else {
+      const acts = CX.contextActions(s2, m2, { armies: [a2.id] }, { kind: 'prov', id: foe.id });
+      const main = CX.contextAction(s2, m2, { armies: [a2.id] }, { kind: 'prov', id: foe.id });
+      const dec = acts.find(x => x.key === 'declare');
+      !main.ok && /passage|war/.test(main.why) && main.key !== 'declare' && dec && dec.confirm && dec.alt
+        ? pass(`on ${foe.name} (${s2.civs[foe.owner].short}, at peace): “${main.why}”; declaring war is only an alternative that asks for confirmation`) : fail(`foreign ${JSON.stringify(acts.map(x => [x.key, x.ok, x.why, x.confirm]))}`);
+      // and an army of a court at peace cannot be engaged
+      const theirs = s2.armies.find(x => x.civ !== m2.id && !W.atWar(s2, m2.id, x.civ));
+      if (theirs) { const e = CX.contextAction(s2, m2, { armies: [a2.id] }, { kind: 'army', id: theirs.id }); !e.ok && e.key === 'engage' && /not at war/.test(e.why) ? pass(`engaging the ${theirs.name} at peace is refused: “${e.why}”`) : fail(`engage ${JSON.stringify(e)}`); }
+      // at war, the same right-click on their army engages it
+      const s3 = clone(base), m3 = s3.civs[s3.playerCiv], a3 = s3.armies.find(a => a.civ === m3.id);
+      const t3 = s3.armies.find(x => x.civ !== m3.id);
+      if (t3) {
+        W.declareWar(s3, m3, t3.civ, W.warObjectives(s3, m3, t3.civ)[0]?.id ?? s3.civs[t3.civ].capital);
+        const e = CX.contextAction(s3, m3, { armies: [a3.id] }, { kind: 'army', id: t3.id });
+        e.key === 'engage' ? pass(`at war the right-click on the ${t3.name} is “${e.label}”${e.ok ? '' : ` (not now: ${e.why})`}`) : fail(`engage at war ${JSON.stringify(e)}`);
+      }
+    }
+  }
+  // 3. a lair: the right-click attacks it; the army marches, assaults on arrival, and the threat is fought
+  {
+    const s4 = clone(base), m4 = s4.civs[s4.playerCiv], a4 = s4.armies.find(a => a.civ === m4.id);
+    const p = s4.provinces.find(q => q.owner === m4.id && q.id !== a4.prov && !W.whyNotMove(s4, m4, a4, q.id));
+    p.threat = { kind: 'bandits', strength: 120 }; m4.knowledge[p.id] = 2;
+    const a = CX.contextAction(s4, m4, { armies: [a4.id] }, { kind: 'site', id: p.id });
+    const ok = a.key === 'assault' && a.ok && a.cmds[0].task === 'clear' && /Odds/.test(a.preview.notes[0]);
+    applyCommand(s4, { civ: m4.id, ...a.cmds[0] });
+    for (let d = 0; d < 200 && a4.task; d++) tick(s4);
+    ok && !a4.task && (p.threat === null || p.threat.strength < 120)
+      ? pass(`“${a.label}” (${a.preview.notes[0]}): the army arrives and fights it; ${p.threat ? 'the assault failed and weakened it' : 'the lair is cleared'}`) : fail(`assault ${JSON.stringify([a.key, a.ok, a.why, a4.task, p.threat])}`);
+    const far = CX.contextAction(s4, m4, { armies: [a4.id] }, { kind: 'prov', id: s4.provinces.find(q => m4.knowledge[q.id] === 1 && q.threat)?.id ?? p.id });
+    pass(`(an unsurveyed lair: “${far.label}”${far.ok ? '' : ` — ${far.why}`})`);
+  }
+  // 4. Shift+right-click queues: march to one place, then the next, then carry out an assault
+  {
+    const s5 = clone(base), m5 = s5.civs[s5.playerCiv], a5 = s5.armies.find(a => a.civ === m5.id);
+    const ownP = s5.provinces.filter(q => q.owner === m5.id && q.id !== a5.prov && !W.whyNotMove(s5, m5, a5, q.id));
+    const [A, B] = ownP;
+    if (!B) pass('(the realm has too little land to queue)');
+    else {
+      applyCommand(s5, { civ: m5.id, type: 'march', army: a5.id, to: A.id });
+      const q = CX.contextAction(s5, m5, { armies: [a5.id] }, { kind: 'prov', id: B.id }, true);
+      const r = applyCommand(s5, { civ: m5.id, ...q.cmds[0] });
+      const queued = r.ok && a5.queue.length === 1 && q.preview.path[0] === A.id;
+      let seenA = false;
+      for (let d = 0; d < 400 && (a5.path.length || a5.queue.length); d++) { tick(s5); if (a5.prov === A.id) seenA = true; }
+      queued && seenA && a5.prov === B.id ? pass(`queued: ${A.name} then ${B.name}; the preview starts where the first order ends, and the army walks both`) : fail(`queue ${JSON.stringify([r, queued, seenA, a5.prov, A.id, B.id])}`);
+      // a new plain order replaces the queue
+      applyCommand(s5, { civ: m5.id, type: 'march', army: a5.id, to: A.id });
+      applyCommand(s5, { civ: m5.id, type: 'march', army: a5.id, to: B.id, queue: true });
+      applyCommand(s5, { civ: m5.id, type: 'march', army: a5.id, to: A.id });
+      a5.queue.length === 0 ? pass('a plain order clears what was queued') : fail('queue not cleared');
+      for (let i = 0; i < 9; i++) applyCommand(s5, { civ: m5.id, type: 'march', army: a5.id, to: i % 2 ? A.id : B.id, queue: true });
+      a5.queue.length === 8 && S.whyNotQueue(s5, m5, a5, B.id) ? pass(`at most 8 orders wait in line (“${S.whyNotQueue(s5, m5, a5, B.id)}”)`) : fail(`queue cap ${a5.queue.length}`);
+    }
+  }
+  // 5. with nothing selected: unknown land is surveyed; known land is inspected
+  {
+    const s6 = clone(base), m6 = s6.civs[s6.playerCiv];
+    const unk = s6.provinces.find(p => m6.knowledge[p.id] === 1) || s6.provinces.find(p => m6.knowledge[p.id] === 0);
+    const a = CX.contextAction(s6, m6, {}, { kind: 'prov', id: unk.id });
+    const b = CX.contextAction(s6, m6, {}, { kind: 'prov', id: m6.capital });
+    a.key === 'survey' && b.key !== 'survey' ? pass(`nothing selected: “${a.label}”${a.ok ? '' : ` (${a.why})`}; on the capital: “${b.label}”`) : fail(`idle ${a.key} ${b.key}`);
+  }
+}
+
+console.log('UX-01 building on the map: a road planned from one province to another, as ordinary commands');
+{
+  const LK = await import('../src/sim/links.js');
+  const { state: s } = newGame(5, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  m.ai = true; advanceDays(s, 365 * 8); m.ai = false; s.pendingEvent = null;
+  m.stock.gold += 800; m.stock.timber += 600; m.stock.stone += 600;
+  const own = s.provinces.filter(p => p.owner === m.id && p.id !== m.capital);
+  const plans = own.map(p => LK.roadPlan(s, m, m.capital, p.id)).filter(x => x.path).sort((a, b) => b.path.length - a.path.length);
+  const plan = plans[0];
+  const h0 = stateHash(s);
+  plan && plan.path[0] === m.capital && plan.cmds.length && plan.after < plan.before && Object.keys(plan.cost).length && stateHash(s) === h0
+    ? pass(`a road from ${s.provinces[m.capital].name} to ${s.provinces[plan.path.at(-1)].name}: ${plan.path.length - 1} links, ${plan.cmds.length} raised to level ${plan.level}, costs ${JSON.stringify(plan.cost)}, travel ${plan.before} → ${plan.after} days, supply ×${plan.supplyBefore} → ×${plan.supplyAfter}; planning changes nothing`) : fail(`plan ${JSON.stringify(plan)}`);
+  const gold = m.stock.gold;
+  const ok = plan.cmds.every(c => applyCommand(s, { civ: m.id, ...c }).ok);
+  ok && plan.cmds.every(c => LK.linkOf(s, c.from, c.to)?.build) && Math.round(gold - m.stock.gold) === plan.cost.gold
+    ? pass(`its ${plan.cmds.length} segments are ordinary buildLink commands; the gold spent is the plan's (${plan.cost.gold})`) : fail('build');
+  const again = LK.roadPlan(s, m, m.capital, plan.path.at(-1));
+  again.why ? pass(`asked again while it is built: “${again.why}”`) : fail(`again ${JSON.stringify(again.cmds)}`);
+  const foreign = s.provinces.find(p => p.owner != null && p.owner !== m.id && !['nap', 'alliance', 'access', 'trade'].some(k => W_hasTreaty(s, k, m.id, p.owner)));
+  if (foreign) { const f = LK.roadPlan(s, m, m.capital, foreign.id); f.why && !f.path ? pass(`into ${s.civs[foreign.owner].short}'s land without a treaty: “${f.why}”`) : fail(`foreign ${JSON.stringify(f)}`); }
+  m.stock.gold = 1;
+  const poor = LK.roadPlan(s, m, m.capital, own.find(p => !plan.path.includes(p.id))?.id ?? m.capital);
+  poor.why ? pass(`with an empty treasury the plan says what is missing: “${poor.why}”`) : fail('poor');
 }
 
 console.log('Classes and peoples: every people begins with two of the three basic callings');

@@ -82,6 +82,8 @@ export function openSettings() {
     <h3>Interface</h3>
     <label class="set"><span><b>Guide</b><small>Show the current aim of the opening first among the alerts: explore, expand, learn, delve, grow, meet the world, stand ready.</small></span>${chk('guide')}</label>
     <label class="set"><span><b>All panels from the start</b><small>Otherwise War, Diplomacy, Operations and Ambition open on the left when there is something in them for you: a neighbour, an army, a threat, a Grand Ambition.</small></span>${chk('allPanels')}</label>
+    <label class="set"><span><b>Open the full inspector on every selection</b><small>Otherwise selecting shows the small card at the bottom left, and Details (or Enter) opens the inspector.</small></span>${chk('autoInspect')}</label>
+    <label class="set"><span><b>Left-drag moves the map</b><small>Otherwise a left-drag draws a box that selects your armies, and the map moves with the middle or right button, the arrow keys, or a touch drag.</small></span>${chk('dragPan')}</label>
     <label class="set"><span><b>Danger warning</b><small>The edges of the screen glow red while your realm is in danger: invasion, siege, battle, blockade, famine.</small></span>${chk('dangerEdge')}</label>
     <label class="set"><span><b>Fold the news</b><small>Start with the news box folded (N).</small></span>${chk('newsFolded')}</label>
     <label class="set"><span><b>Text size</b></span>${sel('textSize', [['small', 'Small'], ['normal', 'Normal'], ['large', 'Large']])}</label>
