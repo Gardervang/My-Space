@@ -49,7 +49,7 @@ import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
 import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
@@ -155,9 +155,9 @@ function start(s, g) {
   state = s; geo = g;
   seenChron = state.chronicle[state.chronicle.length - 1];
   news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
-  if (!map) { map = new MapView($('#map'), geo, state); bindMap(); bindNav(); }
+  if (!map) { map = new MapView($('#map'), geo, state); bindMap(); bindNav(); bindOutliner(); }
   else map.setState(state, geo);
-  nav.hist = []; nav.i = -1; renderPins();
+  nav.hist = []; nav.i = -1; renderPins(); toggleOutliner(!!uiStore().olHidden); renderOutliner();
   map.detail = settings.mapDetail;
   map.resize();
   map.selected = null; map._hlKey = null; ui.selArmy = null; map.selArmy = null;
@@ -521,7 +521,7 @@ function updateHint() {
   else if (army && armySel().length > 1) h.innerHTML = `<b>${armySel().length} armies</b> selected · ${rc} to order them all · Shift+${rc} to queue · Shift+1–9 to make a group · Esc to release`;
   else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} to give the shown order · Shift+${rc} to queue · hold for more · Esc to release`;
   else if (sel && sel.kind === 'explorer') h.innerHTML = `<b>Surveyors</b> selected · ${rc} a province to survey it`;
-  else h.textContent = `Click to select · drag to select armies · ${rc} to send surveyors`;
+  else h.textContent = `Click to select · drag to select armies · ${rc} for what you can do there · F2 outliner`;
 }
 
 function renderInspector() {
@@ -1086,6 +1086,8 @@ function renderAlerts() {
   if (m.charters.length < charterSlots(m) && state.provinces.some(p => !whyNotClaim(state, m, p))) A.push({ i: '⚐', t: 'Land is ready to be claimed', a: 'mapMode', arg: { mode: 'expansion' }, tone: 'good' });
   const el = $('#alerts');
   const S = situations(A);
+  $('#ol-sitn').textContent = S.length || '';
+  renderOutliner();
   const shown = alertsMore ? S : S.slice(0, 6);
   el.innerHTML = shown.map(x => `<div class="sit ${x.tone || ''}"><button class="sit__h" ${act(x.a, x.arg || {})}><i>${x.i}</i><span>${esc(x.t)}</span></button>${x.d ? `<p>${esc(x.d)}</p>` : ''}${x.fix ? `<p class="sit__fix">${esc(x.fix)}</p>` : ''}${(x.acts || []).length ? `<div class="sit__a">${x.acts.map(([l, a, arg]) => `<button ${act(a, arg || {})}>${esc(l)}</button>`).join('')}</div>` : ''}</div>`).join('')
     + (S.length > 6 ? `<button class="sit__more" ${act('alertsMore')}>${alertsMore ? 'Fewer' : `${S.length - 6} more…`}</button>` : '');
@@ -1814,6 +1816,7 @@ function bindGlobal() {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (/^Digit[1-9]$/.test(e.code) && groupKey(+e.code.slice(5), false)) return;
     if (e.code === 'Slash') { e.preventDefault(); openSearch(); return; }
+    if (e.code === 'F2') { e.preventDefault(); toggleOutliner(); return; }
     if (e.code === 'Backspace') { e.preventDefault(); navStep(-1); renderPins(); return; }
     if (e.code === 'Home') { map.centerOn(me().capital); return; }
     if (e.code === 'KeyT') { setTool(tool ? null : { kind: 'road', from: null }); return; }
@@ -2155,7 +2158,9 @@ function runAction(act) {
   if (act.confirm) { confirmWar(act); return false; }
   if (act.open) {
     if (act.open.plan) Object.assign(cui.exp, { company: act.open.plan.company, site: act.open.plan.site, open: true });
-    if (act.open.screen) openScreen(act.open.screen, true);
+    if (act.open.armies) { setArmies(act.open.armies); return true; }
+    if (act.open.tool) { setTool({ kind: act.open.tool.kind }); tool.from = act.open.tool.from; pvKey = null; updateHint(); return true; }
+    if (act.open.screen) { openScreen(act.open.screen, true); if (act.open.civ != null) focusCiv(act.open.civ); }
     if (act.open.inspect) select({ kind: act.open.inspect.kind, id: act.open.inspect.id }, act.open.inspect.tab || null);
     return true;
   }
@@ -2192,7 +2197,8 @@ function openCtxMenu(x, y) {
   if (!acts.length) return;
   const menu = $('#ctxmenu');
   menu._acts = acts;
-  menu.innerHTML = acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? (a.note ? `title="${esc(a.note)}"` : '') : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
+  const title = hasOrders(s) ? '' : menuTitle(t);
+  menu.innerHTML = (title ? `<div class="ctxmenu__h">${esc(title)}</div>` : '') + acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? (a.note ? `title="${esc(a.note)}"` : '') : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
   menu.hidden = false;
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px'; menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
@@ -2203,16 +2209,135 @@ function orderOn(t, queue = false) {
   if (!t) return;
   const s = selection();
   if (!hasOrders(s)) {
-    // with nothing selected a right-click surveys the unknown, and otherwise just inspects
+    // UX-02: with nothing commanding selected, a right-click opens the object's interaction menu;
+    // without a point to open it at (a key, a list), it does the menu's first thing
     const act = contextAction(state, me(), s, t);
     if (act && act.key === 'survey') runAction(act); else select(t);
     return;
   }
   runAction(contextAction(state, me(), s, t, queue));
 }
-const orderTarget = (x, y, queue = false) => orderOn(targetAt(x, y), queue);
+function orderTarget(x, y, queue = false) {
+  const t = targetAt(x, y);
+  if (t && !hasOrders(selection())) { openCtxMenu(x, y); return; }
+  orderOn(t, queue);
+}
+function menuTitle(t) {
+  const m = me();
+  if (t.kind === 'army') { const a = state.armies.find(x => x.id === t.id); return a ? `${a.name} · ${state.civs[a.civ].short}` : ''; }
+  if (t.kind === 'garrison') return `Garrison of ${state.provinces[m.capital].name}`;
+  const pid = t.kind === 'sea' ? null : (t.kind === 'prov' || t.kind === 'settlement' || t.kind === 'site') ? t.id : null;
+  if (pid == null) return '';
+  const p = state.provinces[pid];
+  if (!m.knowledge[pid]) return 'Unknown land';
+  const o = p.owner != null ? state.civs[p.owner] : null;
+  return o ? (o.capital === pid && o !== m ? `${p.name} · seat of ${o.name}` : `${p.name} · ${o.short}`) : `${p.name} · unclaimed`;
+}
+// open a window on one realm: scroll its card into view and mark it for a moment
+function focusCiv(id) {
+  const c = state.civs[id]; if (!c) return;
+  requestAnimationFrame(() => {
+    const cards = [...document.querySelectorAll('#panel .card')];
+    const card = cards.find(x => x.textContent.includes(c.name)) || cards.find(x => x.textContent.includes(c.short));
+    if (card) { card.scrollIntoView({ block: 'center' }); card.classList.add('flash'); setTimeout(() => card.classList.remove('flash'), 1600); }
+  });
+}
 function orderAt(pid) { orderOn({ kind: 'prov', id: pid }); }
 function orderSea(sid) { orderOn({ kind: 'sea', id: sid }); }
+
+// ------------------------------------------------------------------ UX-02: the outliner
+// The realm's assets in one list at the right, always at hand: what needs you (situations), what
+// you pinned, settlements, armies, fleets, adventurers and works under way. Left-click selects,
+// right-click looks at it; each category folds, and can be sorted by name or by size.
+const OL_SORTS = ['', 'name', 'size'];
+function olRows(m) {
+  const sec = [];
+  const U = uiStore();
+  const pins = U.pins.map(k => { const [kind, id] = k.split(':'); return { kind, id: +id, k }; }).filter(x => objName(x));
+  if (pins.length) sec.push({ id: 'pinned', label: 'Pinned', rows: pins.map(x => ({ k: x.k, name: objName(x), d: x.kind === 'army' ? 'Army' : x.kind === 'prov' ? 'Province' : x.kind, size: 0, unpin: true })) });
+  const towns = settledProvinces(state, m).map(p => {
+    const short = shortage(m, p.id), idle = idleWorkers(p), crowd = p.pop.civilians > housingCap(p);
+    const [d, tone] = short ? ['Hungry', 'bad'] : p.stability < 35 ? ['Unrest', 'bad'] : idle < 0 ? ['Labour shortage', 'warn'] : crowd ? ['Overcrowded', 'warn']
+      : p.settlement.upgrade ? ['Growing to ' + TIERS[p.settlement.upgrade.toTier].name.toLowerCase(), 'good'] : p.id === m.capital ? ['Capital', ''] : [TIERS[p.settlement.tier].name, ''];
+    return { k: 'prov:' + p.id, name: p.name, d: `${d}${p.id === m.capital && d !== 'Capital' ? ' · capital' : ''}`, v: fmt(p.pop.civilians), size: p.pop.civilians, tone };
+  });
+  sec.push({ id: 'settlements', label: 'Settlements', rows: towns });
+  const armies = state.armies.filter(a => a.civ === m.id).map(a => {
+    const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
+    const d = inBattle(state, a) ? 'In battle' : dest ? `To ${dest.name}` : a.stance ? stanceLine(state, a) : a.task?.kind === 'clear' ? 'Attacking a lair' : `Idle at ${state.provinces[a.prov].name}`;
+    return { k: 'army:' + a.id, name: a.name, d, v: fmt(a.men), size: a.men, tone: inBattle(state, a) ? 'bad' : dest || a.stance ? '' : 'idle', army: true };
+  });
+  if (m.troops > 0) armies.unshift({ k: 'garrison:' + m.id, name: `Garrison of ${state.provinces[m.capital].name}`, d: 'Recruits and reserves', v: fmt(m.troops), size: m.troops, tone: '' });
+  sec.push({ id: 'armies', label: 'Armies', rows: armies });
+  const fleets = (state.fleets || []).filter(f => f.civ === m.id).map(f => ({ k: 'fleet:' + f.id, name: f.name, d: f.path?.length ? 'At sea' : 'In port', v: `${f.ships} ships`, size: f.ships || 0, tone: '' }));
+  if (fleets.length) sec.push({ id: 'fleets', label: 'Fleets', rows: fleets });
+  const adv = [];
+  for (const c of state.companies.filter(c => c.civ === m.id && c.alive !== false && !c.disbanded)) {
+    const exp = (state.expeditions || []).find(e => e.company === c.id && e.phase !== 'done');
+    const d = exp ? (exp.phase === 'site' ? `At ${state.provinces[exp.site].name}` : exp.phase === 'home' ? 'Coming home' : `To ${state.provinces[exp.site].name}`) : c.assignment ? (c.assignment.kind === 'guard' ? 'Standing guard' : 'On an operation') : 'Available';
+    adv.push({ k: 'company:' + c.id, name: c.name, d, v: '', size: (c.members || []).length, tone: d === 'Available' ? 'idle' : '' });
+  }
+  for (const ex of state.explorers.filter(e => e.civ === m.id)) adv.push({ k: 'explorer:' + ex.id, name: ex.name, d: ex.task ? `Surveying ${state.provinces[ex.task.target]?.name || ''}` : 'Awaiting orders', v: '', size: 0, tone: ex.task ? '' : 'idle' });
+  sec.push({ id: 'adventurers', label: 'Adventurers & surveyors', rows: adv });
+  const works = [];
+  for (const p of settledProvinces(state, m)) {
+    for (const c of p.settlement.construction) works.push({ k: 'prov:' + p.id, name: BUILDINGS[c.type].label, d: `${p.name} · ${Math.ceil(c.daysLeft / 30)} mo`, v: Math.round(100 - 100 * c.daysLeft / c.total) + '%', size: c.daysLeft, tone: '' });
+    if (p.settlement.upgrade) works.push({ k: 'prov:' + p.id, name: `${p.name} becomes a ${TIERS[p.settlement.upgrade.toTier].name.toLowerCase()}`, d: `${Math.ceil(p.settlement.upgrade.daysLeft / 30)} mo`, v: Math.round(100 - 100 * p.settlement.upgrade.daysLeft / p.settlement.upgrade.total) + '%', size: p.settlement.upgrade.daysLeft, tone: 'good' });
+  }
+  for (const [key, l] of Object.entries(state.links || {})) if (l.build && l.build.civ === m.id) {
+    const [a, b] = key.split(/[-|,:]/).map(Number);
+    works.push({ k: 'prov:' + a, name: `Road to level ${l.build.level}`, d: `${state.provinces[a]?.name} – ${state.provinces[b]?.name}`, v: Math.round(100 - 100 * l.build.daysLeft / l.build.total) + '%', size: l.build.daysLeft, tone: '' });
+  }
+  for (const ch of m.charters || []) works.push({ k: 'prov:' + ch.prov, name: `Charter: ${state.provinces[ch.prov].name}`, d: 'Claiming the land', v: '', size: 0, tone: '' });
+  sec.push({ id: 'works', label: 'Construction', rows: works });
+  return sec;
+}
+function renderOutliner() {
+  const el = $('#ol-list'); if (!el || !state) return;
+  const U = uiStore(), fold = (U.olFold ||= { works: false }), sort = (U.olSort ||= {});
+  document.querySelector('.ol-sec[data-sec="situations"]')?.classList.toggle('folded', !!fold.situations);
+  const html = olRows(me()).map(sec => {
+    let rows = sec.rows.slice();
+    if (sort[sec.id] === 'name') rows.sort((a, b) => a.name.localeCompare(b.name));
+    else if (sort[sec.id] === 'size') rows.sort((a, b) => b.size - a.size);
+    const selK = sel ? `${sel.kind}:${sel.id}` : null, armK = new Set(armySel().map(id => 'army:' + id));
+    return `<section class="ol-sec ${fold[sec.id] ? 'folded' : ''}" data-sec="${sec.id}"><button class="ol-sec__h" data-olfold="${sec.id}"><i>▾</i><span>${sec.label}</span><em>${sec.rows.length || ''}</em>${sec.id !== 'pinned' && sec.rows.length > 1 ? `<small class="ol-sort" data-olsort="${sec.id}" title="Sort: as listed, by name, by size">${sort[sec.id] === 'name' ? 'A–Z' : sort[sec.id] === 'size' ? '#↓' : '≡'}</small>` : ''}</button>
+      <div class="ol-rows">${rows.map(r => `<div class="ol-row ${r.tone || ''} ${r.k === selK || armK.has(r.k) ? 'on' : ''}" data-olk="${r.k}" title="Click to select · right-click to look at it"><span class="ol-n">${esc(r.name)}</span><span class="ol-v">${esc(r.v || '')}</span><span class="ol-d">${esc(r.d || '')}</span>${r.unpin ? `<button class="ol-x" data-olunpin="${r.k}" aria-label="Unpin">×</button>` : ''}</div>`).join('') || `<p class="ol-empty">${sec.id === 'works' ? 'Nothing being built' : sec.id === 'adventurers' ? 'No companies yet' : 'None'}</p>`}</div></section>`;
+  }).join('');
+  if (html !== el._html) { el._html = html; el.innerHTML = html; } // unchanged: leave the DOM (and a click in progress) alone
+}
+const olObj = (k) => { const [kind, id] = k.split(':'); return { kind, id: +id }; };
+function bindOutliner() {
+  const ol = $('#outliner');
+  ol.addEventListener('click', (e) => {
+    const U = uiStore();
+    const f = e.target.closest('[data-olsort]');
+    if (f) { const k = f.dataset.olsort; U.olSort[k] = OL_SORTS[(OL_SORTS.indexOf(U.olSort[k] || '') + 1) % OL_SORTS.length]; renderOutliner(); e.stopPropagation(); return; }
+    const x = e.target.closest('[data-olunpin]');
+    if (x) { U.pins = U.pins.filter(k => k !== x.dataset.olunpin); renderPins(); renderOutliner(); return; }
+    const h = e.target.closest('[data-olfold]');
+    if (h) { U.olFold[h.dataset.olfold] = !U.olFold[h.dataset.olfold]; renderOutliner(); return; }
+    const r = e.target.closest('[data-olk]');
+    if (r) {
+      const o = olObj(r.dataset.olk);
+      if (o.kind === 'army' && state.armies.some(a => a.id === o.id && a.civ === me().id)) { if (e.shiftKey) { const ids = armySel(); setArmies(ids.includes(o.id) ? ids.filter(i => i !== o.id) : [...ids, o.id]); } else setArmies([o.id]); }
+      else { releaseUnits(); select(o); }
+      renderOutliner();
+    }
+  });
+  ol.addEventListener('contextmenu', (e) => {
+    const r = e.target.closest('[data-olk]'); if (!r) return;
+    e.preventDefault();
+    const at = whereOf(olObj(r.dataset.olk)); if (at != null) { map.centerOn(at); map.ping = { prov: at, at: performance.now() }; }
+  });
+  ol.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-olk]'); if (!r) return; const at = whereOf(olObj(r.dataset.olk)); if (at != null) map.centerOn(at); });
+  $('#ol-fold').addEventListener('click', () => toggleOutliner());
+}
+function toggleOutliner(force) {
+  const U = uiStore(); U.olHidden = force ?? !U.olHidden;
+  document.body.classList.toggle('ol-hidden', !!U.olHidden);
+  $('#ol-fold').textContent = U.olHidden ? '◂' : '▸';
+}
 
 // ------------------------------------------------------------------ UX-01: navigation
 // Back and forward through what you have selected (Backspace / Alt+arrows, or the arrows on the
@@ -2233,6 +2358,8 @@ function whereOf(s) {
   if (s.kind === 'army') return state.armies.find(a => a.id === s.id)?.prov ?? null;
   if (s.kind === 'explorer') return state.explorers.find(e => e.id === s.id)?.prov ?? null;
   if (s.kind === 'garrison') return state.civs[s.id]?.capital ?? null;
+  if (s.kind === 'fleet') return (state.fleets || []).find(f => f.id === s.id)?.home ?? null;
+  if (s.kind === 'company') { const e = (state.expeditions || []).find(x => x.company === s.id && x.phase !== 'done'); return e ? e.site : state.civs[state.playerCiv].capital; }
   return null;
 }
 function goTo(s, push = true) {
@@ -2267,7 +2394,7 @@ const uiStore = () => (state.ui ||= { pins: [], views: [] });
 function togglePin(s) {
   const P = uiStore().pins, k = `${s.kind}:${s.id}`, i = P.indexOf(k);
   if (i >= 0) P.splice(i, 1); else { P.push(k); if (P.length > 10) P.shift(); }
-  renderPins(); renderSelCard();
+  renderPins(); renderSelCard(); renderOutliner();
 }
 const isPinned = (s) => !!s && uiStore().pins.includes(`${s.kind}:${s.id}`);
 function renderPins() {
@@ -2276,7 +2403,6 @@ function renderPins() {
   const pins = U.pins.map(k => { const [kind, id] = k.split(':'); return { kind, id: +id, k }; }).filter(s => objName(s));
   el.innerHTML = `<button class="pin pin--tool" data-nav="search" title="Search provinces, armies, realms, techniques and people (/)">⌕</button>`
     + `<button class="pin pin--tool" data-nav="back" title="Back (Backspace or Alt+←)" ${nav.i > 0 ? '' : 'disabled'}>‹</button><button class="pin pin--tool" data-nav="fwd" title="Forward (Alt+→)" ${nav.i < nav.hist.length - 1 ? '' : 'disabled'}>›</button>`
-    + pins.map(s => `<span class="pin"><button data-nav="pin" data-k="${s.k}" title="Go to it">${s.kind === 'army' ? '⚔' : s.kind === 'prov' ? '◆' : '•'} ${esc(objName(s))}</button><button class="x" data-nav="unpin" data-k="${s.k}" aria-label="Unpin">×</button></span>`).join('')
     + U.views.map((v, i) => `<span class="pin view"><button data-nav="view" data-i="${i}" title="Return to this view of the map">☆ ${esc(v.name)}</button><button class="x" data-nav="unview" data-i="${i}" aria-label="Forget">×</button></span>`).join('')
     + `<button class="pin pin--tool" data-nav="saveview" title="Remember this view of the map">☆+</button>`;
 }

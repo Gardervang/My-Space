@@ -1679,6 +1679,46 @@ of Ascendancy to the blood-rust of the Reckoning, and the HUD carries a line in 
 realm's path and your realm's own colour beside its crest. Only accents change; text keeps its
 contrast.
 
+## Interface overhaul, first slice (UX-02): the outliner and interaction menus
+
+The aim of UX-02 is that a player who knows grand strategy games finds the controls where they
+expect them, and spends their time learning what is new here instead. The structure follows the
+familiar pattern (assets in an outliner at the right, management windows at the left, the selected
+object at the bottom left, map modes along the bottom), with the map's geography and economy and
+the court's people and politics given the same care.
+
+**The realm outliner** (right sidebar, F2 folds it) keeps every asset one click away: the
+**situations** that need you (the situation centre, now its first category), what you **pinned**,
+your **settlements** (people, and the one thing to know: hungry, unrest, labour shortage,
+overcrowded, growing to the next tier, capital), **armies** with the garrison (marching, in
+battle, holding a standing order, idle), **fleets**, **adventurers and surveyors** (on an
+expedition, standing guard, available), and **construction** (buildings, towns growing a tier,
+road works and charters, with progress). Left-click selects (Shift+click adds armies to the
+selection), right-click looks at it on the map, each category folds, and the small button on a
+category sorts it as listed, by name, or by size. Folds, sorting, pins and whether the outliner
+is open are kept with the campaign. The list redraws only when something in it changed, so a
+click is never lost to a refresh.
+
+**Interaction menus.** When an army, fleet, surveyor or company is selected, a right-click gives
+it the contextual order, as before. With nothing commanding selected, a right-click opens the
+object's own menu, headed by its name, a court's answer to "what can we do about this?":
+- *a foreign realm's land*: relations with them (the Diplomacy window opens on their card),
+  propose an accord, investigate their court (operations), declare war (reviewed and confirmed;
+  greyed with the reason when no objective is possible), inspect;
+- *your settlement*: inspect, construct a building, build a road from it (the road tool opens with
+  the town as its start), recruit soldiers (at the capital), trade and markets;
+- *an ancient site*: send an expedition (with a free company), inspect the site, claim the land;
+- *unclaimed land*: deal with a threat, claim it with a frontier charter, inspect;
+- *your army*: command it, plan and commander, reinforce, return to garrison, defend its region,
+  release its standing order;
+- *the garrison*: inspect, recruit, muster an army;
+- *unknown land*: send surveyors.
+
+Entries that cannot be done now stay in the menu, greyed, with the reason. Every entry is an
+existing command or window (`objectMenu` in `context.js`); nothing is offered that the game cannot
+carry out. Elsewhere in the interface, such as an outliner row, the same object resolves to its
+first entry.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

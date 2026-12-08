@@ -50,7 +50,13 @@
     <button data-screen="world" title="The ages of the world (G)"><i>◷</i><span>Ages</span></button>
   </nav>
 
-  <div class="alerts" id="alerts" aria-live="polite"></div>
+  <aside class="outliner" id="outliner" aria-label="Realm outliner">
+    <header class="outliner__h"><b>Realm outliner</b><button id="ol-fold" title="Fold the outliner (F2)" aria-label="Fold the outliner">▸</button></header>
+    <div class="outliner__body" id="ol-body">
+      <section class="ol-sec" data-sec="situations"><button class="ol-sec__h" data-olfold="situations"><i>▾</i><span>Situations</span><em id="ol-sitn"></em></button><div class="alerts" id="alerts" aria-live="polite"></div></section>
+      <div id="ol-list"></div>
+    </div>
+  </aside>
 
   <aside class="news" id="news" aria-label="News">
     <header class="news__h">
@@ -164,6 +170,7 @@
       <li><b>The card at the bottom left</b> shows whatever you selected, with its key figures (hover them for how they are made up) and its most common actions. <b>Details</b> or Enter opens the full inspector. The <b>situation centre</b> at the upper right gathers what needs you, one entry per problem, with its cause and buttons that take you to the remedy.</li>
       <li><b>Roads</b> (T, or the button in the map bar): click where a road starts and where it should go; the route, cost, time and what it changes show before you confirm. The <b>Networks</b> map mode shows supply, migration, water, military, trade and wellbeing as lines and rings on the map.</li>
       <li><b>Select several armies</b>: drag a box on the map with the left button, Shift+click to add or take one out, or double-click an army for all of yours in view. <b>Shift+1–9</b> (or Ctrl+1–9) makes a group; the digit selects it again, twice to look at it. Move the map with the middle or right button, the arrow keys or a touch drag (Settings can make the left drag move the map instead).</li>
+      <li><b>The outliner</b> at the right (F2) lists what needs you, your settlements, armies, fleets, adventurers and works under way. Click a line to select it, right-click to look at it, click a heading to fold it. <b>Right-click with nothing selected</b> opens what you can do with that place or army: relations, accords, war, building, roads, expeditions, charters.</li>
       <li><b>Standing orders</b>: hold right-click with armies selected for orders their commander carries out alone: defend or patrol a region, guard a road, secure enemy land, relieve a siege, hunt a threat, support another army, withdraw. <b>Risk</b> on the card sets how much stronger they want to be before they fight.</li>
       <li><b>Getting around</b>: <b>/</b> searches the world by name; <b>Backspace</b> or Alt+← goes back to what you selected before (Alt+→ forward); 📌 on the card pins it to the strip at the top; ☆+ remembers a view of the map; <b>Home</b> returns to your capital. Underlined words in a tooltip open a second tip.</li>
       <li><b>Everything on the map is clickable</b>: the garrison banner beside your capital (recruit, muster an army), armies, settlements, ruins ◈ and lairs ⚔.</li>

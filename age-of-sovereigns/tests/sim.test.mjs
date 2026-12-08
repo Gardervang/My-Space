@@ -3303,6 +3303,38 @@ console.log('UX-01 strategic orders: commanders carry out standing orders throug
   }
 }
 
+console.log('UX-02 interaction menus: with nothing commanding selected, a right-click offers what can be done with the object');
+{
+  const CX = await import('../src/ui/context.js');
+  const check = (ok, msg) => ok ? pass(msg) : fail(msg);
+  const { state: s } = newGame(5, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  m.ai = true; advanceDays(s, 365 * 4); m.ai = false; s.pendingEvent = null;
+  for (const p of s.provinces) m.knowledge[p.id] = Math.max(m.knowledge[p.id] || 0, 1);
+  const keys = (t) => CX.objectMenu(s, m, t).map(a => a.key);
+  const runs = (a) => (a.cmds || []).every(c => !a.ok || c.type);
+  const town = s.provinces.find(p => p.owner === m.id && p.settlement && p.id !== m.capital) || s.provinces[m.capital];
+  const tk = keys({ kind: 'prov', id: town.id });
+  check(tk[0] === 'inspect' && tk.includes('construct') && tk.includes('road'), `your settlement: inspect, construct, build a road (${tk})`);
+  const ck = keys({ kind: 'prov', id: m.capital });
+  check(ck.includes('recruit'), `the capital adds recruitment (${ck})`);
+  const foreign = s.provinces.find(p => p.owner != null && p.owner !== m.id);
+  const fm = CX.objectMenu(s, m, { kind: 'prov', id: foreign.id }), fk = fm.map(a => a.key);
+  check(['diplo', 'accord', 'court', 'declare', 'inspect'].every(k => fk.includes(k)), `a foreign province: relations, accord, investigate the court, declare war, inspect (${fk})`);
+  const dw = fm.find(a => a.key === 'declare');
+  check(dw.confirm && (dw.ok || dw.why), 'declaring war from the menu asks for confirmation, or says why it cannot');
+  check(fm.slice(1).every(a => a.alt) && fm.every(runs), 'one first action, the rest alternatives; every possible entry carries real commands or a window');
+  const army = s.armies.find(a => a.civ === m.id) || (applyCommand(s, { civ: m.id, type: 'muster', men: Math.min(300, m.troops) }), s.armies.find(a => a.civ === m.id));
+  if (army) {
+    const ak = keys({ kind: 'army', id: army.id });
+    check(ak[0] === 'command' && ak.includes('home') && ak.includes('stance:defend'), `your army: command it, return to garrison, defend (${ak})`);
+  } else check(true, 'no army to test (skipped)');
+  const empty = s.provinces.find(p => p.owner == null && m.knowledge[p.id] >= 1);
+  if (empty) { const ek = keys({ kind: 'prov', id: empty.id }); check(ek.includes('claim') && ek.includes('inspect'), `unclaimed land: claim and inspect (${ek})`); }
+  const blind = s.provinces.find(p => !m.knowledge[p.id]);
+  if (blind) { m.knowledge[blind.id] = 0; check(keys({ kind: 'prov', id: blind.id })[0] === 'survey', 'unknown land: surveyors first'); }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

@@ -12,7 +12,7 @@ import {
   whyNotMove, armyPath, pathDays, atWar, armiesIn, armyPower, controller, canEnter, whyNotDeclare, warObjectives,
   realmPower, hasTreaty, inBattle,
 } from '../sim/war.js';
-import { whyNotAssault, whyNotQueue, orderEnd, threatOdds, threatStrength, whyNotExplore, whyNotSettle } from '../sim/sim.js';
+import { whyNotAssault, whyNotQueue, orderEnd, threatOdds, threatStrength, whyNotExplore, whyNotSettle, whyNotClaim, whyNotRecruit } from '../sim/sim.js';
 import { supplyOf } from '../sim/attrition.js';
 import { whyNotSail, fleetPath, fleetPathDays } from '../sim/navy.js';
 import { THREATS, TERRAIN, WAR } from '../sim/data.js';
@@ -206,24 +206,88 @@ function companyActions(state, civ, k, t) {
   if (p.threat && civ.knowledge[pid] >= 1) return [{ key: 'investigate', label: `Investigate the ${THREATS[p.threat.kind].label.toLowerCase()}`, icon: '⌕', ok: !busy, why: busy, open: { screen: 'companies', plan: { company: k.id, site: pid } } }];
   return [{ key: 'expedition', label: 'Plan an expedition', ok: false, why: 'Companies go to ruins and creatures: choose a site' }];
 }
+// UX-02: with nothing commanding selected, a right-click opens the object's interaction menu (as a
+// court would answer "what can we do about this?"). Every entry is a real command or window; one
+// that cannot be done now stays in the menu, greyed, with the reason.
 function idleActions(state, civ, t) {
+  if (t.kind === 'army') {
+    const a = armyOf(state, t.id);
+    if (a && a.civ === civ.id) return ownArmyMenu(state, civ, a);
+  }
+  if (t.kind === 'garrison' && t.id === civ.id) return garrisonMenu(state, civ);
   const pid = targetProvince(state, t);
   if (pid == null) return [];
-  const p = state.provinces[pid];
+  const p = state.provinces[pid], k = civ.knowledge[pid] || 0;
   const acts = [];
-  const resurvey = civ.knowledge[pid] === 2 && civ.known?.deep_excavation && !civ.deepSurveyed?.[pid] && (p.terrain === 'hills' || p.terrain === 'mountains');
-  if (civ.knowledge[pid] < 2 || resurvey) {
+  const resurvey = k === 2 && civ.known?.deep_excavation && !civ.deepSurveyed?.[pid] && (p.terrain === 'hills' || p.terrain === 'mountains');
+  if (k < 2 || resurvey) {
     const why = !state.explorers.some(e => e.civ === civ.id) ? 'You have no surveyors' : whyNotExplore(state, civ, pid);
     acts.push({ key: 'survey', label: `Send surveyors to ${name(state, civ, pid)}`, icon: '⌖', ok: !why, why, cmds: why ? [] : [{ type: 'explore', explorer: null, target: pid }] });
   }
-  if (p.owner === civ.id && !p.settlement) {
-    const why = whyNotSettle(state, civ, p);
-    acts.push({ key: 'settle', label: `Found a settlement in ${p.name}…`, icon: '⌂', ok: !why, why, open: { inspect: { kind: 'prov', id: pid, tab: 'land' } }, alt: !!why });
-  }
-  if (p.owner != null && p.owner !== civ.id && state.civs[p.owner].capital === pid) acts.push({ key: 'diplo', label: `Relations with ${state.civs[p.owner].short}`, icon: '✉', ok: true, open: { screen: 'diplomacy' }, alt: true });
-  acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } }, alt: !!acts.length });
-  return acts;
+  const owner = p.owner != null ? state.civs[p.owner] : null;
+  if (owner === civ) {
+    if (p.settlement) {
+      acts.push({ key: 'inspect', label: `Inspect ${p.name}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+      acts.push({ key: 'construct', label: 'Construct a building…', icon: '⚒', ok: true, open: { inspect: { kind: 'prov', id: pid, tab: 'settlement' } } });
+      acts.push({ key: 'road', label: `Build a road from ${p.name}…`, icon: '═', ok: true, open: { tool: { kind: 'road', from: pid } } });
+      if (civ.capital === pid) {
+        const rw = whyNotRecruit(state, civ);
+        acts.push({ key: 'recruit', label: 'Recruit soldiers', icon: '⚔', ok: !rw, why: rw, cmds: rw ? [] : [{ type: 'recruit' }] });
+      }
+      acts.push({ key: 'trade', label: 'Trade and markets', icon: '⚖', ok: true, open: { screen: 'economy' } });
+    } else {
+      const why = whyNotSettle(state, civ, p);
+      acts.push({ key: 'settle', label: `Found a settlement in ${p.name}…`, icon: '⌂', ok: !why, why, open: { inspect: { kind: 'prov', id: pid, tab: 'land' } } });
+    }
+  } else if (owner) {
+    acts.push({ key: 'diplo', label: `Relations with ${owner.short}`, icon: '✉', ok: true, open: { screen: 'diplomacy', civ: owner.id } });
+    acts.push({ key: 'accord', label: `Propose an accord to ${owner.short}…`, icon: '✍', ok: !atWar(state, civ.id, owner.id), why: atWar(state, civ.id, owner.id) ? 'You are at war with them: only peace can be talked of' : null, open: { screen: 'order', civ: owner.id } });
+    const comp = state.companies.find(c => c.civ === civ.id && !c.assignment);
+    acts.push({ key: 'court', label: `Investigate the court of ${owner.short}`, icon: '◉', ok: !!comp, why: comp ? null : 'No company of yours is free for an operation', open: { screen: 'ops' } });
+    if (!atWar(state, civ.id, owner.id)) {
+      const cands = [pid, ...warObjectives(state, civ, owner.id).map(q => q.id ?? q.prov ?? q)];
+      const obj = cands.find(x => x != null && !whyNotDeclare(state, civ, owner.id, x)) ?? pid;
+      const dw = whyNotDeclare(state, civ, owner.id, obj);
+      acts.push({ key: 'declare', label: `Declare war on ${owner.short}…`, icon: '⚑', ok: !dw, why: dw, confirm: true, cmds: dw ? [] : [{ type: 'declare', target: owner.id, objective: obj }] });
+    }
+    acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+  } else if (k >= 1) {
+    if (p.ruin) {
+      const comp = state.companies.find(c => c.civ === civ.id && !c.assignment);
+      acts.push({ key: 'expedition', label: `Send an expedition to ${p.name}`, icon: '✦', ok: !!comp, why: comp ? null : 'No company of yours is free: form or wait for one', open: { screen: 'companies', plan: comp ? { company: comp.id, site: pid } : null } });
+      acts.push({ key: 'site', label: 'Inspect the ancient site', icon: '◈', ok: true, open: { inspect: { kind: 'prov', id: pid, tab: 'land' } } });
+    }
+    if (p.threat) acts.push({ key: 'threat', label: `Deal with the ${THREATS[p.threat.kind].label.toLowerCase()}…`, icon: '⚔', ok: true, open: { inspect: { kind: 'prov', id: pid, tab: 'land' } } });
+    const cw = whyNotClaim(state, civ, p);
+    acts.push({ key: 'claim', label: `Claim ${p.name} (frontier charter)`, icon: '⚐', ok: !cw, why: cw, cmds: cw ? [] : [{ type: 'claim', prov: pid }] });
+    acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+  } else acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+  // the first entry is what a plain right-click would have done before; the rest are alternatives
+  return acts.map((x, i) => i ? { ...x, alt: true } : x);
 }
+function ownArmyMenu(state, civ, a) {
+  const atCap = a.prov === civ.capital && !a.path.length;
+  const acts = [
+    { key: 'command', label: `Command the ${a.name}`, icon: '➜', ok: true, open: { armies: [a.id] } },
+    { key: 'commander', label: 'Plan and commander', icon: '♛', ok: true, open: { inspect: { kind: 'army', id: a.id } } },
+    { key: 'reinforce', label: 'Reinforce', icon: '+', ok: atCap, why: atCap ? null : 'Armies are reinforced at the capital', open: { inspect: { kind: 'army', id: a.id, tab: 'reinforce' } } },
+    { key: 'home', label: 'Return to garrison', icon: '⌂', ok: !atCap, why: atCap ? 'Already at the capital' : null, cmds: [{ type: 'march', army: a.id, to: civ.capital }] },
+  ];
+  const w = whyNotStance(state, civ, a, { kind: 'defend', prov: a.prov });
+  acts.push({ key: 'stance:defend', label: `Defend this region (standing order)`, icon: STANCES.defend.icon, ok: !w, why: w, cmds: [{ type: 'stance', army: a.id, kind: 'defend', prov: a.prov, risk: 'balanced' }] });
+  if (a.stance) acts.push({ key: 'stance:off', label: 'Release its standing order', icon: '✕', ok: true, cmds: [{ type: 'stance', army: a.id }] });
+  return acts.map((x, i) => i ? { ...x, alt: true } : x);
+}
+function garrisonMenu(state, civ) {
+  const rw = whyNotRecruit(state, civ);
+  return [
+    { key: 'inspect', label: 'Inspect the garrison', icon: '⌕', ok: true, open: { inspect: { kind: 'garrison', id: civ.id } } },
+    { key: 'recruit', label: 'Recruit soldiers', icon: '⚔', ok: !rw, why: rw, cmds: rw ? [] : [{ type: 'recruit' }], alt: true },
+    { key: 'muster', label: 'Muster an army…', icon: '⚑', ok: civ.troops >= 100, why: civ.troops >= 100 ? null : 'Fewer than 100 soldiers in the garrison', open: { inspect: { kind: 'garrison', id: civ.id } }, alt: true },
+  ];
+}
+// the interaction menu itself, for a right-click with nothing commanding selected
+export function objectMenu(state, civ, t) { return t ? idleActions(state, civ, t) : []; }
 
 // ------------------------------------------------------------------ the resolver
 export function contextActions(state, civ, sel, t) {

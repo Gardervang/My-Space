@@ -842,3 +842,37 @@ body[data-path="verdant"] .hud{box-shadow:inset 0 -2px 0 rgba(110,170,90,.45)}
 body[data-path="industrial"] .hud{box-shadow:inset 0 -2px 0 rgba(200,140,70,.5)}
 body[data-path="martial"] .hud{box-shadow:inset 0 -2px 0 rgba(190,70,55,.45)}
 .hud__crest{box-shadow:inset 3px 0 0 var(--realm,transparent)}
+
+/* UX-02 the outliner: the realm's assets at the right, always at hand */
+.outliner{position:absolute;right:10px;top:10px;bottom:52px;width:290px;z-index:5;display:flex;flex-direction:column;background:rgba(24,23,19,.95);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 34px rgba(0,0,0,.45)}
+.outliner__h{display:flex;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--line)}
+.outliner__h b{font-family:var(--display);text-transform:uppercase;letter-spacing:.08em;font-size:12.5px;color:var(--brass-hi)}
+.outliner__h button{background:none;border:0;color:var(--bone-dim);font-size:14px;padding:0 4px}
+.outliner__body{overflow-y:auto;flex:1;scrollbar-width:thin;padding-bottom:6px}
+body.ol-hidden .outliner{bottom:auto;width:auto}
+body.ol-hidden .outliner__body{display:none}
+body.ol-hidden .outliner__h b{display:none}
+.ol-sec__h{display:flex;align-items:center;gap:6px;width:100%;background:rgba(46,43,35,.55);border:0;border-top:1px solid rgba(176,141,79,.12);padding:5px 10px;font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;font-size:12px;color:var(--bone);text-align:left}
+.ol-sec__h:hover{background:var(--slate-3)}
+.ol-sec__h i{font-style:normal;font-size:10px;color:var(--brass);transition:transform .15s}
+.ol-sec__h span{flex:1}
+.ol-sec__h em{font-style:normal;font-family:var(--data);font-size:11px;color:var(--bone-dim)}
+.ol-sort{font-family:var(--data);font-size:10.5px;color:var(--bone-dim);border:1px solid var(--line);border-radius:3px;padding:0 4px;text-transform:none}
+.ol-sort:hover{color:var(--brass-hi);border-color:var(--brass)}
+.ol-sec.folded>.ol-sec__h i{transform:rotate(-90deg)}
+.ol-sec.folded>.ol-rows,.ol-sec.folded>.alerts{display:none}
+.ol-row{position:relative;display:grid;grid-template-columns:1fr auto;column-gap:8px;padding:4px 10px 4px 14px;cursor:pointer;border-left:2px solid transparent}
+.ol-row:hover{background:rgba(46,43,35,.7)}
+.ol-row.on{background:rgba(176,141,79,.14);border-left-color:var(--brass)}
+.ol-n{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ol-v{font-family:var(--data);font-size:11.5px;color:var(--bone-dim);text-align:right}
+.ol-d{grid-column:1/-1;font-size:11.5px;color:var(--bone-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ol-row.bad .ol-d{color:var(--bad)}.ol-row.warn .ol-d{color:#d6b25e}.ol-row.good .ol-d{color:var(--good)}.ol-row.idle .ol-d{font-style:italic}
+.ol-x{position:absolute;right:6px;top:4px;background:none;border:0;color:var(--bone-dim)}
+.ol-empty{margin:4px 14px;font-size:12px;color:var(--ash);font-style:italic}
+.outliner .alerts{position:static;width:auto;max-height:none;overflow:visible;padding:4px 6px;pointer-events:auto}
+body:not(.ol-hidden) .inspector{right:310px}
+.pins{right:310px}
+.ctxmenu__h{font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;font-size:11.5px;color:var(--brass-hi);padding:4px 8px 5px;border-bottom:1px solid var(--line);margin-bottom:2px}
+.card.flash{outline:2px solid var(--brass-hi);outline-offset:2px;transition:outline-color 1.4s}
+@media (max-width:900px){.outliner{width:240px}body:not(.ol-hidden) .inspector{right:260px}}
