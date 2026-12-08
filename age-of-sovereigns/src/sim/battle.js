@@ -23,6 +23,7 @@
 // line, the sections beside the gap are flanked, and the whole side suffers a shock to morale.
 // When enough reserves arrive, the gap is closed again.
 import { UNITS, profileOf, CAV_TERRAIN, syncMix } from './units.js';
+import { profileFor } from './patterns.js';
 import { WAR, TERRAIN } from './data.js';
 import { killFrom } from './war.js';
 import { FORMATIONS, COMMAND, chooseFormation, commanderOf, tactics } from './command.js';
@@ -198,9 +199,10 @@ export function hitValue(atk, T, ranged = false, radiant = false) {
 
 // The formations of one side: living archetypes, the raised dead and the batteries.
 function sideForms(state, armies, s) {
-  const n = {};
-  for (const a of armies) { syncMix(state, a); for (const [k, v] of Object.entries(a.mix)) if (v > 0) n[k] = (n[k] || 0) + v; }
-  const forms = Object.keys(n).sort().map(k => ({ k, n: n[k], P: UNITS[k], q: s.q }));
+  const n = {}, by = {};
+  for (const a of armies) { syncMix(state, a); for (const [k, v] of Object.entries(a.mix)) if (v > 0) { n[k] = (n[k] || 0) + v; if (!by[k] || v > by[k].v) by[k] = { v, civ: a.civ }; } }
+  // ASP-6: each formation fights in the regimental pattern of the realm that fields most of it
+  const forms = Object.keys(n).sort().map(k => ({ k, n: n[k], P: state.civs[by[k].civ] ? profileFor(state.civs[by[k].civ], k) : UNITS[k], q: s.q }));
   if (s.dead > 0) forms.push({ k: 'dead', n: s.dead, P: profileOf('dead'), q: 1 });
   const anyFront = forms.some(f => f.P.role === 'front');
   for (const f of forms) f.front = anyFront ? f.P.role === 'front' : true; // no line: the bowmen stand in it

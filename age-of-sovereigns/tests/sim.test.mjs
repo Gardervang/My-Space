@@ -3515,8 +3515,14 @@ console.log('Review: the army limit grows with the realm, the council works to a
   }
   ok ? pass(`every town of ${civs.length} realms reads its links, its role and what its roads carried`) : fail(`network ${note}`);
   // a lifeline: a town reachable only through one province is cut off without it
-  const c = civs[0], towns = settledProvinces(g, c).filter(p => p.id !== c.capital);
   let shown = false;
+  // the lifeline needs a town that is not next to the capital: look in a few worlds until one has it
+  for (const [i, gw] of [[0, g], [1, null], [2, null], [3, null]]) {
+  if (shown) break;
+  const g = gw || (() => { const w = newGame(5 + i, { mapSize: 'standard' }).state; advanceDays(w, 365 * 8); return w; })();
+  for (const c of g.civs.filter(x => !x.fallen && settledProvinces(g, x).length >= 2)) {
+  if (shown) break;
+  const towns = settledProvinces(g, c).filter(p => p.id !== c.capital);
   for (const t of towns) {
     const via = t.neighbors.find(n => n !== c.capital && g.provinces[n].occupier == null && N.cutOffWithout(g, c, n) !== null);
     if (via == null) continue;
@@ -3526,6 +3532,8 @@ console.log('Review: the army limit grows with the realm, the council works to a
     const cut = N.cutOffWithout(g, c, via), role = N.townNetwork(g, c, g.provinces[via]).role;
     for (const [n, o] of saved) g.provinces[n].occupier = o;
     if (cut.includes(t.id)) { shown = true; pass(`with every other way into ${t.name} closed, ${g.provinces[via].name} is its lifeline (${role}): lose it and ${t.name} is cut off`); break; }
+  }
+  }
   }
   if (!shown) fail('no lifeline found');
 }
@@ -3737,7 +3745,7 @@ console.log('Specialized resources: coal, horses, mana crystals and soul essence
   SPECIAL_GOODS.length === 4 && SPECIAL_GOODS.every(g => GOODS.includes(g) && Dt.TECHS[DORMANT_GOODS[g]] && producers(g).length && (users(g).length || g === 'coal'))
     ? pass(`four specialized resources, each found by a technique, made somewhere and used somewhere: ${SPECIAL_GOODS.map(g => `${g} (${producers(g).join(', ')} → ${users(g).join(', ') || 'batteries'})`).join('; ')}`) : fail('special goods');
   const n = Object.keys(U.UNITS).length;
-  n + 2 <= 21 ? pass(`${n + 2} archetypes with battle mages and the bound dead (target 15–20, plus the dragon riders of the draconic branch)`) : fail(`${n + 2} archetypes`);
+  n + 2 >= 40 && n + 2 <= 60 ? pass(`${n + 2} archetypes with battle mages and the bound dead (ASP-6 target 40–60)`) : fail(`${n + 2} archetypes`);
 
   const { state } = newGame(42, { established: true, noEvents: true });
   const [A] = state.civs;
@@ -4443,7 +4451,7 @@ console.log('Unit archetypes: formations in muster, battle, siege and march (GDD
   const W = await import('../src/sim/war.js');
   const { permits } = await import('../src/sim/paths.js');
   const n = Object.keys(U.UNITS).length;
-  n + 2 >= 15 && n + 2 <= 21 ? pass(`${n} living archetypes plus batteries and the raised dead: ${n + 2} (vertical slice asks 15–20, plus dragon riders)`) : fail(`archetypes ${n}`);
+  n + 2 >= 40 && n + 2 <= 60 ? pass(`${n} living archetypes plus batteries and the raised dead: ${n + 2} (ASP-6 asks 40–60)`) : fail(`archetypes ${n}`);
   const setup = () => {
     const { state } = newGame(42, { established: true });
     const [A, B] = state.civs;
@@ -6151,6 +6159,111 @@ console.log('The technology catalogue (ASP-5): milestones, previews, the study a
   for (const c of state.civs) if (c.ai) c.wish = [];
   CT.monthlyCatalogue(state);
   state.civs.filter(c => c.ai && c.wish?.length && CT.isMilestone(c.wish[0])).length >= 3 ? pass(`rival courts set their hearts on milestones: ${state.civs.filter(c => c.ai && c.wish?.length).map(c => `${c.short} → ${TECHS[c.wish[0]].label}`).join(', ')}`) : fail('ai wish');
+}
+
+console.log('Military identity (ASP-6): forty archetypes and regiments of renown');
+{
+  const U = await import('../src/sim/units.js');
+  const W = await import('../src/sim/war.js');
+  const RN = await import('../src/sim/renown.js');
+  const n = Object.keys(U.UNITS).length + 2;
+  const styles = {
+    Conventional: ['royal_guards', 'horse_archers', 'knights', 'pikemen'], Industrial: ['grenadiers', 'riflemen', 'steam_armour', 'clockwork_constructs', 'airships'],
+    Deathbound: ['wraiths', 'death_knights', 'bone_colossus', 'bound_dead'], Verdant: ['druids', 'beast_riders', 'treants', 'giant_beetles'],
+    Arcane: ['spellblades', 'elementals', 'battle_mages'], Divine: ['templars', 'paladins', 'war_priests'],
+  };
+  n >= 40 && Object.values(styles).flat().every(k => U.UNITS[k] && TECHS[U.UNITS[k].needs]) && styles.Deathbound.every(k => U.UNITS[k].law === 'reanimation')
+    ? pass(`${n} archetypes across six ways of war: ${Object.entries(styles).map(([s, ks]) => `${s} (${ks.map(k => U.UNITS[k].label).join(', ')})`).join('; ')}`) : fail(`roster ${n}`);
+  const setup = () => {
+    const { state } = newGame(42, { established: true });
+    const [A, B] = state.civs;
+    for (const c of [A, B]) { c.stock.gold += 9000; c.stock.equipment += 5000; c.stock.timber += 2000; c.stock.horses += 2000; c.stock.essence = 2000; c.stock.mana = 2000; c.stock.coal = 2000; c.stock.civgoods = 2000; c.troops += 9000; c.readiness = 1; c.laws.reanimation = 'permitted';
+      for (const t of Object.keys(TECHS)) c.known[t] = 1; }
+    return { state, A, B };
+  };
+  const day1 = (ua, ub, days = 1, prep = null) => {
+    const { state, A, B } = setup();
+    if (prep) prep(state, A, B);
+    const p = state.provinces.find(q => q.owner === null && !q.settlement && q.neighbors.length);
+    p.terrain = 'plains';
+    W.declareWar(state, A, B.id, state.provinces.find(q => q.owner === B.id && q.settlement).id); state.treaties = [];
+    const sum = (u) => Object.values(u).reduce((s, x) => s + x, 0);
+    const a = W.muster(state, A, { men: sum(ua), dead: 0, guns: 0, units: ua }), b = W.muster(state, B, { men: sum(ub), dead: 0, guns: 0, units: ub });
+    for (const x of [a, b]) { x.prov = p.id; x.path = []; x.exp = 50; x.plan = 'hold'; x.arrived = 0; }
+    const a0 = a.men, b0 = b.men;
+    W.tickArmies(state);
+    for (let d = 0; d < days && (d === 0 || state.battles.length); d++) W.tickArmies(state);
+    return { aLost: a0 - a.men, bLost: b0 - b.men, a, b, state };
+  };
+  // purposes, not only strength
+  const arW = day1({ archers: 1500 }, { wraiths: 1500 }), arS = day1({ archers: 1500 }, { spearmen: 1500 }), prW = day1({ war_priests: 1500 }, { wraiths: 1500 });
+  arW.bLost < arS.bLost && prW.bLost > arW.bLost
+    ? pass(`wraiths shrug off arrows (${arW.bLost} lost to archers, against ${arS.bLost} spearmen) but holy fire unmakes them (${prW.bLost} to war priests)`) : fail(`wraiths ${arW.bLost} ${arS.bLost} ${prW.bLost}`);
+  {
+    const { state, A } = setup();
+    delete A.known.horse_breeding;
+    !U.whyNotUnit(state, A, 'beast_riders') && U.whyNotUnit(state, A, 'paladins') ? pass('beast riders need no horses; paladins do') : fail('beasts');
+    const cav = (k) => U.speedFactor(state, { mix: { [k]: 100 }, men: 100, civ: A.id });
+    U.UNITS.treants.siege > 1 && U.UNITS.steam_armour.siege > 1 && cav('treants') < 1 && U.UNITS.clockwork_constructs.eats === false && U.UNITS.clockwork_constructs.mindless
+      ? pass('treants and steam armour batter walls but slow the march; constructs neither eat nor fear') : fail('purposes');
+    delete A.known.dragon_rider_orders;
+    A.path = 'deathly'; const dc = U.aiComposition(state, A, 3000);
+    A.path = 'verdant'; const vc = U.aiComposition(state, A, 3000);
+    (dc.bone_colossus || dc.wraiths) && (vc.treants || vc.druids) && (vc.beast_riders || 0) > 0
+      ? pass(`rival courts field their path's own formations (deathly: ${U.mixText(dc)}; verdant: ${U.mixText(vc)})`) : fail(`ai comp ${JSON.stringify(dc)} ${JSON.stringify(vc)}`);
+  }
+  // the regiment designer
+  {
+    const PT = await import('../src/sim/patterns.js');
+    const { state, A } = setup();
+    delete A.known.magical_metallurgy;
+    /Magical metallurgy/.test(applyCommand(state, { civ: A.id, type: 'pattern', unit: 'knights', armour: 'standard', ench: 'enchanted' }).reason || '') ? pass('enchanted arms need Magical metallurgy') : fail('ench gate');
+    A.known.magical_metallurgy = 1;
+    /not fitted with armour/.test(PT.whyNotPattern(A, 'clockwork_constructs', { armour: 'heavy', ench: 'none' }) || '') ? pass('constructs and spirits take no armour pattern') : fail('construct armour');
+    const plain = PT.patternStats(A, 'spearmen'), heavy = PT.patternStats(A, 'spearmen', { armour: 'heavy', ench: 'none' }), ench = PT.patternStats(A, 'spearmen', { armour: 'standard', ench: 'enchanted' });
+    heavy.protection > plain.protection && heavy.mobility < plain.mobility && (heavy.cost.equipment || 0) > (plain.cost.equipment || 0) && ench.offence > plain.offence && ench.upkeep.mana > 0
+      ? pass(`the designer's read-out: spearmen ${plain.offence}/${plain.protection}/${plain.mobility}, heavy ${heavy.offence}/${heavy.protection}/${heavy.mobility} for ${heavy.cost.equipment} equipment per 100, enchanted ${ench.offence}/${ench.protection}/${ench.mobility} for ${ench.upkeep.mana} mana a month`) : fail(`stats ${JSON.stringify([plain, heavy, ench])}`);
+    const r = applyCommand(state, { civ: A.id, type: 'pattern', unit: 'spearmen', armour: 'heavy', ench: 'none' });
+    const c = W.musterCost(state, A, { men: 1000, dead: 0, guns: 0, units: { spearmen: 1000 } });
+    r.ok && A.patterns.spearmen.armour === 'heavy' && c.equipment === 50 && U.speedFactor(state, { mix: { spearmen: 100 }, men: 100, civ: A.id }) < 1
+      ? pass('a heavy pattern: raising 1,000 spearmen now takes 50 equipment, and they march a tenth slower') : fail(`pattern ${JSON.stringify(r)} ${JSON.stringify(c)}`);
+    applyCommand(state, { civ: A.id, type: 'pattern', unit: 'spearmen', armour: 'standard', ench: 'none' });
+    !A.patterns.spearmen ? pass('the plain pattern clears it') : fail('clear');
+  }
+  {
+    const std = day1({ archers: 1500 }, { spearmen: 1500 }, 2), hv = day1({ archers: 1500 }, { spearmen: 1500 }, 2, (st, A, B) => { B.patterns = { spearmen: { armour: 'heavy', ench: 'none' } }; });
+    const wr = day1({ spearmen: 1500 }, { wraiths: 1500 }, 2), bl = day1({ spearmen: 1500 }, { wraiths: 1500 }, 2, (st, A) => { A.patterns = { spearmen: { armour: 'standard', ench: 'blessed' } }; });
+    hv.bLost < std.bLost && bl.bLost > wr.bLost
+      ? pass(`patterns fight: heavy spearmen lose ${hv.bLost} to archers against ${std.bLost}; blessed spears kill ${bl.bLost} wraiths against ${wr.bLost}`) : fail(`pattern battle ${hv.bLost} ${std.bLost} ${bl.bLost} ${wr.bLost}`);
+  }
+  // regiments of renown
+  {
+    const r = day1({ spearmen: 1500 }, { spearmen: 900 }, 60);
+    r.a.rec?.battles === 1 && r.b.rec?.battles === 1 && r.a.founded != null ? pass('every army on the field writes the battle into its record, from its founding day') : fail(`rec ${JSON.stringify(r.a.rec)}`);
+    const { state, A } = setup();
+    const a = W.muster(state, A, { men: 1000, dead: 0, guns: 0 });
+    const p = state.provinces.find(q => q.owner === A.id && q.settlement), q = state.provinces.find(x => x.owner !== A.id && x.settlement);
+    const pw0 = W.armyPower(state, a);
+    RN.noteBattle(state, [a], 'def', true, p, null, []);
+    RN.noteBattle(state, [a], 'att', true, q, null, []);
+    RN.noteBattle(state, [a], 'att', true, q, null, [{ dead: 300, mix: {} }]);
+    a.title && /^The /.test(a.title) && a.rec.honours.includes(`Defenders of ${p.name}`) && a.rec.honours.includes(`Victors of ${q.name}`) && state.chronicle.some(e => e.text.includes(a.title))
+      ? pass(`three victories: the ${a.name} is known as ${a.title}, with honours ${a.rec.honours.join(' · ')}`) : fail(`title ${a.title} ${a.rec.honours}`);
+    RN.noteBattle(state, [a], 'att', false, q, null, [{ dead: 300, mix: {} }]);
+    RN.noteBattle(state, [a], 'att', null, q, null, []);
+    a.rec.traits.includes('disciplined') && a.rec.traits.includes('fearless') && RN.renownQ(a) > 1 && W.armyPower(state, a) > pw0
+      ? pass(`distinctions with an effect: ${a.rec.traits.map(k => RN.DISTINCTIONS[k].label).join(', ')} (quality ×${RN.renownQ(a).toFixed(2)}, strength ${pw0} → ${W.armyPower(state, a)})`) : fail(`traits ${a.rec.traits}`);
+    RN.noteSiege(state, [a], q); RN.noteSiege(state, [a], p);
+    a.rec.traits.includes('siege_veterans') && RN.renownSiege([a]) > 1 && a.rec.honours.some(h => /Stormers of/.test(h)) ? pass('two towns stormed: Siege veterans, and sieges they lead go faster') : fail('siege vets');
+    const war = { id: 999, name: 'The War of the Test' }; a.rec.wars[999] = 2;
+    RN.noteWarEnd(state, war);
+    a.rec.honours.some(h => h === 'Veterans of the War of the Test') ? pass('a war seen through leaves its name among the honours') : fail(`war honour ${a.rec.honours}`);
+    a.rec.honours.length <= RN.RENOWN.honours ? pass(`honours are kept to the ${RN.RENOWN.honours} most recent`) : fail('honour cap');
+    const b = W.splitArmy(state, A, a);
+    b.founded === state.day && !b.title && !b.rec ? pass('a divided army founds a new regiment; the name and honours stay with the old') : fail('split');
+    W.disband(state, a);
+    A.renowned?.length === 1 && A.renowned[0].title === a.title && A.renowned[0].battles === 5 ? pass(`stood down, ${a.title} joins the realm's hall of renown`) : fail(`hall ${JSON.stringify(A.renowned)}`);
+  }
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

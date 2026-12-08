@@ -24,6 +24,9 @@ import { assessment } from './battle_ui.js';
 import { supplyOf } from '../sim/attrition.js';
 import { commanderOf, leadership, tactics, delayRounds, whyNotCommand, COMMAND } from '../sim/command.js';
 import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
+import { DISTINCTIONS, renownQ } from '../sim/renown.js';
+import { ARMOUR, ENCHANT, patternOf, patternStats, whyNotPattern, isPlain } from '../sim/patterns.js';
+import { hiddenTech } from '../sim/catalogue.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard, accordHooks,
   whyNotTreaty, treatyUtility, tradeRoute,
@@ -108,6 +111,7 @@ export function warPanel(state) {
   }
   h += armiesBlock(state, m);
   h += doctrineBlock(state, m);
+  h += designerBlock(state, m); // ASP-6
   h += fleetsBlock(state, m);
   const wars = warsOf(state, m.id);
   h += `<h3>Wars</h3>`;
@@ -136,12 +140,13 @@ export function armyCard(state, m, a) {
   const sup = armySupply(state, a);
   const fighting = inBattle(state, a);
   const why = whyNotDisband(state, m, a);
-  h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + pathDays(state, a, a.path)} days)` : ''}</span></div>
+  h += `<div class="card ${ui.selArmy === a.id ? 'sel' : ''}"><div class="row"><b>${a.title ? `${esc(a.title)} <span class="small muted">· ${esc(a.name)}</span>` : esc(a.name)}</b><span class="small muted">at <a href="#" ${act('goto', { prov: a.prov })}>${esc(p.name)}</a>${dest ? ` → ${esc(dest.name)} (${a.daysLeft + pathDays(state, a, a.path)} days)` : ''}</span></div>
     <dl class="kv"><dt>Soldiers</dt><dd>${n0(a.men)}${a.target > a.men ? ` <span class="muted">/ ${n0(a.target)}</span>` : ''}</dd>
     ${a.men ? `<dt>Formations</dt><dd class="small">${esc(mixText(syncMix(state, a)))}${(() => { const u = Object.entries(mixUpkeep(a.mix)).map(([k, v]) => `${Math.round(v * 10) / 10} ${k}`); return u.length ? ` <span class="muted">· pay ${esc(u.join(', '))} a month</span>` : ''; })()}</dd>` : ''}
     ${a.dead ? `<dt>Raised dead</dt><dd>${n0(a.dead)} ${sustainedHere(state, a) ? '<span class="muted">sustained here</span>' : '<span class="down">crumbling (5%/month away from deathly land or an ossuary)</span>'}</dd>` : ''}
     ${a.guns ? `<dt>Batteries</dt><dd>${a.guns} ${gunsWork(a) ? '' : '<span class="down">silent: no coal</span>'}</dd>` : ''}
     <dt>Strength</dt><dd>${n0(armyPower(state, a))}</dd>
+    ${renownRows(a)}
     <dt>Morale</dt><dd>${Math.round(a.morale)}</dd><dt>Experience</dt><dd>${Math.round(a.exp)} <span class="muted">· quality ×${menQuality(m, a.exp).toFixed(2)}</span></dd>
     ${(() => { const su = supplyOf(state, a); return `<dt>Supply</dt><dd>${su.share > 0 ? `<span class="down">${n0(su.cap)} for ${n0(su.need)}</span>` : `${n0(su.cap)} for ${n0(su.need)}`} <span class="muted">· ${esc(su.parts.join(' + '))}${su.connected ? '' : ' · cut off from the supply lines'} · stores ${Math.round(su.stores)} days</span></dd>`; })()}
     ${(() => { const at = attritionHere(state, a); return `<dt>Attrition</dt><dd>${at.rate > 0 ? `<span class="down">−${(at.rate * 100).toFixed(1)}% a month</span> <span class="muted">· ${esc(at.reasons.join(', '))}</span>` : at.reasons.length ? `<span class="muted">none yet · ${esc(at.reasons.join(', '))}</span>` : '<span class="muted">None here</span>'}</dd>`; })()}</dl>
@@ -157,6 +162,31 @@ export function armyCard(state, m, a) {
 }
 
 // v1.8: doctrine decides how commanders act; lessons of war and the trained mages behind the line.
+// ASP-6: the regiment designer. One archetype, a pattern of armour and what is worked into the steel.
+function designerBlock(state, m) {
+  const avail = UNIT_ORDER.filter(k => !whyNotUnit(state, m, k));
+  if (!avail.length) return '';
+  const d = ui.design && avail.includes(ui.design.k) ? ui.design : { k: avail.includes('spearmen') ? 'spearmen' : avail[0], ...patternOf(m, avail[0]) };
+  if (!ui.design || ui.design.k !== d.k) Object.assign(d, patternOf(m, d.k));
+  ui.design = d;
+  const pat = { armour: d.armour, ench: d.ench }, st = patternStats(m, d.k, pat), cur = patternOf(m, d.k), why = whyNotPattern(m, d.k, pat);
+  const same = cur.armour === pat.armour && cur.ench === pat.ench;
+  const meter = (lab, v) => `<div class="dmeter"><span>${lab}</span><b>${v}/100</b>${bar(v / 100)}</div>`;
+  const sel = (f, opts, val) => `<select data-act="designDraft" data-field="${f}">${opts.map(([v, t, dis]) => `<option value="${v}" ${v === val ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  let h = `<h3>Regiment designer</h3><div class="card designer"><p class="small muted">Set a pattern for each formation you field: the weight of its armour and what is worked into its steel. Every regiment of that formation is raised and fought in the realm's pattern.</p>
+    <div class="row"><label class="small">Formation ${sel('k', avail.map(k => [k, UNITS[k].label]), d.k)}</label>
+    <label class="small">Armour ${sel('armour', Object.entries(ARMOUR).map(([k, A]) => [k, A.label, UNITS[d.k].eats === false && k !== 'standard']), d.armour)}</label>
+    <label class="small">Enchantment ${sel('ench', Object.entries(ENCHANT).map(([k, E]) => [k, E.label + (E.needs && !m.known[E.needs] ? ` (needs ${TECHS[E.needs].label})` : ''), !!(E.needs && !m.known[E.needs])]), d.ench)}</label></div>
+    <p class="small"><b>${esc(ARMOUR[d.armour].label === 'Standard' && d.ench === 'none' ? UNITS[d.k].label : `${d.ench !== 'none' ? ENCHANT[d.ench].label + ' ' : ''}${d.armour !== 'standard' ? ARMOUR[d.armour].label.toLowerCase() + ' ' : ''}${UNITS[d.k].label.toLowerCase()}`)}</b> <span class="muted">· ${esc(UNITS[d.k].desc)}</span></p>
+    <div class="dmeters">${meter('Offence', st.offence)}${meter('Protection', st.protection)}${meter('Mobility', st.mobility)}</div>
+    <p class="small">Raise: ${esc(costText(st.cost) || 'nothing but the soldiers')} per 100 · Keep: ${esc(costText(st.upkeep) || 'no standing pay')} per 100 a month</p>
+    <p class="small muted">${esc(ARMOUR[d.armour].text)} ${esc(ENCHANT[d.ench].text)}</p>
+    <div class="row"><button class="btn solid" ${act('setPattern', { unit: d.k, armour: d.armour, ench: d.ench })} ${why || same ? 'disabled' : ''}>${same ? 'This is the pattern' : 'Adopt this pattern'}</button>${why ? `<span class="small down">${esc(why)}</span>` : ''}</div>`;
+  const pats = Object.entries(m.patterns || {}).filter(([k, p]) => UNITS[k] && !isPlain({ armour: 'standard', ench: 'none', ...p }));
+  if (pats.length) h += `<p class="small">Patterns in use: ${pats.map(([k, p]) => `${esc(UNITS[k].label)} (${[p.armour !== 'standard' ? ARMOUR[p.armour].label.toLowerCase() : '', p.ench !== 'none' ? ENCHANT[p.ench].label.toLowerCase() : ''].filter(Boolean).join(', ')})`).join(' · ')}</p>`;
+  return h + '</div>';
+}
+
 function doctrineBlock(state, m) {
   const d = doctrineOf(m), max = DOCTRINE.reserveMax(m);
   const sel = (f, opts, lab, dis = () => false) => `<label class="small">${lab} <select data-act="doctrine" data-field="${f}">${opts.map(([v, t]) => `<option value="${v}" ${String(d[f]) === String(v) ? 'selected' : ''} ${dis(v) ? 'disabled' : ''}>${t}</option>`).join('')}</select></label>`;
@@ -174,6 +204,22 @@ function doctrineBlock(state, m) {
   return h + '</div>';
 }
 
+// ASP-6: a regiment's history: its record, battle honours and distinctions
+const yearOf = (day) => Math.floor(day / 365) + 1;
+function renownRows(a) {
+  const r = a.rec;
+  if (!r) return a.founded != null ? `<dt>Record</dt><dd class="small muted">Founded in Year ${yearOf(a.founded)} · no battles yet</dd>` : '';
+  let h = `<dt>Record</dt><dd class="small">Founded in Year ${yearOf(r.founded)} · ${r.battles} battle${r.battles === 1 ? '' : 's'}, ${r.wins} victor${r.wins === 1 ? 'y' : 'ies'}${r.defeats ? `, ${r.defeats} defeat${r.defeats === 1 ? '' : 's'}` : ''}${r.sieges ? ` · ${r.sieges} town${r.sieges === 1 ? '' : 's'} stormed` : ''}</dd>`;
+  if (r.honours.length) h += `<dt>Honours</dt><dd class="small honours">${r.honours.map(x => `<span class="honour">${esc(x)}</span>`).join(' ')}</dd>`;
+  if (r.traits.length) h += `<dt>Distinctions</dt><dd class="small">${r.traits.map(k => `<span class="chip" title="${esc(DISTINCTIONS[k].text)}">${esc(DISTINCTIONS[k].label)}</span>`).join(' ')}${renownQ(a) > 1 ? ` <span class="muted">· quality ×${renownQ(a).toFixed(2)}</span>` : ''}</dd>`;
+  return h;
+}
+function hallBlock(m) {
+  const hall = (m.renowned || []).slice().reverse();
+  if (!hall.length) return '';
+  return `<h3>Hall of renown</h3><p class="small muted">Named regiments that have stood down or fallen.</p><ul class="chron">${hall.map(x => `<li><b>${esc(x.title)}</b> <span class="small muted">(${esc(x.name)}) · Year ${yearOf(x.founded)}–${yearOf(x.until)} · ${x.how === 'destroyed' ? 'destroyed' : 'stood down'}</span><br><span class="small">${x.battles} battles, ${x.wins} victories${(x.honours || []).length ? ` · ${esc(x.honours.join(' · '))}` : ''}${(x.traits || []).length ? ` · ${esc(x.traits.map(k => DISTINCTIONS[k]?.label || k).join(', '))}` : ''}</span></li>`).join('')}</ul>`;
+}
+
 function armiesBlock(state, m) {
   const mine = armiesOf(state, m.id);
   const capP = armyCapParts(state, m), capN = armyCap(state, m);
@@ -181,7 +227,7 @@ function armiesBlock(state, m) {
   h += `<p class="small muted">Field armies allowed: ${capP.map(([t, n]) => `${esc(t)} ${n > 0 && t !== capP[0][0] ? '+' : ''}${n}`).join(' · ')}${capN === WAR.armyCapMax ? ' (the most any realm can command)' : ''}.${capN < WAR.armyCapMax ? ' More settlements, a barracks or the Martial tradition raise it.' : ''}</p>`;
   if (!mine.length) h += '<p class="small muted">No army in the field. Muster soldiers from the reserve at your capital.</p>';
   for (const a of mine) h += armyCard(state, m, a);
-  return h + musterBlock(state, m);
+  return h + musterBlock(state, m) + hallBlock(m);
 }
 
 // Raise an army from the reserve at the capital, or reinforce one standing there.
@@ -203,7 +249,7 @@ export function musterBlock(state, m) {
   const whyAdd = !atCap ? 'No army at the capital' : o.over ? whyNew : whyNotMuster(state, m, { ...o, army: atCap.id });
   const cost = musterCost(state, m, o);
   const open = UNIT_ORDER.filter(k => k !== 'spearmen' && !whyNotUnit(state, m, k));
-  const shut = UNIT_ORDER.filter(k => whyNotUnit(state, m, k));
+  const shut = UNIT_ORDER.filter(k => whyNotUnit(state, m, k) && !(UNITS[k].needs && hiddenTech(m, UNITS[k].needs))); // ASP-6: hidden branches stay hidden
   const fam = (k) => UNITS[k].family;
   const unitRow = (k) => { const U = UNITS[k]; const c = costText(Object.fromEntries(Object.entries(U.cost || {}))); const up = costText(U.upkeep || {});
     return `<label class="small unitrow" title="${esc(U.desc)}"><span><b>${esc(U.label)}</b> <span class="muted">${esc(fam(k))}${c ? ` · ${esc(c)} per 100` : ''}${up ? ` · pay ${esc(up)} per 100 a month` : ''}</span></span><input id="mus-u-${k}" type="number" min="0" step="50" value="${(d.extra || {})[k] || 0}" data-draft="muster"></label>`; };

@@ -264,6 +264,10 @@ function planRealm(state, civ, on, lm) {
   // --- explorers: survey the nearest unsurveyed province
   if (on('exploration')) for (const ex of state.explorers) {
     if (ex.civ !== civ.id || ex.task) continue;
+    // an opening story that asks for a survey sends the first idle explorer there
+    const st = civ.story, goal = st && !st.finished && st.target != null && (civ.knowledge[st.target] || 0) < 2 ? st.target : null;
+    if (goal !== null && !state.explorers.some(e => e.civ === civ.id && e.task?.target === goal)
+      && act(state, civ, { type: 'explore', explorer: ex.id, target: goal }, `Send ${ex.name} to survey ${state.provinces[goal].name}, as the old story asks.`)) continue;
     const target = nearestUnsurveyed(state, civ, ex.prov);
     if (target !== null) act(state, civ, { type: 'explore', explorer: ex.id, target }, `Send ${ex.name} to survey ${state.provinces[target].name}.`);
   }

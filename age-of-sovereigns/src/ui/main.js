@@ -668,7 +668,7 @@ function armyCardModel(a) {
   const m = me(), c = state.civs[a.civ], mine = a.civ === m.id, p = state.provinces[a.prov];
   if (!mine) {
     const war = atWar(state, m.id, c.id);
-    return { color: c.color, arms: armsOf(c), title: a.name, sub: `${c.short} · at ${p.name}${a.path.length ? ' · marching' : ''}`,
+    return { color: c.color, arms: armsOf(c), title: a.title || a.name, sub: `${c.short} · at ${p.name}${a.path.length ? ' · marching' : ''}`,
       stats: [stat('Soldiers', '~' + fmt(roundStrength(a.men + a.dead))), stat('Strength', '~' + fmt(Math.round(armyPower(state, a) / 50) * 50), 'What your officers judge it at'), stat('Relation', war ? 'At war' : 'At peace', war ? 'Select your armies and right-click it to engage' : 'Engaging it needs a declaration of war', war ? 'bad' : '')],
       actions: [cact('Relations', 'screen', { id: 'diplomacy' }), cact('Details', 'details')] };
   }
@@ -676,7 +676,7 @@ function armyCardModel(a) {
   const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
   const atCap = a.prov === m.capital;
   const supply = Math.round(100 * (1 - su.share));
-  return { color: c.color, arms: armsOf(c), title: a.name,
+  return { color: c.color, arms: armsOf(c), title: a.title || a.name,
     sub: `${fmt(a.men + a.dead)} soldiers${cmd0 ? ` · ${cmd0.name}` : ''} · ${dest ? `to ${dest.name}, ${a.daysLeft + pathDays(state, a, a.path)} days` : `at ${p.name}`}${a.queue?.length ? ` · ${a.queue.length} more queued` : ''}${a.task?.kind === 'clear' ? ' · to attack the lair' : ''}${a.stance ? ` · ⚐ ${stanceLine(state, a)}` : ''}`,
     stats: [stat('Strength', fmt(armyPower(state, a)), 'Soldiers weighted by formation, experience, equipment and commander'),
       stat('Morale', Math.round(a.morale), 'Below 25 an army breaks', a.morale < 40 ? 'bad' : ''),
@@ -1022,7 +1022,7 @@ function armyInspector(id) {
     ? () => armyCard(state, m, a) + `<div class="cta"><button class="btn" ${act('armyHome', { army: a.id })} ${atCap || a.path.length && a.path[a.path.length - 1] === m.capital ? 'disabled' : ''}>Return to ${esc(state.provinces[m.capital].name)}</button><button class="btn" ${act('goto', { prov: a.prov })}>Show where it stands</button></div>
       <p class="small muted">${RC} any province on the map to march there. Esc releases the army.</p>`
     : () => `<p class="small">${esc(c.name)}'s army at <button class="linkbtn" ${act('goto', { prov: a.prov })}>${esc(p.name)}</button>: ${fmt(a.men)} soldiers${a.dead ? `, ${fmt(a.dead)} raised dead` : ''}${a.guns ? `, ${a.guns} batteries` : ''}. Your officers judge its strength at about ${fmt(Math.round(armyPower(state, a) / 50) * 50)}.</p>${atWar(state, m.id, c.id) ? '<p class="note bad">You are at war with this realm.</p>' : ''}`;
-  return { title: a.name, arms: armsOf(c), color: c.color, chips: ownerChip(c) + `<span class="chip">${fmt(a.men + a.dead)} strong</span>${a.path.length ? '<span class="chip">Marching</span>' : ''}`,
+  return { title: a.title || a.name, arms: armsOf(c), color: c.color, chips: ownerChip(c) + `<span class="chip">${fmt(a.men + a.dead)} strong</span>${a.path.length ? '<span class="chip">Marching</span>' : ''}`,
     tabs: [{ id: 'overview', label: 'Orders', html }, a.civ === m.id && atCap && { id: 'reinforce', label: 'Reinforce', html: () => musterBlock(state, m) }] };
 }
 
@@ -1968,6 +1968,7 @@ function bindGlobal() {
     if (a === 'admission') { cmd({ type: 'setAdmission', value: s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
+    if (a === 'designDraft') { const f = s.dataset.field; ui.design = { ...(ui.design || {}), [f]: s.value }; if (f === 'k') { delete ui.design.armour; const pp = (me().patterns || {})[s.value] || {}; ui.design.armour = pp.armour || 'standard'; ui.design.ench = pp.ench || 'none'; } panelDirty = true; return; } // ASP-6
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
     if (a === 'accordDraft') { // ORD-01 accord designer
       const f = s.dataset.field, P = ui.accord.p;
@@ -2264,6 +2265,7 @@ function handle(a, arg) {
     case 'courtMinor': case 'minorQuest': case 'hireMinor': case 'integrateMinor': case 'subdueMinor': // ASP-4
       if (cmd({ type: a, minor: arg.minor })) { panelDirty = alertsDirty = hudDirty = true; map.dirtyBase = true; } break;
     case 'wish': if (cmd({ type: 'wish', tech: arg.tech })) { panelDirty = true; } break; // ASP-5
+    case 'setPattern': if (cmd({ type: 'pattern', unit: arg.unit, armour: arg.armour, ench: arg.ench })) { toast('The armouries take up the new pattern.'); panelDirty = true; } break; // ASP-6
     case 'storyAside': if (cmd({ type: 'setAsideStory', on: arg.on })) { panelDirty = alertsDirty = true; } break;
     case 'chooseEvent':
       if (cmd({ type: 'chooseEvent', id: arg.id, option: arg.option })) { decisionOpen = null; hudDirty = panelDirty = inspDirty = alertsDirty = true; renderEvent(); }

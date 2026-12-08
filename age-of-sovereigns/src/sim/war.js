@@ -28,6 +28,8 @@ import { fightRounds, lineText } from './battle.js';
 import { connected, attritionView, supplyOf, monthlyAttrition, stepStrain, killKind, sendKindHome } from './attrition.js';
 import { commandEffects, commanderOf, syncCommanders, COMMAND } from './command.js';
 import { grantXp } from './sites.js';
+import { patternCost, patternUpkeep } from './patterns.js';
+import { noteBattle, noteSiege, noteWarEnd, renownQ, renownSiege, retire, found } from './renown.js';
 import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
 import { breakShift, doctrineOrders, battleLessons } from './doctrine.js';
 import { magePool } from './specialists.js';
@@ -72,7 +74,7 @@ export const armiesIn = (state, pid) => state.armies.filter(a => a.prov === pid)
 export function gunsWork(a) { return a.guns > 0 && !a.silent; }
 export function armyPower(state, a) {
   const civ = state.civs[a.civ];
-  return Math.round(a.men * menQuality(civ, a.exp) * (a.men ? powerFactor(state, a) : 1) + a.dead * WAR.deadRate / WAR.rate + (gunsWork(a) ? a.guns * WAR.gunWeight : 0));
+  return Math.round(a.men * menQuality(civ, a.exp) * renownQ(a) * (a.men ? powerFactor(state, a) : 1) + a.dead * WAR.deadRate / WAR.rate + (gunsWork(a) ? a.guns * WAR.gunWeight : 0));
 }
 // What a realm can field: its armies plus the reserve at home.
 export function realmPower(state, civ) {
@@ -240,6 +242,7 @@ export function musterUnits(state, civ, o) {
 }
 export function musterCost(state, civ, o) {
   const out = { ...unitCost(musterUnits(state, civ, o) || {}) };
+  for (const [k, v] of Object.entries(patternCost(civ, musterUnits(state, civ, o) || {}))) out[k] = (out[k] || 0) + v; // ASP-6: regimental patterns
   for (const [k, v] of Object.entries(o.guns ? gunCost(o.guns | 0) : {})) out[k] = (out[k] || 0) + v;
   return out;
 }
@@ -253,7 +256,7 @@ export function muster(state, civ, o) {
     army = {
       id: state.nextId++, civ: civ.id, name: `${ORD[(civ.armyCount - 1) % ORD.length]} Army`,
       prov: civ.capital, path: [], daysLeft: 0, men: 0, dead: 0, guns: 0, morale: 100, exp: baseExp(civ),
-      plan: 'hold', target: 0, rest: 0, arrived: state.day, silent: false, mfrac: 0, dfrac: 0,
+      plan: 'hold', target: 0, rest: 0, arrived: state.day, silent: false, mfrac: 0, dfrac: 0, founded: state.day,
     };
     state.armies.push(army);
   }
@@ -261,6 +264,7 @@ export function muster(state, civ, o) {
   if (men > 0) army.exp = r1(clamp((army.men * army.exp + men * baseExp(civ)) / (army.men + men), 0, 100));
   addToMix(state, army, musterUnits(state, civ, o) || {});
   for (const [k, v] of Object.entries(unitCost(musterUnits(state, civ, o) || {}))) post(civ, k, -v, 'arms');
+  for (const [k, v] of Object.entries(patternCost(civ, musterUnits(state, civ, o) || {}))) post(civ, k, -v, 'arms'); // ASP-6
   army.men += men; army.target += men;
   civ.troops -= men; civ.troopsAway += men;
   // The raised are called up from their workplaces, largest hosts first.
@@ -314,6 +318,7 @@ export function splitArmy(state, civ, a) {
   const b = { id: state.nextId++, civ: civ.id, name: `${ORD[(civ.armyCount - 1) % ORD.length]} Army`, prov: a.prov, path: [], daysLeft: 0, men, dead, guns, morale: a.morale, exp: a.exp,
     plan: a.plan, target: Math.round((a.target || 0) * men / a.men), rest: 0, arrived: state.day, silent: false, mfrac: 0, dfrac: 0, mix: half };
   a.men -= men; a.dead -= dead; a.guns -= guns; a.target = Math.max(0, (a.target || 0) - b.target);
+  found(state, b);
   state.armies.push(b);
   return b;
 }
@@ -333,6 +338,7 @@ export function disband(state, a) {
     host.pop.undead = (host.pop.undead || 0) + a.dead;
   }
   if (a.guns) for (const [k, v] of Object.entries(gunCost(a.guns))) post(civ, k, Math.floor(v / 2), 'artillery');
+  retire(state, a, 'disbanded'); // ASP-6: the hall of renown
   state.armies.splice(state.armies.indexOf(a), 1);
   syncCommanders(state);
 }
@@ -471,7 +477,7 @@ function sideStats(state, armies) {
     const civ = state.civs[a.civ];
     s.men += a.men; s.dead += a.dead;
     if (gunsWork(a)) s.guns += a.guns; else s.gunsSilent += a.guns;
-    s.q += a.men * menQuality(civ, a.exp);
+    s.q += a.men * menQuality(civ, a.exp) * renownQ(a); // ASP-6: distinctions of renowned regiments
     if (!s.civs.includes(a.civ)) s.civs.push(a.civ);
     if (!big || a.men + a.dead > big.men + big.dead) big = a;
   }
@@ -655,6 +661,8 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
       a.exp = r1(clamp(a.exp + (winner === s ? 8 : 4), 0, 100));
     }
   }
+  // ASP-6: every army on the field adds the battle to its record
+  for (const s of ['att', 'def']) noteBattle(state, arm[s], s, stalemate || !winner ? null : winner === s, p, war, arm[other(s)]);
   const result = stalemate ? 'stalemate' : winner ? `${winner === 'att' ? war.att : war.def}` : 'mutual';
   const rec = {
     day: state.day, prov: b.prov, days: b.day, mover: b.mover, winner, stalemate, why,
@@ -698,6 +706,7 @@ export function dropEmpty(state) {
     const a = state.armies[i];
     if (a.men + a.dead > 0) continue;
     if (a.guns) log(state, a.civ, `The guns of the ${a.name} were lost with it.`);
+    retire(state, a, 'destroyed');
     state.armies.splice(i, 1);
   }
   syncCommanders(state);
@@ -777,7 +786,7 @@ function sieges(state) {
       const ratio = pw / Math.max(1, garrison(state, p));
       const guns = att.reduce((s, a) => s + (gunsWork(a) ? a.guns : 0), 0);
       const plan = WAR.plans[lead.plan];
-      const craft = Math.min(3, mixProfile(state, att).siege); // engineers and engines
+      const craft = Math.min(3, mixProfile(state, att).siege) * renownSiege(att); // engineers and engines, and siege veterans
       p.siege.progress = r2(p.siege.progress + Math.min(3, ratio) * (1 + Math.min(1, WAR.gunSiege * guns)) * craft * plan.siege * pct(state.civs[lead.civ], 'siege'));
       if (plan.siegeLoss) for (const a of att) {
         a.sfrac = (a.sfrac || 0) + a.men * plan.siegeLoss;
@@ -793,6 +802,7 @@ function sieges(state) {
       const sameSide = w && sideOf(w, lead.civ) === sideOf(w, p.owner);
       p.occupier = lead.civ === p.owner || sameSide || !atWar(state, lead.civ, p.owner) ? null : lead.civ;
       p.siege = null;
+      noteSiege(state, att.filter(a => a.civ === lead.civ), p); // ASP-6
       log(state, p.owner, p.occupier == null ? `${by.short} retook ${p.name}.` : `${p.name} fell to ${by.short} and is occupied.`, true);
       if (p.owner !== by.id) log(state, by.id, `${p.name} is ours to hold — occupied, not owned, until a treaty says otherwise.`);
     }
@@ -828,7 +838,9 @@ export function monthlyWar(state) {
     // standing pay of costly formations (horse, professionals, engines, musket shot)
     if (a.men) {
       syncMix(state, a);
-      for (const [k, v] of Object.entries(mixUpkeep(a.mix))) {
+      const keep = mixUpkeep(a.mix);
+      for (const [k, v] of Object.entries(patternUpkeep(civ, a.mix))) keep[k] = (keep[k] || 0) + v; // ASP-6: enchanted and warded arms
+      for (const [k, v] of Object.entries(keep)) {
         a.ufrac = a.ufrac || {};
         const exact = v + (a.ufrac[k] || 0), n = Math.min(Math.floor(exact), Math.floor(civ.stock[k] || 0));
         a.ufrac[k] = r2(exact - Math.floor(exact));
@@ -837,11 +849,16 @@ export function monthlyWar(state) {
         const want = Math.floor(exact);
         (a.short ||= {})[k] = want > n;
       }
-      for (const [k, kind, how] of [['mana', 'battle_mages', 'went home: no mana crystals to fight with'], ['essence', 'bound_dead', 'crumbled: no soul essence to bind them']]) {
-        if (!a.short?.[k] || !(a.mix?.[kind] > 0)) continue;
-        const n = Math.max(1, Math.floor(a.mix[kind] * WAR.unsustained));
-        const done = kind === 'battle_mages' ? sendKindHome(state, a, kind, n) : killKind(state, a, kind, n);
-        if (done && (!a.shortNoted?.[k] || state.day - a.shortNoted[k] > 180)) { (a.shortNoted ||= {})[k] = state.day; log(state, civ.id, `${done} ${UNITS[kind].label.toLowerCase()} of the ${a.name} ${how}.`); }
+      // every formation paid in mana or essence (ASP-6: spellblades, elementals, wraiths, death knights, colossi too)
+      for (const [k, home, fade] of [['mana', 'went home: no mana crystals to fight with', 'faded: no mana crystals to bind them'], ['essence', 'went home: no soul essence', 'crumbled: no soul essence to bind them']]) {
+        if (!a.short?.[k]) continue;
+        for (const kind of Object.keys(a.mix || {})) {
+          if (!(a.mix[kind] > 0) || !UNITS[kind]?.upkeep?.[k]) continue;
+          const living = kind === 'battle_mages' || kind === 'spellblades';
+          const n = Math.max(1, Math.floor(a.mix[kind] * WAR.unsustained));
+          const done = living ? sendKindHome(state, a, kind, n) : killKind(state, a, kind, n);
+          if (done && (!a.shortNoted?.[k + kind] || state.day - a.shortNoted[k + kind] > 180)) { (a.shortNoted ||= {})[k + kind] = state.day; log(state, civ.id, `${done} ${UNITS[kind].label.toLowerCase()} of the ${a.name} ${living ? home : fade}.`); }
+        }
       }
     }
     const sup = supplied(state, a);
@@ -1092,6 +1109,7 @@ export function makePeace(state, war, terms, how) {
   for (const pid of terms.cede || []) { transferProvince(state, state.provinces[pid], taker.id); names.push(state.provinces[pid].name); }
   if (giver && terms.gold) { post(giver, 'gold', -terms.gold, 'reparations'); post(taker, 'gold', terms.gold, 'reparations'); }
   war.ended = state.day;
+  noteWarEnd(state, war); // ASP-6: veterans of the war
   war.loser = giver ? giver.id : null; // LEG-01: each side's chronicle reads victory or defeat
   war.result = giver ? `${giver.short} ${names.length ? `ceded ${names.join(', ')}` : ''}${names.length && terms.gold ? ' and ' : ''}${terms.gold ? `paid ${terms.gold} gold` : ''} to ${taker.short}` : 'White peace';
   war.final = warScore(state, war);

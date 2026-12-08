@@ -1083,3 +1083,12 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .ahead-list li.mile b{color:#8f63c4}
 .wpin{font-size:11px;padding:0 4px;border:1px solid rgba(127,127,127,.4);border-radius:2px;white-space:nowrap}
 .wpin.on{color:var(--ink);background:var(--brass);border-color:var(--brass)}
+/* ASP-6: regiments of renown */
+.honours .honour{display:inline-block;font-family:var(--lore);font-style:italic;border-bottom:1px solid var(--brass);margin:0 6px 2px 0}
+/* ASP-6: the regiment designer */
+.designer .row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:6px 0}
+.designer label select{margin-left:4px}
+.dmeters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px;margin:8px 0}
+.dmeter{display:grid;grid-template-columns:1fr auto;gap:2px 6px;align-items:center;font-size:12px}
+.dmeter span{font-family:var(--display);letter-spacing:.05em;text-transform:uppercase;color:var(--bone-dim);font-size:11px}
+.dmeter > :last-child{grid-column:1 / -1}

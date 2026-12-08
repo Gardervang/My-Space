@@ -2071,6 +2071,40 @@ The Council of Knowledge also shows:
 
 Reaching a milestone is public news. Rival courts set their own hearts on a milestone that suits their path, and their scholars pursue the road to it.
 
+## Military identity (ASP-6)
+
+Armies now look like the realm that raised them. Nineteen new formations bring the roster to **38 living archetypes** (40 with batteries and the raised dead), across six military styles:
+
+| Style | New formations (technique) |
+|---|---|
+| Conventional | Royal guards (imperial administration), horse archers (longbows) |
+| Industrial | Grenadiers (gunpowder), riflemen and steam armour (steam power), clockwork constructs (automata), aerial warships (aeronautics) |
+| Deathly | Wraiths and death knights (soul binding), bone colossi (mastery of mortality) |
+| Verdant | Druids (herbalism), beast riders (biomancy), giant beetles (heartwood pact), treants (living timber) |
+| Arcane | Spellblades (magical metallurgy), elementals (elemental binding) |
+| Faith | Templars (sacred orders), paladins (consecration), war priests (liturgy) |
+
+Each fights by the same battle model as the old roster: wraiths shrug off arrows and blades but holy light unmakes them, beast riders need no horses, treants dread fire, constructs need no bread. AI realms field the specials of their own path. Formations that draw mana or essence go home (mages, spellblades) or come apart (the rest) when the stores run dry.
+
+**Regiments of renown.** Every army keeps a record: battles, victories, defeats, towns stormed, wars fought. After three victories or six battles it earns a name (“The Iron Serpents”), with words chosen by the realm's path. It also wins up to six battle honours (“Defenders of Ashford”, “Stormers of Highmere”, “Veterans of the War of …”) and distinctions that make it fight better:
+
+| Distinction | Earned by | Effect |
+|---|---|---|
+| Disciplined | 5 battles | +4% quality |
+| Elite | 8 victories | +6% quality |
+| Siege veterans | 2 towns stormed | +20% siege craft |
+| Resistant to supernatural fear | 2 battles against the dead or the arcane | +3% quality |
+| Unbroken | Surviving 3 defeats | +2% quality |
+
+A regiment split from a named army keeps its honours. When a named regiment is disbanded or destroyed, it goes into the **Hall of renown** in the Military window.
+
+**Regiment designer.** In the Military window, set a pattern for each formation you field:
+
+- **Armour:** light (faster, harder to hit, cheaper), standard, or heavy (+15% armour, slower, 1.5× the equipment).
+- **Enchantment:** enchanted (magical metallurgy: an arcane edge that bites through armour, paid in mana), blessed (liturgy: holy fire, and resistance to necrotic and psychic harm, paid in goods), or warded (warding circles: a barrier and resistance to spells, paid in mana).
+
+The designer shows offence, protection and mobility before you adopt a pattern, along with what it costs to raise and keep. Every regiment of that formation is then raised and fought in the pattern; in a straight fight, heavy spearmen lose about a sixth fewer men. Rival courts pick patterns each year to suit their path and their foes: blessed arms against the dead, wards against mages.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

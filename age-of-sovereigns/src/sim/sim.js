@@ -38,7 +38,7 @@ import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
 import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS, MANDATE } from './data.js';
 import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotSplit, splitArmy, whyNotPlan,
-  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
+  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle, atWar,
 } from './war.js';
 import { syncMix } from './units.js';
 import { stanceOrders, whyNotStance, setStance, RISK } from './stances.js';
@@ -69,6 +69,7 @@ import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js
 import { castSpell, aiMagic } from './magic.js';
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
+import { setPattern, aiPatterns } from './patterns.js';
 import { placeMinors, monthlyMinors, aiMinors, minorById, courtMinor, answerQuest, hire, integrate, subdue } from './minors.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
@@ -1333,6 +1334,7 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'wish': why = toggleWish(state, civ, cmd.tech); break; // ASP-5: the research wish list
+    case 'pattern': why = setPattern(civ, cmd.unit, { armour: cmd.armour, ench: cmd.ench }); break; // ASP-6: the regiment designer
     case 'shelve': {
       why = whyNotShelve(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
@@ -1890,6 +1892,7 @@ function monthly(state) {
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4
   monthlyCatalogue(state); // ASP-5: wishes granted, airships charting
+  if (Math.floor(state.day / 30) % 12 === 6) for (const c of state.civs) if (c.ai) aiPatterns(state, c, state.armies.some(a => a.dead > 0 && atWar(state, a.civ, c.id))); // ASP-6
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyDecisions(state, dateOf(state.day).month);
