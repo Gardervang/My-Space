@@ -34,7 +34,7 @@ import {
 import { advance } from '../sim/ai.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
-import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND, FIELD_INFO, SCHOLARS } from '../sim/data.js';
+import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND, FIELD_INFO, SCHOLARS, AUTHORITIES } from '../sim/data.js';
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink, roadPlan } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
@@ -107,20 +107,37 @@ const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const TERRAIN_GLYPH = { plains: '≈', forest: '♣', hills: '◠', mountains: '▲', marsh: '≋', desert: '∴', tundra: '❄' };
 
 const SCREENS = {
-  realm: { label: 'Realm', key: 'KeyR', fn: () => realmPanel() },
+  realm: { label: 'Realm', tab: 'Realm & council', key: 'KeyR', fn: () => realmPanel() },
   economy: { label: 'Economy', key: 'KeyE', fn: () => economyPanel() },
   knowledge: { label: 'Knowledge', key: 'KeyK', fn: () => knowledgePanel() },
   companies: { label: 'Companies', key: 'KeyC', fn: () => companiesScreen(state) },
   ops: { label: 'Operations', key: 'KeyO', fn: () => opsPanel(state) },
-  war: { label: 'War', key: 'KeyW', fn: () => warPanel(state) },
+  war: { label: 'War', tab: 'Armies & wars', key: 'KeyW', fn: () => warPanel(state) },
   diplomacy: { label: 'Diplomacy', key: 'KeyD', fn: () => diploPanel(state) },
-  order: { label: 'World order', key: 'KeyI', fn: () => orderPanel(state) },
+  order: { label: 'World order', tab: 'World order', key: 'KeyI', fn: () => orderPanel(state) },
   ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
-  politics: { label: 'Politics', key: 'KeyP', fn: () => politicsPanel(state) },
+  politics: { label: 'Politics', tab: 'Court & politics', key: 'KeyP', fn: () => politicsPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
-  battle: { label: 'Battle Inspector', key: 'KeyB', fn: () => battleInspector(state) },
-  world: { label: 'The Ages of the World', key: 'KeyG', fn: () => worldPanel(state) },
+  battle: { label: 'Battle Inspector', tab: 'Battles', key: 'KeyB', fn: () => battleInspector(state) },
+  world: { label: 'The Ages of the World', tab: 'Ages', key: 'KeyG', fn: () => worldPanel(state) },
+  people: { label: 'Population', tab: 'People', key: 'KeyH', fn: () => populationPanel() },
 };
+// UX-02: eight windows, each a set of tabs over the screens above (one look, one way to move about)
+const WINDOWS = {
+  government: { label: 'Government', tabs: ['realm', 'politics'] },
+  economy: { label: 'Economy', tabs: ['economy'] },
+  population: { label: 'Population', tabs: ['people'] },
+  knowledge: { label: 'Knowledge', tabs: ['knowledge'] },
+  military: { label: 'Military', tabs: ['war', 'battle'] },
+  diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'order'] },
+  adventuring: { label: 'Adventuring', tabs: ['companies', 'ops'] },
+  chronicle: { label: 'Chronicle', tabs: ['chronicle', 'world', 'ambition'] },
+};
+const winOf = (id) => Object.keys(WINDOWS).find(w => WINDOWS[w].tabs.includes(id));
+const lastTab = {}, shownTabs = {};
+let frameN = 0;
+let tabDots = {};
+const tabOpen = (id) => settings.allPanels || panelOpen(state, me(), id);
 
 // ------------------------------------------------------------------ boot
 function boot() {
@@ -217,6 +234,7 @@ function frame(t) {
     if (decisionDirty) renderDecision();
     renderEvent();
     map.draw(t);
+    if (!(frameN++ % 3) && !document.body.classList.contains('mini-off')) map.drawMinimap($('#minimap'));
   }
   requestAnimationFrame(frame);
 }
@@ -437,22 +455,25 @@ function renderHud() {
   const sig = `${m.name}|${m.color}|${JSON.stringify(m.arms)}|${m.ruler}`;
   if (crest.dataset.sig !== sig) {
     crest.dataset.sig = sig;
-    crest.innerHTML = `<span class="crest__arms">${armsSVG(m.color, armsOf(m), 38)}</span><span class="txt"><b>${esc(m.name)}</b><small>${m.ruler ? esc(m.ruler) : ANCESTRIES[m.ancestry].label + ' realm'}</small></span>`;
+    crest.dataset.gov = ''; crest.innerHTML = `<span class="crest__arms">${armsSVG(m.color, armsOf(m), 38)}</span><span class="txt"><b>${esc(m.name)}</b><small>${m.ruler ? esc(m.ruler) : ANCESTRIES[m.ancestry].label + ' realm'}</small></span>`;
   }
-  // panels open on the left as they come to matter (the guide); a newly opened one is announced
-  for (const b of document.querySelectorAll('#dock [data-screen]')) {
-    const id = b.dataset.screen, open = settings.allPanels || panelOpen(state, m, id);
-    if (b.hidden !== !open) {
-      if (open && b.dataset.locked === '1') toast(`New panel: ${SCREENS[id].label} (${SCREENS[id].key.replace('Key', '')}), opened because ${PANEL_RULES[id].why}.`);
-      b.hidden = !open; b.dataset.locked = open ? '0' : '1';
-    }
+  // windows open on the left as their first tab comes to matter (the guide); a newly opened one is announced
+  for (const [id, scr] of Object.entries(SCREENS)) {
+    const open = tabOpen(id), was = shownTabs[id];
+    if (was === false && open) toast(`New in ${WINDOWS[winOf(id)]?.label || 'the windows'}: ${SCREENS[id].label} (${SCREENS[id].key.replace('Key', '')}), opened because ${PANEL_RULES[id]?.why || 'it now matters'}.`);
+    shownTabs[id] = open; void scr;
   }
-  const dot = (id, on) => document.querySelector(`#dock [data-screen=${id}]`)?.classList.toggle('alert', on);
-  dot('war', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
-  dot('diplomacy', state.offers.some(o => o.to === m.id && ['treaty', 'loan', 'situation', 'inspection', 'accord'].includes(o.kind)));
-  dot('ops', opsAlert(state));
-  dot('companies', !!myDecision());
-  dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
+  for (const b of document.querySelectorAll('#dock [data-win]')) b.hidden = !WINDOWS[b.dataset.win].tabs.some(t => shownTabs[t]);
+  const dots = {
+    war: warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'),
+    diplomacy: state.offers.some(o => o.to === m.id && ['treaty', 'loan', 'situation', 'inspection', 'accord'].includes(o.kind)),
+    ops: opsAlert(state), companies: !!myDecision(),
+    knowledge: FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))),
+  };
+  for (const b of document.querySelectorAll('#dock [data-win]')) b.classList.toggle('alert', WINDOWS[b.dataset.win].tabs.some(t => dots[t]));
+  tabDots = dots;
+  const gov = AUTHORITIES[m.authorityType]?.label;
+  if (gov && crest.dataset.gov !== gov) { crest.dataset.gov = gov; const sm = crest.querySelector('small'); if (sm) sm.textContent = `${m.ruler || ANCESTRIES[m.ancestry].label + ' realm'} · ${gov}`; }
   $('#age').textContent = state.legacy ? 'Epilogue · Age of Legacy' : `${AGES[currentAge(state)].short.split(' · ')[0]} · ${AGES[currentAge(state)].name}`;
   $('#age').title = `${AGES[currentAge(state)].genre}: ${AGES[currentAge(state)].text} Click (G) for the signs of the next age.`;
 }
@@ -460,7 +481,8 @@ function renderHud() {
 // ------------------------------------------------------------------ realm screens (one at a time)
 function openScreen(id, force = false) {
   screen = (!force && screen === id) || !SCREENS[id] ? null : id;
-  document.querySelectorAll('#dock button').forEach(b => b.classList.toggle('on', b.dataset.screen === screen));
+  if (screen) lastTab[winOf(screen)] = screen;
+  document.querySelectorAll('#dock button').forEach(b => b.classList.toggle('on', !!screen && b.dataset.win === winOf(screen)));
   if (screen) { $('#panel').scrollTop = 0; panelDirty = true; renderScreen(); }
   else $('#screen').hidden = true;
 }
@@ -472,7 +494,10 @@ function renderScreen() {
   const active = document.activeElement && el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'checkbox';
   if (active) return; // don't clobber a field being typed in
   const scroll = el.scrollTop;
-  $('#screen-title').textContent = screen === 'politics' ? politicsTitle(me()) : SCREENS[screen].label;
+  const W = WINDOWS[winOf(screen)];
+  $('#screen-title').textContent = W ? W.label : SCREENS[screen].label;
+  const tabs = W ? W.tabs.filter(t => t === screen || tabOpen(t)) : [];
+  $('#screen-tabs').innerHTML = tabs.length > 1 ? tabs.map(t => `<button class="${t === screen ? 'on' : ''}" data-wtab="${t}" ${tabDots[t] ? 'data-dot="1"' : ''} title="${esc(SCREENS[t].label)} (${SCREENS[t].key.replace('Key', '')})">${esc(t === 'politics' ? politicsTitle(me()) : SCREENS[t].tab || SCREENS[t].label)}</button>`).join('') : '';
   el.innerHTML = SCREENS[screen].fn();
   el.scrollTop = scroll;
   win.hidden = false;
@@ -1352,7 +1377,31 @@ function treasuryBlock(m) {
   return h + '</div>';
 }
 
-function economyPanel() {
+// UX-02: the Economy window keeps money and goods; needs, households and movement of people are
+// read in the Population window (the same blocks, one place each)
+const POP_SECTIONS = ['Needs met last month', 'Households', 'Movement of people'];
+function splitSections(html) {
+  const parts = html.split(/(?=<h3>)/);
+  return parts.map(x => ({ title: (x.match(/^<h3>([^<]*)<\/h3>/) || [])[1] || null, html: x }));
+}
+function economyPanel() { return splitSections(economyAll()).filter(x => !POP_SECTIONS.includes(x.title)).map(x => x.html).join(''); }
+function populationPanel() {
+  const m = me(), towns = settledProvinces(state, m);
+  const total = towns.reduce((a, p) => a + p.pop.civilians, 0);
+  let h = `<h2>Population</h2><p class="small muted">${fmt(total)} people in ${towns.length} settlement${towns.length === 1 ? '' : 's'}. Click a town to select it.</p>`;
+  h += `<table class="ledger poptable"><tr><th>Town</th><th>People</th><th>Housing</th><th>Workers</th><th>Food</th><th>Water</th><th>Stability</th><th>Happiness</th></tr>`;
+  for (const p of towns.slice().sort((a, b) => b.pop.civilians - a.pop.civilians)) {
+    const idle = idleWorkers(p), short = shortage(m, p.id), wr = waterReport(state, m, p), cap = housingCap(p);
+    h += `<tr class="rowlink" ${act('goto', { prov: p.id })}><td>${esc(p.name)}${p.id === m.capital ? ' ♜' : ''}</td><td>${fmt(p.pop.civilians)}</td><td class="${p.pop.civilians > cap ? 'down' : ''}">${fmt(cap)}</td>`
+      + `<td class="${idle < 0 ? 'down' : ''}" data-tip="${idle < 0 ? `Short of ${fmt(-idle)} workers: not every building is staffed` : `${fmt(idle)} without work in a building (they live from their own plots)`}">${idle < 0 ? '−' + fmt(-idle) : fmt(idle) + ' idle'}</td>`
+      + `<td class="${short ? 'down' : 'up'}">${short ? 'Short' : 'Fed'}</td><td class="${wr?.short ? 'down' : ''}" data-tip="${esc(wr?.short ? wr.causes.concat(wr.actions).join(' ') : 'Households have the water they need')}">${p.water?.fH != null ? Math.round(p.water.fH * 100) + '%' : '—'}</td>`
+      + `<td class="${p.stability < 40 ? 'down' : ''}">${Math.round(p.stability)}</td><td>${Math.round(p.happiness ?? 50)}</td></tr>`;
+  }
+  h += '</table>';
+  h += splitSections(economyAll()).filter(x => POP_SECTIONS.includes(x.title)).map(x => x.html).join('');
+  return h;
+}
+function economyAll() {
   const m = me(), l = m.lastLedger, lm = m.lastMonth;
   if (!l) return '<h2>Economy</h2><p class="muted">The first monthly settlement happens at the end of this month. Unpause to let time run.</p>' + marketBlock();
   let h = `<h2>Economy</h2><p class="small muted">Last month's settlement. Every change to a stock is a recorded flow: opening + flows = closing. Hover a row in the top bar for details.</p>`;
@@ -1721,7 +1770,20 @@ function closeTop() {
 
 function bindGlobal() {
   $('#ending').addEventListener('click', (e) => { const b = e.target.closest('[data-ending]'); if (b && state) closeEnding(b.dataset.ending); });
-  $('#dock').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) openScreen(b.dataset.screen); });
+  $('#dock').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-win]'); if (!b || !state) return;
+    const W = WINDOWS[b.dataset.win], cur = screen && winOf(screen) === b.dataset.win;
+    if (cur) { openScreen(screen); return; } // the open window's button closes it
+    openScreen(lastTab[b.dataset.win] && tabOpen(lastTab[b.dataset.win]) ? lastTab[b.dataset.win] : W.tabs.find(t => tabOpen(t)) || W.tabs[0], true);
+  });
+  { // the minimap: click or drag to look there
+    const mc = $('#minimap'); let drag = false;
+    mc.addEventListener('pointerdown', (e) => { if (!state) return; drag = true; mc.setPointerCapture(e.pointerId); map.minimapLook(mc, e.clientX, e.clientY); });
+    mc.addEventListener('pointermove', (e) => { if (drag) map.minimapLook(mc, e.clientX, e.clientY); });
+    mc.addEventListener('pointerup', () => { drag = false; });
+    mc.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+  $('#screen-tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-wtab]'); if (b) { $('#panel').scrollTop = 0; openScreen(b.dataset.wtab, true); } });
   $('#age').addEventListener('click', () => { if (state) openScreen('world'); });
   $('#crest').addEventListener('click', () => { if (state) openScreen('realm'); });
   $('#menu').addEventListener('click', () => { if (state) { setSpeed(0); $('#gamemenu').hidden = false; } });

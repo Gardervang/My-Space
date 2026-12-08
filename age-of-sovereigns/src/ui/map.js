@@ -231,6 +231,36 @@ export class MapView {
     if (!zoom && sx > r.width * 0.2 && sx < r.width * 0.75 && sy > r.height * top && sy < r.height * bottom) return;
     this.view.ox = r.width * (narrow ? 0.5 : 0.45) - p.lx * s; this.view.oy = r.height * (narrow ? 0.3 : 0.5) - p.ly * s;
   }
+  // UX-02 minimap: the whole known world small, with the part in view outlined; click or drag on it
+  // to look there. The political ground is the base already painted; only the frame is redrawn.
+  drawMinimap(mc) {
+    if (!mc || !this.base) return;
+    const dpr = window.devicePixelRatio || 1, W = mc.clientWidth, H = mc.clientHeight;
+    if (!W || !H) return;
+    if (mc.width !== Math.round(W * dpr)) { mc.width = Math.round(W * dpr); mc.height = Math.round(H * dpr); }
+    const g = mc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = Math.min(W / this.geo.w, H / this.geo.h), ox = (W - this.geo.w * k) / 2, oy = (H - this.geo.h * k) / 2;
+    this._mini = { k, ox, oy };
+    g.fillStyle = '#0f1417'; g.fillRect(0, 0, W, H);
+    g.drawImage(this.base, ox, oy, this.geo.w * k, this.geo.h * k);
+    const r = this.canvas.getBoundingClientRect(), v = this.view;
+    const x0 = -v.ox / v.scale, y0 = -v.oy / v.scale, x1 = (r.width - v.ox) / v.scale, y1 = (r.height - v.oy) / v.scale;
+    g.strokeStyle = 'rgba(240,215,140,.95)'; g.lineWidth = 1.5;
+    g.strokeRect(ox + x0 * k, oy + y0 * k, (x1 - x0) * k, (y1 - y0) * k);
+    const me = this.state.civs[this.state.playerCiv];
+    for (const a of this.state.armies) {
+      if (a.civ !== me.id && !me.knowledge[a.prov]) continue;
+      const p = this.state.provinces[a.prov];
+      g.fillStyle = a.civ === me.id ? '#f3ead2' : '#e0806e';
+      g.fillRect(ox + p.lx * k - 1.5, oy + p.ly * k - 1.5, 3, 3);
+    }
+  }
+  minimapLook(mc, clientX, clientY) {
+    const m = this._mini; if (!m) return;
+    const b = mc.getBoundingClientRect(), x = (clientX - b.left - m.ox) / m.k, y = (clientY - b.top - m.oy) / m.k;
+    const r = this.canvas.getBoundingClientRect();
+    this.view.ox = r.width / 2 - x * this.view.scale; this.view.oy = r.height / 2 - y * this.view.scale;
+  }
   // Clickable markers drawn this frame (armies, surveyors, companies), topmost last.
   hitAt(clientX, clientY) {
     const r = this.canvas.getBoundingClientRect();

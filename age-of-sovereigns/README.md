@@ -1719,6 +1719,37 @@ existing command or window (`objectMenu` in `context.js`); nothing is offered th
 carry out. Elsewhere in the interface, such as an outliner row, the same object resolves to its
 first entry.
 
+## Interface overhaul, second slice (UX-02): the HUD and eight windows
+
+**Where things are.** Top left: the realm's arms, name, ruler and form of rule (click for the
+Government window). Top bar: resources, balances and national figures. Top right: date, speed and
+the menu. Left: the eight windows. Right: the outliner, with the **minimap** under it (the whole
+world, the part in view framed, your armies white and enemy armies red; click or drag on it to
+look there). Bottom left: the selected object's card and the news. Bottom centre: the map modes,
+the road tool, and a line of hints. Bottom right: zoom.
+
+**Eight windows, one way of moving about.** Each has a title and, where it holds more than one
+view, tabs under the title (a red dot marks a tab that wants you, and its window's button carries
+it too):
+
+| Window | Tabs | Keys |
+|---|---|---|
+| Government | Realm & council, court and politics | R, P |
+| Economy | treasury, stocks, credit, merchants and markets | E |
+| Population | towns (people, housing, workers, food, water, stability, happiness), needs, households, movement of people | H |
+| Knowledge | research, traditions, discoveries | K |
+| Military | armies and wars, battles | W, B |
+| Diplomacy | realms and treaties, the world order | D, I |
+| Adventuring | companies, operations | C, O |
+| Chronicle | chronicle, the ages, ambition | L, G, A |
+
+A window's button opens it on the tab you last used there; pressing it again closes it. The keys
+still open their own tab directly. Tabs follow the same progressive disclosure as before (War,
+Diplomacy, Operations, Politics and Ambition appear when they matter), and a window's button shows
+once any of its tabs does. The Population window's table links each town to its selection; the
+needs, households and movement blocks moved there from the Economy window, which keeps money and
+goods.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

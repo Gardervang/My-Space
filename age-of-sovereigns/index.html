@@ -35,19 +35,15 @@
   <nav class="pins" id="pins" aria-label="Pinned and history"></nav>
   <div class="searchbox" id="searchbox" hidden><input id="search" type="search" placeholder="Search the world…" autocomplete="off" aria-label="Search"><div id="search-r"></div></div>
 
-  <nav class="dock" id="dock" aria-label="Realm screens">
-    <button data-screen="realm" title="Realm (R)"><i>♜</i><span>Realm</span></button>
-    <button data-screen="economy" title="Economy (E)"><i>⚖</i><span>Economy</span></button>
-    <button data-screen="knowledge" title="Knowledge (K)"><i>✎</i><span>Knowledge</span></button>
-    <button data-screen="companies" title="Companies (C)"><i>⚑</i><span>Companies</span></button>
-    <button data-screen="ops" title="Operations (O)"><i>◉</i><span>Operations</span></button>
-    <button data-screen="war" title="War (W)"><i>⚔</i><span>War</span></button>
-    <button data-screen="diplomacy" title="Diplomacy (D)"><i>✉</i><span>Diplomacy</span></button>
-    <button data-screen="order" title="World order: great powers and influence (I)"><i>♔</i><span>World order</span></button>
-    <button data-screen="politics" title="Politics: court, senate or moot (P)"><i>♛</i><span>Politics</span></button>
-    <button data-screen="ambition" title="Ambition and crisis (A)"><i>⌬</i><span>Ambition</span></button>
-    <button data-screen="chronicle" title="Chronicle (L)"><i>☰</i><span>Chronicle</span></button>
-    <button data-screen="world" title="The ages of the world (G)"><i>◷</i><span>Ages</span></button>
+  <nav class="dock" id="dock" aria-label="Realm windows">
+    <button data-win="government" title="Government: realm, court and politics (R, P)"><i>♛</i><span>Government</span></button>
+    <button data-win="economy" title="Economy: treasury, stocks, credit and markets (E)"><i>⚖</i><span>Economy</span></button>
+    <button data-win="population" title="Population: towns, households and movement of people (H)"><i>☗</i><span>Population</span></button>
+    <button data-win="knowledge" title="Knowledge: research, traditions and discoveries (K)"><i>✎</i><span>Knowledge</span></button>
+    <button data-win="military" title="Military: armies, fleets, wars and battles (W, B)"><i>⚔</i><span>Military</span></button>
+    <button data-win="diplomacy" title="Diplomacy: realms, treaties and the world order (D, I)"><i>✉</i><span>Diplomacy</span></button>
+    <button data-win="adventuring" title="Adventuring: companies and operations (C, O)"><i>⚑</i><span>Adventuring</span></button>
+    <button data-win="chronicle" title="Chronicle: history, ages and ambitions (L, G, A)"><i>☰</i><span>Chronicle</span></button>
   </nav>
 
   <aside class="outliner" id="outliner" aria-label="Realm outliner">
@@ -67,9 +63,10 @@
     <ol class="news__list" id="news-list"></ol>
   </aside>
   <div class="toasts" id="toasts" aria-live="polite"></div>
+  <div class="minimap" id="minimap-box"><canvas id="minimap" aria-label="Minimap: click to look there"></canvas></div>
 
   <section class="window" id="screen" hidden aria-labelledby="screen-title">
-    <header class="window__h"><h2 id="screen-title">Realm</h2><button class="window__x" data-close="screen" aria-label="Close (Esc)">×</button></header>
+    <header class="window__h"><h2 id="screen-title">Realm</h2><nav class="window__tabs" id="screen-tabs"></nav><button class="window__x" data-close="screen" aria-label="Close (Esc)">×</button></header>
     <div class="window__body panel" id="panel"></div>
   </section>
 
@@ -170,6 +167,7 @@
       <li><b>The card at the bottom left</b> shows whatever you selected, with its key figures (hover them for how they are made up) and its most common actions. <b>Details</b> or Enter opens the full inspector. The <b>situation centre</b> at the upper right gathers what needs you, one entry per problem, with its cause and buttons that take you to the remedy.</li>
       <li><b>Roads</b> (T, or the button in the map bar): click where a road starts and where it should go; the route, cost, time and what it changes show before you confirm. The <b>Networks</b> map mode shows supply, migration, water, military, trade and wellbeing as lines and rings on the map.</li>
       <li><b>Select several armies</b>: drag a box on the map with the left button, Shift+click to add or take one out, or double-click an army for all of yours in view. <b>Shift+1–9</b> (or Ctrl+1–9) makes a group; the digit selects it again, twice to look at it. Move the map with the middle or right button, the arrow keys or a touch drag (Settings can make the left drag move the map instead).</li>
+      <li><b>Eight windows</b> at the left: Government, Economy, Population, Knowledge, Military, Diplomacy, Adventuring, Chronicle. Each has tabs under its title. The <b>minimap</b> at the bottom right shows the whole world; click it to look there.</li>
       <li><b>The outliner</b> at the right (F2) lists what needs you, your settlements, armies, fleets, adventurers and works under way. Click a line to select it, right-click to look at it, click a heading to fold it. <b>Right-click with nothing selected</b> opens what you can do with that place or army: relations, accords, war, building, roads, expeditions, charters.</li>
       <li><b>Standing orders</b>: hold right-click with armies selected for orders their commander carries out alone: defend or patrol a region, guard a road, secure enemy land, relieve a siege, hunt a threat, support another army, withdraw. <b>Risk</b> on the card sets how much stronger they want to be before they fight.</li>
       <li><b>Getting around</b>: <b>/</b> searches the world by name; <b>Backspace</b> or Alt+← goes back to what you selected before (Alt+→ forward); 📌 on the card pins it to the strip at the top; ☆+ remembers a view of the map; <b>Home</b> returns to your capital. Underlined words in a tooltip open a second tip.</li>
