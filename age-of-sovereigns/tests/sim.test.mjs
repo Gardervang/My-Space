@@ -2097,7 +2097,13 @@ console.log('NOD-01 living nodes: food held in town granaries, carried over the 
   farmTowns.some(p => civ.foodNet.prov[p.id]?.harvest > 0) && bare.every(p => (civ.foodNet.prov[p.id]?.harvest || 0) === 0)
     ? pass(`the harvest is located: ${farmTowns.length} farming towns fill their own granaries, ${bare.length} without farms are fed by carriage`) : fail('harvest not located');
   // a town cut off lives on its store, then goes hungry alone; reopened, it is fed again
-  const T = bare.find(p => p.id !== civ.capital && p.occupier == null && p.neighbors.some(n => state.provinces[n].owner === civ.id));
+  const cand = (p) => p.id !== civ.capital && p.occupier == null && p.neighbors.some(n => state.provinces[n].owner === civ.id);
+  let T = bare.find(cand);
+  if (!T) { // every town farms its own land: take the farms from one, so it lives on carriage
+    T = settledProvinces(state, civ).find(cand);
+    T.settlement.buildings = T.settlement.buildings.filter(b => b.type !== 'farm');
+    month(state);
+  }
   const other = state.civs.find(c => c.id !== civ.id).id;
   const saved = T.neighbors.map(n => [n, state.provinces[n].occupier]);
   // its store kept short (the rest goes to the capital, nothing created or lost), so it must go hungry soon
