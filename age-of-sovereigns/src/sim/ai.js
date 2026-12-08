@@ -659,7 +659,8 @@ function makeRoomForMine(state, civ, lm, act) {
   const towns = settledProvinces(state, civ);
   if (towns.some(p => countType(p, 'mine') > 0)) return;
   if (Object.entries(BUILDINGS.mine.cost || {}).some(([k, v]) => (civ.stock[k] || 0) < v)) return;
-  const fed = netFlow(civ, 'food') > lm.foodNeed * 0.1 && civ.stock.food > lm.foodNeed * 8;
+  // a farm may go only if the realm would still have food to spare without its whole harvest
+  const fed = netFlow(civ, 'food') > BUILDINGS.farm.methods.improved.out.food * 1.5 && civ.stock.food > lm.foodNeed * 8;
   for (const p of towns) {
     if (slotsUsed(p) < TIERS[p.settlement.tier].slots || slotCap(state, civ, p, 'mine') <= countType(p, 'mine')) continue;
     const bs = p.settlement.buildings;
