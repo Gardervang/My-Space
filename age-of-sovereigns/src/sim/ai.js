@@ -121,7 +121,7 @@ function traditionOrder(civ) {
 // UX-02: the domains a player may delegate to the administration. The same plan the AI courts
 // follow runs for the player's realm each month, but only the sections whose domain is set to
 // Auto; court, war, diplomacy and operations are never delegated.
-import { DOMAINS } from './data.js';
+import { DOMAINS, MANDATE } from './data.js';
 export { DOMAINS };
 export const delegated = (civ) => !civ.ai && civ.delegate && Object.values(civ.delegate).some(Boolean);
 export function planCiv(state, civ) {
@@ -238,9 +238,29 @@ export function planCiv(state, civ) {
 }
 
 // the realm's own housekeeping: surveyors, food, materials, land, money, people and building
+// Review: a player's council works within the ruler's mandate (priority, budget, reserve, approval).
+// AI courts have no mandate: their plan is exactly what it was.
+function mandateOf(civ) { return civ.ai ? null : { ...MANDATE.defaults, ...(civ.mandate || {}) }; }
+export function mandateIncome(civ) {
+  const f = civ.lastLedger?.flows.gold || {};
+  return Math.max(0, ['taxes', 'exports', 'sea trade'].reduce((s, k) => s + Math.max(0, f[k] || 0), 0));
+}
+// a great work waits for the ruler's seal: kept as a proposal, answered in Administration
+function propose(state, civ, cmd, reason, gold) {
+  const key = JSON.stringify(cmd);
+  const list = (civ.proposals ||= []);
+  if (list.some(x => x.key === key) || list.length >= MANDATE.proposals) return false;
+  civ.nextProposal = (civ.nextProposal || 0) + 1;
+  list.push({ id: civ.nextProposal, key, cmd, text: reason, gold, day: state.day });
+  return true;
+}
 function planRealm(state, civ, on, lm) {
-  const goldReserve = 150;
-  const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve;
+  const mand = mandateOf(civ);
+  const goldReserve = mand ? mand.reserve : 150;
+  const g0 = civ.stock.gold, cap = mand && mand.budget != null ? mand.budget * mandateIncome(civ) : Infinity;
+  if (mand) civ.proposals = (civ.proposals || []).filter(x => state.day - x.day < MANDATE.expires);
+  const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve && (g0 - civ.stock.gold) + (cost.gold || 0) <= cap + 1e-9;
+  const works = (cmd, reason, gold) => mand?.approve && gold >= MANDATE.major ? propose(state, civ, cmd, reason, gold) : act(state, civ, cmd, reason);
   // --- explorers: survey the nearest unsurveyed province
   if (on('exploration')) for (const ex of state.explorers) {
     if (ex.civ !== civ.id || ex.task) continue;
@@ -286,6 +306,7 @@ function planRealm(state, civ, on, lm) {
   const spareBuild = (cost) => spare(cost) && Object.entries(cost).every(([k, v]) => k === 'gold' || (civ.stock[k] || 0) - v >= (reserve[k] || 0));
   // --- construction: fill free slots where there are idle workers
   const need = buildNeeds(state, civ, lm);
+  if (mand) for (const [t, w] of Object.entries(MANDATE.focus[mand.focus]?.weight || {})) if (need[t] > 0) need[t] *= w;
   if (on('construction')) makeRoomForPath(state, civ, need);
   if (on('relief')) relieveFamine(state, civ, lm, act);
   // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
@@ -320,15 +341,15 @@ function planRealm(state, civ, on, lm) {
       .sort((a, b) => b.score - a.score);
     if (options.length) {
       const o = options[0];
-      if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) { need[o.t] *= 0.5; pool = Math.max(0, pool - BUILDINGS[o.t].jobs); }
+      if (works({ type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`, BUILDINGS[o.t].cost.gold || 0)) { need[o.t] *= 0.5; pool = Math.max(0, pool - BUILDINGS[o.t].jobs); }
     }
   }
   if (on('construction')) for (const p of settledProvinces(state, civ)) {
     const next = TIERS[p.settlement.tier + 1];
     if (next && !whyNotUpgrade(state, civ, p) && spareBuild(next.cost) && slotsUsed(p) >= TIERS[p.settlement.tier].slots - 1)
-      act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
+      works({ type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`, Math.max(MANDATE.major, next.cost.gold || 0));
   }
-  if (on('construction')) planLinks(state, civ, spareBuild);
+  if (on('construction')) planLinks(state, civ, spareBuild, !!(mand && MANDATE.focus[mand.focus]?.roads));
   return { spareBuild, cover };
 }
 // local threats and the size of the standing army
@@ -670,9 +691,9 @@ function makeRoomForPath(state, civ, need) {
 // --- roads (INF-01): first the links a growing town needs for promotion, then the roads between
 // our own towns and the land around them. One project at a time (two for a rich realm), and the
 // upkeep kept a small share of what the treasury holds.
-function planLinks(state, civ, spareBuild) {
+function planLinks(state, civ, spareBuild, roads = false) {
   const mine = Object.values(state.links || {}).filter(l => l.build && l.build.civ === civ.id).length;
-  if (mine >= (civ.stock.gold > 2500 ? 2 : 1)) return;
+  if (mine >= (civ.stock.gold > 2500 || roads ? 2 : 1)) return;
   if (linkUpkeep(state, civ) * 25 > civ.stock.gold) return;
   const sprov = settledProvinces(state, civ);
   const tryBuild = (a, b, why) => {

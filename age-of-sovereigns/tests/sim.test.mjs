@@ -3422,6 +3422,84 @@ console.log('UX-03 interactions: gifts between courts, splitting an army, privat
   w.privateBuilding === 'forbidden' && w.aiLog.some(e => /Keep timber and stone/.test(e.text)) ? pass('with private investment on Auto, the stewards keep scarce timber for the crown') : fail(`investment ${w.privateBuilding} ${w.stock.timber}`);
 }
 
+console.log('Review: the army limit grows with the realm, the council works to a mandate, every town is a node');
+{
+  const W = await import('../src/sim/war.js');
+  const { MANDATE } = await import('../src/sim/data.js');
+  const { planCiv, mandateIncome } = await import('../src/sim/ai.js');
+  const N = await import('../src/sim/nodes.js');
+  // the army limit
+  const { state: s } = newGame(6, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  m.troops = 5000; m.stock.gold += 5000; for (const k of ['equipment', 'iron', 'horses']) m.stock[k] = (m.stock[k] || 0) + 5000;
+  W.armyCap(s, m) === 3 ? pass('a young realm commands three field armies') : fail(`cap ${W.armyCap(s, m)}`);
+  for (let i = 0; i < 3; i++) applyCommand(s, { civ: m.id, type: 'muster', men: 300 });
+  const r4 = applyCommand(s, { civ: m.id, type: 'muster', men: 300 });
+  const mine = () => s.armies.filter(a => a.civ === m.id);
+  const a0 = mine()[0];
+  const sp = applyCommand(s, { civ: m.id, type: 'splitArmy', army: a0.id });
+  !r4.ok && /At most 3/.test(r4.reason) && !sp.ok ? pass('a fourth army is refused, and so is splitting one at the limit') : fail(`cap4 ${r4.reason} split ${sp.ok}`);
+  m.traditions.martial = { adopted: true, nodes: [] }; m.barracks = 1;
+  const capN = W.armyCap(s, m), parts = W.armyCapParts(s, m).map(x => x[0]).join(', ');
+  capN === 5 && applyCommand(s, { civ: m.id, type: 'muster', men: 300 }).ok && applyCommand(s, { civ: m.id, type: 'splitArmy', army: a0.id }).ok
+    ? pass(`a barracks and the Martial tradition raise it to ${capN} (${parts}), and the realm may muster and split again`) : fail(`cap ${capN} ${parts}`);
+  // the council's mandate
+  const fresh = (seed) => { const { state } = newGame(seed, { mapSize: 'standard' }); const c = state.civs[state.playerCiv]; advanceDays(state, 31); c.delegate = { construction: true, settlement: true, trade: true }; c.stock.gold = 3000; for (const k of ['timber', 'stone', 'iron']) c.stock[k] = 600; return { state, c }; };
+  const A = fresh(3), B = fresh(3);
+  planCiv(A.state, A.c);
+  applyCommand(B.state, { civ: B.c.id, type: 'setMandate', budget: 0.1, reserve: 1200 });
+  planCiv(B.state, B.c);
+  const spentA = 3000 - A.c.stock.gold, spentB = 3000 - B.c.stock.gold, capB = 0.1 * mandateIncome(B.c);
+  spentA > spentB && spentB <= capB + 1e-6 ? pass(`a mandate of 10% of income keeps the council's spending at ${Math.round(spentB)} gold (cap ${Math.round(capB)}; ${Math.round(spentA)} with no limit)`) : fail(`mandate ${spentA} ${spentB} cap ${capB}`);
+  !applyCommand(B.state, { civ: B.c.id, type: 'setMandate', focus: 'nonsense' }).ok && !applyCommand(B.state, { civ: B.c.id, type: 'setMandate', budget: 0.33 }).ok ? pass('a mandate accepts only the priorities and budgets the council knows') : fail('mandate validation');
+  const C = fresh(3), major = MANDATE.major;
+  applyCommand(C.state, { civ: C.c.id, type: 'setMandate', approve: true });
+  MANDATE.major = 0; // every work counts as great: all wait for the ruler
+  const built0 = settledProvinces(C.state, C.c).reduce((n, p) => n + p.settlement.construction.length, 0);
+  planCiv(C.state, C.c);
+  MANDATE.major = major;
+  const props = C.c.proposals || [];
+  const built1 = settledProvinces(C.state, C.c).reduce((n, p) => n + p.settlement.construction.length, 0);
+  const pr = props.find(x => x.cmd.type === 'build');
+  if (!pr) fail(`no proposal ${props.length} ${JSON.stringify(props.map(x => x.cmd.type))}`);
+  else {
+    built1 === built0 ? pass(`with approval required, the council proposes ${props.length} work${props.length === 1 ? '' : 's'} and builds nothing on its own (${pr.text})`) : fail(`built anyway ${built0} → ${built1}`);
+    const r = applyCommand(C.state, { civ: C.c.id, type: 'answerProposal', id: pr.id, accept: true });
+    const built2 = settledProvinces(C.state, C.c).reduce((n, p) => n + p.settlement.construction.length, 0);
+    r.ok && built2 === built1 + 1 && !C.c.proposals.some(x => x.id === pr.id) ? pass('approving a proposal starts the work and clears it') : fail(`approve ${r.reason} ${built2}`);
+    const { councilAdvice } = await import('../src/sim/council.js');
+    (C.c.proposals.length ? councilAdvice(C.state, C.c).some(x => x.id === 'proposals') : true) ? pass('waiting proposals appear in the council\'s advice') : fail('no proposal advice');
+  }
+  // every town is a node
+  const { state: g } = newGame(5, { mapSize: 'standard' });
+  advanceDays(g, 365 * 6);
+  const civs = g.civs.filter(c => !c.fallen && settledProvinces(g, c).length >= 3);
+  let ok = civs.length > 0, note = '';
+  for (const c of civs) {
+    const cap = N.townNetwork(g, c, g.provinces[c.capital]);
+    if (cap.role !== 'Capital' || cap.cut !== null) { ok = false; note = `capital ${cap.role}`; }
+    let inc = 0;
+    for (const p of settledProvinces(g, c)) { const v = N.townNetwork(g, c, p); inc += v.links.reduce((x, l) => x + l.carried, 0); if (v.links.length !== p.neighbors.length || !N.ROLE_TEXT[v.role]) { ok = false; note = `${p.name} ${v.role}`; } }
+    const carried = (c._foodEdges || []).reduce((x, e) => x + e[1], 0);
+    if (inc > carried * 2 + 1) { ok = false; note = `carried ${inc} ${carried}`; }
+  }
+  ok ? pass(`every town of ${civs.length} realms reads its links, its role and what its roads carried`) : fail(`network ${note}`);
+  // a lifeline: a town reachable only through one province is cut off without it
+  const c = civs[0], towns = settledProvinces(g, c).filter(p => p.id !== c.capital);
+  let shown = false;
+  for (const t of towns) {
+    const via = t.neighbors.find(n => n !== c.capital && g.provinces[n].occupier == null && N.cutOffWithout(g, c, n) !== null);
+    if (via == null) continue;
+    const saved = t.neighbors.filter(n => n !== via).map(n => [n, g.provinces[n].occupier]);
+    const foe = g.civs.find(x => x.id !== c.id).id;
+    for (const [n] of saved) g.provinces[n].occupier = foe;
+    const cut = N.cutOffWithout(g, c, via), role = N.townNetwork(g, c, g.provinces[via]).role;
+    for (const [n, o] of saved) g.provinces[n].occupier = o;
+    if (cut.includes(t.id)) { shown = true; pass(`with every other way into ${t.name} closed, ${g.provinces[via].name} is its lifeline (${role}): lose it and ${t.name} is cut off`); break; }
+  }
+  if (!shown) fail('no lifeline found');
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

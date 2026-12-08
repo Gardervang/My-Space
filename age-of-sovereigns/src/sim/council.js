@@ -8,7 +8,7 @@
 // (Urgent, Important, Recommended, Optional) and kind says what sort of matter it is.
 
 import { settledProvinces, workers, jobs, housingCap, slotsUsed, whyNotBuild, whyNotUpgrade, whyNotClaim } from './sim.js';
-import { TIERS, THREATS, FIELDS, TECHS } from './data.js';
+import { TIERS, THREATS, FIELDS, TECHS, MANDATE } from './data.js';
 import { shortage } from './supply.js';
 import { waterReport } from './water.js';
 
@@ -19,6 +19,11 @@ export function councilAdvice(state, civ) {
   const out = [], P = state.provinces, towns = settledProvinces(state, civ);
   const add = (x) => out.push(x);
   const goto = (pid, tab = null) => ({ a: 'goto', arg: tab ? { prov: pid, tab } : { prov: pid } });
+
+  // great works waiting for the ruler's seal (the council's mandate)
+  const props = civ.proposals || [];
+  if (props.length) add({ id: 'proposals', tag: 'Important', kind: 'Council', title: props.length === 1 ? 'A great work awaits your seal' : `${props.length} great works await your seal`,
+    text: `Your mandate asks the council to seek approval for works of ${MANDATE.major} gold or more. ${props[0].text}`, act: { a: 'screen', arg: { id: 'admin' } } });
 
   // the treasury
   if ((civ.arrears || 0) > 0) add({ id: 'arrears', tag: 'Urgent', kind: 'Treasury', title: 'Pay the realm’s bills',

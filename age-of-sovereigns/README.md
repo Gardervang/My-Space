@@ -53,7 +53,8 @@ a ruin expeditions and claims; for your army its commander, reinforcing, splitti
 
 **Automation is per domain.** In Government → Administration each of ten domains (research,
 public construction, trade, credit, private investment, settlement, relief, surveyors, local
-threats, recruitment) is Auto or Manual. **Council Advice** ranks what the realm needs now, Urgent
+threats, recruitment) is Auto or Manual, and the council works to your mandate: a priority for
+public works, a monthly budget, a treasury reserve, and approval for great works. **Council Advice** ranks what the realm needs now, Urgent
 to Optional, from its real condition, and opens the place to act.
 
 Also: <kbd>/</kbd> search, <kbd>Backspace</kbd> back, <kbd>Home</kbd> capital, <kbd>T</kbd> road
@@ -1862,6 +1863,25 @@ refactor, seed for seed). Each town also keeps the share of its food need met la
 - **Private investment** is a tenth Auto/Manual domain. On Auto, the stewards allow townsfolk to build while timber and stone are plentiful and reserve them for the crown's works when stocks run short.
 - **Outliner**: companies on the road show how far they have come ("To Belmark · 42%"); a company at a ruin shows when it awaits orders.
 - Governors and a per-town development policy are not part of the simulation yet, so the town menu does not offer them.
+
+## After the design review: armies that scale, a council with a mandate, towns as nodes
+
+- **The army limit grows with the realm** (`armyCap`, `armyCapParts` in `war.js`). Every realm commands three field armies. It gains one more for every four settlements beyond the first four, one for a standing barracks and one for the Martial tradition, up to eight. Splitting an army now counts against the limit too: before this, a realm at three armies could split past it. The Military window shows the limit and what makes it up ("Armies 3 of 3").
+- **The council's mandate** (Government → Administration, `MANDATE` in `data.js`, command `setMandate`). Delegation now carries the ruler's intentions as well as Auto or Manual:
+  - **a priority for public works**: Balanced, Economic expansion, Population and welfare, Military preparedness, or Regional infrastructure. Each weights what the council builds; infrastructure also lets it raise two roads at a time;
+  - **the most it may spend in a month**, as a share of the month's income (no limit, 100%, 50%, 25% or 10%);
+  - **a treasury reserve** it never spends below (0 to 1,200 gold);
+  - **approval for great works**: works of 100 gold or more, and promoting a town, wait as proposals in Administration (Approve or Refuse, command `answerProposal`). A proposal stands 90 days, at most four wait at once, and Council Advice says when any wait.
+
+  AI courts have no mandate: their play is unchanged, seed for seed.
+- **Every town is a node** (`src/sim/nodes.js`; the *Connections* section of a town's Settlement tab). It shows:
+  - each link out of the town: the kind (road, river crossing, pass, strait, sea lane), its level, what it can carry and what it carried last month, and whether it is closed (foreign land, occupied, besieged, an enemy army, a threat on the road, a blockade);
+  - where the town sends food and where it receives it from, and how much passes through on its way elsewhere;
+  - any key crossing of the world that it holds;
+  - which of the realm's towns would lose their way to the capital without it;
+  - its role in one word: *Capital*, *Lifeline* (towns are cut off without it), *Gateway* (a key crossing), *Hub* (three of your towns meet there, or 2,000 food a month passes through), *Dead end* or *Local town*.
+
+  The food carriage now keeps what each road carried (`civ._foodEdges`, rebuilt every month).
 
 ## World generation: geography first (WGN-01, stage one)
 

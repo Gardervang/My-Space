@@ -712,7 +712,7 @@ export const REANIMATION = {
 
 // ---- Conventional war (Prototype D; ch. 16, 19, WAR-01). Calibration values, not balance. ----
 export const WAR = {
-  maxArmies: 3, minArmy: 100,
+  maxArmies: 3, armyCapMax: 8, minArmy: 100,
   // Frontage: how many can fight at once (terrain constrains deployment).
   frontage: { plains: 3000, hills: 2200, forest: 1800, marsh: 1600, mountains: 1200, desert: 2800, tundra: 2600 },
   // Defender's ground (prepared positions on difficult terrain).
@@ -1159,4 +1159,22 @@ export const DOMAINS = {
   exploration: { label: 'Surveyors', desc: 'Send idle surveyors to the nearest land not yet surveyed.' },
   threats: { label: 'Local threats', desc: 'Send troops against lairs and bands when the odds are good.' },
   recruitment: { label: 'Military recruitment', desc: 'Keep the standing army at what the treasury can pay; send soldiers home in arrears.' },
+};
+// Review: the council's mandate. Delegation carries intentions, not only Auto or Manual: what public
+// works should favour, how much of the month's income the council may spend, the gold it must
+// never touch, and whether great works wait for the ruler's seal.
+export const MANDATE = {
+  focus: {
+    balanced: { label: 'Balanced development', desc: 'Build what each town needs most.', weight: {} },
+    economy: { label: 'Economic expansion', desc: 'Favour farms, camps, quarries, mines, workshops and markets.', weight: { farm: 1.5, forest: 1.5, quarry: 1.5, mine: 1.6, smithy: 1.4, workshop: 1.5, market: 1.6, colliery: 1.4, factory: 1.4 } },
+    welfare: { label: 'Population and welfare', desc: 'Favour temples, infirmaries, granaries, wells, aqueducts and courthouses.', weight: { temple: 1.6, infirmary: 1.8, granary: 1.6, well: 1.5, aqueduct: 1.6, courthouse: 1.5, library: 1.2 } },
+    military: { label: 'Military preparedness', desc: 'Favour barracks, walls, watchtowers, smithies and horse runs.', weight: { barracks: 2, walls: 1.8, watchtower: 1.8, smithy: 1.5, stud: 1.4 } },
+    infrastructure: { label: 'Regional infrastructure', desc: 'Favour roads, granaries and markets that bind the towns together.', weight: { granary: 1.5, market: 1.5 }, roads: true },
+  },
+  focusOrder: ['balanced', 'economy', 'welfare', 'military', 'infrastructure'],
+  budgets: [null, 1, 0.5, 0.25, 0.1],     // share of the month's income the council may spend (null: no limit)
+  reserves: [0, 150, 300, 600, 1200],     // gold the council never spends below
+  major: 100,                             // a work of this much gold or more is great: it may wait for the ruler
+  proposals: 4, expires: 90,              // proposals kept at once, and days a proposal stands
+  defaults: { focus: 'balanced', budget: null, reserve: 150, approve: false },
 };

@@ -31,7 +31,8 @@ import {
 import {
   ATTR_LABEL, PROFESSIONS, VARIANTS, NODES, nodeView, chars, knownSites, siteSummary, discoveryAvailable, discoveryCost,
 } from '../sim/sites.js';
-import { advance } from '../sim/ai.js';
+import { advance, mandateIncome } from '../sim/ai.js';
+import { townNetwork, ROLE_TEXT, linkKindWord } from '../sim/nodes.js';
 import { envForecast, envSources, stageOf, envOf, hybridName, methodEnvOk, methodEnvText, envHabDelta } from '../sim/env.js';
 import { whyNotLaw, permits, TRANSFORM_STAGES, transformStage, totalUndead, pathProfile, whyNotLayToRest } from '../sim/paths.js';
 import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, techCost, INFRA, METAL, goodName, INSTITUTIONS, BRANCHES, ASCENSIONS, ASCEND, FIELD_INFO, SCHOLARS, AUTHORITIES } from '../sim/data.js';
@@ -56,7 +57,7 @@ import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock 
 import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
 import { councilAdvice } from '../sim/council.js';
-import { DOMAINS } from '../sim/data.js';
+import { DOMAINS, MANDATE } from '../sim/data.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
@@ -712,7 +713,7 @@ function provInspector(p) {
     color: owner ? owner.color : '#4a463c',
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
-      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + householdsBlock(p) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
+      mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + connectionsBlock(p) + householdsBlock(p) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
       k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
@@ -720,6 +721,30 @@ function provInspector(p) {
 }
 
 // NOD-01: the town's granary and what reached it this month
+// Review: the town as a node in the realm's networks (roads, rivers, passes, sea lanes)
+const PASS_WORD = { open: '', wild: 'wilderness', foreign: 'foreign land, closed to your carts', occupied: 'occupied by the enemy', besieged: 'under siege', enemy: 'an enemy army stands there' };
+function connectionsBlock(p) {
+  const m = me(), v = townNetwork(state, m, p);
+  let h = `<h3>Connections <span class="badge role-${v.role.toLowerCase().replace(/\s+/g, '-')}" data-tip="${esc(ROLE_TEXT[v.role])}">${esc(v.role)}</span></h3>`;
+  h += `<p class="small muted">${esc(ROLE_TEXT[v.role])}</p>`;
+  if (v.cut?.length) h += `<p class="small down"><b>Without ${esc(p.name)}</b>, ${v.cut.length === 1 ? 'this town loses' : 'these towns lose'} their way to the capital: ${v.cut.map(id => `<button class="linkbtn" ${act('goto', { prov: id })}>${esc(state.provinces[id].name)}</button>`).join(', ')}. Guard it, or open a second road.</p>`;
+  if (v.keys.length) h += `<p class="small">Key crossing: the ${v.keys.map(k => `${esc(linkKindWord(k.kind))} to ${esc(state.provinces[k.other].name)}`).join(', ')}.</p>`;
+  h += `<table class="ledger links"><tr><th>To</th><th>Way</th><th data-tip="Food a month the link can carry">Carries</th><th data-tip="Food your carts moved along it last month">Last month</th></tr>`;
+  for (const l of v.links) {
+    const st = PASS_WORD[l.pass] || '', bad = !['open', 'wild'].includes(l.pass) || l.cap <= 0;
+    h += `<tr class="rowlink ${bad ? 'down' : ''}" ${act('goto', { prov: l.to })}><td>${esc(l.name)}${l.town ? ' ⌂' : ''}${st ? ` <span class="small muted">(${esc(st)})</span>` : ''}</td>`
+      + `<td class="small">${esc(linkKindWord(l.kind))}, ${esc(INFRA.names[l.level] || '')}${l.unsafe ? ' · <span class="down">a threat on the road</span>' : ''}${l.why === 'blockade' ? ' · <span class="down">blockaded</span>' : ''}</td>`
+      + `<td>${fmt(l.cap)}</td><td>${l.carried ? fmt(l.carried) : '—'}</td></tr>`;
+  }
+  h += '</table>';
+  const parts = [];
+  if (v.feeds.length) parts.push(`Sends food to ${v.feeds.map(f => `${esc(state.provinces[f.to].name)} (${fmt(f.food)})`).join(', ')}.`);
+  if (v.fedBy.length) parts.push(`Receives food from ${v.fedBy.map(f => `${esc(state.provinces[f.from].name)} (${fmt(f.food)})`).join(', ')}.`);
+  if (v.transit > 0) parts.push(`About ${fmt(v.transit)} food a month passes through on its way elsewhere.`);
+  if (!m.foodNet) parts.push('Food carriage is reckoned at the end of the month.');
+  if (parts.length) h += `<p class="small">${parts.join(' ')}</p>`;
+  return h;
+}
 function foodBlock(p) {
   const m = me(), a = m.foodNet?.prov?.[p.id];
   if (!a) return '<h3>Food</h3><p class="small muted">The first month\'s carriage is reckoned at the end of the month.</p>';
@@ -1413,8 +1438,31 @@ function adminPanel() {
   for (const [d, x] of Object.entries(DOMAINS)) h += `<tr><td><b>${esc(x.label)}</b></td><td class="small">${esc(x.desc)}</td><td><button class="btn ${dl[d] ? 'solid' : ''}" ${act('delegate', { domain: d, on: !dl[d] })}>${dl[d] ? 'Auto' : 'Manual'}</button></td></tr>`;
   h += '</table>';
   h += `<p class="small"><button class="linkbtn" ${act('delegateAll', { on: true })}>Automate all</button> · <button class="linkbtn" ${act('delegateAll', { on: false })}>All manual</button></p>`;
+  h += mandateBlock(m);
   const log = (m.aiLog || []).slice(-12).reverse();
   if (log.length) h += `<h3>What the council did</h3><ul class="small chron">${log.map(e => `<li><span class="muted">${formatDate(e.day)}</span> ${esc(e.text)}</li>`).join('')}</ul>`;
+  return h;
+}
+// Review: the council's mandate. Delegation carries the ruler's intentions: a priority for public
+// works, how much of the month's income the council may spend, the gold it must leave alone, and
+// whether great works wait for the ruler's seal.
+function mandateBlock(m) {
+  const md = { ...MANDATE.defaults, ...(m.mandate || {}) };
+  const inc = mandateIncome(m);
+  const pill = (on, a, arg, label, tip = '') => `<button class="btn ${on ? 'solid' : ''}" ${act(a, arg)}${tip ? ` data-tip="${esc(tip)}"` : ''}>${esc(label)}</button>`;
+  let h = `<h3>The council's mandate</h3><p class="small muted">How the council governs what you delegate. It applies to public construction, settlement, trade and relief.</p>`;
+  h += `<p class="small"><b>Priority for public works</b></p><div class="row wrap">${MANDATE.focusOrder.map(k => pill(md.focus === k, 'mandate', { focus: k }, MANDATE.focus[k].label, MANDATE.focus[k].desc)).join('')}</div>`;
+  h += `<p class="small"><b>Most it may spend in a month</b> <span class="muted">(income last month ${fmt(Math.round(inc))} gold)</span></p><div class="row wrap">${MANDATE.budgets.map(b => pill(md.budget === b, 'mandate', { budget: b }, b == null ? 'No limit' : `${Math.round(b * 100)}%`, b == null ? '' : `About ${fmt(Math.round(b * inc))} gold at last month's income`)).join('')}</div>`;
+  h += `<p class="small"><b>Treasury reserve it never touches</b></p><div class="row wrap">${MANDATE.reserves.map(r => pill(md.reserve === r, 'mandate', { reserve: r }, `${fmt(r)} gold`)).join('')}</div>`;
+  h += `<p class="small"><label><input type="checkbox" ${md.approve ? 'checked' : ''} ${act('mandate', { approve: !md.approve })}> Great works (${MANDATE.major} gold or more, and promoting a town) wait for my approval</label></p>`;
+  const focus = MANDATE.focus[md.focus];
+  h += `<p class="small mandate-sum"><b>Mandate:</b> ${esc(focus.desc)} ${md.budget == null ? 'Spend as needed' : `Spend at most ${Math.round(md.budget * 100)}% of the month's income`}, keeping ${fmt(md.reserve)} gold in the treasury.${md.approve ? ' Ask before any great work.' : ''}</p>`;
+  const props = m.proposals || [];
+  if (md.approve) {
+    h += `<h3>Awaiting your seal</h3>`;
+    h += props.length ? `<ul class="small proposals">${props.map(x => `<li>${esc(x.text)} <span class="muted">${fmt(x.gold)} gold · proposed ${formatDate(x.day)}, stands ${Math.max(0, MANDATE.expires - (state.day - x.day))} more days</span> <button class="btn solid" ${act('proposal', { id: x.id, accept: true })}>Approve</button> <button class="btn" ${act('proposal', { id: x.id, accept: false })}>Refuse</button></li>`).join('')}</ul>`
+      : '<p class="small muted">Nothing waits for you. The council proposes great works here when public construction is on Auto.</p>';
+  }
   return h;
 }
 function populationPanel() {
@@ -2150,6 +2198,8 @@ function handle(a, arg) {
       break;
     case 'screen': openScreen(arg.id, true); break;
     case 'delegate': if (cmd({ type: 'delegateDomain', domain: arg.domain, on: arg.on })) { panelDirty = true; toast(`${DOMAINS[arg.domain].label}: ${arg.on ? 'the council takes charge' : 'back in your hands'}.`); } break;
+    case 'mandate': if (cmd({ type: 'setMandate', ...arg })) panelDirty = true; break;
+    case 'proposal': if (cmd({ type: 'answerProposal', id: arg.id, accept: arg.accept })) { panelDirty = true; toast(arg.accept ? 'Approved: the work begins.' : 'Refused: the council sets it aside.'); } break;
     case 'delegateAll': for (const d of Object.keys(DOMAINS)) cmd({ type: 'delegateDomain', domain: d, on: arg.on }); panelDirty = true; toast(arg.on ? 'The council runs every domain.' : 'Every domain is in your hands.'); break;
     case 'riskPref': { const order = ['cautious', 'balanced', 'bold']; setRiskPref(order[(order.indexOf(getRiskPref()) + 1) % 3]); for (const id of armySel()) { const a = state.armies.find(x => x.id === id); if (a?.stance) cmd({ type: 'stance', army: id, risk: getRiskPref() }); } pvKey = null; inspDirty = true; break; }
     case 'pin': if (sel) togglePin(sel); break;

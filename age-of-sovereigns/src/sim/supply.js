@@ -232,6 +232,7 @@ export function feedRealm(state, civ, needs, harvest, realmNeed) {
     short.push(explain(state, civ, P[k], a, months, needs[k], { pass, conn, edge, usable, nodes, g, realmMonths }));
   }
   const top = (civ._foodFlows = flows.filter(f => f[2] > 0));
+  civ._foodEdges = [...conn.entries()].filter(([, c]) => c.used > 0).map(([k, c]) => [k, Math.round(c.used)]); // what each road carried (the town's connections view)
   civ.foodNet = { day: state.day, prov, short, lost: Math.round(lost), moved: Math.round(top.reduce((s, f) => s + f[2], 0)), months: r2(realmMonths) };
   // tell the court when a town begins to go hungry (once, not every month)
   const was = new Set((prev.short || []).map(s => s.prov));

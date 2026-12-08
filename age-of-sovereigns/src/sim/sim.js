@@ -35,7 +35,7 @@ import {
   evidenceFromSurvey, whyNotLaw, setLaw, whyNotLayToRest, layToRest, monthlyReanimation, reanimationHappiness,
 } from './paths.js';
 import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
-import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS } from './data.js';
+import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS, MANDATE } from './data.js';
 import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotSplit, splitArmy, whyNotPlan,
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
@@ -1493,6 +1493,27 @@ export function applyCommand(state, cmd) {
     case 'delegateDomain': {
       if (!DOMAINS[cmd.domain]) { why = 'No such domain'; break; }
       (civ.delegate ||= {})[cmd.domain] = !!cmd.on;
+      break;
+    }
+    case 'setMandate': {
+      const m = { ...MANDATE.defaults, ...(civ.mandate || {}) };
+      if (cmd.focus != null) { if (!MANDATE.focus[cmd.focus]) { why = 'No such priority'; break; } m.focus = cmd.focus; }
+      if (cmd.budget !== undefined) { if (!MANDATE.budgets.includes(cmd.budget)) { why = 'No such budget'; break; } m.budget = cmd.budget; }
+      if (cmd.reserve != null) { if (!MANDATE.reserves.includes(cmd.reserve)) { why = 'No such reserve'; break; } m.reserve = cmd.reserve; }
+      if (cmd.approve != null) m.approve = !!cmd.approve;
+      civ.mandate = m;
+      if (!m.approve) civ.proposals = [];
+      break;
+    }
+    case 'answerProposal': {
+      const i = (civ.proposals || []).findIndex(x => x.id === cmd.id);
+      if (i < 0) { why = 'No such proposal'; break; }
+      const pr = civ.proposals[i];
+      if (cmd.accept) {
+        const r = applyCommand(state, { ...pr.cmd, civ: civ.id });
+        if (!r.ok) { why = r.reason; break; }
+      }
+      civ.proposals.splice(i, 1);
       break;
     }
     case 'delegate': {

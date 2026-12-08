@@ -16,7 +16,7 @@ import {
   whyNotDisband, whyNotPlan, armyPath, pathDays, warsOf, sideOf, other, warScore, scoreFor, cedable, demandCost,
   whyNotPeace, peaceUtility, opponentLeader, whyNotDeclare, warObjectives, atWar, hasTreaty, truceUntil,
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
-  attritionHere, isSeaLeg, musterCost,
+  attritionHere, isSeaLeg, musterCost, armyCap, armyCapParts,
 } from '../sim/war.js';
 import { lineText } from '../sim/battle.js';
 import { assessment } from './battle_ui.js';
@@ -174,8 +174,10 @@ function doctrineBlock(state, m) {
 }
 
 function armiesBlock(state, m) {
-  let h = '<h3>Armies</h3>';
   const mine = armiesOf(state, m.id);
+  const capP = armyCapParts(state, m), capN = armyCap(state, m);
+  let h = `<h3>Armies <span class="small muted">${mine.length} of ${capN}</span></h3>`;
+  h += `<p class="small muted">Field armies allowed: ${capP.map(([t, n]) => `${esc(t)} ${n > 0 && t !== capP[0][0] ? '+' : ''}${n}`).join(' · ')}${capN === WAR.armyCapMax ? ' (the most any realm can command)' : ''}.${capN < WAR.armyCapMax ? ' More settlements, a barracks or the Martial tradition raise it.' : ''}</p>`;
   if (!mine.length) h += '<p class="small muted">No army in the field. Muster soldiers from the reserve at your capital.</p>';
   for (const a of mine) h += armyCard(state, m, a);
   return h + musterBlock(state, m);

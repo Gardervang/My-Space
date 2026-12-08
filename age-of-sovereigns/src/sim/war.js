@@ -159,6 +159,22 @@ export function canField(state, civ) {
 }
 export function gunCost(n) { return { equipment: WAR.gunCost.equipment * n, iron: WAR.gunCost.iron * n }; }
 
+// How many field armies a realm can command at once: three for any realm, one more for every four
+// settlements beyond the first four (a larger realm has more officers and depots), one for a
+// standing barracks and one for the Martial tradition; never more than WAR.armyCapMax.
+export function armyCapParts(state, civ) {
+  const towns = settledProvinces(state, civ).length;
+  const parts = [['Every realm', WAR.maxArmies]];
+  const more = Math.floor(Math.max(0, towns - 4) / 4);
+  if (more) parts.push([`${towns} settlements`, more]);
+  if ((civ.barracks || 0) > 0) parts.push(['A standing barracks', 1]);
+  if (civ.traditions?.martial?.adopted) parts.push(['The Martial tradition', 1]);
+  return parts;
+}
+export function armyCap(state, civ) {
+  return Math.min(WAR.armyCapMax, armyCapParts(state, civ).reduce((s, [, n]) => s + n, 0));
+}
+
 export function whyNotMuster(state, civ, o) {
   const men = o.men | 0, dead = o.dead | 0, guns = o.guns | 0;
   if (men < 0 || dead < 0 || guns < 0) return 'Invalid numbers';
@@ -170,7 +186,8 @@ export function whyNotMuster(state, civ, o) {
     if (army.prov !== civ.capital) return 'The army must be at the capital to take on more';
     if (inBattle(state, army)) return 'Engaged in battle';
   } else {
-    if (armiesOf(state, civ.id).length >= WAR.maxArmies) return `At most ${WAR.maxArmies} armies`;
+    const capN = armyCap(state, civ);
+    if (armiesOf(state, civ.id).length >= capN) return `At most ${capN} armies (more settlements, a barracks or the Martial tradition raise it)`;
     if (men + dead < WAR.minArmy) return `An army needs at least ${WAR.minArmy} soldiers`;
   }
   if (men + dead + guns === 0) return 'Nothing to muster';
@@ -259,6 +276,8 @@ export function whyNotSplit(state, civ, a) {
   if (a.path.length) return 'Halt the army first';
   if (a.rest > 0) return `Regrouping after a retreat (${a.rest} days)`;
   if (a.men < 200) return 'Too few soldiers to divide (200 at least)';
+  const capN = armyCap(state, civ);
+  if (armiesOf(state, civ.id).length >= capN) return `At most ${capN} armies`;
   return null;
 }
 export function splitArmy(state, civ, a) {
