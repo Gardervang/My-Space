@@ -1,4 +1,70 @@
-# Age of Sovereigns — Prototype F (Vertical slice)
+# Age of Sovereigns
+
+A fantasy grand strategy game in the Paradox tradition, playable in the browser. You guide one
+realm through the ages of a procedurally generated world: survey and settle the land, feed and
+house your people, research four fields of knowledge, govern through houses, senates or councils,
+trade, make accords and wars, and send adventuring companies into ancient ruins. The world itself
+changes around you: its ages turn, its crises wake, and three Grand Ambitions can decide it.
+
+The interface takes its structure from **Stellaris** (HUD, outliner, windows, unit commands), its
+geography and economy from **Europa Universalis V** (map modes, selective automation, building on
+the map) and its politics and characters from **Crusader Kings III** (interaction menus, nested
+tooltips, the council). Someone who knows those games should know how to select an army, build,
+or read the economy at once, and spend their time on what is new here.
+
+## At a glance
+
+| | |
+|---|---|
+| **World** | Seeded, geography-first generation: continents, rivers and basins, climate, seven terrains, 64 to 150 provinces, named seas; a World Forge to design your own (`src/sim/geography.js`, `src/sim/geo/`) |
+| **Peoples and courts** | Ten peoples, eight courts in a Grand world, nine forms of authority with 20 civics, houses, senates and succession (`government.js`, `politics.js`) |
+| **Economy** | One ledger per realm (opening + flows = closing, checked monthly); food held and moved regionally, water by river basin, households with their own savings, employers, wages, moving prices, credit (`supply.js`, `water.js`, `money.js`, `prices.js`, `credit.js`) |
+| **People** | Births, deaths, migration and refugees between realms; happiness and stability built from listed terms you can inspect (`migration.js`, `sim.js`) |
+| **Knowledge** | Four research fields with offers drawn from what the realm does, hidden branches, traditions earned by evidence, combinable ascensions (`knowledge.js`, `ascension.js`) |
+| **War** | Armies of 19 unit kinds, battles fought in sections with momentum and morale, sieges, attrition, supply, fleets and blockades, standing orders for commanders (`war.js`, `battle.js`, `navy.js`, `stances.js`) |
+| **The world order** | Opinion with visible reasons, beliefs about other courts, international situations, an accord designer, influence and great powers, gifts and royal marriages (`diplo.js`, `order.js`, `situations.js`, `accords.js`, `influence.js`) |
+| **Adventure** | Companies of named characters with classes and talents; ruins with routes, guardians and sanctums; operations abroad (`sites.js`, `ops.js`, `talents.js`) |
+| **The age** | Five ages of the world, crises, the Reckoning, three Grand Ambitions, a chronicle and an epilogue (`ages.js`, `crisis.js`, `reckoning.js`, `ambition.js`, `legacy.js`) |
+| **AI** | Every rival court plays through the same commands and validators as the player and logs its reasons (`ai.js`, `ai_war.js`, `ai_ops.js`) |
+
+It has no build step: plain ES modules, served as static files (GitHub Pages). Play it at
+`age-of-sovereigns/index.html` on the site.
+
+## Controls at a glance
+
+| Where | What |
+|---|---|
+| Top left | Your realm's arms, name, ruler and form of government |
+| Top bar | Gold, goods, unity, authority, research and stability, each with last month's change. Hover any number for its causes, then hover a cause for its own (up to four levels) |
+| Top right | Date, pause (<kbd>Space</kbd>) and speeds <kbd>1</kbd>–<kbd>4</kbd> |
+| Left sidebar | Eight windows: **Government** (council advice <kbd>U</kbd>, realm <kbd>R</kbd>, court and politics <kbd>P</kbd>, administration <kbd>J</kbd>), **Economy** <kbd>E</kbd>, **Population** <kbd>H</kbd>, **Knowledge** <kbd>K</kbd>, **Military** (armies and wars <kbd>W</kbd>, battles <kbd>B</kbd>), **Diplomacy** (<kbd>D</kbd>, world order <kbd>I</kbd>), **Adventuring** (companies <kbd>C</kbd>, operations <kbd>O</kbd>), **Chronicle** (<kbd>L</kbd>, ages <kbd>G</kbd>, ambition <kbd>A</kbd>) |
+| Right sidebar | The **outliner** (<kbd>F2</kbd>): situations, council advice, settlements, armies, fleets, adventurers and works under way. Click selects, right-click centres the map, headings fold and sort; 📌 on a card pins it at the top |
+| Bottom left | The inspector for what is selected, with its actions |
+| Bottom centre | Map modes (<kbd>M</kbd> cycles): Political, Terrain, Expansion, Economy (population, development, food, stability, work, resources), Environment, Diplomacy, Networks |
+| Bottom right | The minimap: click or drag to look there |
+
+**Left-click selects; right-click acts.** With an army, fleet, surveyors or a company selected,
+right-click gives it the order that fits the target (march, attack, besiege, survey, explore), with
+a preview of route, days, supply and risk; hold right-click for standing orders (defend, patrol,
+guard, secure, relieve, hunt, support). With nothing that takes orders selected, right-click opens
+the object's interaction menu: for a foreign ruler relations, accords, gifts, marriage, investigating
+their court and war; for your town building, roads, recruiting, trade and private investment; for
+a ruin expeditions and claims; for your army its commander, reinforcing, splitting, sending home.
+
+**Automation is per domain.** In Government → Administration each of ten domains (research,
+public construction, trade, credit, private investment, settlement, relief, surveyors, local
+threats, recruitment) is Auto or Manual. **Council Advice** ranks what the realm needs now, Urgent
+to Optional, from its real condition, and opens the place to act.
+
+Also: <kbd>/</kbd> search, <kbd>Backspace</kbd> back, <kbd>Home</kbd> capital, <kbd>T</kbd> road
+tool, Shift+<kbd>1</kbd>–<kbd>9</kbd> army groups, <kbd>N</kbd> news, <kbd>Esc</kbd> closes the
+top window or opens the game menu.
+
+## Development history
+
+The game grew in milestones from the *Age of Sovereigns Game Design Document v1.4* (ch. 29) and
+later design documents; each section below records one. The first was this:
+
 
 A playable browser build of milestones **A · Foundation**, **B · First discovery**, **C · Paths
 of development**, **D · War, diplomacy and trade**, **E · Campaign loop** and **F · Vertical slice** from the *Age of Sovereigns Game Design Document v1.4* (ch. 29). Prototype A gives
@@ -79,10 +145,8 @@ province by province; claims, settlers and armies follow what they find.
 The map is the game. Click a province, army, surveyor party or company on it, and a small inspector
 opens with tabs (Overview, Settlement, Land & ruin, Military) so you see one thing at a time.
 Right-click (long-press on touch screens) acts on a province with what you have selected: march an
-army, send surveyors. Realm-wide screens (Realm, Economy, Knowledge, Companies, Operations, War,
-Diplomacy, Chronicle) open from the dock on the left, one at a time, with keys R E K C O W D L. A
-bar of alerts above the map lists what needs you: idle surveyors, land ready for settlers, free
-building slots, ruins a company could explore, decisions. Esc closes the top window.
+army, send surveyors. (The realm-wide screens and the alert bar of this first prototype have since
+become the eight windows and the outliner described under *Controls at a glance*.)
 
 Adventurers work as **companies**. A company is assessed as one group: an archetype from its two
 strongest ratings (Raiders, Ruin-delvers, Loremasters, Envoys and so on), a grade from its average
@@ -1848,8 +1912,23 @@ Measured over five seeds × 80 years (AI-only): battle mages went from never fie
 ## Layout
 
 ```
-src/sim/   simulation, no DOM (data, rng, worldgen, geography, sim, sites, env, paths, talents, war, navy, diplo, ops, decisions, threats, ambition, victories, bonus, government, politics, crisis, ages, links, diffusion, ai, ai_war, ai_ops, save)
-src/ui/    map renderer and panels
+src/sim/       simulation, no DOM: every rule, validator and command
+  sim.js         state, the daily tick, the monthly settlement, applyCommand
+  data.js        every number and table (provisional tuning)
+  geography.js, geo/   world generation; worldgen.js and geography_v1.js for older saves
+  supply, water, money, prices, credit, migration   the living economy (NOD-01)
+  war, battle, units, doctrine, attrition, command, stances, navy   armies, fleets, battle
+  diplo, order, situations, accords, influence   the world order (ORD-01)
+  government, politics, institutions   authority, civics, houses, senates, posts
+  knowledge, diffusion, ascension, paths, env   research, magic and industry, the land's influence
+  sites, ops, talents, specialists   ruins, companies, operations, characters
+  ages, crisis, reckoning, ambition, victories, legacy   the age and how a campaign ends
+  council.js     Council Advice; ai.js, ai_war.js, ai_ops.js the courts' reasoning (and delegated domains)
+src/ui/        browser front end
+  main.js        HUD, windows, outliner, tooltips, input; map.js the map, map modes and minimap
+  context.js     what a right-click means, and each object's interaction menu
+  *_ui.js        the windows' panels; front.js, forge.js the title screen and World Forge
+tests/         headless acceptance tests
 tests/     headless acceptance tests
 ```
 
@@ -1903,5 +1982,11 @@ slots, costs on the books, cooldowns and exclusions; each tested civic changing 
 (training time, recruit cost, wall cost, charter cost, operation DCs, farm output, port gold);
 reform requirements, lapsing civics and the ten-year wait; succession by heir (contested under a
 weak crown), election, term, and coup; long-lived peoples; and save/load of it all.
+
+Later milestones added their own gates to the same suite: the living economy (food, water,
+migration, money and credit conserved), the world order, government and politics, geography, the
+contextual interface's resolver and menus, the causal tooltips (the terms shown add up to the
+numbers the month sets), Council Advice and per-domain delegation, gifts and split armies. Each
+milestone section above records what its tests check.
 
 All numbers live in `src/sim/data.js` and are provisional tuning fixtures, as in the GDD.
