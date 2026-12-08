@@ -174,7 +174,7 @@ export function newGame(seed, opts = {}) {
       id: i, name: def.name, short: def.short, color: def.color, heraldry: def.heraldry, arms: sanitizeArms(def.arms, def.heraldry),
       ancestry: def.ancestry, ai: opts.allAI ? true : i !== state.playerCiv,
       capital: realm[0],
-      stock: { gold: 1000, food: 150000, timber: 300, stone: 200, iron: 120, equipment: 100, civgoods: 80, coal: 0, horses: 0, mana: 0, essence: 0 },
+      stock: { ...START.stock },
       unity: 50, authority: 100, legitimacy: ECON.legitimacyBase,
       troops: START.troops, readiness: 1, troopsAway: 0,
       research: {}, known: {},

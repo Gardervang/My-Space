@@ -1883,6 +1883,23 @@ refactor, seed for seed). Each town also keeps the share of its food need met la
 
   The food carriage now keeps what each road carried (`civ._foodEdges`, rebuilt every month).
 
+## A lean Bronze Age start
+
+A young realm used to begin with 1,000 gold, about four years of its surplus, and building works cost 25 to 150 gold each. Gold was never the limit: an idle realm doubled its treasury in five years, and AI courts sat on their gold for three years, then spent it all in a burst and fell into debt by year twelve.
+
+- **Starting stores** (`START.stock` in `data.js`): 350 gold, 150 timber, 120 stone, 60 metal, 60 equipment and 50 civilian goods (food unchanged). That is enough for the first building and a village or two. After that, wealth is earned: taxes from a town that grows, villages founded, and materials worked and sold. The Merchant Charter origin now gives +200 gold, and The Exiles +120.
+- **Selling surplus is advised.** With no unpaid bills, a thin treasury (under 150 gold, under two years of a monthly loss, or under 400 while a good lies five times over what the realm keeps), and timber, stone, metal or goods above what the realm keeps for its own works, Council Advice suggests selling. It names the good and roughly what merchants would pay this month. Stone stays above 150 before the council suggests selling it: without a quarry, it cannot be replaced.
+- **Measured** over twelve years on four seeds with all AI courts:
+
+  | | Old start | Lean start |
+  | --- | --- | --- |
+  | Towns, year 6 | 14–18 | 8–11 |
+  | Towns, year 12 | 18–21 | 13–17 |
+  | Buildings, year 12 | 55–57 | 48–60 |
+  | Realms in debt, year 12 | 1–3 of 4 | none |
+
+  The early years are slower and steadier, with no hoard to spend: expansion is paid for out of income.
+
 ## Moving armies: seeing where to go and whom to fight
 
 A playtest of selecting an army, choosing a target and attacking an enemy army in the next province.

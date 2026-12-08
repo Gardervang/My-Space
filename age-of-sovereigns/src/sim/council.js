@@ -7,13 +7,16 @@
 // Each entry: { id, title, text, tag, kind, prov?, act: { a, arg } } where tag ranks it
 // (Urgent, Important, Recommended, Optional) and kind says what sort of matter it is.
 
-import { settledProvinces, workers, jobs, housingCap, slotsUsed, whyNotBuild, whyNotUpgrade, whyNotClaim } from './sim.js';
+import { settledProvinces, workers, jobs, housingCap, slotsUsed, whyNotBuild, whyNotUpgrade, whyNotClaim, marketPrice, marketRoom } from './sim.js';
 import { TIERS, THREATS, FIELDS, TECHS, MANDATE } from './data.js';
 import { shortage } from './supply.js';
 import { waterReport } from './water.js';
 
 const RANK = { Urgent: 0, Important: 1, Recommended: 2, Optional: 3 };
 const METALS = { iron: 'iron', copper: 'copper', tin: 'tin' };
+// when to suggest selling: gold below `thin`, under `months` of a monthly loss, or below `modest` while
+// a good lies `pile` times over its keep; and stock above what the realm keeps for its own works
+const SELL = { thin: 150, months: 24, pile: 5, modest: 400, keep: { timber: 120, stone: 150, iron: 80, civgoods: 80 } };
 
 export function councilAdvice(state, civ) {
   const out = [], P = state.provinces, towns = settledProvinces(state, civ);
@@ -28,6 +31,18 @@ export function councilAdvice(state, civ) {
   // the treasury
   if ((civ.arrears || 0) > 0) add({ id: 'arrears', tag: 'Urgent', kind: 'Treasury', title: 'Pay the realm’s bills',
     text: `${Math.round(civ.arrears)} gold of upkeep went unpaid last month. Every town grows less stable while bills go unpaid, and legitimacy suffers. Cut upkeep, sell surplus, or borrow.`, act: { a: 'screen', arg: { id: 'economy' } } });
+
+  // a thin treasury beside full storehouses: the materials a realm works are also its first trade
+  const goldNet = Object.values(civ.lastLedger?.flows?.gold || {}).reduce((s, v) => s + v, 0);
+  const piled = Object.entries(SELL.keep).some(([g, keep]) => civ.stock[g] > keep * SELL.pile);
+  if (!(civ.arrears > 0) && (civ.stock.gold < SELL.thin || (goldNet < 0 && civ.stock.gold < -goldNet * SELL.months) || (piled && civ.stock.gold < SELL.modest))) {
+    const offers = Object.entries(SELL.keep).map(([g, keep]) => {
+      const q = Math.floor(Math.min(civ.stock[g] - keep, marketRoom(civ, g)));
+      return [g, q, q * marketPrice(civ, g, 'sell')];
+    }).filter(([, q, v]) => q >= 20 && v >= 10).sort((a, b) => b[2] - a[2]);
+    if (offers.length) add({ id: 'sell', tag: 'Recommended', kind: 'Treasury', title: `Sell surplus ${offers[0][0] === 'civgoods' ? 'goods' : offers[0][0]}`,
+      text: `The treasury holds ${Math.round(civ.stock.gold)} gold${goldNet < 0 ? ` and loses ${Math.round(-goldNet)} a month` : ''}. Merchants would pay about ${Math.round(offers[0][2])} gold for ${offers[0][1]} ${offers[0][0] === 'civgoods' ? 'civilian goods' : offers[0][0]} this month${offers.length > 1 ? `, and buy ${offers.slice(1).map(([g]) => g === 'civgoods' ? 'goods' : g).join(' and ')} too` : ''}. Whatever your forests, quarries, mines and workshops make beyond the realm's own use pays for the next work.`, act: { a: 'screen', arg: { id: 'economy' } } });
+  }
 
   for (const p of towns) {
     // famine

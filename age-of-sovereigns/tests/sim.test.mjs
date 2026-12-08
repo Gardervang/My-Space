@@ -3523,6 +3523,23 @@ console.log('Playtest: a selected army shows where it can march and how long it 
   ok && n > 1 ? pass(`the reach shown on the map matches the march: ${n} provinces, a neighbour's days exactly as the order counts them`) : fail(`reach ${note} n=${n} army=${!!a}`);
 }
 
+console.log('A lean start: a young realm has little gold, and earns more by working and selling');
+{
+  const { START } = await import('../src/sim/data.js');
+  const { councilAdvice } = await import('../src/sim/council.js');
+  const { state: s } = newGame(3, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  m.stock.gold === START.stock.gold && START.stock.gold <= 400 ? pass(`a realm begins with ${m.stock.gold} gold, ${m.stock.timber} timber and ${m.stock.stone} stone`) : fail(`start gold ${m.stock.gold}`);
+  advanceDays(s, 180);
+  m.stock.gold = 90; m.stock.timber = 400;
+  const a = councilAdvice(s, m).find(x => x.id === 'sell');
+  a && /gold for \d+ /.test(a.text) ? pass(`with a thin treasury and full storehouses the council says: ${a.title}`) : fail('no sell advice');
+  m.stock.gold = 300; m.stock.timber = 1500;
+  councilAdvice(s, m).some(x => x.id === 'sell') ? pass('a modest treasury beside a great pile of timber also hears it') : fail('no advice for a pile');
+  m.stock.gold = 900;
+  !councilAdvice(s, m).some(x => x.id === 'sell') ? pass('with gold to spare it says nothing of selling') : fail('sell advice while rich');
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

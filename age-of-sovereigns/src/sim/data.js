@@ -862,7 +862,7 @@ export const OPS = {
 // Origins are small, concrete starting differences; none is a hidden bonus.
 export const ORIGINS = {
   granaries: { label: 'Keepers of the Granaries', desc: 'Your people saved the seed-stores through the dark years. +60,000 food at the start.', stock: { food: 60000 } },
-  charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +400 gold at the start.', stock: { gold: 400 } },
+  charter: { label: 'Merchant Charter', desc: 'A guild of traders founded the realm. +200 gold at the start.', stock: { gold: 200 } },
   delvers: { label: 'Ruin-Delvers', desc: 'Your founders lived among the old ruins. You start knowing Systematic inquiry, with a fourth adventurer, and mages may join your hall from the start.', tech: 'systematic_inquiry', adventurer: 'mage' },
   wardens: { label: 'Marcher Wardens', desc: 'A watchful frontier people. +500 trained soldiers and +40 equipment at the start.', troops: 500, stock: { equipment: 40 } },
   new_kingdom: { label: 'A New Crown', desc: 'The realm was proclaimed by acclaim, not by conquest. +15 legitimacy and +100 Authority at the start.', legit: 15, authority: 100 },
@@ -873,7 +873,7 @@ export const ORIGINS = {
   crashed_ship: { label: 'The Fallen Star', desc: 'Your founders came down from the sky in a ship that broke on landing. You start knowing Mechanical principles with +60 research banked in each field and +80 metal; artificers may join your hall from the start. Research +1 for good, but other realms find you strange (opinion −5).', tech: 'mechanical_principles', bank: 60, stock: { iron: 80 }, adventurer: 'artificer', bonus: { research: 1, opinion: -5 } },
   underdark: { label: 'Underdark Dwellers', desc: 'Your people came up from the caves beneath the world. +120 stone and +60 metal; mines and quarries yield 20% more, towns defend 10% better, and rogues may join your hall from the start. The sun is harsh: −1 happiness.', stock: { stone: 120, iron: 60 }, adventurer: 'rogue', bonus: { b_mine: 20, b_quarry: 20, defence: 10, happiness: -1 } },
   mutants: { label: 'The Changed', desc: 'A blight in the old world reshaped your ancestors. They breed fast and fight hard (+8% growth, +3% combat, +100 Unity), but other realms fear them (opinion −8) and the changes ache (−1 happiness).', unity: 100, bonus: { growth: 8, combat: 3, opinion: -8, happiness: -1 } },
-  exiles: { label: 'The Exiles', desc: 'A challenging start: cast out of an old kingdom, your founders came with little. A fifth fewer people in the capital, but +250 gold, +100 Unity and the sympathy of other courts (opinion +5).', popMult: 0.8, stock: { gold: 250 }, unity: 100, bonus: { opinion: 5 }, hard: true },
+  exiles: { label: 'The Exiles', desc: 'A challenging start: cast out of an old kingdom, your founders came with little. A fifth fewer people in the capital, but +120 gold, +100 Unity and the sympathy of other courts (opinion +5).', popMult: 0.8, stock: { gold: 120 }, unity: 100, bonus: { opinion: 5 }, hard: true },
   bloodlust: { label: 'Cursed with Bloodlust', desc: 'A challenging start: an old curse makes your people thirst for battle. +10% combat and recruits start seasoned (+10), but other realms fear you (opinion −10), and in peace the curse gnaws at the realm: −1 Unity a month, +1 while at war.', bonus: { combat: 10, recruitExp: 10, opinion: -10 }, bloodlust: true, hard: true },
   great_famine: { label: 'Survivors of the Hunger', desc: 'A challenging start: the realm was born from a famine. Half the usual food, but the shared hardship binds the people: +150 Unity.', foodMult: 0.5, unity: 150, hard: true },
 };
@@ -951,6 +951,9 @@ export const PLAYER_COLORS = ['#3f6fa8', '#c08a2e', '#2f8080', '#b0546f', '#6d7a
 // Starting capital: one Town of about 12,000 people (one-province start).
 export const START = {
   capitalPop: 14000, troops: 500,
+  // A young realm's stores: enough for a first work or two and a village, not a building spree.
+  // Wealth after that is earned: taxes from a growing town, villages founded, materials worked and sold.
+  stock: { gold: 350, food: 150000, timber: 150, stone: 120, iron: 60, equipment: 60, civgoods: 50, coal: 0, horses: 0, mana: 0, essence: 0 },
   buildings: {
     human: ['farm', 'farm', 'farm', 'forest', 'workshop'], // one free slot: the first choice is the player's
     dwarf: ['farm', 'farm', 'farm', 'forest', 'workshop'],
