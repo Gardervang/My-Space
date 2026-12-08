@@ -1778,6 +1778,11 @@ the listed terms add up to the happiness the month set (the numbers are unchange
 refactor, seed for seed). Each town also keeps the share of its food need met last month
 (`p.fed`).
 
+## Interface overhaul, fourth slice (UX-02): council advice and selective automation
+
+- **Council Advice** (Government window, key U) is drawn from the same records the simulation keeps. It reads the treasury (unpaid upkeep), granaries (famine), water, housing near its limit, idle hands with free building slots, labour shortages, survey deposits that no mine works (stronger advice while the realm imports that metal), threats beside its towns, the nearest known ruin no expedition has reached, fields of study without a subject, and unclaimed land when the realm holds no charter. Each entry is ranked **Urgent**, **Important**, **Recommended** or **Optional**, names its kind (famine, shortage, future shortage, economic opportunity, security, discovery opportunity, knowledge, expansion) and has a button that opens the place to act. Advice never acts by itself, and it disappears once its cause is gone. The four most pressing entries head the outliner; clicking one goes there.
+- **Administration** (Government window, key J) sets each domain to **Auto** or **Manual**: research, public construction, trade and distribution, credit and levies, population and settlement, regional relief, surveyors, local threats and military recruitment. An automated domain is run each month by the reasoning the other realms use (`planRealm`, `planForces` and `planSolvency` in `ai.js`, each gated by domain); everything else waits for your orders, and war, diplomacy, government and politics stay yours. The command is `delegateDomain`. The panel shows the last acts the council took. AI realms are unaffected: their play is byte-for-byte what it was before the split.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

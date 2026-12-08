@@ -118,12 +118,20 @@ function traditionOrder(civ) {
   return [...TRADITION_ORDER, ...fams.flatMap(f => [[f, 'adopt'], [f, 0], [f, 1], [f, 2]])];
 }
 
+// UX-02: the domains a player may delegate to the administration. The same plan the AI courts
+// follow runs for the player's realm each month, but only the sections whose domain is set to
+// Auto; court, war, diplomacy and operations are never delegated.
+import { DOMAINS } from './data.js';
+export { DOMAINS };
+export const delegated = (civ) => !civ.ai && civ.delegate && Object.values(civ.delegate).some(Boolean);
 export function planCiv(state, civ) {
+  // an AI court plans everything; a player's administration only what was delegated to it
+  const gate = civ.ai ? null : (civ.delegate || {});
+  const on = (d) => !gate || !!gate[d];
   const lm = civ.lastMonth || { foodNeed: 25000, cgFulfil: 1 };
-  const goldReserve = 150;
-  const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve;
 
   // --- research: the scholars split by what the realm is becoming (v1.8 four fields), then one project per idle field
+  if (on('research')) {
   const wish = focusWish(state, civ), cur = focusOf(civ);
   for (const f of [...cur]) if (!wish.includes(f)) act(state, civ, { type: 'focus', field: f }, `Take the focus off ${f}.`);
   for (const f of wish) if (!focusOf(civ).includes(f)) act(state, civ, { type: 'focus', field: f }, `Focus the scholars on ${f}.`);
@@ -165,8 +173,9 @@ export function planCiv(state, civ) {
     const choice = [...fair].sort((a, b) => score(a) - score(b))[0];
     act(state, civ, { type: 'research', field: f, tech: choice }, `Research ${TECHS[choice].label}: best available ${f} offer.`);
   }
+  }
   // methods unlocked by research
-  for (const p of settledProvinces(state, civ)) for (const b of p.settlement.buildings) {
+  if (on('construction')) for (const p of settledProvinces(state, civ)) for (const b of p.settlement.buildings) {
     if (b.type === 'farm' && b.method === 'traditional' && has(civ, 'crop_rotation') && civ.stock.equipment > 80 && netFlow(civ, 'equipment') > 2)
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'improved' }, `Switch a farm in ${p.name} to improved rotation.`);
     if (b.type === 'farm' && b.method === 'improved' && civ.stock.equipment < 20)
@@ -179,6 +188,7 @@ export function planCiv(state, civ) {
       act(state, civ, { type: 'setMethod', prov: p.id, id: b.id, method: 'milled' }, `Mill-driven crafts in ${p.name}.`);
     pathMethods(state, civ, p, b);
   }
+  if (gate) { planDelegatedRest(state, civ, on, lm); return; }
   pathPolicies(state, civ);
   aiGovernment(state, civ, act);
   aiPolitics(state, civ, act); // GOV-01
@@ -205,8 +215,34 @@ export function planCiv(state, civ) {
     }
   }
 
+  const { cover } = planRealm(state, civ, () => true, lm);
+  aiSecrecy(state, civ, act);
+  aiInstitutions(state, civ, act);
+  aiCommanders(state, civ);
+  aiDoctrine(state, civ);
+
+  planForces(state, civ, () => true);
+
+  // --- war, peace and diplomacy (Prototype D)
+  planWar(state, civ);
+
+  // --- adventuring companies and special operations (OPS-01)
+  planOps(state, civ);
+  aiAmbition(state, civ);
+  aiCrisis(state, civ);
+  aiVigil(state, civ, act);
+  aiWorldCrisis(state, civ);
+  aiJoinCoalition(state, civ);
+
+  planSolvency(state, civ, () => true, lm, cover);
+}
+
+// the realm's own housekeeping: surveyors, food, materials, land, money, people and building
+function planRealm(state, civ, on, lm) {
+  const goldReserve = 150;
+  const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= goldReserve;
   // --- explorers: survey the nearest unsurveyed province
-  for (const ex of state.explorers) {
+  if (on('exploration')) for (const ex of state.explorers) {
     if (ex.civ !== civ.id || ex.task) continue;
     const target = nearestUnsurveyed(state, civ, ex.prov);
     if (target !== null) act(state, civ, { type: 'explore', explorer: ex.id, target }, `Send ${ex.name} to survey ${state.provinces[target].name}.`);
@@ -214,14 +250,14 @@ export function planCiv(state, civ) {
 
   // --- food security
   const cover = civ.stock.food / Math.max(1, lm.foodNeed);
-  if (cover < 2 && netFlow(civ, 'food') < 0) {
+  if (on('relief') && cover < 2 && netFlow(civ, 'food') < 0) {
     const qty = Math.min(marketRoom(civ, 'food'), Math.floor(civ.stock.gold * 0.4 / 0.006));
     if (qty > 500 && !whyNotTrade(state, civ, 'food', qty)) act(state, civ, { type: 'trade', good: 'food', qty }, `Import ${qty} food: only ${cover.toFixed(1)} months of stock.`);
   }
 
   // --- materials the realm cannot produce: import while solvent
   const usesCoal = settledProvinces(state, civ).some(p => p.settlement.buildings.some(b => b.type === 'factory' || (b.type === 'mine' && b.method === 'coke')));
-  for (const g of usesCoal ? ['timber', 'stone', 'iron', 'coal'] : ['timber', 'stone', 'iron']) {
+  if (on('trade')) for (const g of usesCoal ? ['timber', 'stone', 'iron', 'coal'] : ['timber', 'stone', 'iron']) {
     if (civ.stock[g] < 60 && netFlow(civ, g) <= 0 && civ.stock.gold > 220) {
       const qty = Math.min(marketRoom(civ, g), 40);
       if (qty > 0 && !whyNotTrade(state, civ, g, qty)) act(state, civ, { type: 'trade', good: g, qty }, `Import ${qty} ${g}: stock is low and not growing.`);
@@ -230,14 +266,14 @@ export function planCiv(state, civ) {
 
   // --- expansion
   // a new charter raises administration; only a court with a surplus (or savings) takes on more land
-  if (civ.charters.length < charterSlots(civ) && (monthlySurplus(civ) > 3 || civ.stock.gold > 500)) {
+  if (on('settlement') && civ.charters.length < charterSlots(civ) && (monthlySurplus(civ) > 3 || civ.stock.gold > 500)) {
     const cands = state.provinces.filter(p => !whyNotClaim(state, civ, p))
       .map(p => ({ p, v: provinceValue(state, civ, p) })).sort((a, b) => b.v - a.v);
     if (cands.length) act(state, civ, { type: 'claim', prov: cands[0].p.id }, `Charter ${cands[0].p.name} (value ${cands[0].v.toFixed(1)}).`);
   }
   // settlers come from the largest town, often the granary: wait while food is falling and short
   const foodOk = netFlow(civ, 'food') > 0 || civ.stock.food > lm.foodNeed * 6;
-  for (const p of state.provinces) {
+  if (on('settlement')) for (const p of state.provinces) {
     if (foodOk && p.owner === civ.id && !p.settlement && !whyNotSettle(state, civ, p) && spare({ gold: 60 }) && provinceValue(state, civ, p) >= 3) {
       act(state, civ, { type: 'settle', prov: p.id }, `Found a village in ${p.name}.`);
       break;
@@ -250,8 +286,8 @@ export function planCiv(state, civ) {
   const spareBuild = (cost) => spare(cost) && Object.entries(cost).every(([k, v]) => k === 'gold' || (civ.stock[k] || 0) - v >= (reserve[k] || 0));
   // --- construction: fill free slots where there are idle workers
   const need = buildNeeds(state, civ, lm);
-  makeRoomForPath(state, civ, need);
-  relieveFamine(state, civ, lm, act);
+  if (on('construction')) makeRoomForPath(state, civ, need);
+  if (on('relief')) relieveFamine(state, civ, lm, act);
   // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
   // in for the work (people follow work) as far as the town can house them
   const sprov = settledProvinces(state, civ);
@@ -259,18 +295,18 @@ export function planCiv(state, civ) {
   let pool = sprov.reduce((s, p) => s + idleOf(p), 0);
   // NOD-01: an empty treasury at war taps the townsfolk's savings (once a year at most)
   const warNow = state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id)));
-  aiCredit(state, civ, act, warNow); // NOD-01: borrow from townsfolk and institutions before levying them
-  if (civ.stock.gold < 60 && warNow && !whyNotLevy(state, civ))
+  if (on('finance')) aiCredit(state, civ, act, warNow); // NOD-01: borrow from townsfolk and institutions before levying them
+  if (on('finance') && civ.stock.gold < 60 && warNow && !whyNotLevy(state, civ))
     act(state, civ, { type: 'levy' }, 'Levy the townsfolk\'s savings: the treasury is empty in wartime.');
   // NOD-01: with many idle hands and gold to spare the court pays for carts and land grants
   const wantMob = pool > 2500 && civ.stock.gold > 300 && sprov.length > 1 ? 'directed' : 'free';
-  if ((civ.mobility || 'free') !== wantMob && civ.mobility !== 'bound') act(state, civ, { type: 'setMobility', value: wantMob }, wantMob === 'directed' ? `Direct settlement: ${Math.round(pool)} idle hands while towns lack workers.` : 'Let people move freely again.');
+  if (on('settlement') && (civ.mobility || 'free') !== wantMob && civ.mobility !== 'bound') act(state, civ, { type: 'setMobility', value: wantMob }, wantMob === 'directed' ? `Direct settlement: ${Math.round(pool)} idle hands while towns lack workers.` : 'Let people move freely again.');
   // NOD-01: hungry realms admit no one; realms short of hands welcome newcomers
   const fed = civ.lastMonth?.foodFulfil ?? 1;
   const vac = sprov.reduce((s, p) => s + Math.max(0, jobs(p) - workers(p)), 0);
   const wantAdm = fed < 0.85 ? 'closed' : (fed >= 1 && vac > 1500 && pool < 500 ? 'open' : 'capacity');
-  if ((civ.admission || 'capacity') !== wantAdm) act(state, civ, { type: 'setAdmission', value: wantAdm }, wantAdm === 'closed' ? 'Admit no one: we cannot feed our own.' : wantAdm === 'open' ? `Welcome newcomers: ${Math.round(vac)} places wait for workers.` : 'Admit newcomers within our towns\' capacity.');
-  for (const p of sprov) {
+  if (on('settlement') && (civ.admission || 'capacity') !== wantAdm) act(state, civ, { type: 'setAdmission', value: wantAdm }, wantAdm === 'closed' ? 'Admit no one: we cannot feed our own.' : wantAdm === 'open' ? `Welcome newcomers: ${Math.round(vac)} places wait for workers.` : 'Admit newcomers within our towns\' capacity.');
+  if (on('construction')) for (const p of sprov) {
     const own = idleOf(p);
     const room = Math.max(0, housingCap(p) - p.pop.civilians) * ECON.workerShare;
     const idle = Math.floor(own + Math.min(pool - own, room));
@@ -287,17 +323,17 @@ export function planCiv(state, civ) {
       if (act(state, civ, { type: 'build', prov: p.id, building: o.t }, `Build ${BUILDINGS[o.t].label} in ${p.name} (${idle} idle workers; need score ${o.score.toFixed(1)}).`)) { need[o.t] *= 0.5; pool = Math.max(0, pool - BUILDINGS[o.t].jobs); }
     }
   }
-  for (const p of settledProvinces(state, civ)) {
+  if (on('construction')) for (const p of settledProvinces(state, civ)) {
     const next = TIERS[p.settlement.tier + 1];
     if (next && !whyNotUpgrade(state, civ, p) && spareBuild(next.cost) && slotsUsed(p) >= TIERS[p.settlement.tier].slots - 1)
       act(state, civ, { type: 'upgrade', prov: p.id }, `Promote ${p.name} to ${next.name}.`);
   }
-  planLinks(state, civ, spareBuild);
-  aiSecrecy(state, civ, act);
-  aiInstitutions(state, civ, act);
-  aiCommanders(state, civ);
-  aiDoctrine(state, civ);
-
+  if (on('construction')) planLinks(state, civ, spareBuild);
+  return { spareBuild, cover };
+}
+// local threats and the size of the standing army
+function planForces(state, civ, on) {
+  const spare = (cost) => civ.stock.gold - (cost.gold || 0) >= 150;
   // --- local threats: only attack with good odds; those menacing our towns first, accepting more risk
   const menace = (p) => [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement);
   const known = state.provinces.filter(p => p.threat && civ.knowledge[p.id] >= 2).sort((a, b) => menace(b) - menace(a) || b.threat.strength - a.threat.strength);
@@ -305,7 +341,7 @@ export function planCiv(state, civ) {
     const near = menace(p);
     const send = Math.min(civ.troops - (near ? 100 : 200), Math.round(p.threat.strength * (near ? 2.8 : 3.2) / 50) * 50);
     if (send < 100) continue;
-    if (threatOdds(civ, send, threatStrength(state, civ, p)) >= (near ? 0.55 : 0.68) && !whyNotClear(state, civ, p, send))
+    if (on('threats') && threatOdds(civ, send, threatStrength(state, civ, p)) >= (near ? 0.55 : 0.68) && !whyNotClear(state, civ, p, send))
       act(state, civ, { type: 'clear', prov: p.id, troops: send }, `Send ${send} troops against the threat in ${p.name}.`);
   }
 
@@ -320,24 +356,17 @@ export function planCiv(state, civ) {
   const atWarNow = warsOf(state, civ.id).length > 0;
   const budget = peaceArmyBudget(state, civ);
   const want = atWarNow || worst ? wantTroops : Math.min(wantTroops, budget);
+  if (!on('recruitment')) return;
   if (civ.troops + civ.troopsAway < want && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
     act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(want)}.`);
   else if (!atWarNow && !worst && civ.arrears > 0 && civ.troops + civ.troopsAway > budget + MILITARY.recruitBatch && civ.troops >= MILITARY.recruitBatch)
     act(state, civ, { type: 'disband', n: MILITARY.recruitBatch }, `Send ${MILITARY.recruitBatch} soldiers home: the treasury cannot pay them (affordable about ${Math.round(budget)}).`);
 
-  // --- war, peace and diplomacy (Prototype D)
-  planWar(state, civ);
-
-  // --- adventuring companies and special operations (OPS-01)
-  planOps(state, civ);
-  aiAmbition(state, civ);
-  aiCrisis(state, civ);
-  aiVigil(state, civ, act);
-  aiWorldCrisis(state, civ);
-  aiJoinCoalition(state, civ);
-
-  // --- solvency: sell surplus when gold is low
-  if (civ.stock.gold < 120 && netFlow(civ, 'gold') < 0) {
+}
+// solvency: sell surplus when gold is low
+function planSolvency(state, civ, on, lm, cover) {
+  // --- solvency: sell surplus when gold is low (food cover as it stood before the month's imports)
+  if (on('trade') && civ.stock.gold < 120 && netFlow(civ, 'gold') < 0) {
     if (cover > 8) {
       const qty = Math.min(marketRoom(civ, 'food'), Math.floor((cover - 6) * lm.foodNeed));
       if (qty > 1000) act(state, civ, { type: 'trade', good: 'food', qty: -qty }, `Sell ${qty} surplus food to stay solvent.`);
@@ -349,6 +378,12 @@ export function planCiv(state, civ) {
       }
     }
   }
+}
+// a player's administration: only the delegated housekeeping (never court, war or operations)
+function planDelegatedRest(state, civ, on, lm) {
+  const { cover } = planRealm(state, civ, on, lm);
+  planForces(state, civ, on);
+  planSolvency(state, civ, on, lm, cover);
 }
 
 // Last month's recurring balance: income less administration, army and buildings, and any arrears.

@@ -55,6 +55,8 @@ import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
+import { councilAdvice } from '../sim/council.js';
+import { DOMAINS } from '../sim/data.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
@@ -107,7 +109,7 @@ const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const TERRAIN_GLYPH = { plains: '≈', forest: '♣', hills: '◠', mountains: '▲', marsh: '≋', desert: '∴', tundra: '❄' };
 
 const SCREENS = {
-  realm: { label: 'Realm', tab: 'Realm & council', key: 'KeyR', fn: () => realmPanel() },
+  realm: { label: 'Realm', tab: 'Realm', key: 'KeyR', fn: () => realmPanel() },
   economy: { label: 'Economy', key: 'KeyE', fn: () => economyPanel() },
   knowledge: { label: 'Knowledge', key: 'KeyK', fn: () => knowledgePanel() },
   companies: { label: 'Companies', key: 'KeyC', fn: () => companiesScreen(state) },
@@ -121,10 +123,12 @@ const SCREENS = {
   battle: { label: 'Battle Inspector', tab: 'Battles', key: 'KeyB', fn: () => battleInspector(state) },
   world: { label: 'The Ages of the World', tab: 'Ages', key: 'KeyG', fn: () => worldPanel(state) },
   people: { label: 'Population', tab: 'People', key: 'KeyH', fn: () => populationPanel() },
+  council: { label: 'Council advice', tab: 'Council', key: 'KeyU', fn: () => councilPanel() },
+  admin: { label: 'Administration', tab: 'Administration', key: 'KeyJ', fn: () => adminPanel() },
 };
 // UX-02: eight windows, each a set of tabs over the screens above (one look, one way to move about)
 const WINDOWS = {
-  government: { label: 'Government', tabs: ['realm', 'politics'] },
+  government: { label: 'Government', tabs: ['council', 'realm', 'politics', 'admin'] },
   economy: { label: 'Economy', tabs: ['economy'] },
   population: { label: 'Population', tabs: ['people'] },
   knowledge: { label: 'Knowledge', tabs: ['knowledge'] },
@@ -1385,6 +1389,34 @@ function splitSections(html) {
   return parts.map(x => ({ title: (x.match(/^<h3>([^<]*)<\/h3>/) || [])[1] || null, html: x }));
 }
 function economyPanel() { return splitSections(economyAll()).filter(x => !POP_SECTIONS.includes(x.title)).map(x => x.html).join(''); }
+// UX-02: the council reads the realm and says what it would do, ranked; each card opens the place to act
+let adviceMemo = null;
+const adviceNow = () => { const m = me(), k = [state.day, m.arrears || 0, Math.round(m.stock.gold), m.charters.length, JSON.stringify(m.delegate || {})].join(':'); if (adviceMemo?.k !== k || adviceMemo.s !== state) adviceMemo = { k, s: state, a: councilAdvice(state, me()) }; return adviceMemo.a; };
+const TAG_TONE = { Urgent: 'bad', Important: 'warn', Recommended: 'good', Optional: '' };
+function adviceCard(x) {
+  return `<div class="advice advice--${TAG_TONE[x.tag] || 'plain'}"><div class="advice__h"><span class="chip chip--${TAG_TONE[x.tag] || 'plain'}">${x.tag}</span><span class="small muted">${esc(x.kind)}</span></div>`
+    + `<b>${esc(x.title)}</b><p class="small">${linkTerms(esc(x.text))}</p><button class="btn" ${act(x.act.a, x.act.arg)}>${x.prov != null ? 'Go there' : 'Open'} →</button></div>`;
+}
+function councilPanel() {
+  const m = me(), A = adviceNow(), dl = m.delegate || {};
+  let h = `<h2>Council advice</h2><p class="small muted">Your councillors read the realm as it stands: granaries, water, work, deposits, threats, the treasury and the scholars. Advice disappears once its cause is gone. Nothing here acts by itself.</p>`;
+  if (!A.length) h += '<p class="muted">The council has nothing pressing to report.</p>';
+  else h += `<div class="advice-list">${A.map(adviceCard).join('')}</div>`;
+  const auto = Object.keys(DOMAINS).filter(d => dl[d]);
+  h += `<p class="small muted">${auto.length ? `Delegated to the council: ${auto.map(d => DOMAINS[d].label.toLowerCase()).join(', ')}.` : 'You manage every domain yourself.'} <button class="linkbtn" ${act('screen', { id: 'admin' })}>Administration →</button></p>`;
+  return h;
+}
+function adminPanel() {
+  const m = me(), dl = m.delegate || {};
+  let h = `<h2>Administration</h2><p class="small muted">Choose which domains the council runs for you. An automated domain is handled each month by the same reasoning the other realms use; a manual one waits for your orders. Mix them as you like: run the wars and leave the granaries to the stewards.</p>`;
+  h += '<table class="ledger admin"><tr><th>Domain</th><th>What the council would do</th><th>Mode</th></tr>';
+  for (const [d, x] of Object.entries(DOMAINS)) h += `<tr><td><b>${esc(x.label)}</b></td><td class="small">${esc(x.desc)}</td><td><button class="btn ${dl[d] ? 'solid' : ''}" ${act('delegate', { domain: d, on: !dl[d] })}>${dl[d] ? 'Auto' : 'Manual'}</button></td></tr>`;
+  h += '</table>';
+  h += `<p class="small"><button class="linkbtn" ${act('delegateAll', { on: true })}>Automate all</button> · <button class="linkbtn" ${act('delegateAll', { on: false })}>All manual</button></p>`;
+  const log = (m.aiLog || []).slice(-12).reverse();
+  if (log.length) h += `<h3>What the council did</h3><ul class="small chron">${log.map(e => `<li><span class="muted">${formatDate(e.day)}</span> ${esc(e.text)}</li>`).join('')}</ul>`;
+  return h;
+}
 function populationPanel() {
   const m = me(), towns = settledProvinces(state, m);
   const total = towns.reduce((a, p) => a + p.pop.civilians, 0);
@@ -2106,6 +2138,8 @@ function handle(a, arg) {
       if (arg.prov != null && cmd({ type: 'declare', target: arg.target, objective: arg.prov })) { panelDirty = alertsDirty = true; toast('War is declared: the Engine must not run.'); }
       break;
     case 'screen': openScreen(arg.id, true); break;
+    case 'delegate': if (cmd({ type: 'delegateDomain', domain: arg.domain, on: arg.on })) { panelDirty = true; toast(`${DOMAINS[arg.domain].label}: ${arg.on ? 'the council takes charge' : 'back in your hands'}.`); } break;
+    case 'delegateAll': for (const d of Object.keys(DOMAINS)) cmd({ type: 'delegateDomain', domain: d, on: arg.on }); panelDirty = true; toast(arg.on ? 'The council runs every domain.' : 'Every domain is in your hands.'); break;
     case 'riskPref': { const order = ['cautious', 'balanced', 'bold']; setRiskPref(order[(order.indexOf(getRiskPref()) + 1) % 3]); for (const id of armySel()) { const a = state.armies.find(x => x.id === id); if (a?.stance) cmd({ type: 'stance', army: id, risk: getRiskPref() }); } pvKey = null; inspDirty = true; break; }
     case 'pin': if (sel) togglePin(sel); break;
     case 'alertsMore': alertsMore = !alertsMore; alertsDirty = true; break;
@@ -2388,6 +2422,7 @@ function orderSea(sid) { orderOn({ kind: 'sea', id: sid }); }
 // you pinned, settlements, armies, fleets, adventurers and works under way. Left-click selects,
 // right-click looks at it; each category folds, and can be sorted by name or by size.
 const OL_SORTS = ['', 'name', 'size'];
+const RANK_N = { Urgent: 3, Important: 2, Recommended: 1, Optional: 0 };
 function olRows(m) {
   const sec = [];
   const U = uiStore();
@@ -2399,6 +2434,8 @@ function olRows(m) {
       : p.settlement.upgrade ? ['Growing to ' + TIERS[p.settlement.upgrade.toTier].name.toLowerCase(), 'good'] : p.id === m.capital ? ['Capital', ''] : [TIERS[p.settlement.tier].name, ''];
     return { k: 'prov:' + p.id, name: p.name, d: `${d}${p.id === m.capital && d !== 'Capital' ? ' · capital' : ''}`, v: fmt(p.pop.civilians), size: p.pop.civilians, tone };
   });
+  const adv0 = adviceNow().slice(0, 4);
+  if (adv0.length) sec.push({ id: 'council', label: 'Council advice', rows: adv0.map(x => ({ k: 'advice|' + x.id, name: x.title, d: x.tag, v: '', size: RANK_N[x.tag], tone: TAG_TONE[x.tag] || '' })) });
   sec.push({ id: 'settlements', label: 'Settlements', rows: towns });
   const armies = state.armies.filter(a => a.civ === m.id).map(a => {
     const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
@@ -2456,6 +2493,7 @@ function bindOutliner() {
     const h = e.target.closest('[data-olfold]');
     if (h) { U.olFold[h.dataset.olfold] = !U.olFold[h.dataset.olfold]; renderOutliner(); return; }
     const r = e.target.closest('[data-olk]');
+    if (r && r.dataset.olk.startsWith('advice|')) { const x = adviceNow().find(a => 'advice|' + a.id === r.dataset.olk); if (x) handle(x.act.a, x.act.arg); return; }
     if (r) {
       const o = olObj(r.dataset.olk);
       if (o.kind === 'army' && state.armies.some(a => a.id === o.id && a.civ === me().id)) { if (e.shiftKey) { const ids = armySel(); setArmies(ids.includes(o.id) ? ids.filter(i => i !== o.id) : [...ids, o.id]); } else setArmies([o.id]); }
@@ -2466,9 +2504,10 @@ function bindOutliner() {
   ol.addEventListener('contextmenu', (e) => {
     const r = e.target.closest('[data-olk]'); if (!r) return;
     e.preventDefault();
+    if (r.dataset.olk.startsWith('advice|')) { openScreen('council', true); return; }
     const at = whereOf(olObj(r.dataset.olk)); if (at != null) { map.centerOn(at); map.ping = { prov: at, at: performance.now() }; }
   });
-  ol.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-olk]'); if (!r) return; const at = whereOf(olObj(r.dataset.olk)); if (at != null) map.centerOn(at); });
+  ol.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-olk]'); if (!r || r.dataset.olk.startsWith('advice|')) return; const at = whereOf(olObj(r.dataset.olk)); if (at != null) map.centerOn(at); });
   $('#ol-fold').addEventListener('click', () => toggleOutliner());
 }
 function toggleOutliner(force) {

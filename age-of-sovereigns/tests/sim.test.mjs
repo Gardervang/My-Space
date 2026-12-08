@@ -3357,6 +3357,36 @@ console.log('UX-02 causes: the happiness and stability shown in tooltips are the
   typeof p.fed === 'number' && p.fed >= 0 && p.fed <= 1 ? pass('each town keeps the share of its food need met last month (p.fed)') : fail(`p.fed ${p.fed}`);
 }
 
+console.log('UX-02 council and delegation: advice comes from the realm as it stands; automation is per domain');
+{
+  const { councilAdvice } = await import('../src/sim/council.js');
+  const { DOMAINS } = await import('../src/sim/data.js');
+  const { state: s } = newGame(3, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  applyCommand(s, { civ: m.id, type: 'delegateDomain', domain: 'piracy', on: true }).ok === false && applyCommand(s, { civ: m.id, type: 'delegateDomain', domain: 'research', on: true }).ok && m.delegate.research === true
+    ? pass(`a domain the council knows can be delegated (${Object.keys(DOMAINS).length} domains); an unknown one is refused`) : fail('delegateDomain validation');
+  const research = /^(Research|Pursue|Set aside|Focus the scholars) /;
+  advanceDays(s, 400);
+  const log = m.aiLog.map(e => e.text);
+  log.some(t => research.test(t)) && log.every(t => research.test(t)) && !m.ai
+    ? pass(`with research delegated the council chose ${log.length} studies and touched nothing else`) : fail(`delegated log: ${log.slice(0, 4).join(' | ')}`);
+  const A = councilAdvice(s, m), tags = ['Urgent', 'Important', 'Recommended', 'Optional'];
+  A.every(x => x.id && x.title && x.text && tags.includes(x.tag) && x.kind && x.act?.a) && A.every((x, i) => !i || tags.indexOf(A[i - 1].tag) <= tags.indexOf(x.tag))
+    ? pass(`${A.length} pieces of advice, each with a rank, reason and place to act, most pressing first`) : fail('malformed advice');
+  m.arrears = 120;
+  const B = councilAdvice(s, m);
+  B[0]?.id === 'arrears' && B[0].tag === 'Urgent' ? pass('unpaid bills become the first, urgent advice') : fail(`after arrears: ${B[0]?.id}`);
+  m.arrears = 0;
+  !councilAdvice(s, m).some(x => x.id === 'arrears') ? pass('and the advice goes once its cause is gone') : fail('stale arrears advice');
+  const { state: t } = newGame(5, { mapSize: 'standard' });
+  const q = t.civs[t.playerCiv];
+  for (const d of Object.keys(DOMAINS)) applyCommand(t, { civ: q.id, type: 'delegateDomain', domain: d, on: true });
+  advanceDays(t, 365 * 2);
+  const qlog = q.aiLog.map(e => e.text);
+  !t.violations.length && qlog.some(x => /^Build /.test(x)) && totalPopulation(t, q) > 0
+    ? pass(`with every domain delegated the stewards keep the realm (${qlog.length} recent acts, e.g. "${qlog.find(x => /^Build /.test(x)).slice(0, 50)}")`) : fail(`full delegation: ${t.violations[0] || qlog.slice(-3).join(' | ')}`);
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

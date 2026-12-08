@@ -35,7 +35,7 @@ import {
   evidenceFromSurvey, whyNotLaw, setLaw, whyNotLayToRest, layToRest, monthlyReanimation, reanimationHappiness,
 } from './paths.js';
 import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
-import { INFLUENCES, ENV, WAR, DIPLO } from './data.js';
+import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS } from './data.js';
 import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotPlan,
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle,
@@ -1480,6 +1480,11 @@ export function applyCommand(state, cmd) {
       startCrisis(state, civ, cmd.action, cmd.prov, cmd.troops | 0);
       break;
     }
+    case 'delegateDomain': {
+      if (!DOMAINS[cmd.domain]) { why = 'No such domain'; break; }
+      (civ.delegate ||= {})[cmd.domain] = !!cmd.on;
+      break;
+    }
     case 'delegate': {
       civ.ai = !!cmd.on;
       break;
@@ -2072,7 +2077,8 @@ function settleCiv(state, civ) {
   monthlyInvestment(state, civ, provs); // NOD-01: savings beyond the reserve become buildings
   civ.lastMonth = { foodNeed, foodFulfil: r2(foodFulfil), cgNeed, cgFulfil: r2(cgFulfil), eqNeed, eqFulfil: r2(eqFulfil), tax: r2(tax), expenses: expenses.map(([c, a]) => [c, r2(a)]), unpaid: r2(unpaid) };
 
-  if (civ.ai) state._aiQueue = (state._aiQueue || []).concat(civ.id);
+  // the AI courts plan every month, and so does a player's administration for what was delegated to it
+  if (civ.ai || (civ.delegate && Object.values(civ.delegate).some(Boolean))) state._aiQueue = (state._aiQueue || []).concat(civ.id);
 }
 
 // Storage: food keeps for about eight months of demand; other goods in warehouses

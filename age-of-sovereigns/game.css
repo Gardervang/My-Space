@@ -901,3 +901,11 @@ body.ol-hidden .outliner{bottom:auto}
 #tip3{z-index:23}#tip4{z-index:24}
 .tip .why-row{display:flex;justify-content:space-between;gap:10px}
 .tip .why-row.sum{border-top:1px solid var(--line);margin-top:2px;padding-top:2px;font-weight:600}
+/* UX-02 d: council advice and administration */
+.advice-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;margin:10px 0}
+.advice{border:1px solid var(--line);border-left:3px solid var(--line);border-radius:4px;padding:8px 10px;background:rgba(36,33,27,.55);display:flex;flex-direction:column;gap:4px}
+.advice p{margin:0}.advice .btn{align-self:flex-start;margin-top:4px}
+.advice__h{display:flex;justify-content:space-between;align-items:center}
+.advice--bad{border-left-color:var(--bad)}.advice--warn{border-left-color:#d6b25e}.advice--good{border-left-color:var(--good)}
+.chip--bad{color:var(--bad);border-color:var(--bad)}.chip--warn{color:#d6b25e;border-color:#d6b25e}.chip--good{color:var(--good);border-color:var(--good)}
+.ledger.admin td,.ledger.admin th{vertical-align:middle;text-align:left;font-family:var(--lore)}.ledger.admin td:last-child,.ledger.admin th:last-child{text-align:right}.ledger.admin .btn{min-width:84px}

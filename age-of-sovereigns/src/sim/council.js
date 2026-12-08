@@ -1,0 +1,93 @@
+// UX-02: Council Advice. The council reads the realm as it stands and says what it would do,
+// with its reasons. Nothing here is scripted: every piece of advice is drawn from the same
+// records the simulation keeps (granaries, water, workers and jobs, deposits, imports, ruins,
+// threats, the treasury, research), and disappears once its cause is gone. A beginner can follow
+// it; a veteran can ignore it. Advice never acts by itself: its button opens the place to act.
+//
+// Each entry: { id, title, text, tag, kind, prov?, act: { a, arg } } where tag ranks it
+// (Urgent, Important, Recommended, Optional) and kind says what sort of matter it is.
+
+import { settledProvinces, workers, jobs, housingCap, slotsUsed, whyNotBuild, whyNotUpgrade, whyNotClaim } from './sim.js';
+import { TIERS, THREATS, FIELDS, TECHS } from './data.js';
+import { shortage } from './supply.js';
+import { waterReport } from './water.js';
+
+const RANK = { Urgent: 0, Important: 1, Recommended: 2, Optional: 3 };
+const METALS = { iron: 'iron', copper: 'copper', tin: 'tin' };
+
+export function councilAdvice(state, civ) {
+  const out = [], P = state.provinces, towns = settledProvinces(state, civ);
+  const add = (x) => out.push(x);
+  const goto = (pid, tab = null) => ({ a: 'goto', arg: tab ? { prov: pid, tab } : { prov: pid } });
+
+  // the treasury
+  if ((civ.arrears || 0) > 0) add({ id: 'arrears', tag: 'Urgent', kind: 'Treasury', title: 'Pay the realm’s bills',
+    text: `${Math.round(civ.arrears)} gold of upkeep went unpaid last month. Every town grows less stable while bills go unpaid, and legitimacy suffers. Cut upkeep, sell surplus, or borrow.`, act: { a: 'screen', arg: { id: 'economy' } } });
+
+  for (const p of towns) {
+    // famine
+    const sh = shortage(civ, p.id);
+    if (sh) add({ id: 'food:' + p.id, tag: 'Urgent', kind: 'Famine', prov: p.id, title: `Feed ${p.name}`,
+      text: `Its granary covers only part of what its people eat. ${sh.causes[0]?.text || ''} ${sh.actions[0] ? 'The council suggests: ' + sh.actions[0].text : ''}`.trim(), act: goto(p.id, 'settlement') });
+    // water now, or soon
+    const wr = waterReport(state, civ, p);
+    if (wr?.short) add({ id: 'water:' + p.id, tag: 'Important', kind: 'Shortage', prov: p.id, title: `Expand ${p.name}’s water supply`,
+      text: `Households have ${Math.round((p.water?.fH ?? 1) * 100)}% of the water they need; thirsty towns sicken and shrink. ${wr.actions[0] || ''}`.trim(), act: goto(p.id, 'settlement') });
+    // room to grow
+    const cap = housingCap(p), n = p.pop.civilians;
+    if (n > cap * 0.92 && TIERS[p.settlement.tier + 1] && !p.settlement.upgrade) {
+      const why = whyNotUpgrade(state, civ, p);
+      add({ id: 'grow:' + p.id, tag: n > cap ? 'Important' : 'Recommended', kind: 'Future shortage', prov: p.id, title: `Make room in ${p.name}`,
+        text: `${Math.round(n)} people in housing for ${Math.round(cap)}. Raising it to a ${TIERS[p.settlement.tier + 1].name.toLowerCase()} gives room and building slots${why ? ` (first: ${why.toLowerCase()})` : ''}.`, act: goto(p.id, 'settlement') });
+    }
+    // work and hands
+    const w = workers(p), j = jobs(p), free = TIERS[p.settlement.tier].slots - slotsUsed(p);
+    if (w > 0 && (w - j) / w > 0.3 && free > 0) add({ id: 'jobs:' + p.id, tag: 'Recommended', kind: 'Economic opportunity', prov: p.id, title: `Put ${p.name}’s idle hands to work`,
+      text: `${Math.round(w - j)} people have no place of work, and the town has ${free} free building slot${free > 1 ? 's' : ''}. A workshop, farm or mine would employ them and add to the treasury.`, act: goto(p.id, 'settlement') });
+    if (j - w > 400) add({ id: 'hands:' + p.id, tag: 'Optional', kind: 'Labour', prov: p.id, title: `${p.name} lacks hands`,
+      text: `Its buildings need ${Math.round(j - w)} more workers than it has. Directed settlement (Population window) sends idle people from other towns; or let it grow.`, act: { a: 'screen', arg: { id: 'people' } } });
+  }
+
+  // deposits nobody works, while the realm buys the metal abroad
+  const imports = (g) => Math.max(0, civ.lastLedger?.flows?.[g]?.imports || 0);
+  for (const p of towns) for (const [dep, good] of Object.entries(METALS)) {
+    if (!p.deposits?.[dep] || civ.knowledge[p.id] < 2) continue;
+    if (p.settlement.buildings.some(b => b.type === 'mine') || p.settlement.construction.some(c => c.type === 'mine')) continue;
+    const why = whyNotBuild(state, civ, p, 'mine');
+    const buying = imports(good === 'iron' ? 'iron' : good);
+    add({ id: 'mine:' + p.id, tag: buying > 0 ? 'Recommended' : 'Optional', kind: 'Economic opportunity', prov: p.id, title: `Develop the ${dep} deposits at ${p.name}`,
+      text: `${buying > 0 ? `The realm bought ${Math.round(buying)} ${good} abroad last month. ` : ''}A mine at ${p.name} would work the ${dep} found by the survey${why ? ` (first: ${why.toLowerCase()})` : ''}.`, act: goto(p.id, 'settlement') });
+  }
+
+  // threats near our towns
+  for (const p of P) {
+    if (!p.threat || civ.knowledge[p.id] < 1) continue;
+    const near = towns.filter(t => t.neighbors.includes(p.id) || t.id === p.id);
+    if (!near.length) continue;
+    add({ id: 'threat:' + p.id, tag: 'Important', kind: 'Security', prov: p.id, title: `Clear the ${THREATS[p.threat.kind].label.toLowerCase()} at ${civ.knowledge[p.id] ? p.name : 'the border'}`,
+      text: `It unsettles ${near.map(t => t.name).join(', ')} and may raid them. Send an army or troops, or build a watchtower.`, act: goto(p.id, 'land') });
+  }
+
+  // ruins the court knows of and no company has visited
+  const freeCo = state.companies.find(c => c.civ === civ.id && !c.assignment);
+  const ruins = P.filter(p => p.ruin && civ.knowledge[p.id] >= 1 && (p.site?.sanctum ?? 'intact') === 'intact' && !(state.expeditions || []).some(e => e.site === p.id && e.civ === civ.id));
+  if (ruins.length) {
+    const cap = P[civ.capital], r = ruins.sort((a, b) => Math.hypot(a.lx - cap.lx, a.ly - cap.ly) - Math.hypot(b.lx - cap.lx, b.ly - cap.ly))[0];
+    add({ id: 'ruin:' + r.id, tag: 'Optional', kind: 'Discovery opportunity', prov: r.id, title: `Investigate the ruins at ${r.name}`,
+      text: `Surveyors report old stonework at ${r.name}. An expedition could bring back forgotten knowledge or treasure${freeCo ? `; ${freeCo.name} is free` : '; form a company in the Adventuring window'}.`, act: freeCo ? goto(r.id, 'land') : { a: 'screen', arg: { id: 'companies' } } });
+  }
+
+  // research left idle
+  const idle = FIELDS.filter(f => !civ.research[f].active && civ.research[f].offers.length);
+  if (idle.length) add({ id: 'research', tag: 'Recommended', kind: 'Knowledge', title: idle.length > 1 ? `Give ${idle.length} fields of study a subject` : `Choose a study in ${idle[0]}`,
+    text: `Scholars in ${idle.join(', ')} wait for a subject: ${civ.research[idle[0]].offers.slice(0, 3).map(id => TECHS[id]?.label).filter(Boolean).join(', ')} are on offer.`, act: { a: 'screen', arg: { id: 'knowledge' } } });
+
+  // land to claim
+  if (civ.charters.length === 0) {
+    const cand = P.find(p => !whyNotClaim(state, civ, p));
+    if (cand) add({ id: 'claim', tag: 'Optional', kind: 'Expansion', prov: cand.id, title: `Claim ${cand.name}`,
+      text: `It borders your land and lies unclaimed. A frontier charter makes it yours; a village can follow.`, act: goto(cand.id, 'land') });
+  }
+
+  return out.sort((a, b) => RANK[a.tag] - RANK[b.tag]);
+}

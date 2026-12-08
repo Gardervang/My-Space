@@ -1144,3 +1144,16 @@ export const POSTS = {
   works:  { label: 'Master of works', classes: ['engineer', 'artificer'], desc: 'Construction, roads and mines: buildings, town promotions and links finish 1.5% sooner per point of proficiency (at most 25%); mines and quarries yield +1% per point.' },
   physic: { label: 'Court alchemist', classes: ['alchemist'], desc: 'Medicine, preservation and dyes: food spoils 2% less per point of proficiency and famine kills 2% fewer (at most 40%); workshops yield +1% per point.' },
 };
+
+// UX-02: what a player may delegate to the administration (see planCiv in ai.js)
+export const DOMAINS = {
+  research: { label: 'Research', desc: 'Choose what the scholars study when a field falls idle, and where they focus.' },
+  construction: { label: 'Public construction', desc: 'Build where there are idle hands and a need, raise towns a tier, roads, production methods.' },
+  trade: { label: 'Trade and distribution', desc: 'Import materials the realm cannot make; sell surplus when the treasury runs low.' },
+  finance: { label: 'Credit and levies', desc: 'Borrow when the treasury is empty, repay dear loans, levy savings in wartime.' },
+  settlement: { label: 'Population and settlement', desc: 'Charter land, found villages, set the movement and admission policies.' },
+  relief: { label: 'Regional relief', desc: 'Buy food when the granaries run low; turn workshops into farms when famine looms.' },
+  exploration: { label: 'Surveyors', desc: 'Send idle surveyors to the nearest land not yet surveyed.' },
+  threats: { label: 'Local threats', desc: 'Send troops against lairs and bands when the odds are good.' },
+  recruitment: { label: 'Military recruitment', desc: 'Keep the standing army at what the treasury can pay; send soldiers home in arrears.' },
+};
