@@ -1928,6 +1928,24 @@ Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the
 
 A war lasts three months to a year. Most end with one to three provinces ceded; some end in reparations or a white peace. Allies join the defence, and a court weakened by one war may be set upon by several neighbours at once. From the eighth year a neighbour may also march on the player.
 
+## An inked map
+
+The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.
+
+- **The ink layer** (`ink.js`). Once per world, about 25,000 stamps (pines, broadleaf trees, peaks, hill mounds, reeds, dunes) are drawn in ink and wash and sorted front to back. This takes about 0.4 s while the world loads. Each mountain has a craggy silhouette with a lower shoulder summit, a lit face and a shadowed face, hatching, snow where it is cold, and red rock in the south. Trees keep clear of rivers and of every town site.
+- **The ground** (`map.js`). The ground is repainted in the same palette:
+  - olive and straw grassland with bare earth;
+  - dark forest floor;
+  - rock and snow on the heights;
+  - an inked shoreline with a strip of sand;
+  - grey-blue shallows over slate sea, with inked ripple lines.
+  
+  Every town you know stands in a cleared, trodden patch that grows with its size.
+- **Realms over the land.** Realms are no longer flooded with their colour. The land keeps its natural look under a light wash. Realm borders are an inked line with a coloured ribbon inside, and occupation, frontier claims and fog are drawn above the trees.
+- **Rivers and roads.** Rivers are drawn as continuous strokes: a sandy bank, inked edges, grey-blue water and pale riffles. They widen toward the sea. Roads are cream dirt tracks with inked edges.
+- **The edges and the interface.** A dark vignette frames the view. The interface's colours move a little toward the same olive-black and cream.
+- **Map modes.** In the data map modes (economy, environment, diplomacy, networks) the ink fades back so the colours carry the data.
+
 ## War score and war exhaustion (after EU4)
 
 In *Europa Universalis IV* two numbers decide a peace. **War score** (−100 to +100) measures how the war is going: occupations, battles and the war goal. It sets how much you may demand. **War exhaustion** is how tired each realm is of the war. An exhausted enemy accepts harsher terms, and its own people grow restless. We already had both, but exhaustion rose so slowly that wars ended at 1–14 out of 100 and it barely mattered. It also sat in one line of small print. Now:

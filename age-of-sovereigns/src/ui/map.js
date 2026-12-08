@@ -15,13 +15,19 @@ import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../
 import { seaCharted } from '../sim/sim.js';
 import { anomaliesLeft } from '../sim/decisions.js';
 import { BIOMES, biomeOf } from './biome.js';
+import { buildInk, INK } from './ink.js';
 import { anchorAt } from '../sim/ambition.js';
 
+// The inked-map palette: olive grass, cream earth, ink-dark woods, grey-blue water (lit from the upper left)
 const TERRAIN_TONE = {
+  plains: [132, 134, 88], forest: [62, 72, 48], hills: [104, 104, 70], mountains: [96, 92, 76], marsh: [72, 82, 62], desert: [200, 178, 124], tundra: [164, 166, 148],
+};
+const BIOME_REF = { // the tones the climate tints are measured against
   plains: [104, 100, 66], forest: [52, 72, 46], hills: [108, 92, 64], mountains: [116, 110, 100], marsh: [66, 80, 66], desert: [170, 146, 98], tundra: [140, 140, 128],
 };
+const CREAM = [212, 194, 140], INKRGB = [28, 28, 22];
 const SEA = [17, 24, 29];
-const FOG = [24, 23, 20];
+const FOG = [30, 29, 24];
 
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function lighten(hex, t) { const c = mix(hexRgb(hex), [245, 236, 214], t); return `rgb(${c.map(Math.round).join(',')})`; }
@@ -83,7 +89,7 @@ export class MapView {
     const field = this.field = new Int8Array(W * H);
     const sc = this.geo.seaCells, sd = this.geo.seaDist;
     const biome = this.biome = provs.map(p => biomeOf(p, h, this.state.seed));
-    const tint = biome.map((b, i) => { const t = TERRAIN_TONE[provs[i].terrain], o = BIOMES[b].tone; return [o[0] / t[0], o[1] / t[1], o[2] / t[2]]; });
+    const tint = biome.map((b, i) => { const t = BIOME_REF[provs[i].terrain], o = BIOMES[b].tone; return [0, 1, 2].map(k => 1 + (o[k] / t[k] - 1) * 0.55); });
     // drifting cloud for the unknown, at raster resolution
     const cloud = this.cloud = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) cloud[y * w + x] = fbm(x / 22, y / 22, 77, 3) * 255;
@@ -113,59 +119,61 @@ export class MapView {
       const p = pix[i];
       let c;
       if (p < 0) {
-        // water: shallows by the shore, deep further out, ripples along the coast
+        // water: grey-blue shallows by the shore, slate further out, inked ripples along the coast
         const dist = cells[gi] >= 0 ? 0 : sd ? sd[gi] : 20, lake = pz[i] < 0;
         const t = Math.min(1, dist / (lake ? 8 : 26));
-        c = lake ? mix([52, 78, 82], [30, 50, 58], t) : mix([44, 74, 80], [14, 24, 32], Math.pow(t, 0.7));
+        c = lake ? mix([108, 124, 118], [78, 94, 94], t) : mix([92, 110, 106], [34, 46, 50], Math.pow(t, 0.75));
         const n = up(N.wave, X, Y);
-        c = mix(c, [10, 16, 22], (n - 0.5) * 0.5 * t);
-        if (dist >= 2 && dist <= 9) {
+        c = mix(c, [24, 32, 34], (n - 0.5) * 0.45 * t);
+        if (dist >= 1 && dist <= 10) {
           const wob = dist + (fbm(X / 9, Y / 9, 7, 2) - 0.5) * 2.2;
-          const ring = Math.abs(wob % 3.2 - 1.6);
-          if (ring < 0.18) c = mix(c, [120, 150, 150], 0.22 * (1 - dist / 10));
+          const ring = Math.abs(wob % 3 - 1.5);
+          if (ring < 0.16) c = mix(c, [176, 186, 172], 0.3 * (1 - dist / 11));
+          else if (ring < 0.32) c = mix(c, [26, 30, 28], 0.12 * (1 - dist / 11));
         }
-        if (dist <= 1) c = mix(c, [150, 160, 140], 0.25);
+        if (dist <= 1) c = mix(c, [150, 162, 146], 0.3);
       } else {
-        const t = provs[p].terrain, hh = height[i], sh = shade[i];
+        const t = provs[p].terrain, hh = height[i];
+        let sh = shade[i];
+        if (t === 'hills' || t === 'mountains') sh = Math.max(0.45, Math.min(1.5, 1 + (sh - 1) * 1.5));
         c = TERRAIN_TONE[t].slice();
+        const meadow = up(N.meadow, X, Y), grass = fbm(X / 2.5, Y / 2.5, 61, 1);
         if (t === 'forest') {
-          const can = fbm(X / 3.2, Y / 3.2, 13, 2), big = up(N.big, X, Y);
-          c = mix(c, can > 0.52 ? [72, 96, 56] : [30, 46, 30], Math.abs(can - 0.52) * 2.4);
-          c = mix(c, [74, 82, 50], (big - 0.5) * 0.8);
+          const can = fbm(X / 3.2, Y / 3.2, 13, 2);
+          c = mix(c, can > 0.5 ? [84, 92, 60] : [40, 48, 34], Math.abs(can - 0.5) * 2);
         } else if (t === 'plains') {
           const wx = X + (up(N.wx, X, Y) - 0.5) * 30, wy = Y + (up(N.wy, X, Y) - 0.5) * 30;
           const fx = Math.floor(wx / 15), fy = Math.floor(wy / 11);
           const r = ((fx * 73856093) ^ (fy * 19349663)) >>> 0;
           const v = (r % 1000) / 1000;
           field[i] = Math.round((v - 0.5) * 120);
-          const meadow = up(N.meadow, X, Y);
-          c = mix(c, meadow > 0.5 ? [132, 122, 70] : [80, 100, 56], Math.min(1, Math.abs(meadow - 0.5) * 2.2));
-          c = mix(c, v > 0.5 ? [136, 120, 70] : [88, 106, 60], 0.18 + v * 0.1);
-          const grass = fbm(X / 2.5, Y / 2.5, 61, 1);
-          c = mix(c, [60, 70, 40], (grass - 0.5) * 0.3);
+          c = mix(c, meadow > 0.5 ? [168, 160, 106] : [96, 106, 66], Math.min(1, Math.abs(meadow - 0.5) * 2.2));
+          const dr = up(N.dry, X, Y);
+          if (dr > 0.55) c = mix(c, CREAM, Math.min(0.6, (dr - 0.55) * 2.4)); // bare earth and worn ground
+          c = mix(c, [58, 66, 40], (grass - 0.5) * 0.35);
         } else if (t === 'hills') {
           const g = up(N.hill, X, Y);
-          c = mix(c, g > 0.5 ? [116, 108, 70] : [92, 74, 54], Math.abs(g - 0.5) * 1.3);
+          c = mix(c, g > 0.5 ? [130, 126, 84] : [86, 84, 58], Math.abs(g - 0.5) * 1.4);
+          c = mix(c, [58, 66, 40], (grass - 0.5) * 0.3);
         } else if (t === 'mountains') {
           const rock = fbm(X / 6, Y / 6, 37, 3);
-          c = mix(c, [86, 82, 78], (rock - 0.4) * 0.9);
+          c = mix(c, rock > 0.45 ? [150, 140, 108] : [62, 60, 50], Math.min(1, Math.abs(rock - 0.45) * 1.6));
           const b = biome[p], line = b === 'snowpeaks' ? 1.08 : b === 'redrock' ? 9 : 1.3;
           const snow = Math.max(0, Math.min(1, (hh - line) * 6 + (rock - 0.5) * 1.5));
-          if (b === 'redrock') c = mix(c, rock > 0.5 ? [150, 92, 62] : [96, 70, 58], Math.abs(rock - 0.5) * 1.4);
-          c = mix(c, [222, 224, 226], snow * 0.85);
+          if (b === 'redrock') c = mix(c, rock > 0.5 ? [150, 96, 66] : [90, 64, 50], Math.abs(rock - 0.5) * 1.4);
+          c = mix(c, [232, 226, 210], snow * 0.8);
         } else if (t === 'desert') {
-          // dune ripples, or bare stone
           const dn = fbm(X / 7, Y / 3.5, 91, 2), st = fbm(X / 4, Y / 4, 93, 2);
-          c = mix(c, dn > 0.5 ? [206, 178, 120] : [150, 122, 84], Math.abs(dn - 0.5) * 1.4);
-          if (biome[p] === 'stony') c = mix(c, [120, 104, 86], Math.max(0, st - 0.45) * 0.9);
-          if (biome[p] === 'oasis') { const pool = fbm(X / 4, Y / 4, 95, 2); if (pool > 0.56) c = mix(c, [74, 110, 60], Math.min(0.8, (pool - 0.56) * 6)); }
+          c = mix(c, dn > 0.5 ? [222, 200, 146] : [164, 138, 94], Math.abs(dn - 0.5) * 1.4);
+          if (biome[p] === 'stony') c = mix(c, [128, 112, 90], Math.max(0, st - 0.45) * 0.9);
+          if (biome[p] === 'oasis') { const pool = fbm(X / 4, Y / 4, 95, 2); if (pool > 0.56) c = mix(c, [84, 104, 64], Math.min(0.8, (pool - 0.56) * 6)); }
         } else if (t === 'tundra') {
           const sn = fbm(X / 4, Y / 4, 97, 3);
-          c = mix(c, [224, 228, 230], Math.max(0, Math.min(0.85, (sn - (biome[p] === 'frost' ? 0.35 : 0.55)) * 3)));
+          c = mix(c, [228, 228, 220], Math.max(0, Math.min(0.85, (sn - (biome[p] === 'frost' ? 0.35 : 0.55)) * 3)));
         } else if (t === 'marsh') {
           const pool = fbm(X / 5, Y / 5, 43, 3), reed = fbm(X / 2.2, Y / 2.2, 47, 1);
-          c = mix(c, [76, 92, 60], (reed - 0.5) * 0.8);
-          if (pool > 0.6) c = mix(c, [44, 70, 76], Math.min(1, (pool - 0.6) * 9));
+          c = mix(c, [86, 96, 62], (reed - 0.5) * 0.8);
+          if (pool > 0.6) c = mix(c, [92, 108, 104], Math.min(1, (pool - 0.6) * 9));
         }
         // the climate: the same terrain looks different in the cold north and the dry south
         const bt = tint[p];
@@ -173,20 +181,25 @@ export class MapView {
         const b = biome[p];
         if (b === 'tundra' || b === 'heath' || b === 'bog') {
           const fr = fbm(X / 3, Y / 3, 83, 1);
-          if (fr > 0.62) c = mix(c, b === 'heath' ? [132, 88, 120] : [196, 200, 194], Math.min(0.5, (fr - 0.62) * 3));
+          if (fr > 0.62) c = mix(c, b === 'heath' ? [132, 96, 112] : [206, 206, 196], Math.min(0.5, (fr - 0.62) * 3));
         } else if (b === 'steppe' || b === 'dryhills') {
           const dr = up(N.dry, X, Y);
-          c = mix(c, [168, 146, 98], Math.max(0, dr - 0.45) * 0.8);
-        }
-        // a beach of sand (or shingle under mountains) along the sea
-        const near1 = water(X - 1, Y) || water(X + 1, Y) || water(X, Y - 1) || water(X, Y + 1);
-        if (near1 || water(X - 2, Y) || water(X + 2, Y) || water(X, Y - 2) || water(X, Y + 2)) {
-          c = mix(c, t === 'mountains' || t === 'hills' ? [124, 118, 106] : [176, 160, 116], near1 ? 0.6 : 0.3);
+          c = mix(c, [190, 170, 116], Math.max(0, dr - 0.4) * 0.9);
         }
         c = [c[0] * sh, c[1] * sh, c[2] * sh];
+        // an inked shoreline, then a strip of sand (or shingle under the heights)
+        const near1 = water(X - 1, Y) || water(X + 1, Y) || water(X, Y - 1) || water(X, Y + 1);
+        if (near1) c = mix(c, INKRGB, 0.72);
+        else if (water(X - 2, Y) || water(X + 2, Y) || water(X, Y - 2) || water(X, Y + 2) || water(X - 3, Y) || water(X, Y - 3)) {
+          c = mix(c, t === 'mountains' || t === 'hills' ? [132, 126, 104] : [200, 182, 128], 0.6);
+        }
       }
       ground[o] = c[0]; ground[o + 1] = c[1]; ground[o + 2] = c[2];
     }
+    // the inked land: woods, peaks, hills, reeds and dunes, drawn once per world
+    this.ink = typeof document !== 'undefined' ? buildInk(this.geo, provs, R, biome, pix).canvas : null;
+    this.overlay = this.overlay || document.createElement('canvas');
+    this.overlay.width = W; this.overlay.height = H;
   }
 
   computeGlyphs() {
@@ -266,8 +279,10 @@ export class MapView {
     const g = mc.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     const k = Math.min(W / this.geo.w, H / this.geo.h), ox = (W - this.geo.w * k) / 2, oy = (H - this.geo.h * k) / 2;
     this._mini = { k, ox, oy };
-    g.fillStyle = '#0f1417'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1b1d19'; g.fillRect(0, 0, W, H);
     g.drawImage(this.base, ox, oy, this.geo.w * k, this.geo.h * k);
+    if (this.ink) { g.save(); g.globalAlpha = 0.6; g.drawImage(this.ink, ox, oy, this.geo.w * k, this.geo.h * k); g.restore(); }
+    if (this.overlay) g.drawImage(this.overlay, ox, oy, this.geo.w * k, this.geo.h * k);
     const r = this.canvas.getBoundingClientRect(), v = this.view;
     const x0 = -v.ox / v.scale, y0 = -v.oy / v.scale, x1 = (r.width - v.ox) / v.scale, y1 = (r.height - v.oy) / v.scale;
     g.strokeStyle = 'rgba(240,215,140,.95)'; g.lineWidth = 1.5;
@@ -380,7 +395,7 @@ export class MapView {
         if (k === 1) c = mix(c, FOG, 0.3);
         return { c, owner };
       }
-      if (owner) c = mix(c, hexRgb(owner.color), p.settlement ? 0.62 : 0.32);
+      if (owner) c = mix(c, hexRgb(owner.color), p.settlement ? 0.14 : 0.06);
       if (k === 1) c = mix(c, FOG, 0.3);
       return { c, frontier: p.owner !== null && !p.settlement, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
     });
@@ -418,46 +433,68 @@ export class MapView {
     }
     const W = w * RES, H = h * RES, G = this.ground, F = this.field;
     const img = ctx.createImageData(W, H), d = img.data;
+    // the overlay above the inked land: fog, realm borders and ribbons, occupation, a light realm wash
+    const oc = this.overlay.getContext('2d'), oimg = oc.createImageData(W, H), od = oimg.data;
+    const colorOf = st.civs.map(c => hexRgb(c.color));
+    // the cleared, trodden ground around each town you know
+    const clearing = st.provinces.map(p => p.settlement && known(p.id) ? { ...(this.relief ? this.relief.townPt[p.id] : { x: p.lx, y: p.ly }), r: 2.6 + p.settlement.tier * 1.3 } : null);
+    let or = 0, og = 0, ob = 0, oa = 0;
+    const over = (col, a) => { const na = a + oa * (1 - a); if (na <= 0) return; or = (col[0] * a + or * oa * (1 - a)) / na; og = (col[1] * a + og * oa * (1 - a)) / na; ob = (col[2] * a + ob * oa * (1 - a)) / na; oa = na; };
     for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
       const gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx, i = Y * W + X, o = i * 4, go = i * 3;
       const p = this.pix[i];
       let c;
+      or = og = ob = oa = 0;
       if (p < 0) {
         c = [G[go], G[go + 1], G[go + 2]];
         const z = this.pz[i];
         if (z >= 0) {
-          if (!charted[z]) c = mix(c, [8, 11, 14], 0.4);
+          if (!charted[z]) c = mix(c, [12, 14, 14], 0.42);
           else {
             const sx = X % RES, sy = Y % RES;
             const nb = sx === 0 && gx > 0 && cells[gi - 1] < 0 ? sc[gi - 1] : sy === 0 && gy > 0 && cells[gi - w] < 0 ? sc[gi - w] : z;
-            if (nb >= 0 && nb !== z && ((X + Y) >> 1) % 3) c = mix(c, [150, 176, 180], 0.3);
+            if (nb >= 0 && nb !== z && ((X + Y) >> 1) % 3) c = mix(c, [176, 190, 180], 0.3);
           }
         }
       } else if (!known(p)) {
-        // the unknown: dark, hatched; land you could explore next is a little lighter
+        // the unknown: dark, ink-hatched; land you could explore next is a little lighter
         const cl = this.cloud[gi] / 255;
-        c = explorable[p] ? [42, 40, 33] : FOG;
-        c = mix(c, [74, 66, 50], Math.max(0, cl - 0.42) * (explorable[p] ? 1.3 : 0.9));
-        if (((X - Y + 8000) % 13) < 2) c = mix(c, [76, 68, 52], explorable[p] ? 0.4 : 0.18);
+        c = explorable[p] ? [46, 44, 36] : FOG;
+        c = mix(c, [86, 78, 58], Math.max(0, cl - 0.42) * (explorable[p] ? 1.3 : 0.9));
+        if (((X - Y + 8000) % 9) < 1) c = mix(c, [96, 86, 62], explorable[p] ? 0.45 : 0.22);
         if (border[gi] && cells[gi] === p) c = mix(c, [10, 10, 8], 0.3);
+        over(c, 1);
       } else {
         const pc = provColor[p], r = ratio[p];
         c = [G[go] * r[0], G[go + 1] * r[1], G[go + 2] * r[2]];
-        if (F[i]) { const f = F[i] * fieldAmt[p]; c = [c[0] + f * 0.5, c[1] + f * 0.35, c[2] + f * 0.1]; }
-        if (pc.frontier && ((X + Y) % 14 < 3)) c = mix(c, hexRgb(pc.owner.color), 0.45);
+        if (F[i]) { const f = F[i] * fieldAmt[p]; c = [c[0] + f * 0.45, c[1] + f * 0.38, c[2] + f * 0.18]; }
+        const cr = clearing[p];
+        if (cr) {
+          const dx = X / RES - cr.x, dy = Y / RES - cr.y, d2 = dx * dx + dy * dy;
+          if (d2 < cr.r * cr.r * 1.6) {
+            const edge = cr.r * cr.r * (0.75 + fbm(X / 4, Y / 4, 131, 2) * 0.7);
+            if (d2 < edge) c = mix(c, CREAM, 0.72);
+            else if (d2 < edge * 1.25) c = mix(c, INKRGB, 0.25);
+          }
+        }
         if (pc.c2 && ((X + Y) % 18 < 7)) c = mix(c, pc.c2, 0.75);
-        if (pc.occ && ((X - Y + 2000) % 14 < 5)) c = mix(c, pc.occ, 0.8);
+        const own = political && pc.owner ? colorOf[pc.owner.id] : null;
+        if (own) over(own, st.provinces[p].settlement ? 0.13 : 0.06);
+        if (pc.frontier && ((X + Y) % 16 < 2)) over(colorOf[pc.owner.id], 0.28);
+        if (pc.occ && ((X - Y + 2000) % 14 < 5)) over(pc.occ, 0.8);
         const m = edge[gi], sx = X % RES, sy = Y % RES;
         const side = (bits) => ((bits & 1) && sx === 0) || ((bits & 2) && sx === RES - 1) || ((bits & 4) && sy === 0) || ((bits & 8) && sy === RES - 1);
         if (m & 15) {
-          const oc = hexRgb(st.civs[ownerOf(p)].color);
-          c = side(m & 15) ? mix(oc, [250, 240, 215], 0.3) : mix(c, oc, 0.6);
-        } else if (band[gi]) c = mix(c, hexRgb(st.civs[ownerOf(p)].color), 0.35);
-        if ((m >> 4) && side(m >> 4)) c = mix(c, [16, 14, 10], 0.5);
-        if (fogN[gi]) c = mix(c, FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
+          const oc2 = colorOf[ownerOf(p)];
+          if (side(m & 15)) over(INKRGB, 0.95); else over(oc2, 0.85);
+        } else if (band[gi]) over(colorOf[ownerOf(p)], 0.45);
+        if ((m >> 4) && side(m >> 4)) over(INKRGB, 0.42);
+        if (fogN[gi]) over(FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
       }
       d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+      od[o] = or; od[o + 1] = og; od[o + 2] = ob; od[o + 3] = oa * 255;
     }
+    oc.putImageData(oimg, 0, 0);
     ctx.putImageData(img, 0, 0);
     this.dirtyBase = false;
   }
@@ -469,11 +506,25 @@ export class MapView {
     const st = this.state, me = st.civs[st.playerCiv];
     this.hits = [];
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#0f1417';
+    ctx.fillStyle = '#1b1d19';
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(this.base, ox, oy, this.geo.w * s, this.geo.h * s);
+    // the inked land over the painted ground (faint in the data map modes), then fog and borders over it
+    if (this.ink) {
+      const quiet = ['economy', 'environment', 'diplomacy', 'network'].includes(this.mode);
+      ctx.save(); ctx.globalAlpha = quiet ? 0.35 : 1;
+      ctx.drawImage(this.ink, ox, oy, this.geo.w * s, this.geo.h * s);
+      ctx.restore();
+    }
+    if (this.overlay) ctx.drawImage(this.overlay, ox, oy, this.geo.w * s, this.geo.h * s);
+    { // a dark vignette at the edges of the view, as on an old inked sheet
+      const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
+      const vg = ctx.createRadialGradient(cw / 2, ch / 2, Math.min(cw, ch) * 0.45, cw / 2, ch / 2, Math.hypot(cw, ch) * 0.62);
+      vg.addColorStop(0, 'rgba(14,14,10,0)'); vg.addColorStop(1, 'rgba(14,14,10,.55)');
+      ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
+    }
     const X = (x) => ox + x * s, Y = (y) => oy + y * s;
     const z = s / (this.minScale / 0.8); // 1 at the fitted view
 
@@ -485,15 +536,32 @@ export class MapView {
     // rivers, from their springs to the sea, where your realm knows the land
     if (this.relief) {
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // each river as continuous strokes (sandy bank, inked edges, grey-blue water, pale riffles),
+      // widening toward the sea in a few steps; only the stretches your realm knows
+      const layers = [['rgb(176,164,116)', (wd) => wd + Math.max(2.6, s * 1.2)], ['rgb(26,28,22)', (wd) => wd + Math.max(1.4, s * 0.45)], ['rgb(118,134,128)', (wd) => wd]];
       for (const rv of this.relief.rivers) {
-        const pts = rv.pts, n = pts.length;
+        const pts = rv.pts, n = pts.length, runs = [];
+        let run = null;
         for (let i = 1; i < n; i++) {
-          const a0 = pts[i - 1], a1 = pts[i];
-          if (me.knowledge[a0.p] === 0 || me.knowledge[a1.p] === 0) continue;
-          const wd = Math.max(1, s * (0.45 + 0.9 * i / n));
-          ctx.beginPath(); ctx.moveTo(X(a0.x), Y(a0.y)); ctx.lineTo(X(a1.x), Y(a1.y));
-          ctx.strokeStyle = 'rgba(20,30,34,.55)'; ctx.lineWidth = wd + 1.6; ctx.stroke();
-          ctx.strokeStyle = 'rgba(104,150,168,.95)'; ctx.lineWidth = wd; ctx.stroke();
+          const ok = me.knowledge[pts[i - 1].p] !== 0 && me.knowledge[pts[i].p] !== 0;
+          if (ok) { if (!run) runs.push(run = [i - 1]); run.push(i); } else run = null;
+        }
+        const chunks = [];
+        for (const r of runs) for (let k = 0; k < r.length - 1; k += 6) chunks.push(r.slice(k, Math.min(r.length, k + 7)));
+        const width = (c) => Math.max(1.2, s * (0.6 + 1.3 * c[c.length >> 1] / n));
+        for (const [col, wf] of layers) {
+          ctx.strokeStyle = col;
+          for (const c of chunks) {
+            ctx.beginPath(); ctx.moveTo(X(pts[c[0]].x), Y(pts[c[0]].y));
+            for (let k = 1; k < c.length; k++) ctx.lineTo(X(pts[c[k]].x), Y(pts[c[k]].y));
+            ctx.lineWidth = wf(width(c)); ctx.stroke();
+          }
+        }
+        for (const c of chunks) {
+          const wd = width(c); if (wd <= 3) continue;
+          ctx.beginPath(); ctx.moveTo(X(pts[c[0]].x), Y(pts[c[0]].y));
+          for (let k = 1; k < c.length; k++) ctx.lineTo(X(pts[c[k]].x), Y(pts[c[k]].y));
+          ctx.strokeStyle = 'rgba(214,222,206,.35)'; ctx.lineWidth = Math.max(0.6, wd * 0.12); ctx.setLineDash([wd * 0.8, wd * 1.6]); ctx.stroke(); ctx.setLineDash([]);
         }
       }
       ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
@@ -515,7 +583,7 @@ export class MapView {
     if (this.relief && st.links) {
       ctx.save();
       ctx.lineCap = 'round';
-      const ROAD = [null, 'rgba(200,176,128,.75)', 'rgba(222,198,146,.85)', 'rgba(236,214,160,.92)', 'rgba(246,228,178,.95)'];
+      const ROAD = [null, 'rgba(214,194,140,.85)', 'rgba(222,202,148,.92)', 'rgba(230,212,160,.95)', 'rgba(240,224,176,.97)'];
       const SPECIAL = { railway: 'rgba(60,56,64,.95)', leyroad: 'rgba(150,170,255,.95)', 'living road': 'rgba(120,200,110,.95)' };
       for (const key in st.links) {
         const l = st.links[key];
@@ -528,7 +596,7 @@ export class MapView {
         const path = () => { ctx.beginPath(); ctx.moveTo(X(this.ax(p)), Y(this.ay(p))); ctx.quadraticCurveTo(X(b.x), Y(b.y), X(this.ax(q)), Y(this.ay(q))); };
         if (l.level) {
           const w = Math.max(1, s * (0.3 + 0.13 * l.level));
-          ctx.setLineDash([]); ctx.strokeStyle = 'rgba(20,16,10,.5)'; ctx.lineWidth = w + Math.max(1, s * 0.35); path(); ctx.stroke();
+          ctx.setLineDash([]); ctx.strokeStyle = 'rgba(26,24,18,.85)'; ctx.lineWidth = w + Math.max(1.2, s * 0.4); path(); ctx.stroke();
           if (l.level === 1) ctx.setLineDash([Math.max(3, s * 1.4), Math.max(2, s * 0.8)]);
           ctx.strokeStyle = l.level === 5 ? (SPECIAL[l.kind] || ROAD[4]) : ROAD[l.level]; ctx.lineWidth = w; path(); ctx.stroke();
           if (l.level === 5 && l.kind === 'railway') { ctx.setLineDash([Math.max(1, s * 0.25), Math.max(2, s * 0.6)]); ctx.strokeStyle = 'rgba(210,200,180,.9)'; ctx.lineWidth = w * 1.8; path(); ctx.stroke(); }
@@ -543,7 +611,7 @@ export class MapView {
     // the land in detail when zoomed in: pines and broadleaf trees, peaks, hills, reeds
     const ga = Math.max(0, Math.min(1, (z - 1.15) / 0.45));
     const gs = Math.max(2.4, Math.min(8, s * 2.3));
-    if (ga > 0 && this.detail !== 'low' && this.biome) {
+    if (ga > 0 && this.detail !== 'low' && this.biome && !this.ink) {
       const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
       ctx.save();
       ctx.globalAlpha = ga;

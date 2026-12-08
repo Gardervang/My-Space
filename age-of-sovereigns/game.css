@@ -1,15 +1,15 @@
 /* Age of Sovereigns — Prototype A. Dark atlas interface with muted bronze (GDD ch. 26),
    sharing the Wounds & Steel palette and type. */
 :root{
-  --ink:#13120e;
-  --slate:#1b1a16;
-  --slate-2:#24221c;
-  --slate-3:#2e2b23;
-  --bone:#e8e1d0;
-  --bone-dim:#b9b09b;
-  --ash:#8a8170;
-  --brass:#b08d4f;
-  --brass-hi:#d4b06a;
+  --ink:#141511;
+  --slate:#1b1c17;
+  --slate-2:#24251e;
+  --slate-3:#2f3027;
+  --bone:#ece3cc;
+  --bone-dim:#bcb39a;
+  --ash:#8c8670;
+  --brass:#b99a5c;
+  --brass-hi:#d9bd7c;
   --oxblood:#8c3226;
   --good:#7fae6a;
   --bad:#d0715f;
@@ -27,7 +27,7 @@ button:disabled{cursor:not-allowed}
 kbd{font-family:var(--data);font-size:.8em;border:1px solid var(--line);padding:0 .3em;border-radius:3px}
 
 /* ---------- HUD ---------- */
-.hud{height:var(--hud-h);display:flex;align-items:center;gap:14px;padding:0 12px;background:linear-gradient(#211f19,#191813);border-bottom:1px solid var(--line);position:relative;z-index:5}
+.hud{height:var(--hud-h);display:flex;align-items:center;gap:14px;padding:0 12px;background:linear-gradient(#22231c,#191a15);border-bottom:1px solid var(--line);position:relative;z-index:5}
 .hud__brand{font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;display:flex;align-items:baseline;gap:8px}
 .hud__brand a{color:var(--brass);text-decoration:none}
 .hud__brand b{font-size:19px;font-weight:700;color:var(--bone)}
