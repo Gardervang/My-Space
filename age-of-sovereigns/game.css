@@ -826,7 +826,7 @@ body.insp-open .alerts{right:390px}
 #search-r small{color:var(--bone-dim)}
 @media (max-width:720px){.pins{right:10px}}
 .tip[hidden]{display:none}
-.tip--2{z-index:21;border-color:var(--bone-dim);max-width:260px}
+.tip--2{z-index:22;border-color:var(--bone-dim);max-width:260px}
 .tip .term,.tip [data-tip]{border-bottom:1px dotted var(--brass);cursor:help}
 .tip .term:hover,.tip [data-tip]:hover{color:var(--brass-hi)}
 
@@ -897,3 +897,7 @@ body.ol-hidden .outliner{bottom:auto}
 .poptable .rowlink:hover td{background:var(--slate-3)}
 .hud__crest small{white-space:nowrap}
 @media (max-width:900px){.minimap{display:none}.outliner{bottom:52px}.mapbar .hint{display:none}}
+.tip{max-height:70vh;overflow-y:auto}
+#tip3{z-index:23}#tip4{z-index:24}
+.tip .why-row{display:flex;justify-content:space-between;gap:10px}
+.tip .why-row.sum{border-top:1px solid var(--line);margin-top:2px;padding-top:2px;font-weight:600}

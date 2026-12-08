@@ -1750,6 +1750,34 @@ once any of its tabs does. The Population window's table links each town to its 
 needs, households and movement blocks moved there from the Economy window, which keeps money and
 goods.
 
+## Interface overhaul, third slice (UX-02): following a number to its causes
+
+Every meaningful figure can be followed down its chain of causes. A tooltip stays open while the
+pointer moves into it; any underlined line in it opens the next tip beside it, up to four levels.
+The next level opens once the pointer rests on a line (hover intent), so moving across other lines
+toward an open tip does not replace it.
+
+- **Stability** (the top bar, a town's card, the Population window): each town's stability is
+  shown as the baseline, its happiness (× 0.4 around 50), legitimacy, unpaid bills and the capital,
+  with where it is heading and where it stands now (it moves a fifth of the way each month).
+- **Happiness**: every term the month adds up, in its order: fed or hungry, water, civilian goods,
+  unemployment, overcrowding, temple, amenities, a threat nearby, the land around, the raised dead,
+  people held back, newcomers, poor households, comfort, war weariness, occupation, and traditions,
+  laws and edicts.
+- **Each term's causes**: hunger shows how much of the need was met, why (siege, occupation, a
+  road too narrow, the realm itself short) and what could help; water shows the river, the drought
+  and the wells; unemployment shows the workers against the jobs, building by building, and whether
+  there is room for another workshop; and so on.
+- **The treasury**: in the gold tooltip, *taxes* opens taxes town by town (and why a town could not
+  pay all), *military upkeep* each army and the garrison, *building upkeep* each town,
+  *administration* what it is made of.
+
+The figures come from the simulation itself: `moodParts` in `sim.js` returns each town's happiness
+and stability as labelled terms, and the month's tick sums exactly those terms. A test checks that
+the listed terms add up to the happiness the month set (the numbers are unchanged from before the
+refactor, seed for seed). Each town also keeps the share of its food need met last month
+(`p.fed`).
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

@@ -782,6 +782,49 @@ function armyAssault(state, civ, a, p) {
 }
 
 // ------------------------------------------------------------------ commands
+// Happiness and stability of a town, term by term (ch. 10 prototype formula). The month's tick
+// sums these terms in this order; the interface lists the same terms to explain the figures, so
+// every number the player sees can be followed to its causes. ff: share of the town's food need
+// met; cg: share of civilian goods met; unpaid: bills the treasury could not pay.
+export function moodParts(state, civ, p, ff = p.fed ?? 1, cg = civ.lastMonth?.cgFulfil ?? 1, unpaid = civ.lastMonth?.unpaid ?? 0) {
+  const w = workers(p), j = jobs(p);
+  const unemployment = w ? Math.max(0, w - j) / w : 0;
+  const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
+  const mg = civ.migration?.byProv?.[p.id];
+  const H = [
+    ['base', 'Baseline', 50],
+    ['food', ff >= 0.999 ? 'Well fed' : 'Hunger', ff >= 0.999 ? 8 : -40 * (1 - ff)],
+    ['water', 'Water short', -25 * (1 - waterHome(p))],
+    ['goods', 'Civilian goods', (cg - 0.7) * 30],
+    ['jobs', 'Unemployment', -Math.max(0, unemployment - 0.25) * 40],
+    ['crowd', 'Overcrowding', p.pop.civilians > housingCap(p) ? -10 : 0],
+    ['temple', 'Temple', p.settlement.buildings.some(b => b.type === 'temple') ? BUILDINGS.temple.amenity + (hasNode(civ, 'prosperity', 'festivals') ? 6 : 0) : 0],
+    ['amenity', 'Amenities', localSum(p, 'amenity')],
+    ['threat', 'Threat nearby', !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0],
+    ['env', 'The land around', envHappiness(p)],
+    ['dead', 'The raised dead', reanimationHappiness(civ, p)],
+    ['held', 'People held back', mg?.held ? -3 : 0],
+    ['friction', 'Newcomers and old folk', mg?.friction ? -FOREIGN.frictionHappiness : 0],
+    ['poor', 'Poor households', p.hh?.poor ? -MONEY.poorHappiness : 0],
+    ['comfort', 'Comfort', p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0],
+    ['war', 'War weariness', -Math.min(12, (civ.exhaustion || 0) / 8)],
+    ['occupied', 'Occupation', p.occupier != null ? -10 : 0],
+    ['realm', 'Traditions, laws and edicts', modSum(civ, 'happiness', p.id)],
+  ];
+  let happy = 0;
+  for (const [, , v] of H) happy += v;
+  const happiness = Math.max(0, Math.min(100, r2(happy)));
+  const S = [
+    ['legit', 'Legitimacy', (civ.legitimacy - 50) * 0.2],
+    ['unpaid', 'Unpaid bills', unpaid > 0 ? -8 : 0],
+    ['capital', 'The capital', p.id === civ.capital ? 5 : 0],
+  ];
+  const rawOther = S.reduce((a, [, , v]) => a + v, 0);
+  const other = Math.max(-30, Math.min(30, rawOther));
+  const target = Math.max(0, Math.min(100, 50 + 0.4 * (happiness - 50) + other));
+  return { H, happiness, S, other, capped: other !== rawOther, target, unemployment, workers: w, jobs: j };
+}
+
 export function applyCommand(state, cmd) {
   const civ = state.civs[cmd.civ];
   if (!civ) return { ok: false, reason: 'No such realm' };
@@ -2020,19 +2063,11 @@ function settleCiv(state, civ) {
 
   // 7. Happiness and stability (ch. 10 prototype formula)
   for (const p of provs) {
-    const w = workers(p), j = jobs(p);
-    const unemployment = w ? Math.max(0, w - j) / w : 0;
-    const crowd = p.pop.civilians > housingCap(p) ? -10 : 0;
-    const temple = p.settlement.buildings.some(b => b.type === 'temple') ? BUILDINGS.temple.amenity + (hasNode(civ, 'prosperity', 'festivals') ? 6 : 0) : 0;
-    const warded = p.settlement.buildings.some(b => b.type === 'temple' && b.method === 'warding');
-    const threatNear = !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0;
     const ff = fulfilAt(p);
-    const happy = 50 + (ff >= 0.999 ? 8 : -40 * (1 - ff)) - 25 * (1 - waterHome(p)) + (cgFulfil - 0.7) * 30 - Math.max(0, unemployment - 0.25) * 40 + crowd + temple + localSum(p, 'amenity') + threatNear +
-      envHappiness(p) + reanimationHappiness(civ, p) - (civ.migration?.byProv?.[p.id]?.held ? 3 : 0) - (civ.migration?.byProv?.[p.id]?.friction ? FOREIGN.frictionHappiness : 0) - (p.hh?.poor ? MONEY.poorHappiness : 0) + (p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0) - Math.min(12, (civ.exhaustion || 0) / 8) - (p.occupier != null ? 10 : 0) + modSum(civ, 'happiness', p.id);
-    p.happiness = Math.max(0, Math.min(100, r2(happy)));
-    const other = Math.max(-30, Math.min(30, (civ.legitimacy - 50) * 0.2 + (unpaid > 0 ? -8 : 0) + (p.id === civ.capital ? 5 : 0)));
-    const target = Math.max(0, Math.min(100, 50 + 0.4 * (p.happiness - 50) + other));
-    p.stability = r2(p.stability + (target - p.stability) * 0.2);
+    p.fed = r2(ff); // UX-02: kept so the interface can explain this month's mood
+    const mood = moodParts(state, civ, p, ff, cgFulfil, unpaid);
+    p.happiness = mood.happiness;
+    p.stability = r2(p.stability + (mood.target - p.stability) * 0.2);
   }
   monthlyInvestment(state, civ, provs); // NOD-01: savings beyond the reserve become buildings
   civ.lastMonth = { foodNeed, foodFulfil: r2(foodFulfil), cgNeed, cgFulfil: r2(cgFulfil), eqNeed, eqFulfil: r2(eqFulfil), tax: r2(tax), expenses: expenses.map(([c, a]) => [c, r2(a)]), unpaid: r2(unpaid) };

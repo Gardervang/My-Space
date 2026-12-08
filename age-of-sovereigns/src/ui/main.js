@@ -54,7 +54,7 @@ import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
-import { recruitCost, recruitDays } from '../sim/sim.js';
+import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
@@ -665,7 +665,7 @@ function provCardModel(p) {
     return { ...mark, title: p.name, sub,
       stats: [stat('Residents', fmt(p.pop.civilians), `Housing for ${fmt(housingCap(p))}`, p.pop.civilians > housingCap(p) ? 'bad' : ''),
         stat('Food', short ? 'Short' : 'Fed', short ? 'Its granary cannot cover what it eats: see the Settlement tab for why and what could help' : 'Its granary covers what it eats', short ? 'bad' : 'good'),
-        stat('Stability', Math.round(p.stability), '', p.stability < 40 ? 'bad' : ''),
+        { ...stat('Stability', Math.round(p.stability), '', p.stability < 40 ? 'bad' : ''), html: stabilityTip(p) },
         threat || stat('Slots', `${slotsUsed(p)}/${TIERS[p.settlement.tier].slots}`, idle < 0 ? `Short of ${fmt(-idle)} workers: not every building is staffed` : `${fmt(Math.max(0, idle))} idle workers`, idle < 0 ? 'bad' : free > 0 ? 'good' : '')],
       actions: [cact(free > 0 ? `Construct · ${free} free` : 'Buildings', 'details', { tab: 'settlement' }), owner.capital === p.id ? cact('Garrison', 'inspectGarrison') : null, cact('Details', 'details')].filter(Boolean) };
   }
@@ -686,7 +686,7 @@ function renderSelCard() {
   if (!c) { el.hidden = true; return; }
   const mark = c.arms ? `<div class="mark mark--arms">${armsSVG(c.color, c.arms, 40)}</div>` : `<div class="mark" style="background:${c.color}">${c.glyph || ''}</div>`;
   el.innerHTML = `<header class="selcard__h">${mark}<div class="ttl"><h2>${esc(c.title)}</h2><p>${esc(c.sub || '')}</p></div>${sel ? `<button class="selcard__pin ${isPinned(sel) ? 'on' : ''}" data-act="pin" title="${isPinned(sel) ? 'Unpin' : 'Pin it to the top of the map'}">📌</button>` : ''}<button class="window__x" data-act="deselect" aria-label="Release (Esc)">×</button></header>
-    ${c.stats.length ? `<div class="selcard__stats">${c.stats.map(x => `<div class="${x.tone}" ${x.tip || GLOSSARY[x.k.toLowerCase()] ? `data-tip="${esc(statTip(x))}"` : ''}><small>${esc(x.k)}</small><b>${esc(String(x.v))}</b></div>`).join('')}</div>` : ''}
+    ${c.stats.length ? `<div class="selcard__stats">${c.stats.map(x => `<div class="${x.tone}" ${x.html ? `data-tip="${esc(x.html)}"` : x.tip || GLOSSARY[x.k.toLowerCase()] ? `data-tip="${esc(statTip(x))}"` : ''}><small>${esc(x.k)}</small><b>${esc(String(x.v))}</b></div>`).join('')}</div>` : ''}
     <div class="selcard__acts">${c.actions.map(x => x.hint ? `<span class="selcard__hint">${esc(x.label)}</span>` : `<button class="btn ${x.a === 'details' && x.label === 'Details' ? 'ghost' : ''}" data-act="${x.a}" data-arg='${esc(JSON.stringify(x.arg))}' ${x.why ? `aria-disabled="true" data-tip="${esc(x.why)}"` : x.title ? `data-tip="${esc(x.title)}"` : ''}>${esc(x.label)}</button>`).join('')}</div>`;
   el.hidden = false;
 }
@@ -1174,7 +1174,7 @@ function resTip(res) {
     return `<b>Knowledge</b><p class="small">Four fields share one body of scholars (${fmt(m.scholarsN ?? SCHOLARS.base)}: the capital's institutions and staffed libraries), most of them on your two focus fields. Groves, ossuaries and academies add to their own field.</p><table>${FIELDS.map(f => `<tr><td>${LABEL[f]}</td><td>${Math.round(scholarSplit(m).now[f])}%</td><td>${m.lastGains?.[f] ?? 6}/mo</td></tr>`).join('')}</table>`;
   }
   if (res === 'stability') {
-    return `<b>Stability</b><p class="small">Population-weighted across your settlements. It moves 20% of the way to its target each month and sets productivity between 80% and 120%.</p><table>${settledProvinces(state, m).map(p => `<tr><td>${esc(p.name)}</td><td>${Math.round(p.stability)} · ×${productivity(p).toFixed(2)}</td></tr>`).join('')}</table>`;
+    return `<b>Stability</b><p class="small">Population-weighted across your settlements. It moves 20% of the way to its target each month and sets productivity between 80% and 120%. Hover a town for why.</p>` + whyRows(settledProvinces(state, m).map(p => [p.name, `${Math.round(p.stability)} · ×${productivity(p).toFixed(2)}`, stabilityTip(p)]));
   }
   if (!l) return `<b>${LABEL[res]}</b><p class="small">The first monthly settlement happens at the end of the month.</p>`;
   const flows = Object.entries(l.flows[res] || {}).filter(([, v]) => Math.abs(v) >= 0.01).sort((a, b) => b[1] - a[1]);
@@ -1187,7 +1187,7 @@ function resTip(res) {
   else if (res === 'gold' && m.arrears > 0) extra = `<p class="small" style="color:var(--bad)">${fmt(m.arrears)} gold of bills went unpaid last month. Legitimacy is falling.</p>`;
   else if (res === 'unity') extra = '<p class="small">Earned by staffed temples and civic life. Spent on traditions. Capped at 1,000.</p>';
   else if (res === 'authority') extra = '<p class="small">Generated by recognised government and legitimacy. Spent on frontier charters. Capped at 500.</p>';
-  return `<b>${LABEL[res]} — last month</b>${extra}<table><tr><td>Opening</td><td>${fmt(l.opening[res])}</td></tr>${flows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v > 0 ? '+' : ''}${fmt(v)}</td></tr>`).join('')}<tr><td><b style="font-size:11px">Closing</b></td><td>${fmt(l.closing[res])}</td></tr></table>`;
+  return `<b>${LABEL[res]} — last month</b>${extra}<table><tr><td>Opening</td><td>${fmt(l.opening[res])}</td></tr>${flows.map(([k, v]) => { const d = flowCause(res, k); return `<tr><td ${d ? `data-tip="${esc(d)}"` : ''}>${esc(k)}</td><td>${v > 0 ? '+' : ''}${fmt(v)}</td></tr>`; }).join('')}<tr><td><b style="font-size:11px">Closing</b></td><td>${fmt(l.closing[res])}</td></tr></table>`;
 }
 
 function threatBlock(p) {
@@ -1395,7 +1395,7 @@ function populationPanel() {
     h += `<tr class="rowlink" ${act('goto', { prov: p.id })}><td>${esc(p.name)}${p.id === m.capital ? ' ♜' : ''}</td><td>${fmt(p.pop.civilians)}</td><td class="${p.pop.civilians > cap ? 'down' : ''}">${fmt(cap)}</td>`
       + `<td class="${idle < 0 ? 'down' : ''}" data-tip="${idle < 0 ? `Short of ${fmt(-idle)} workers: not every building is staffed` : `${fmt(idle)} without work in a building (they live from their own plots)`}">${idle < 0 ? '−' + fmt(-idle) : fmt(idle) + ' idle'}</td>`
       + `<td class="${short ? 'down' : 'up'}">${short ? 'Short' : 'Fed'}</td><td class="${wr?.short ? 'down' : ''}" data-tip="${esc(wr?.short ? wr.causes.concat(wr.actions).join(' ') : 'Households have the water they need')}">${p.water?.fH != null ? Math.round(p.water.fH * 100) + '%' : '—'}</td>`
-      + `<td class="${p.stability < 40 ? 'down' : ''}">${Math.round(p.stability)}</td><td>${Math.round(p.happiness ?? 50)}</td></tr>`;
+      + `<td class="${p.stability < 40 ? 'down' : ''}" data-tip="${esc(stabilityTip(p))}">${Math.round(p.stability)}</td><td data-tip="${esc(happinessTip(p))}">${Math.round(p.happiness ?? 50)}</td></tr>`;
   }
   h += '</table>';
   h += splitSections(economyAll()).filter(x => POP_SECTIONS.includes(x.title)).map(x => x.html).join('');
@@ -1892,40 +1892,116 @@ function bindGlobal() {
   });
   window.addEventListener('resize', () => { if (map) map.resize(); });
 
-  // tooltips, two levels deep: a tip stays open while the pointer travels into it, and the terms
-  // underlined inside it (glossary words, or anything carrying its own data-tip) open a second tip.
-  const tip = $('#tip'), tip2 = $('#tip2');
-  let anchor = null, hideT = 0;
+  // tooltips, as deep as the causes go: a tip stays open while the pointer travels into it, and
+  // anything underlined inside it (a glossary word, or a figure carrying its own data-tip) opens the
+  // next tip beside it. Stability → happiness → unemployment → the town's workers and jobs.
+  const levels = [$('#tip'), $('#tip2'), $('#tip3'), $('#tip4')];
+  let anchor = null, hideT = 0, intentT = 0;
   const place = (el, rc, side) => {
-    const tw = Math.min(300, window.innerWidth - 16);
+    const tw = Math.min(320, window.innerWidth - 16);
     let left = side ? rc.right + 6 : rc.left;
     if (left + tw > window.innerWidth - 8) left = side ? Math.max(8, rc.left - tw - 6) : window.innerWidth - tw - 8;
     el.style.left = Math.max(8, left) + 'px';
-    const top = side ? rc.top : rc.bottom + 6;
+    const top = side ? rc.top - 8 : rc.bottom + 6;
     el.style.top = (top + el.offsetHeight > window.innerHeight ? Math.max(8, (side ? rc.bottom : rc.top - 6) - el.offsetHeight) : top) + 'px';
   };
-  const hideAll = () => { tip.hidden = true; tip2.hidden = true; anchor = null; };
+  const hideFrom = (i) => { for (let j = i; j < levels.length; j++) { levels[j].hidden = true; levels[j]._src = null; } if (i === 0) anchor = null; };
   document.addEventListener('mouseover', (e) => {
     if (!state) return;
-    if (e.target.closest('#tip2')) { clearTimeout(hideT); return; }
-    if (e.target.closest('#tip')) {
-      clearTimeout(hideT);
+    const lvl = levels.findIndex(el => el.contains(e.target));
+    if (lvl >= 0) {
+      // hover intent: the next level opens once the pointer rests on a line, so travelling across
+      // other lines toward an open tip does not replace it
+      clearTimeout(hideT); clearTimeout(intentT);
       const t = e.target.closest('[data-tip],[data-term]');
-      if (!t) { tip2.hidden = true; return; }
-      tip2.innerHTML = t.dataset.term ? termTip(t.dataset.term) : t.dataset.tip;
-      tip2.hidden = false; place(tip2, t.getBoundingClientRect(), true);
+      if (!t || !levels[lvl].contains(t) || lvl + 1 >= levels.length) return;
+      const nx = levels[lvl + 1];
+      if (nx._src === t && !nx.hidden) return;
+      intentT = setTimeout(() => {
+        if (!t.isConnected) return;
+        hideFrom(lvl + 1);
+        nx.innerHTML = linkTerms(t.dataset.term ? termTip(t.dataset.term) : t.dataset.tip); nx._src = t;
+        nx.hidden = false; place(nx, t.getBoundingClientRect(), true);
+      }, nx.hidden ? 120 : 260);
       return;
     }
+    clearTimeout(intentT);
     const r = e.target.closest('[data-tipres],[data-tip]');
-    if (!r) { if (!tip.hidden) { clearTimeout(hideT); hideT = setTimeout(hideAll, 220); } return; }
+    if (!r) { if (!levels[0].hidden) { clearTimeout(hideT); hideT = setTimeout(() => hideFrom(0), 240); } return; }
     clearTimeout(hideT);
     if (r === anchor) return;
-    anchor = r; tip2.hidden = true;
-    tip.innerHTML = linkTerms(r.dataset.tipres ? resTip(r.dataset.tipres) : r.dataset.tip);
-    tip.hidden = false; place(tip, r.getBoundingClientRect(), false);
+    hideFrom(0); anchor = r;
+    levels[0].innerHTML = linkTerms(r.dataset.tipres ? resTip(r.dataset.tipres) : r.dataset.tip);
+    levels[0].hidden = false; place(levels[0], r.getBoundingClientRect(), false);
   });
-  document.addEventListener('mousedown', (e) => { if (!e.target.closest('#tip,#tip2')) hideAll(); }, true);
-  document.addEventListener('scroll', hideAll, true);
+  document.addEventListener('mousedown', (e) => { if (!levels.some(el => el.contains(e.target))) hideFrom(0); }, true);
+  document.addEventListener('scroll', (e) => { if (!levels.some(el => el.contains(e.target))) hideFrom(0); }, true);
+}
+
+// UX-02: every meaningful figure can be followed to its causes. A breakdown lists its terms; each
+// term that has causes of its own carries them one level down (data-tip), and so on.
+const sgn = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + (Math.abs(v) >= 10 ? Math.round(Math.abs(v)) : (Math.round(Math.abs(v) * 10) / 10));
+function whyRows(rows, total = null, totalLabel = 'Total') {
+  return rows.map(([label, v, deeper]) => `<div class="why-row"><span ${deeper ? `data-tip="${esc(deeper)}"` : ''}>${esc(label)}</span><span class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${typeof v === 'number' ? sgn(v) : esc(String(v))}</span></div>`).join('')
+    + (total != null ? `<div class="why-row sum"><span>${esc(totalLabel)}</span><span>${typeof total === 'number' ? Math.round(total) : esc(String(total))}</span></div>` : '');
+}
+const tipBlock = (title, body, foot = '') => `<b>${esc(title)}</b>${body}${foot ? `<p class="small muted">${foot}</p>` : ''}`;
+// the causes behind one term of a town's happiness
+function moodCause(p, key, mood) {
+  const m = me();
+  if (key === 'food') {
+    const sh = shortage(m, p.id);
+    if (!sh) return tipBlock('Food', `<p class="small">Its granary covered what its ${fmt(p.pop.civilians)} people ate last month.</p>`, 'Fed towns are happier (+8).');
+    return tipBlock('Hunger', `<p class="small">${Math.round((p.fed ?? 1) * 100)}% of its food need was met (${fmt(sh.got ?? 0)} of ${fmt(sh.need)}).</p>`
+      + sh.causes.map(c => `<p class="small">• ${esc(c.text)}</p>`).join('') + (sh.actions.length ? `<p class="small"><b style="font-size:11px">What could help</b></p>` + sh.actions.map(a => `<p class="small">→ ${esc(a.text)}</p>`).join('') : ''));
+  }
+  if (key === 'water') {
+    const wr = waterReport(state, m, p);
+    return tipBlock('Water', `<p class="small">Households have ${Math.round((p.water?.fH ?? 1) * 100)}% of the water they need.</p>` + (wr ? wr.causes.map(c => `<p class="small">• ${esc(c)}</p>`).join('') + wr.actions.map(a => `<p class="small">→ ${esc(a)}</p>`).join('') : ''));
+  }
+  if (key === 'jobs') {
+    const B = p.settlement.buildings.filter(b => BUILDINGS[b.type]?.jobs);
+    return tipBlock('Unemployment', `<p class="small">${fmt(mood.workers)} people of working age, ${fmt(mood.jobs)} places of work in buildings: ${Math.round(mood.unemployment * 100)}% without such work. Above 25% it weighs on the town.</p>`
+      + whyRows(B.slice(0, 8).map(b => [BUILDINGS[b.type].label, `${BUILDINGS[b.type].jobs} jobs`]))
+      + `<p class="small">→ ${freeSlots(p) > 0 ? `A free building slot: a workshop, farm or mine would employ them.` : `No free slot: grow the town to the next tier for more room.`}</p>`);
+  }
+  if (key === 'goods') {
+    const cg = m.lastMonth?.cgFulfil ?? 1;
+    return tipBlock('Civilian goods', `<p class="small">The realm met ${Math.round(cg * 100)}% of its households' need for civilian goods (tools, cloth, pots) last month; ${fmt(m.stock.civgoods || 0)} in store.</p><p class="small">Above 70% met it pleases; below, it grates. Workshops make goods; merchants can buy them.</p>`);
+  }
+  if (key === 'crowd') return tipBlock('Overcrowding', `<p class="small">${fmt(p.pop.civilians)} people, housing for ${fmt(housingCap(p))}.</p><p class="small">→ Grow the town a tier, or let people move on (Population window, movement policy).</p>`);
+  if (key === 'threat') return tipBlock('Threat nearby', `<p class="small">A lair or band in a neighbouring province: ${p.neighbors.filter(n => state.provinces[n].threat).map(n => esc(m.knowledge[n] ? state.provinces[n].name : 'unknown land')).join(', ')}.</p><p class="small">→ Clear it with an army, or build a watchtower (or a warding temple).</p>`);
+  if (key === 'war') return tipBlock('War weariness', `<p class="small">Exhaustion ${Math.round(m.exhaustion || 0)}: losses and long wars tire every town, up to −12.</p><p class="small">→ Peace lets it fall again.</p>`);
+  if (key === 'poor') return tipBlock('Poor households', `<p class="small">They could not pay all their taxes last month (${fmt(p.hh?.paid ?? 0)} of ${fmt(p.hh?.due ?? 0)}).</p><p class="small">→ More work and better wages in the town; a lighter levy.</p>`);
+  if (key === 'occupied') return tipBlock('Occupation', `<p class="small">Held by ${esc(state.civs[p.occupier]?.short || 'an enemy')}.</p>`);
+  if (key === 'temple') return tipBlock('Temple', '<p class="small">A staffed temple gives the town its festivals and its comfort.</p>');
+  return null;
+}
+// the causes behind one line of the treasury's month
+function flowCause(res, key) {
+  const m = me(), towns = settledProvinces(state, m);
+  if (res !== 'gold') return null;
+  if (key === 'taxes') return tipBlock('Taxes by town', whyRows(towns.map(p => [p.name + (p.hh?.poor ? ' (could not pay all)' : ''), p.hh ? `${fmt(p.hh.paid ?? 0)} of ${fmt(p.hh.due ?? 0)}` : '—', p.hh?.poor ? moodCause(p, 'poor', null) : null])), 'Households pay from their savings what their wages allow. Busier, better paid towns pay more.');
+  if (key === 'military upkeep') {
+    const rows = state.armies.filter(a => a.civ === m.id).map(a => [a.name, `${fmt(a.men)} men`]);
+    if (m.troops > 0) rows.unshift([`Garrison of ${state.provinces[m.capital].name}`, `${fmt(m.troops)} men`]);
+    return tipBlock('Military upkeep', whyRows(rows), `Every soldier is paid each month; barracks cut it by 5% each (up to three).${m.barracks ? ` You have ${m.barracks}.` : ''}`);
+  }
+  if (key === 'building upkeep') return tipBlock('Building upkeep by town', whyRows(towns.map(p => [p.name, `${p.settlement.buildings.filter(b => !b.private).reduce((a, b) => a + BUILDINGS[b.type].upkeep, 0)} gold · ${p.settlement.buildings.length} buildings`])), 'Buildings the townsfolk own they keep up themselves.');
+  if (key === 'administration') return tipBlock('Administration', `<p class="small">A base cost, more for each settlement and each frontier province, and for each office beyond the first. ${towns.length} settlements, ${state.provinces.filter(p => p.owner === m.id && !p.settlement).length} frontier provinces.</p>`, 'A budget review trims it by 10%.');
+  if (key === 'adventurers') return tipBlock('Adventurers', `<p class="small">Wages of your companies' members: ${state.companies.filter(c => c.civ === m.id).map(c => esc(c.name)).join(', ') || 'none'}.</p>`);
+  return null;
+}
+function happinessTip(p) {
+  const mood = moodParts(state, me(), p);
+  const rows = mood.H.filter(([k, , v]) => k === 'base' || Math.abs(v) >= 0.05).map(([k, label, v]) => [label, v, moodCause(p, k, mood)]);
+  return tipBlock(`Happiness of ${p.name}`, whyRows(rows, mood.happiness, 'Happiness'), 'From this month’s conditions. Hover a line for its causes.');
+}
+function stabilityTip(p) {
+  const mood = moodParts(state, me(), p);
+  const rows = [['Happiness (' + Math.round(mood.happiness) + ') × 0.4 around 50', 0.4 * (mood.happiness - 50), happinessTip(p)], ...mood.S.filter(([k, , v]) => k === 'legit' || v).map(([k, label, v]) => [label, v, k === 'legit' ? tipBlock('Legitimacy', `<p class="small">The crown's right to rule in the people's eyes: ${Math.round(me().legitimacy)} of 100. Each point above 50 steadies every town a little.</p><p class="small">It falls with unpaid bills, lost wars and broken promises, and rises with a recognised government and time.</p>`) : k === 'unpaid' ? tipBlock('Unpaid bills', `<p class="small">${fmt(me().arrears || 0)} gold of upkeep went unpaid last month.</p><p class="small">→ Cut upkeep, raise taxes, or borrow (Economy window).</p>`) : null])];
+  return tipBlock(`Stability of ${p.name}`, whyRows([['Baseline', 50], ...rows], mood.target, 'Where it is heading') + `<div class="why-row"><span>Now</span><span>${Math.round(p.stability)}</span></div>`,
+    `It moves a fifth of the way to where it is heading each month${mood.capped ? '; legitimacy, bills and the capital together count at most ±30' : ''}. Below 25 it may turn to revolt.`);
 }
 
 // The glossary: words that recur in tips, each explained one level down.

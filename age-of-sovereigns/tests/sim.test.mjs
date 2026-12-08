@@ -3335,6 +3335,28 @@ console.log('UX-02 interaction menus: with nothing commanding selected, a right-
   if (blind) { m.knowledge[blind.id] = 0; check(keys({ kind: 'prov', id: blind.id })[0] === 'survey', 'unknown land: surveyors first'); }
 }
 
+console.log('UX-02 causes: the happiness and stability shown in tooltips are the very terms the month sums');
+{
+  const { moodParts } = await import('../src/sim/sim.js');
+  const { state: s } = newGame(7, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  m.ai = true; advanceDays(s, 365 * 3);
+  const lm0 = m.lastMonth; let guard = 0;
+  while (m.lastMonth === lm0 && guard++ < 40) advanceDays(s, 1); // stop the day the month is settled
+  let worst = 0, n = 0;
+  for (const c of s.civs) for (const p of s.provinces.filter(q => q.owner === c.id && q.settlement && q.occupier == null)) {
+    const mood = moodParts(s, c, p, p.fed, c.lastMonth.cgFulfil, c.lastMonth.unpaid);
+    const sum = mood.H.reduce((a, [, , v]) => a + v, 0);
+    worst = Math.max(worst, Math.abs(Math.max(0, Math.min(100, Math.round(sum * 100) / 100)) - p.happiness)); n++;
+  }
+  worst < 1e-9 && n > 5 ? pass(`for ${n} towns the listed terms add up to the happiness the month set`) : fail(`happiness terms differ by ${worst} over ${n} towns`);
+  const p = s.provinces.find(q => q.owner === m.id && q.settlement);
+  const mood = moodParts(s, m, p);
+  mood.H.every(([k, l, v]) => k && l && Number.isFinite(v)) && mood.S.every(([k, l, v]) => k && l && Number.isFinite(v)) && mood.target >= 0 && mood.target <= 100
+    ? pass('every term has a key, a label and a finite value; the target lies in 0–100') : fail('malformed mood terms');
+  typeof p.fed === 'number' && p.fed >= 0 && p.fed <= 1 ? pass('each town keeps the share of its food need met last month (p.fed)') : fail(`p.fed ${p.fed}`);
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');
