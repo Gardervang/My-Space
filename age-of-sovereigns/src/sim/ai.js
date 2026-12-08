@@ -659,17 +659,23 @@ function makeRoomForMine(state, civ, lm, act) {
   const towns = settledProvinces(state, civ);
   if (towns.some(p => countType(p, 'mine') > 0)) return;
   if (Object.entries(BUILDINGS.mine.cost || {}).some(([k, v]) => (civ.stock[k] || 0) < v)) return;
-  // a farm may go only if the realm would still have food to spare without its whole harvest
-  const fed = netFlow(civ, 'food') > BUILDINGS.farm.methods.improved.out.food * 1.5 && civ.stock.food > lm.foodNeed * 8;
+  // a farm may go only if the realm would still have food to spare without its whole harvest,
+  // or, with deep stores, if another town can take a new farm in its place (built at once)
+  const net = netFlow(civ, 'food');
+  const fed = net > BUILDINGS.farm.methods.improved.out.food * 1.5 && civ.stock.food > lm.foodNeed * 8;
+  const refarm = !fed && net > 0 && civ.stock.food > lm.foodNeed * 12 &&
+    Object.entries(BUILDINGS.farm.cost).every(([k, v]) => (civ.stock[k] || 0) >= v + (BUILDINGS.mine.cost[k] || 0))
+    ? towns.find(q => !whyNotBuild(state, civ, q, 'farm')) : null;
   for (const p of towns) {
     if (slotsUsed(p) < TIERS[p.settlement.tier].slots || slotCap(state, civ, p, 'mine') <= countType(p, 'mine')) continue;
     const bs = p.settlement.buildings;
     const b = SPARE.map(t => bs.find(x => x.type === t)).find(Boolean)
-      || (fed && countType(p, 'farm') > 1 ? bs.find(x => x.type === 'farm') : null)
+      || ((fed || (refarm && refarm !== p)) && countType(p, 'farm') > 1 ? bs.find(x => x.type === 'farm') : null)
       || (bs.filter(x => x.type === 'workshop').length > 1 ? bs.find(x => x.type === 'workshop') : null);
     if (!b) continue;
     if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `No metal: pull down the ${BUILDINGS[b.type].label.toLowerCase()} in ${p.name} for a mine.`)) {
       act(state, civ, { type: 'build', prov: p.id, building: 'mine' }, `Build a Mine in ${p.name}: the smithies need metal.`);
+      if (b.type === 'farm' && !fed && refarm) act(state, civ, { type: 'build', prov: refarm.id, building: 'farm' }, `Build a Farm in ${refarm.name} for the one given up in ${p.name}.`);
       civ.mineFix = state.day;
       return;
     }

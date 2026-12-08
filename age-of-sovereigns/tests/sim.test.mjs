@@ -17,7 +17,7 @@ import { TALENTS, whyNotTalent, learnTalent } from '../src/sim/talents.js';
 import { ENV, BUILDINGS, TECHS, WAR, DIPLO, MARKET } from '../src/sim/data.js';
 import {
   tickArmies, declareWar, warScore, scoreFor, peaceUtility, whyNotPeace, makePeace, monthlyWar, muster, whyNotDeclare,
-  demandCost, armiesOf, atWar, warBetween, hasTreaty,
+  demandCost, armiesOf, atWar, warBetween, hasTreaty, demandAllowance, cedable, bestDemand, exhaustionStage, exhaustionGain,
 } from '../src/sim/war.js';
 import { treatyUtility, makeTreaty, monthlyDiplomacy, opinionOf, tradeRoute, opinionFactors } from '../src/sim/diplo.js';
 import { tick } from '../src/sim/sim.js';
@@ -645,7 +645,26 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
     const greedy = { from: B.id, cede: [B.capital], gold: 0 };
     /capital/.test(whyNotPeace(state, A, war, greedy) || '') ? pass('a capital cannot be ceded') : fail('capital ceded');
     const far = state.provinces.find(p => p.owner === B.id && p.id !== obj.id && p.id !== B.capital && p.occupier == null);
-    if (far) /not held/.test(whyNotPeace(state, A, war, { from: B.id, cede: [far.id], gold: 0 }) || '') ? pass('land the victor does not hold cannot be demanded') : fail('unheld land demanded');
+    const exhB = B.exhaustion; B.exhaustion = 0;
+    if (far) /not held/.test(whyNotPeace(state, A, war, { from: B.id, cede: [far.id], gold: 0 }) || '') ? pass('land the victor does not hold cannot be demanded (from a realm not yet exhausted)') : fail('unheld land demanded');
+    // EU4-like: the enemy's exhaustion adds to what may be demanded, and an exhausted realm yields border land
+    {
+      const a0 = demandAllowance(state, war, A.id), pool0 = cedable(state, war, B.id).length;
+      B.exhaustion = 80;
+      const a1 = demandAllowance(state, war, A.id), pool1 = cedable(state, war, B.id);
+      const border = pool1.find(p => p.occupier == null && p.id !== obj.id);
+      a1.total === a0.total + 20 && a1.tired === 20 ? pass(`a broken enemy concedes more: allowance ${a0.total} → ${a1.total} (score ${a1.score} + ${a1.tired} for exhaustion ${B.exhaustion})`) : fail(`allowance ${JSON.stringify(a0)} → ${JSON.stringify(a1)}`);
+      border && pool1.length > pool0 && demandCost(state, { cede: [border.id] }, war) > demandCost(state, { cede: [border.id] })
+        ? pass(`an exhausted realm can be made to cede unoccupied border land (${border.name}), at a higher price`) : fail(`border land: ${pool0} → ${pool1.length}`);
+      const best = bestDemand(state, war, A.id);
+      best && demandCost(state, best.terms, war) <= a1.total && peaceUtility(state, war, A.id, B.id, best.terms).accept && !whyNotPeace(state, A, war, best.terms)
+        ? pass(`"they would accept now": ${best.terms.cede.map(id => state.provinces[id].name).join(', ')} (cost ${best.cost} of ${a1.total})`) : fail(`bestDemand ${JSON.stringify(best)}`);
+      const g = exhaustionGain(state, B), gA = exhaustionGain(state, A);
+      g.towns >= WAR.exhaustion.perTown && g.total > gA.total ? pass(`an occupied town tires its realm faster (${B.short} +${g.total}/month, ${A.short} +${gA.total})`) : fail(`gain ${JSON.stringify(g)} vs ${JSON.stringify(gA)}`);
+      const st = [0, 25, 45, 65, 90].map(x => exhaustionStage(x).name);
+      new Set(st).size === 5 ? pass(`exhaustion reads in stages: ${st.join(' → ')}`) : fail(`stages ${st}`);
+    }
+    B.exhaustion = exhB;
     !whyNotPeace(state, B, war, terms) ? pass('white peace is always a feasible proposal') : fail('white peace refused validation');
     const deal = { from: B.id, cede: [obj.id], gold: 0 };
     const why = whyNotPeace(state, A, war, deal);
@@ -4982,7 +5001,7 @@ console.log('Coherence: path identity, matchups, grievances, situational doctrin
     DC.aiDoctrine(state, A); const big = { ...A.doctrine };
     A.lessons = { cavalry: { day: state.day } };
     DC.aiDoctrine(state, A); const taught = { ...A.doctrine };
-    A.exhaustion = 40;
+    A.exhaustion = 50;
     DC.aiDoctrine(state, A); const weary = { ...A.doctrine };
     small.reserve === 0 && big.reserve > 0 && taught.reserve > big.reserve && weary.retreat > taught.retreat && weary.aggression <= 35
       ? pass(`AI doctrine is situational: reserve ${small.reserve}% with a small army, ${big.reserve}% with a large one, ${taught.reserve}% after a cavalry lesson; war-weary it gives up at morale ${weary.retreat} and stops pressing`) : fail(`aiDoctrine ${JSON.stringify([small, big, taught, weary])}`);

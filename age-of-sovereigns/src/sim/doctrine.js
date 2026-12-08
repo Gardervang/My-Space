@@ -55,7 +55,7 @@ export function aiDoctrine(state, civ) {
   if (recent('cavalry') || recent('missiles')) d.reserve += 15;
   const men = state.armies.reduce((s, a) => s + (a.civ === civ.id ? a.men : 0), 0);
   if (men < 1500) d.reserve = 0;
-  if ((civ.exhaustion || 0) > 20) { d.retreat += 15; d.aggression = Math.min(d.aggression, 35); }
+  if ((civ.exhaustion || 0) > 40) { d.retreat += 15; d.aggression = Math.min(d.aggression, 35); }
   d.reserve = Math.min(DOCTRINE.reserveMax(civ), Math.round(d.reserve / 10) * 10);
   const cur = civ.doctrine || {};
   if (Object.keys(d).some(k => cur[k] !== d[k])) civ.doctrine = d;

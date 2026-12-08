@@ -150,7 +150,7 @@ export const DECISIONS = {
   veterans: {
     title: 'The veterans want their due', glyph: '🛡', scope: 'capital',
     text: 'Soldiers home from the wars crowd the squares of {prov}, asking for the pensions they were promised.',
-    weight: (s, c) => (c.exhaustion || 0) > 15 ? 3 : 0,
+    weight: (s, c) => (c.exhaustion || 0) > 30 ? 3 : 0,
     options: [
       { label: 'Pay the pensions', eff: { gold: -70, legitimacy: 4 }, ai: 2 },
       { label: 'Give them land on the frontier', eff: { authority: -15, mod: M('happiness', 3, 6, true) }, ai: 1 },

@@ -16,7 +16,8 @@ import {
   whyNotDisband, whyNotPlan, armyPath, pathDays, warsOf, sideOf, other, warScore, scoreFor, cedable, demandCost,
   whyNotPeace, peaceUtility, opponentLeader, whyNotDeclare, warObjectives, atWar, hasTreaty, truceUntil,
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
-  attritionHere, isSeaLeg, musterCost, armyCap, armyCapParts,
+  attritionHere, isSeaLeg, musterCost, armyCap, armyCapParts, exhaustionStage, exhaustionGain, demandAllowance, bestDemand,
+  EXHAUSTION_STAGES,
 } from '../sim/war.js';
 import { lineText } from '../sim/battle.js';
 import { assessment } from './battle_ui.js';
@@ -228,21 +229,38 @@ function scoreRow(label, v, cap, note = '') {
   return `<dt>${label}</dt><dd><span class="${v > 0 ? 'up' : v < 0 ? 'down' : 'muted'}">${v > 0 ? '+' : ''}${v}</span> <span class="muted">/ ±${cap}${note}</span>${bar(frac, 'score')}</dd>`;
 }
 
+// EU4-like overview: the war score as a tug of war, both leaders' exhaustion on one scale.
+export function scoreVerdict(v) {
+  return v >= 60 ? 'Crushing victory in reach' : v >= 25 ? 'Winning' : v >= 8 ? 'Ahead' : v > -8 ? 'Even' : v > -25 ? 'Behind' : v > -60 ? 'Losing' : 'Crushing defeat';
+}
+function scoreMeter(v) {
+  const left = v < 0 ? 50 + v / 2 : 50, width = Math.abs(v) / 2;
+  return `<div class="tug" data-tip="War score from your side, −100 to +100: the objective held over time, other occupied land, battles and blockade. It decides what you may demand."><div class="tug__lab"><span>They are winning</span><b class="${v > 0 ? 'up' : v < 0 ? 'down' : 'muted'}">War score ${v > 0 ? '+' : ''}${v} · ${scoreVerdict(v)}</b><span>You are winning</span></div>
+    <div class="tug__bar"><i class="${v >= 0 ? 'up' : 'down'}" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></i><s></s></div></div>`;
+}
+function exhMeter(state, civ, label, atWarNow) {
+  const x = civ.exhaustion || 0, st = exhaustionStage(x), g = exhaustionGain(state, civ);
+  const tip = `${EXHAUSTION_STAGES.map(t => `${t.at}+ ${t.name}: ${t.text}`).join(' ')} At war it rises ${WAR.exhaustion.base} a month, more with the dead and occupied towns; at peace it falls ${-WAR.exhaustion.peace} a month.`;
+  return `<div class="exh exh--${st.key}" data-tip="${esc(tip)}"><div class="exh__top"><span>${label}</span><b>${st.name}</b><span class="exh__v">${Math.round(x)}%</span></div>
+    <div class="exh__bar"><i style="width:${Math.min(100, x).toFixed(1)}%"></i>${[20, 40, 60, 80].map(t => `<s style="left:${t}%"></s>`).join('')}</div>
+    <div class="small muted">${esc(st.text)}${atWarNow ? ` Rising +${g.total}/month (war ${g.base}${g.losses ? `, the dead ${g.losses}` : ''}${g.towns ? `, occupied towns ${g.towns}` : ''}).` : ''}</div></div>`;
+}
+
 function warCard(state, m, w) {
   const side = sideOf(w, m.id);
   const sign = side === 'att' ? 1 : -1;
   const s = warScore(state, w);
   const opp = state.civs[opponentLeader(w, m.id)];
   const obj = state.provinces[w.goal.prov];
-  let h = `<div class="card"><div class="row"><b>${w.att.map(id => esc(state.civs[id].short)).join(', ')}</b> <span class="muted">against</span> <b>${w.def.map(id => esc(state.civs[id].short)).join(', ')}</b></div>
+  let h = `<div class="card" data-war="${w.id}"><div class="row"><b>${w.att.map(id => esc(state.civs[id].short)).join(', ')}</b> <span class="muted">against</span> <b>${w.def.map(id => esc(state.civs[id].short)).join(', ')}</b></div>
     <p class="small muted">Since ${formatDate(w.start)} · objective <a href="#" ${act('goto', { prov: obj.id })}>${esc(obj.name)}</a> (${w.att.includes(controller(obj)) ? 'held by the attackers' : 'held by the defenders'}) · you are ${side === 'att' ? 'attacking' : 'defending'}</p>
-    <dl class="kv">${scoreRow('<b>War score</b>', sign * s.total, 100)}
-    ${scoreRow('Objective held over time', sign * s.objective, WAR.score.objective)}
+    ${scoreMeter(sign * s.total)}
+    <div class="exh2">${exhMeter(state, m, 'Your exhaustion', true)}${exhMeter(state, opp, `${esc(opp.short)}'s exhaustion`, true)}</div>
+    <dl class="kv">${scoreRow('Objective held over time', sign * s.objective, WAR.score.objective)}
     ${scoreRow('Other occupied land', sign * s.occupation, WAR.score.occupation)}
     ${scoreRow('Battles (relative losses)', sign * s.battles, WAR.score.battles)}
     ${scoreRow('Blockade (enemy ports your ships shut)', sign * s.blockade, WAR.score.blockade)}
     <dt>Losses</dt><dd>yours ${n0(w.losses[side])} · theirs ${n0(w.losses[other(side)])}</dd>
-    <dt>War exhaustion</dt><dd>yours ${Math.round(m.exhaustion || 0)} · ${esc(opp.short)} ${Math.round(opp.exhaustion || 0)} <span class="muted">(separate from score: it costs happiness and makes peace attractive)</span></dd>
     ${(w.seaBattles || []).length ? `<dt>At sea</dt><dd>${seaBattleLines(state, w)}</dd>` : ''}
     <dt>Field strength</dt><dd>your side ${n0(w[side].reduce((t, id) => t + realmPower(state, state.civs[id]), 0))} · theirs ~${Math.round(w[other(side)].reduce((t, id) => t + realmPower(state, state.civs[id]), 0) / 100) * 100}</dd></dl>`;
   if (w.att[0] === m.id || w.def[0] === m.id) h += peaceBuilder(state, m, w, opp);
@@ -262,18 +280,24 @@ function warCard(state, m, w) {
 }
 
 function peaceBuilder(state, m, w, opp) {
-  const P = ui.peace;
+  const P = ui.peace, side = sideOf(w, m.id);
   if (P.war !== w.id) { P.war = w.id; P.cede = []; P.gold = 0; P.mode = 'demand'; }
   const giver = P.mode === 'demand' ? opp : m;
   const pool = P.mode === 'demand' ? cedable(state, w, opp.id) : settledProvinces(state, m).concat(state.provinces.filter(p => p.owner === m.id && !p.settlement)).filter(p => p.id !== m.capital);
   P.cede = P.cede.filter(id => pool.some(p => p.id === id));
   const terms = { from: giver.id, cede: P.cede, gold: P.gold | 0 };
-  const allowance = Math.max(0, scoreFor(state, w, m.id));
-  let h = `<h4>Negotiate</h4><div class="row"><button class="btn ${P.mode === 'demand' ? 'solid' : ''}" ${act('peaceMode', { mode: 'demand' })}>Demand</button><button class="btn ${P.mode === 'offer' ? 'solid' : ''}" ${act('peaceMode', { mode: 'offer' })}>Offer concessions</button></div>`;
-  if (P.mode === 'demand') h += `<p class="small muted">Your war score allows demands worth ${allowance}. You may demand land your side holds (or the objective once the score covers it). Province ${WAR.cost.frontier}–${WAR.cost.base + WAR.cost.perTier * 3}, ${WAR.cost.goldPer} gold = 1.</p>`;
+  const al = demandAllowance(state, w, m.id);
+  let h = `<h4>Negotiate</h4>`;
+  h += `<div class="allow"><div><span class="muted">You may demand</span> <b>${al.total}</b> <span class="muted">= war score ${Math.max(0, al.score)}${al.tired ? ` + ${al.tired} for ${esc(opp.short)}'s exhaustion` : ''}${al.score < 0 && al.tired ? ` − ${-al.score} behind` : ''}</span></div>`
+    + `<div class="small muted">${al.border ? `${esc(opp.short)} is ${al.stage.name.toLowerCase()}: you may also claim unoccupied land on your border, at ×${WAR.exhaustion.unheld} the price.` : al.exhaustion >= WAR.exhaustion.tiredFrom ? `${esc(opp.short)} is tired of war: each point of exhaustion above ${WAR.exhaustion.tiredFrom} adds ½ to your demands. At ${WAR.exhaustion.borderAt} you may claim border land they still hold.` : `Wear ${esc(opp.short)} down: from ${WAR.exhaustion.tiredFrom} exhaustion they concede more than the score, from ${WAR.exhaustion.borderAt} border land they still hold.`}</div>`;
+  const best = bestDemand(state, w, m.id);
+  h += best ? `<div class="row"><span class="small"><b class="up">They would accept now:</b> ${best.terms.cede.map(id => esc(state.provinces[id].name)).join(', ')} <span class="muted">(${best.cost} of ${al.total})</span></span><button class="btn solid" ${act('peace', { war: w.id, ...best.terms })}>Demand this</button></div></div>`
+    : `<div class="small muted">No land they would yield yet: hold the objective, occupy their towns, or wear them down.</div></div>`;
+  h += `<div class="row"><button class="btn ${P.mode === 'demand' ? 'solid' : ''}" ${act('peaceMode', { mode: 'demand' })}>Demand</button><button class="btn ${P.mode === 'offer' ? 'solid' : ''}" ${act('peaceMode', { mode: 'offer' })}>Offer concessions</button></div>`;
+  if (P.mode === 'demand') h += `<p class="small muted">You may demand land your side holds (or the objective once the allowance covers it)${al.border ? ', and their border land' : ''}. Province ${WAR.cost.frontier}–${WAR.cost.base + WAR.cost.perTier * 3}, ${WAR.cost.goldPer} gold = 1.</p>`;
   else h += '<p class="small muted">Give up land or gold to end a war you cannot win. Your capital cannot be ceded.</p>';
-  h += `<div class="chips">${pool.length ? pool.map(p => `<button class="chip pick ${P.cede.includes(p.id) ? 'on' : ''}" ${act('peaceToggle', { prov: p.id })}>${esc(p.name)} · ${demandCost(state, { cede: [p.id] })}</button>`).join('') : '<span class="small muted">No province can be named yet.</span>'}</div>
-    <div class="row"><label class="small">Gold <input id="peace-gold" type="number" min="0" step="50" value="${P.gold | 0}" data-draft="peace"></label><span class="small muted">cost of terms ${demandCost(state, terms)}</span></div>`;
+  h += `<div class="chips">${pool.length ? pool.map(p => `<button class="chip pick ${P.cede.includes(p.id) ? 'on' : ''}" ${act('peaceToggle', { prov: p.id })}>${esc(p.name)}${P.mode === 'demand' && p.id !== w.goal.prov && !(p.occupier != null && w[side].includes(p.occupier)) ? ' (border)' : ''} · ${demandCost(state, { cede: [p.id] }, w)}</button>`).join('') : '<span class="small muted">No province can be named yet.</span>'}</div>
+    <div class="row"><label class="small">Gold <input id="peace-gold" type="number" min="0" step="50" value="${P.gold | 0}" data-draft="peace"></label><span class="small muted">cost of terms ${demandCost(state, terms, w)}${P.mode === 'demand' ? ` of ${al.total}` : ''}</span></div>`;
   const hasTerms = P.cede.length || P.gold > 0;
   const why = hasTerms ? whyNotPeace(state, m, w, terms) : null;
   const pending = state.offers.some(o => o.kind === 'peace' && o.war === w.id && o.from === m.id);

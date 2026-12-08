@@ -50,7 +50,7 @@ import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
 import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor, warScore, exhaustionStage, demandAllowance, opponentLeader } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
@@ -434,6 +434,21 @@ function importFile() {
 }
 
 // ------------------------------------------------------------------ HUD
+// EU4-like war indicator in the top bar: score, verdict and the enemy's exhaustion at a glance.
+function warPill(w) {
+  const m = me(), opp = state.civs[opponentLeader(w, m.id)];
+  const v = Math.round(scoreFor(state, w, m.id)), st = exhaustionStage(opp.exhaustion), mine = exhaustionStage(m.exhaustion);
+  const s = warScore(state, w), sg = w.att.includes(m.id) ? 1 : -1, al = w.att[0] === m.id || w.def[0] === m.id ? demandAllowance(state, w, m.id) : null;
+  const row = (k, x) => `<tr><td>${k}</td><td>${x > 0 ? '+' : ''}${x}</td></tr>`;
+  const tip = `<b>War with ${esc(opp.short)}: ${scoreVerdict(v)}</b><table>${row('Objective held', sg * s.objective)}${row('Other occupied land', sg * s.occupation)}${row('Battles', sg * s.battles)}${row('Blockade', sg * s.blockade)}<tr><td><b>War score</b></td><td><b>${v > 0 ? '+' : ''}${v}</b></td></tr></table>`
+    + `<p class="small">${esc(opp.short)}: <b>${st.name}</b> (${Math.round(opp.exhaustion || 0)}%). ${st.text}</p><p class="small">You: <b>${mine.name}</b> (${Math.round(m.exhaustion || 0)}%).</p>`
+    + (al ? `<p class="small">You may demand ${al.total}${al.tired ? ` (score ${Math.max(0, al.score)} + ${al.tired} for their exhaustion)` : ''}.</p>` : '') + '<p class="small">→ Click for the war and the peace table.</p>';
+  return `<div class="res res--sep war" ${act('screen', { id: 'war', focus: `[data-war="${w.id}"]` })} data-tip="${esc(tip)}" style="cursor:pointer"><span class="res__k">War · ${esc(opp.short)}</span><span class="res__v ${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v}</span><span class="res__d muted">them: ${esc(st.name.toLowerCase())}</span></div>`;
+}
+function scoreVerdict(v) {
+  return v >= 60 ? 'crushing victory in reach' : v >= 25 ? 'winning' : v >= 8 ? 'ahead' : v > -8 ? 'even' : v > -25 ? 'behind' : v > -60 ? 'losing' : 'crushing defeat';
+}
+
 function renderHud() {
   hudDirty = false;
   // UX-01: the interface takes on the age and the realm's path (colour accents in game.css)
@@ -453,6 +468,7 @@ function renderHud() {
   items.push(`<div class="res" data-tipres="authority"><span class="res__k">Authority</span><span class="res__v">${Math.floor(m.authority)}<span class="muted">/${CAPS.authority}</span></span><span class="res__d">${signed(m.lastGains?.authority || 0)}</span></div>`);
   items.push(`<div class="res res--sep" data-tipres="knowledge"><span class="res__k">Research</span><span class="res__v">${FIELDS.map(f => Math.round(m.lastGains?.[f] ?? 6)).join('·')}</span><span class="res__d muted">${FIELDS.map(f => FIELD_INFO[f].short).join(' · ')}</span></div>`);
   items.push(`<div class="res" data-tipres="stability"><span class="res__k">Stability</span><span class="res__v">${Math.round(nationalStability(state, m))}</span><span class="res__d muted">national</span></div>`);
+  for (const w of warsOf(state, m.id)) items.push(warPill(w));
   $('#hud-res').innerHTML = items.join('');
   $('#hud-date').textContent = formatDate(state.day);
   $('#hud-date').title = `${AGES[currentAge(state)].name}: ${AGES[currentAge(state)].text}`;
@@ -1105,7 +1121,8 @@ function renderAlerts() {
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) A.push({ i: '✉', t: `${state.civs[o.from].short} sends a proposal`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const w of warsOf(state, m.id)) {
     const foes = (w.att.includes(m.id) ? w.def : w.att).map(id => state.civs[id].short).join(', ');
-    A.push({ i: '⚔', t: `At war with ${foes}`, d: `War score ${Math.round(scoreFor(state, w, m.id))}`, a: 'screen', arg: { id: 'war' }, acts: [['War', 'screen', { id: 'war' }]], tone: 'bad' });
+    const v = Math.round(scoreFor(state, w, m.id)), oe = exhaustionStage(state.civs[opponentLeader(w, m.id)].exhaustion);
+    A.push({ i: '⚔', t: `At war with ${foes}`, d: `War score ${v > 0 ? '+' : ''}${v} (${scoreVerdict(v)}) · they are ${oe.name.toLowerCase()} · you ${exhaustionStage(m.exhaustion).name.toLowerCase()}`, a: 'screen', arg: { id: 'war', focus: `[data-war="${w.id}"]` }, acts: [['War', 'screen', { id: 'war', focus: `[data-war="${w.id}"]` }]], tone: 'bad' });
   }
   const pris = prisonersOf(state, m.id);
   if (pris.length) A.push({ i: '⛓', t: `${pris.length} adventurer${pris.length > 1 ? 's' : ''} imprisoned abroad`, a: 'screen', arg: { id: 'ops' }, tone: 'bad' });
@@ -1897,7 +1914,7 @@ function bindGlobal() {
     }
     const t = e.target.closest('[data-itab]');
     if (t) { inspTab = t.dataset.itab; $('#insp-body').scrollTop = 0; inspDirty = true; renderInspector(); return; }
-    const b = e.target.closest('#panel [data-act], #insp [data-act], #selcard [data-act], #decision [data-act], #alerts [data-act], #event [data-act]');
+    const b = e.target.closest('#panel [data-act], #insp [data-act], #selcard [data-act], #hud-res [data-act], #decision [data-act], #alerts [data-act], #event [data-act]');
     if (!b || b.tagName === 'SELECT' || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
     if (b.tagName === 'A') e.preventDefault();
     handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
@@ -2052,7 +2069,7 @@ function moodCause(p, key, mood) {
   }
   if (key === 'crowd') return tipBlock('Overcrowding', `<p class="small">${fmt(p.pop.civilians)} people, housing for ${fmt(housingCap(p))}.</p><p class="small">→ Grow the town a tier, or let people move on (Population window, movement policy).</p>`);
   if (key === 'threat') return tipBlock('Threat nearby', `<p class="small">A lair or band in a neighbouring province: ${p.neighbors.filter(n => state.provinces[n].threat).map(n => esc(m.knowledge[n] ? state.provinces[n].name : 'unknown land')).join(', ')}.</p><p class="small">→ Clear it with an army, or build a watchtower (or a warding temple).</p>`);
-  if (key === 'war') return tipBlock('War weariness', `<p class="small">Exhaustion ${Math.round(m.exhaustion || 0)}: losses and long wars tire every town, up to −12.</p><p class="small">→ Peace lets it fall again.</p>`);
+  if (key === 'war') return tipBlock('War weariness', `<p class="small">Exhaustion ${Math.round(m.exhaustion || 0)}% (${exhaustionStage(m.exhaustion).name.toLowerCase()}): losses, occupied towns and long wars tire every town, up to −12.</p><p class="small">→ Peace lets it fall again.</p>`);
   if (key === 'poor') return tipBlock('Poor households', `<p class="small">They could not pay all their taxes last month (${fmt(p.hh?.paid ?? 0)} of ${fmt(p.hh?.due ?? 0)}).</p><p class="small">→ More work and better wages in the town; a lighter levy.</p>`);
   if (key === 'occupied') return tipBlock('Occupation', `<p class="small">Held by ${esc(state.civs[p.occupier]?.short || 'an enemy')}.</p>`);
   if (key === 'temple') return tipBlock('Temple', '<p class="small">A staffed temple gives the town its festivals and its comfort.</p>');
@@ -2196,7 +2213,7 @@ function handle(a, arg) {
     case 'declareStop':
       if (arg.prov != null && cmd({ type: 'declare', target: arg.target, objective: arg.prov })) { panelDirty = alertsDirty = true; toast('War is declared: the Engine must not run.'); }
       break;
-    case 'screen': openScreen(arg.id, true); break;
+    case 'screen': openScreen(arg.id, true); if (arg.focus) $(`#panel ${arg.focus}`)?.scrollIntoView({ block: 'start' }); break;
     case 'delegate': if (cmd({ type: 'delegateDomain', domain: arg.domain, on: arg.on })) { panelDirty = true; toast(`${DOMAINS[arg.domain].label}: ${arg.on ? 'the council takes charge' : 'back in your hands'}.`); } break;
     case 'mandate': if (cmd({ type: 'setMandate', ...arg })) panelDirty = true; break;
     case 'proposal': if (cmd({ type: 'answerProposal', id: arg.id, accept: arg.accept })) { panelDirty = true; toast(arg.accept ? 'Approved: the work begins.' : 'Refused: the council sets it aside.'); } break;

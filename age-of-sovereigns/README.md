@@ -1912,7 +1912,7 @@ In 30-year runs with AI courts only, on every map size and with both the old and
 
 The fix:
 
-- **Room for a mine** (`makeRoomForMine` in `ai.js`). Once a year, while metal is short and the court has no mine, the first full town with a workable seam gives up what it can best spare for a mine: a watchtower, walls, infirmary or granary, else a farm the realm does not need, else a second workshop. This applies to AI courts only; a ruler's own buildings are never pulled down for them, and the council warns instead.
+- **Room for a mine** (`makeRoomForMine` in `ai.js`). Once a year, while metal is short and the court has no mine, the first full town with a workable seam gives up what it can best spare for a mine: a watchtower, walls, infirmary or granary, else a farm the realm does not need (or, with a year of food in store, a farm that is rebuilt at once in another town with room), else a second workshop. This applies to AI courts only; a ruler's own buildings are never pulled down for them, and the council warns instead.
 - **A war chest** (`warChest` in `ai_war.js`). What a court can put behind a war is its gold in hand plus half a year of its steady surplus, against the same 200.
 
 Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the large map):
@@ -1927,6 +1927,59 @@ Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the
 | Courts destroyed | 0 | 0 |
 
 A war lasts three months to a year. Most end with one to three provinces ceded; some end in reparations or a white peace. Allies join the defence, and a court weakened by one war may be set upon by several neighbours at once. From the eighth year a neighbour may also march on the player.
+
+## War score and war exhaustion (after EU4)
+
+In *Europa Universalis IV* two numbers decide a peace. **War score** (−100 to +100) measures how the war is going: occupations, battles and the war goal. It sets how much you may demand. **War exhaustion** is how tired each realm is of the war. An exhausted enemy accepts harsher terms, and its own people grow restless. We already had both, but exhaustion rose so slowly that wars ended at 1–14 out of 100 and it barely mattered. It also sat in one line of small print. Now:
+
+**Exhaustion that builds** (`exhaustionGain` in `war.js`, `WAR.exhaustion` in `data.js`). Each month at war a realm gains:
+
+| Source | Each month |
+| --- | --- |
+| Being at war | +1.5 |
+| The dead | +0.8 per soldier lost per 1,000 people (at most +20) |
+| Towns under enemy occupation | +3 each, +6 more for the capital |
+| At peace | −3 |
+
+A short war that goes well leaves a realm *Eager* or *Weary*. A year of war with two towns occupied and a lost battle leaves it *Exhausted* or *Broken*.
+
+**Five stages**, shown everywhere exhaustion appears:
+
+| Exhaustion | Stage | What it means |
+| --- | --- | --- |
+| 0–19 | Eager | Ready to fight on |
+| 20–39 | Weary | Tired, but not yet ready to give much |
+| 40–59 | Tired of war | Concedes more than the war score alone |
+| 60–79 | Exhausted | Can be made to cede unoccupied border land |
+| 80–100 | Broken | Will give almost anything for peace |
+
+**A tired enemy gives more** (`demandAllowance`, `cedable`, `bestDemand`):
+
+- **The allowance.** What you may demand is your war score plus half of every point of the enemy's exhaustion above 40 (up to +30). With a score of +42 against an enemy at 66%, that is 42 + 13 = 55.
+- **Border land.** From 60% (*Exhausted*), the enemy's unoccupied provinces next to your land or your occupied land can also be named, at 1.5× the usual price. Before, only land your armies held (or the war's objective) could ever be demanded.
+- **Acceptance.** Exhaustion now weighs twice as much at the peace table (up to +40 toward accepting, was +20). It still never changes the war score.
+
+**Shown clearly:**
+
+- **Top bar.** While you are at war, a war pill shows the enemy, your war score and their stage, e.g. *War · Tlaxis +42 · them: exhausted*. Its tooltip breaks the score into objective, occupation, battles and blockade, gives both realms' exhaustion, and says what you may demand. Clicking it opens the war.
+- **War window.** The war score is a tug-of-war bar from *They are winning* to *You are winning*, with a verdict: Crushing defeat, Losing, Behind, Even, Ahead, Winning, or Crushing victory in reach. Under it are two exhaustion meters, yours and the enemy's. Each shows its stage, ticks at 20/40/60/80, and how fast it is rising and why: the war itself, the dead, occupied towns.
+- **Negotiate.** Spells out the sum: *You may demand 55 = war score 42 + 13 for Tlaxis's exhaustion*. It says what the next stage would unlock. **They would accept now** names the most land the enemy would yield at this moment, best towns first, checked against their real acceptance, and a **Demand this** button presents it. Border provinces are marked in the demand list.
+- **Outliner.** *War score +42 (winning) · they are exhausted · you weary*.
+
+**AI courts use the same rules.**
+
+- An AI court demands land once its allowance (not just its score) reaches 15.
+- It sues for peace once the enemy's allowance reaches 25 and it is itself *Tired of war*.
+- It offers white peace after a year or past 50%.
+- Battle doctrine turns cautious past 40%, and the veterans' petition comes past 30%.
+
+Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 large):
+
+- Wars last 3–12 months.
+- A quick win ends with the loser *Weary* (14–24%).
+- Wars that drag on to a white peace end at 34–47%.
+- No court is destroyed.
+- Over 120 years (seed 1), every realm still holds over 8,000 people.
 
 ## A review of the first years
 

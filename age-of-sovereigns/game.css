@@ -948,3 +948,28 @@ h3 .badge.role-lifeline,h3 .badge.role-gateway{background:#b5532f;color:#fff}
 .row.wrap{flex-wrap:wrap;gap:4px}
 .mandate-sum{border-left:2px solid var(--brass);padding-left:8px}
 .proposals li{margin:4px 0}
+/* War score and exhaustion (EU4-like): a tug of war and two stage meters */
+.tug{margin:8px 0 6px}
+.tug__lab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;color:var(--bone-dim)}
+.tug__lab b{font-size:15px;text-align:center}
+.tug__bar{position:relative;height:12px;margin-top:4px;border-radius:6px;background:linear-gradient(90deg,rgba(176,52,40,.28),var(--slate-3) 50%,rgba(86,150,80,.28));overflow:hidden}
+.tug__bar i{position:absolute;top:0;bottom:0}
+.tug__bar i.up{background:var(--good)} .tug__bar i.down{background:var(--bad)}
+.tug__bar s{position:absolute;left:50%;top:-2px;bottom:-2px;width:2px;background:var(--bone);text-decoration:none}
+.exh2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 10px}
+@media (max-width:520px){.exh2{grid-template-columns:1fr}}
+.exh{padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+.exh__top{display:flex;gap:6px;align-items:baseline;font-size:12px}
+.exh__top span:first-child{color:var(--bone-dim);flex:1}
+.exh__v{font-variant-numeric:tabular-nums}
+.exh__bar{position:relative;height:8px;margin:4px 0;border-radius:4px;background:var(--slate-3);overflow:hidden}
+.exh__bar i{display:block;height:100%;background:var(--exh,var(--brass))}
+.exh__bar s{position:absolute;top:0;bottom:0;width:1px;background:rgba(0,0,0,.45);text-decoration:none}
+.exh--eager{--exh:#6f8f4a} .exh--weary{--exh:var(--brass)} .exh--tired{--exh:#c2873b}
+.exh--exhausted{--exh:#b0533a} .exh--broken{--exh:#d0402e}
+.exh b{color:var(--exh)}
+.exh--exhausted,.exh--broken{border-color:var(--exh)}
+.allow{padding:6px 8px;margin:4px 0 8px;border-left:3px solid var(--brass);background:rgba(255,255,255,.03)}
+.allow b{font-size:15px}
+.res.war{border-color:var(--oxblood)}
+.res.war .res__v.up{color:#b8d890} .res.war .res__v.down{color:#e09a8c}

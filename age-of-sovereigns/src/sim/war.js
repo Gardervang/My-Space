@@ -883,13 +883,34 @@ export function monthlyWar(state) {
   for (const civ of state.civs) {
     const wars = warsOf(state, civ.id);
     const pop = settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
-    if (wars.length) {
-      const occupied = settledProvinces(state, civ).filter(p => p.occupier != null).length;
-      civ.exhaustion = r1(clamp((civ.exhaustion || 0) + WAR.exhaustionWar + (civ.monthLosses || 0) / Math.max(1, pop / 1000) * 0.3 + occupied, 0, 100));
-    } else civ.exhaustion = r1(Math.max(0, (civ.exhaustion || 0) + WAR.exhaustionPeace));
+    if (wars.length) civ.exhaustion = r1(clamp((civ.exhaustion || 0) + exhaustionGain(state, civ, pop).total, 0, 100));
+    else civ.exhaustion = r1(Math.max(0, (civ.exhaustion || 0) + WAR.exhaustion.peace));
     civ.monthLosses = 0;
   }
   state.truces = state.truces.filter(t => t.until > state.day);
+}
+
+// ------------------------------------------------------------------ war exhaustion (EU4-like, 0–100)
+// What a month at war adds: the war itself, the dead per thousand people, towns under occupation.
+export function exhaustionGain(state, civ, pop = null) {
+  const E = WAR.exhaustion;
+  pop ??= settledProvinces(state, civ).reduce((s, p) => s + p.pop.civilians, 0);
+  const occ = settledProvinces(state, civ).filter(p => p.occupier != null);
+  const losses = r1(Math.min(E.lossCap, (civ.monthLosses || 0) / Math.max(1, pop / 1000) * E.perLoss));
+  const towns = occ.length * E.perTown + (occ.some(p => p.id === civ.capital) ? E.capital : 0);
+  return { total: r1(E.base + losses + towns), base: E.base, losses, towns };
+}
+export const EXHAUSTION_STAGES = [
+  { at: 0, key: 'eager', name: 'Eager', text: 'Ready to fight on.' },
+  { at: 20, key: 'weary', name: 'Weary', text: 'Tired, but not yet ready to give much.' },
+  { at: 40, key: 'tired', name: 'Tired of war', text: 'Wants peace: concedes more than the war score alone.' },
+  { at: 60, key: 'exhausted', name: 'Exhausted', text: 'Can be made to cede unoccupied border land.' },
+  { at: 80, key: 'broken', name: 'Broken', text: 'Will give almost anything for peace.' },
+];
+export function exhaustionStage(x) {
+  let st = EXHAUSTION_STAGES[0];
+  for (const s of EXHAUSTION_STAGES) if ((x || 0) >= s.at) st = s;
+  return st;
 }
 
 // ------------------------------------------------------------------ war score
@@ -923,26 +944,63 @@ export function scoreFor(state, war, civId) {
 }
 
 // ------------------------------------------------------------------ peace
-export function provinceCost(state, p) {
-  if (!p.settlement) return WAR.cost.frontier;
-  return WAR.cost.base + WAR.cost.perTier * p.settlement.tier;
+export function provinceCost(state, p, war = null) {
+  const c = !p.settlement ? WAR.cost.frontier : WAR.cost.base + WAR.cost.perTier * p.settlement.tier;
+  return war && unheld(war, p) ? Math.ceil(c * WAR.exhaustion.unheld) : c;
 }
-export function demandCost(state, terms) {
+// Land the taking side neither occupies nor fights for (asked of an exhausted realm) costs more.
+function unheld(war, p) {
+  const taker = war.att.includes(p.owner) ? war.def : war.att;
+  return p.id !== war.goal.prov && !(p.occupier != null && taker.includes(p.occupier));
+}
+export function demandCost(state, terms, war = null) {
   let c = 0;
-  for (const pid of terms.cede || []) c += provinceCost(state, state.provinces[pid]);
+  for (const pid of terms.cede || []) c += provinceCost(state, state.provinces[pid], war);
   if (terms.gold) c += Math.min(WAR.cost.goldCap, Math.ceil(terms.gold / WAR.cost.goldPer));
   return c;
 }
 export const leaders = (war) => [war.att[0], war.def[0]];
 export function opponentLeader(war, civId) { return sideOf(war, civId) === 'att' ? war.def[0] : war.att[0]; }
 
-// What the receiving side may legally take: land it holds, or the objective when the score allows.
+// How much a side's leader may demand: its war score, plus the enemy's war exhaustion past "Tired of war".
+// A broken enemy can be asked for a great deal even when the score is modest (EU4's war score + exhaustion).
+export function demandAllowance(state, war, takerId) {
+  const foe = state.civs[opponentLeader(war, takerId)];
+  const score = Math.round(scoreFor(state, war, takerId));
+  const exh = foe.exhaustion || 0;
+  const tired = Math.round(clamp((exh - WAR.exhaustion.tiredFrom) / 2, 0, 30));
+  return { total: Math.max(0, score + tired), score, tired, exhaustion: exh, stage: exhaustionStage(exh), border: exh >= WAR.exhaustion.borderAt };
+}
+
+// What the receiving side may legally take: land it holds, the objective when the allowance covers it,
+// and, from an exhausted realm, unoccupied land on the border of the taker's side.
 export function cedable(state, war, giver) {
   const taker = other(sideOf(war, giver));
   const givers = state.civs[giver];
-  const allowance = Math.max(0, scoreFor(state, war, war[taker][0]));
+  const al = demandAllowance(state, war, war[taker][0]);
+  const ours = (q) => q.owner != null && (war[taker].includes(q.occupier ?? q.owner));
   return state.provinces.filter(p => p.owner === giver && p.id !== givers.capital &&
-    ((p.occupier != null && war[taker].includes(p.occupier)) || (p.id === war.goal.prov && taker === 'att' && allowance >= provinceCost(state, p))));
+    ((p.occupier != null && war[taker].includes(p.occupier)) || (p.id === war.goal.prov && taker === 'att' && al.total >= provinceCost(state, p)) ||
+     (al.border && p.occupier == null && p.neighbors.some(n => ours(state.provinces[n])))));
+}
+
+// The most land (best first) the giver would yield right now within the allowance, or null.
+export function bestDemand(state, war, takerId) {
+  const giver = opponentLeader(war, takerId);
+  const al = demandAllowance(state, war, takerId);
+  const pool = cedable(state, war, giver)
+    .map(p => ({ p, v: (p.id === war.goal.prov ? 100 : 0) + (p.settlement ? 10 * p.settlement.tier : 1) + (unheld(war, p) ? 0 : 5) }))
+    .sort((x, y) => y.v - x.v || x.p.id - y.p.id).map(x => x.p.id);
+  const cede = [];
+  for (const pid of pool) {
+    const t = { from: giver, cede: [...cede, pid], gold: 0 };
+    if (demandCost(state, t, war) <= al.total && !whyNotPeace(state, state.civs[takerId], war, t)) cede.push(pid);
+  }
+  for (let n = cede.length; n >= 1; n--) {
+    const t = { from: giver, cede: cede.slice(0, n), gold: 0 };
+    if (peaceUtility(state, war, takerId, giver, t).accept) return { terms: t, cost: demandCost(state, t, war), allowance: al.total };
+  }
+  return null;
 }
 
 export function whyNotPeace(state, civ, war, terms) {
@@ -966,9 +1024,9 @@ export function whyNotPeace(state, civ, war, terms) {
   if (new Set(cede).size !== cede.length) return 'A province is listed twice';
   if (settledProvinces(state, giver).filter(p => !cede.includes(p.id)).length < 1) return `${giver.short} must keep a settlement`;
   if (from === rec) {
-    const allowance = Math.max(0, scoreFor(state, war, civ.id));
-    const cost = demandCost(state, terms);
-    if (cost > allowance) return `War score ${allowance} allows demands worth ${allowance}; these cost ${cost}`;
+    const al = demandAllowance(state, war, civ.id);
+    const cost = demandCost(state, terms, war);
+    if (cost > al.total) return `You may demand ${al.total} (war score ${Math.max(0, al.score)}${al.tired ? ` + ${al.tired} for their exhaustion` : ''}); these cost ${cost}`;
   }
   return null;
 }
@@ -981,14 +1039,14 @@ export function peaceUtility(state, war, proposer, recipient, terms) {
   const add = (label, v) => { v = Math.round(v); if (v) { factors.push([label, v]); u += v; } };
   const sR = scoreFor(state, war, recipient);
   add('War score (from their side, reversed)', -sR);
-  add('War exhaustion', clamp((R.exhaustion || 0) / 4, 0, 20));
+  add(`War exhaustion (${exhaustionStage(R.exhaustion).name.toLowerCase()})`, clamp((R.exhaustion || 0) / 2, 0, 40));
   const mySide = sideOf(war, recipient), theirSide = other(mySide);
   const pR = sidePower(state, war, mySide), pP = sidePower(state, war, theirSide);
   if (pR < pP) add('Weaker in the field', 20 * (1 - pR / Math.max(1, pP)));
   const obj = state.provinces[war.goal.prov];
   if (mySide === 'def' && obj.occupier != null && war.att.includes(obj.occupier)) add('The objective is lost', 10);
   if (mySide === 'att' && state.day - war.start > 365 && !war.att.includes(controller(obj))) add('The objective is out of reach', 5);
-  const cost = demandCost(state, terms);
+  const cost = demandCost(state, terms, war);
   if (terms.from === recipient) add('Cost of the demands', -cost);
   else if (terms.from === proposer && cost) add('Concessions offered', cost);
   else if (terms.from == null) add('Cost of continuing the war', Math.min(15, (state.day - war.start) / 60));

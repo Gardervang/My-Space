@@ -12,7 +12,7 @@ import { aiComposition, aiAffordable } from './units.js';
 import {
   warsOf, atWar, sideOf, other, bordering, hasTreaty, truceUntil, armiesOf, armyPower, realmPower, inBattle,
   canField, availableDead, gunCost, warObjectives, whyNotDeclare, scoreFor, cedable, demandCost, opponentLeader,
-  armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween,
+  armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween, demandAllowance,
 } from './war.js';
 import { fleetsOf, fleetPower, fleetReady, inSeaBattle, homeSeas, portsOn, fleetPath, fleetsIn, blockaded, shipCost, whyNotBuildFleet } from './navy.js';
 import { opinionOf, fearOf, marketBoard, tradeRoute, treatiesOf, diploCapacity, diploUsed, treatyUtility } from './diplo.js';
@@ -296,25 +296,27 @@ function considerPeace(state, civ) {
     if (months < 3) continue;
     const s = scoreFor(state, war, civ.id);
     const opp = opponentLeader(war, civ.id);
-    if (s >= 15) {
+    const al = demandAllowance(state, war, civ.id).total; // war score, plus the enemy's exhaustion
+    if (al >= 15) {
       const pool = cedable(state, war, opp)
         .map(p => ({ p, v: (p.id === war.goal.prov ? 100 : 0) + (p.settlement ? 10 * p.settlement.tier : 1) }))
         .sort((x, y) => y.v - x.v || x.p.id - y.p.id).map(x => x.p.id);
       const cede = [];
-      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }) <= s) cede.push(pid); }
+      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }, war) <= al) cede.push(pid); }
       for (let n = cede.length; n >= 1; n--) {
         if (tryPeace(state, civ, war, { from: opp, cede: cede.slice(0, n), gold: 0 }, `Demand ${cede.slice(0, n).map(id => state.provinces[id].name).join(', ')} (war score ${s}).`)) return;
       }
-      const gold = Math.min(state.civs[opp].stock.gold | 0, s * WAR.cost.goldPer / 2 | 0);
+      const gold = Math.min(state.civs[opp].stock.gold | 0, al * WAR.cost.goldPer / 2 | 0);
       if (gold >= 50 && tryPeace(state, civ, war, { from: opp, cede: [], gold }, `Demand ${gold} gold in reparations (war score ${s}).`)) return;
     }
-    if (s <= -25 && (civ.exhaustion || 0) > 20) {
+    const theirs = demandAllowance(state, war, opp).total;
+    if (theirs >= 25 && (civ.exhaustion || 0) > WAR.exhaustion.tiredFrom) {
       const pool = cedable(state, war, civ.id).sort((x, y) => (y.id === war.goal.prov) - (x.id === war.goal.prov) || x.id - y.id).map(p => p.id);
       const cede = [];
-      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }) <= -s) cede.push(pid); }
+      for (const pid of pool) { if (demandCost(state, { cede: [...cede, pid] }, war) <= theirs) cede.push(pid); }
       if (cede.length && tryPeace(state, civ, war, { from: civ.id, cede, gold: 0 }, `Sue for peace, ceding ${cede.map(id => state.provinces[id].name).join(', ')}: the war is lost.`)) return;
     }
-    if (months >= 12 || (civ.exhaustion || 0) > 30) tryPeace(state, civ, war, { from: null, cede: [], gold: 0 }, `Propose white peace after ${Math.round(months)} months (score ${s}).`);
+    if (months >= 12 || (civ.exhaustion || 0) > 50) tryPeace(state, civ, war, { from: null, cede: [], gold: 0 }, `Propose white peace after ${Math.round(months)} months (score ${s}).`);
   }
 }
 

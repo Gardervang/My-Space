@@ -754,7 +754,10 @@ export const WAR = {
   recruitExp: 25, drilledExp: 45, reinforceShare: 0.15,
   declareAuthority: 40, truceDays: 1825, breachTrust: -40, breachLegitimacy: -10,
   score: { objective: 40, occupation: 30, battles: 20, blockade: 10 },
-  exhaustionPeace: -2, exhaustionWar: 0.5,
+  // War exhaustion 0–100 (EU4-like): a month at war, the dead per thousand people, towns under occupation.
+  // A tired enemy concedes more: past `tiredFrom` it adds to what may be demanded, past `borderAt` it can be
+  // made to cede unoccupied border land (at `unheld` × the price).
+  exhaustion: { base: 1.5, perLoss: 0.8, lossCap: 20, perTown: 3, capital: 6, peace: -3, tiredFrom: 40, borderAt: 60, unheld: 1.5 },
   cost: { frontier: 5, perTier: 3, base: 8, goldPer: 50, goldCap: 20 },
 };
 
