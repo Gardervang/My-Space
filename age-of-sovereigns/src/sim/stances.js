@@ -90,7 +90,7 @@ function safeHaven(state, civ, a) {
     if (danger > mine) continue;
     if (p.id === a.prov) return p.id;
     const path = armyPath(state, civ, a.prov, p.id); if (!path) continue;
-    const d = pathDays(state, a, path.slice(1));
+    const d = pathDays(state, a, path);
     if (d < bd) { bd = d; best = p.id; }
   }
   return best;

@@ -1883,6 +1883,16 @@ refactor, seed for seed). Each town also keeps the share of its food need met la
 
   The food carriage now keeps what each road carried (`civ._foodEdges`, rebuilt every month).
 
+## Moving armies: seeing where to go and whom to fight
+
+A playtest of selecting an army, choosing a target and attacking an enemy army in the next province.
+
+- **The army's reach on the map** (`armyReach` in `war.js`, `drawReach` in `map.js`). While an army is selected, every province it can reach within 30 days shows its marching days in gold, using the same roads, terrain, passage rules and sea lanes as the march. Hostile provinces within 90 days (an enemy army at war, or a settlement an enemy holds) show **⚔ days** in red. A neighbour it may not enter shows ✕. Before this, you had to hover each province one by one to learn whether the army could get there.
+- **Enemy armies stand out.** An army of a realm at war with you gets a red frame and a ⚔ mark on its banner, and your own armies carry a gold pennant. Before this, every banner looked alike apart from its colour.
+- **The order preview counts the whole march.** The travel days in the right-click preview (and in a stance's estimate) left out the first step, so an army in the next province showed no travel time and longer marches came out short.
+- The outliner showed "War score NaN"; it now shows the score.
+- The selected-army hint now explains the numbers on the map and the ⚔ mark.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

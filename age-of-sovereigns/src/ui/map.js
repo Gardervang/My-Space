@@ -8,7 +8,7 @@ import { linkLevel } from '../sim/links.js';
 import { STANCES, region } from '../sim/stances.js';
 import { housingCap, workers, jobs } from '../sim/sim.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
-import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
+import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere, armyReach, controller } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
 import { buildRelief, fbm, RES, lowField, sampler } from './relief.js';
 import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../sim/navy.js';
@@ -787,6 +787,7 @@ export class MapView {
       const p = st.provinces[op.prov];
       this.drawShield(ctx, X(this.ax(p)) - ls * 1.8, Y(this.ay(p)) - ls * 0.9, ls, me.color, '⚑');
     }
+    this.drawReach(ctx, X, Y, ls);
     this.drawArmies(ctx, X, Y, ls);
     this.drawFleets(ctx, X, Y, ls, now);
     if (this.mode === 'network') this.drawNetwork(ctx, X, Y, ls, now);
@@ -798,6 +799,42 @@ export class MapView {
     }
   }
 
+  // Review: with an army selected, where it can go and how long it takes. Each known province within
+  // reach shows its marching days; a province with an enemy to fight (an army, or a town to besiege)
+  // shows crossed swords in red; a neighbouring province it may not enter shows a muted cross.
+  // Computed once per day and selection.
+  drawReach(ctx, X, Y, ls) {
+    const st = this.state, me = st.civs[st.playerCiv];
+    const a = this.selArmy != null ? st.armies.find(x => x.id === this.selArmy && x.civ === me.id) : null;
+    if (!a || this.selFleet != null) { this._reach = null; return; }
+    const key = `${a.id}|${a.prov}|${st.day}|${a.path.length}`;
+    if (!this._reach || this._reach.key !== key) {
+      const dist = armyReach(st, me, a), chips = [];
+      const foe = (pid) => st.armies.some(x => x.prov === pid && x.men + x.dead > 0 && atWar(st, x.civ, me.id));
+      for (const p of st.provinces) {
+        if (p.id === a.prov || !(me.knowledge[p.id] > 0)) continue;
+        const d = dist[p.id];
+        if (d === Infinity) { if (st.provinces[a.prov].neighbors.includes(p.id)) chips.push({ p, kind: 'blocked' }); continue; }
+        const hostile = foe(p.id) || (p.settlement && controller(p) != null && atWar(st, controller(p), me.id));
+        if (hostile ? d <= 90 : d <= 30) chips.push({ p, kind: hostile ? 'attack' : 'march', days: Math.max(1, Math.ceil(d)) });
+      }
+      this._reach = { key, chips };
+    }
+    ctx.save();
+    ctx.font = `700 ${ls * 0.72}px "Space Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const c of this._reach.chips) {
+      const x = X(this.ax(c.p)), y = Y(this.ay(c.p)) + ls * 1.9;
+      const text = c.kind === 'blocked' ? '✕' : c.kind === 'attack' ? `⚔ ${c.days}d` : `${c.days}d`;
+      const w = Math.max(ls * 1.6, ctx.measureText(text).width + ls * 0.8), h = ls * 1.15;
+      ctx.fillStyle = c.kind === 'attack' ? 'rgba(150,40,28,.92)' : c.kind === 'blocked' ? 'rgba(20,18,14,.7)' : 'rgba(20,18,14,.78)';
+      ctx.fillRect(x - w / 2, y - h / 2, w, h);
+      ctx.lineWidth = 1; ctx.strokeStyle = c.kind === 'attack' ? '#f0b49a' : c.kind === 'blocked' ? 'rgba(232,225,208,.35)' : 'rgba(240,215,140,.8)';
+      ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+      ctx.fillStyle = c.kind === 'blocked' ? 'rgba(232,225,208,.55)' : c.kind === 'attack' ? '#fff' : '#f0d78c';
+      ctx.fillText(text, x, y + 0.5);
+    }
+    ctx.restore();
+  }
   // UX-01: what a right-click here would do: the route it would take (gold when it can be done,
   // red when it cannot), the destination ringed, and the box being dragged to select armies.
   drawPreview(ctx, X, Y, ls, now) {
@@ -968,7 +1005,7 @@ export class MapView {
         }
         const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
         if (afloat) this.drawBoat(ctx, x, y + ls * 1.05, ls * 1.5, st.civs[a.civ].color);
-        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0);
+        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0, a.civ !== me.id && atWar(st, a.civ, me.id), a.civ === me.id);
         this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
         // UX-01: a standing order shows on the banner; for the selected army, the area it answers for
         if (a.civ === me.id && a.stance) {
@@ -1046,7 +1083,7 @@ export class MapView {
     }
   }
 
-  drawBanner(ctx, x, y, size, color, n, sel, dead, guns) {
+  drawBanner(ctx, x, y, size, color, n, sel, dead, guns, hostile = false, own = false) {
     const text = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
     ctx.save();
     ctx.font = `700 ${size * 0.8}px "Space Mono", monospace`;
@@ -1060,6 +1097,14 @@ export class MapView {
     ctx.fillStyle = '#f3ead2'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText((dead ? '☠' : '') + text, guns ? -size * 0.15 : 0, 0.5);
     if (guns) { ctx.fillStyle = '#1b1914'; ctx.beginPath(); ctx.arc(w / 2 - size * 0.35, 0, size * 0.22, 0, Math.PI * 2); ctx.fill(); }
+    // Review: an enemy at war wears a red frame and crossed swords; your own armies a small pennant
+    if (hostile) {
+      ctx.lineWidth = 2; ctx.strokeStyle = '#d6453a'; ctx.strokeRect(-w / 2 - 2.5, -h / 2 - 2.5, w + 5, h + 5);
+      ctx.fillStyle = '#9a2a20'; ctx.beginPath(); ctx.arc(w / 2 + 1, -h / 2 - 1, size * 0.5, 0, Math.PI * 2); ctx.fill();
+      ctx.font = `700 ${size * 0.6}px sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('⚔', w / 2 + 1, -h / 2 - 0.5);
+    } else if (own) {
+      ctx.fillStyle = '#f0d78c'; ctx.beginPath(); ctx.moveTo(-w / 2, -h / 2 - size * 0.4); ctx.lineTo(-w / 2 + size * 0.6, -h / 2 - size * 0.2); ctx.lineTo(-w / 2, -h / 2); ctx.closePath(); ctx.fill();
+    }
     ctx.restore();
     return { w, h };
   }

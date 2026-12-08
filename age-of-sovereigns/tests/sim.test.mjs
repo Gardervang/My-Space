@@ -3500,6 +3500,29 @@ console.log('Review: the army limit grows with the realm, the council works to a
   if (!shown) fail('no lifeline found');
 }
 
+console.log('Playtest: a selected army shows where it can march and how long it takes');
+{
+  const W = await import('../src/sim/war.js');
+  const { state: s } = newGame(4, { mapSize: 'standard' });
+  const m = s.civs[s.playerCiv];
+  for (const p of s.provinces) m.knowledge[p.id] = Math.max(m.knowledge[p.id] || 0, 1);
+  m.troops = 2000; m.stock.gold += 2000; for (const k of ['equipment', 'iron', 'horses']) m.stock[k] = (m.stock[k] || 0) + 2000;
+  applyCommand(s, { civ: m.id, type: 'muster', men: 400 });
+  const a = s.armies.find(x => x.civ === m.id);
+  const reach = W.armyReach(s, m, a);
+  let ok = true, note = '', n = 0;
+  for (const p of s.provinces) {
+    const path = W.armyPath(s, m, a.prov, p.id);
+    if (!path) { if (reach[p.id] !== Infinity) { ok = false; note = `${p.name} reachable without a path`; } continue; }
+    n++;
+    const d = W.pathDays(s, a, path);
+    if (reach[p.id] > d) { ok = false; note = `${p.name} reach ${reach[p.id]} > march ${d}`; }
+    if (path.length === 2 && reach[p.id] !== d) { ok = false; note = `${p.name} next door ${reach[p.id]} vs ${d}`; }
+    if (path.length === 2 && d <= 0) { ok = false; note = `${p.name} next door takes no days`; }
+  }
+  ok && n > 1 ? pass(`the reach shown on the map matches the march: ${n} provinces, a neighbour's days exactly as the order counts them`) : fail(`reach ${note} n=${n} army=${!!a}`);
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');

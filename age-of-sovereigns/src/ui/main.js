@@ -50,7 +50,7 @@ import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
 import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
-import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle } from '../sim/war.js';
+import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
@@ -549,7 +549,7 @@ function updateHint() {
   if (fleet) $('#insp').classList.add('ordering');
   if (fleet) h.innerHTML = `<b>${esc(fleet.name)}</b> selected · ${rc} a sea (or a coast) to sail there · Esc to release`;
   else if (army && armySel().length > 1) h.innerHTML = `<b>${armySel().length} armies</b> selected · ${rc} to order them all · Shift+${rc} to queue · Shift+1–9 to make a group · Esc to release`;
-  else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · ${rc} to give the shown order · Shift+${rc} to queue · hold for more · Esc to release`;
+  else if (army) h.innerHTML = `<b>${esc(army.name)}</b> selected · numbers on the map are marching days, ⚔ an enemy to fight · ${rc} to give the shown order · Shift+${rc} to queue · hold for more · Esc to release`;
   else if (sel && sel.kind === 'explorer') h.innerHTML = `<b>Surveyors</b> selected · ${rc} a province to survey it`;
   else h.textContent = `Click to select · drag to select armies · ${rc} for what you can do there · F2 outliner`;
 }
@@ -1105,7 +1105,7 @@ function renderAlerts() {
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) A.push({ i: '✉', t: `${state.civs[o.from].short} sends a proposal`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const w of warsOf(state, m.id)) {
     const foes = (w.att.includes(m.id) ? w.def : w.att).map(id => state.civs[id].short).join(', ');
-    A.push({ i: '⚔', t: `At war with ${foes}`, d: `War score ${Math.round(w.att.includes(m.id) ? w.score : -w.score)}`, a: 'screen', arg: { id: 'war' }, acts: [['War', 'screen', { id: 'war' }]], tone: 'bad' });
+    A.push({ i: '⚔', t: `At war with ${foes}`, d: `War score ${Math.round(scoreFor(state, w, m.id))}`, a: 'screen', arg: { id: 'war' }, acts: [['War', 'screen', { id: 'war' }]], tone: 'bad' });
   }
   const pris = prisonersOf(state, m.id);
   if (pris.length) A.push({ i: '⛓', t: `${pris.length} adventurer${pris.length > 1 ? 's' : ''} imprisoned abroad`, a: 'screen', arg: { id: 'ops' }, tone: 'bad' });

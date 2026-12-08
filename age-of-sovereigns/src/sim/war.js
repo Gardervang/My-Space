@@ -119,6 +119,30 @@ export function armyPath(state, civ, from, to, homeward = false) {
   for (let c = prev[to]; c !== -1; c = prev[c]) path.unshift(c);
   return path;
 }
+// Review: every province an army can reach and its marching days, in one pass (the map shows it
+// when the army is selected). Same rules as armyPath; days as pathDays counts them.
+export function armyReach(state, civ, a) {
+  const n = state.provinces.length, P = state.provinces;
+  const dist = new Array(n).fill(Infinity), done = new Array(n).fill(false);
+  dist[a.prov] = 0;
+  for (;;) {
+    let u = -1, best = Infinity;
+    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < best) { best = dist[i]; u = i; }
+    if (u < 0) break;
+    done[u] = true;
+    for (const v of P[u].neighbors) {
+      if (done[v] || !canEnter(state, civ, P[v])) continue;
+      const d = best + stepDays(state, a, v, u);
+      if (d < dist[v]) dist[v] = d;
+    }
+    if (isPort(state, civ, P[u])) for (const v of seaLinks(state, u)) {
+      if (done[v] || !canEnter(state, civ, P[v]) || !legOpen(state, civ.id, u, v)) continue;
+      const d = best + sailDays(state, u, v);
+      if (d < dist[v]) dist[v] = d;
+    }
+  }
+  return dist;
+}
 // A sea leg is any step between provinces that do not share a land border.
 export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
 export function stepDays(state, a, pid, from = a.prov) {

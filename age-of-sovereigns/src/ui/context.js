@@ -44,7 +44,7 @@ export function marchPreview(state, civ, armies, pid, from = null) {
     const start = from ?? a.prov;
     const p = armyPath(state, civ, start, pid);
     if (!p) continue;
-    const d = pathDays(state, a, p.slice(1));
+    const d = pathDays(state, a, p);
     if (d > slowest) { slowest = d; path = p; }
   }
   if (!path) return out;
