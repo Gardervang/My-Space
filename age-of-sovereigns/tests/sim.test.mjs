@@ -3930,7 +3930,7 @@ console.log('New forms of rule (warchief, cartel, hivemind) and origins (fallen 
       ? pass('Underdark Dwellers: +20% mines and quarries, stone and iron, rogues open') : fail('underdark');
     Bx.bonus(mu, 'growth') >= 8 && mu.unity === base.unity + 100 ? pass('The Changed: +8% growth, +100 Unity, feared abroad') : fail('changed');
     const capPop = (st, c) => st.provinces[c.capital].pop.civilians;
-    Math.abs(capPop(exS, ex) / capPop(bst, base) - 0.8) < 0.002 && ex.stock.gold === base.stock.gold + 250 ? pass(`The Exiles: capital ${capPop(bst, base)} → ${capPop(exS, ex)} people, +250 gold`) : fail(`exiles ${capPop(exS, ex)}`);
+    Math.abs(capPop(exS, ex) / capPop(bst, base) - 0.8) < 0.002 && ex.stock.gold === base.stock.gold + ORIGINS.exiles.stock.gold ? pass(`The Exiles: capital ${capPop(bst, base)} → ${capPop(exS, ex)} people, +${ORIGINS.exiles.stock.gold} gold`) : fail(`exiles ${capPop(exS, ex)}`);
     const bm = bl.civs[0];
     const ref = start(null), rm = ref.civs[0];
     bm.unity = 300; rm.unity = 300; advanceDays(bl, 62); advanceDays(ref, 62);
@@ -5345,6 +5345,7 @@ console.log('ATR-01 supply, the four causes of attrition, detection and eligibil
     state.links[L.linkKey(from, mts.id)] = { level: 2, lapse: 0 };
     const s2 = AT.stepStrain(state, plain, from, mts.id);
     s0 > 0 && s1 === s0 / 2 && s2 === 0 ? pass(`movement: a mountain step strains ${(s0 * 100).toFixed(1)}%, half with engineers, none along an established road`) : fail(`strain ${s0} ${s1} ${s2}`);
+    for (const k of ['iron', 'timber', 'gold', 'equipment']) A.stock[k] += 500; // muster() is called directly here, past whyNotMuster's cost check
     const gunsHome = muster(state, A, { men: 300, dead: 0, guns: 4 });
     for (let m = 0; m < 24; m++) { state.day += 30; AT.monthlyAttrition(state, gunsHome); }
     gunsHome.guns === 4 ? pass('equipment: batteries within the supply lines do not break down') : fail(`guns at home ${gunsHome.guns}`);
