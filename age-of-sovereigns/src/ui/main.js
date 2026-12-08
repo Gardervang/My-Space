@@ -38,7 +38,7 @@ import { INFLUENCES, INFLUENCE_ORDER, STAGES, DORMANT_GOODS, REANIMATION, ENV, t
 import { diffusionView, DIFFUSION, whyNotSecrecy } from '../sim/diffusion.js';
 import { linkOf, linkName, edgeFeature, featureLabel, whyNotBuildLink, linkCost, linkDays, whyNotDamageLink, roadPlan } from '../sim/links.js';
 import { serialize, deserialize } from '../sim/save.js';
-import { MapView } from './map.js';
+import { MapView, ECO_LAYERS, ramp } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { worldPanel } from './world_ui.js';
@@ -371,7 +371,7 @@ function signature() {
   const parts = [m.knowledge.join(''), state.provinces.map(p => `${p.owner ?? '-'}${p.settlement ? p.settlement.tier : 0}${p.threat ? 't' : ''}${p.control >= 61 ? 'c' : ''}${p.site ? p.site.sanctum[0] + (p.site.flooded ? 'f' : '') : ''}`).join(''),
     state.civs.map(c => c.charters.map(x => x.prov).join(',')).join('|'), map.mode,
     state.provinces.map(p => p.occupier ?? '').join(','), state.wars.filter(w => !w.ended).length, state.treaties.length, state.offers.length];
-  return parts.join('/') + (screen === 'economy' ? state.day >> 5 : '');
+  return parts.join('/') + (screen === 'economy' ? state.day >> 5 : '') + (map.mode === 'economy' ? map.ecoLayer + (state.day >> 4) : '');
 }
 
 // ------------------------------------------------------------------ commands
@@ -1821,7 +1821,7 @@ function bindGlobal() {
   $('#menu').addEventListener('click', () => { if (state) { setSpeed(0); $('#gamemenu').hidden = false; } });
   $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && state) setSpeed(+b.dataset.speed); });
   document.querySelector('.modes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && map) setMode(b.dataset.mode); });
-  $('#legend').addEventListener('click', (e) => { const b = e.target.closest('[data-layer]'); if (b && map) { map.layer = b.dataset.layer; setMode('network'); } });
+  $('#legend').addEventListener('click', (e) => { const eb = e.target.closest('[data-eco]'); if (eb && map) { map.ecoLayer = eb.dataset.eco; setMode('economy'); return; } const b = e.target.closest('[data-layer]'); if (b && map) { map.layer = b.dataset.layer; setMode('network'); } });
   $('#tool-road').addEventListener('click', () => { if (state) setTool(tool ? null : { kind: 'road', from: null }); });
   document.querySelector('.zoom').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b || !map) return;
@@ -1918,6 +1918,7 @@ function bindGlobal() {
     if (/^Arrow/.test(e.code)) { e.preventDefault(); const d = 80; map.pan(e.code === 'ArrowLeft' ? d : e.code === 'ArrowRight' ? -d : 0, e.code === 'ArrowUp' ? d : e.code === 'ArrowDown' ? -d : 0); return; }
     if (e.code === 'Space') { e.preventDefault(); if (!eventShown) setSpeed(speedIdx ? 0 : lastSpeed); return; }
     if (/^Digit[1-4]$/.test(e.code)) { setSpeed(+e.code.slice(5)); return; }
+    if (e.code === 'KeyM') { const ms = [...document.querySelectorAll('.modes button[data-mode]')].map(b => b.dataset.mode); setMode(ms[(ms.indexOf(map.mode) + (e.shiftKey ? ms.length - 1 : 1)) % ms.length]); return; }
     if (e.code === 'KeyN') { news.folded = !news.folded; newsDirty = true; return; }
     const s = Object.entries(SCREENS).find(([, v]) => v.key === e.code);
     if (s) openScreen(s[0]);
@@ -2088,11 +2089,20 @@ function networkLegend() {
   const L = map.layer || 'supply';
   return `<span class="netl">${Object.entries(NET_LAYERS).map(([k, [lab]]) => `<button data-layer="${k}" class="${k === L ? 'on' : ''}">${lab}</button>`).join('')}</span><span class="muted">${esc(NET_LAYERS[L][1])}</span>`;
 }
+function ecoLegend() {
+  const L = map.ecoLayer || 'population';
+  const scale = L === 'population' || L === 'development' ? '<span class="eco-scale eco-scale--dense"></span><span class="muted">small → large</span>'
+    : L === 'work' ? `<span><span class="swatch" style="background:rgb(${ramp(0.1).map(Math.round)})"></span>Idle hands</span><span><span class="swatch" style="background:rgb(${ramp(0.55).map(Math.round)})"></span>Balanced</span><span><span class="swatch" style="background:#5078aa"></span>Short of workers</span>`
+    : L === 'resources' ? [['#9a5a46', 'Iron'], ['#c47846', 'Copper'], ['#aab4be', 'Tin'], ['#46464c', 'Coal'], ['#b0aa96', 'Stone'], ['#966ed2', 'Mana']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('')
+    : `<span class="eco-scale"></span><span class="muted">${L === 'food' ? '60% → fed' : 'unrest → stable'}</span>`;
+  return `<span class="netl">${Object.entries(ECO_LAYERS).map(([k, [lab]]) => `<button data-eco="${k}" class="${k === L ? 'on' : ''}">${lab}</button>`).join('')}</span>${scale}<span class="muted">${esc(ECO_LAYERS[L][1])}</span>`;
+}
 function setMode(mode) {
   map.mode = mode; map.dirtyBase = true;
   const lg = $('#legend');
-  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion' && mode !== 'network';
-  lg.innerHTML = mode === 'network' ? networkLegend()
+  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion' && mode !== 'network' && mode !== 'economy';
+  document.body.classList.toggle('has-legend', !lg.hidden);
+  lg.innerHTML = mode === 'network' ? networkLegend() : mode === 'economy' ? ecoLegend()
     : mode === 'diplomacy'
     ? [['#4f8a48', 'Allied'], ['#4f6f98', 'Non-aggression pact'], ['#b89a52', 'Trade partner'], ['#a83a2e', 'At war'], ['#77736b', 'Truce']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('') + '<span class="muted">· stripes: occupied</span>'
     : mode === 'expansion'

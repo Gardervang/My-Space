@@ -30,6 +30,8 @@
 
 <main class="stage" id="mapwrap">
   <canvas id="map" aria-label="Map of the realms"></canvas>
+  <div class="atlas-vignette" aria-hidden="true"></div>
+  <svg class="compass" viewBox="-50 -50 100 100" aria-hidden="true"><circle r="38" class="c-ring"/><circle r="31" class="c-ring2"/><path class="c-star2" d="M0,-26 L5,0 L0,26 L-5,0Z M-26,0 L0,5 L26,0 L0,-5Z" transform="rotate(45)"/><path class="c-star" d="M0,-40 L7,0 L0,40 L-7,0Z M-40,0 L0,7 L40,0 L0,-7Z"/><path class="c-n" d="M0,-40 L7,0 L0,0Z"/><text y="-43" class="c-t">N</text></svg>
   <div class="maptip" id="maptip" hidden></div>
   <div class="ctxmenu" id="ctxmenu" role="menu" hidden></div>
   <nav class="pins" id="pins" aria-label="Pinned and history"></nav>
@@ -84,6 +86,7 @@
       <button data-mode="political" class="on">Political</button>
       <button data-mode="terrain">Terrain</button>
       <button data-mode="expansion">Expansion</button>
+      <button data-mode="economy" title="Population, development, food, stability, work and resources, town by town">Economy</button>
       <button data-mode="environment">Environment</button>
       <button data-mode="diplomacy">Diplomacy</button>
       <button data-mode="network" title="Supply, migration, water, military, trade and wellbeing networks">Networks</button>
@@ -171,6 +174,7 @@
       <li><b>Select several armies</b>: drag a box on the map with the left button, Shift+click to add or take one out, or double-click an army for all of yours in view. <b>Shift+1–9</b> (or Ctrl+1–9) makes a group; the digit selects it again, twice to look at it. Move the map with the middle or right button, the arrow keys or a touch drag (Settings can make the left drag move the map instead).</li>
       <li><b>Eight windows</b> at the left: Government, Economy, Population, Knowledge, Military, Diplomacy, Adventuring, Chronicle. Each has tabs under its title. The <b>minimap</b> at the bottom right shows the whole world; click it to look there.</li>
       <li><b>The outliner</b> at the right (F2) lists what needs you, your settlements, armies, fleets, adventurers and works under way. Click a line to select it, right-click to look at it, click a heading to fold it. <b>Right-click with nothing selected</b> opens what you can do with that place or army: relations, accords, war, building, roads, expeditions, charters.</li>
+      <li><b>Map modes</b> (M cycles them, Shift+M back): Political, Terrain, Expansion, <b>Economy</b> (population, development, food, stability, work and resources, chosen in its legend), Environment, Diplomacy and Networks.</li>
       <li><b>Council advice</b> (U, Government window) lists what your councillors would do, ranked Urgent, Important, Recommended or Optional, drawn from the realm as it stands; the top items also appear in the outliner. <b>Administration</b> (J) lets the council run single domains for you, such as research, public construction, trade or recruitment, each Auto or Manual.</li>
       <li><b>Standing orders</b>: hold right-click with armies selected for orders their commander carries out alone: defend or patrol a region, guard a road, secure enemy land, relieve a siege, hunt a threat, support another army, withdraw. <b>Risk</b> on the card sets how much stronger they want to be before they fight.</li>
       <li><b>Getting around</b>: <b>/</b> searches the world by name; <b>Backspace</b> or Alt+← goes back to what you selected before (Alt+→ forward); 📌 on the card pins it to the strip at the top; ☆+ remembers a view of the map; <b>Home</b> returns to your capital. Underlined words in a tooltip open a second tip.</li>

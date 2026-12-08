@@ -6,7 +6,7 @@ const fmtK = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA } from '../sim/data.js';
 import { linkLevel } from '../sim/links.js';
 import { STANCES, region } from '../sim/stances.js';
-import { housingCap } from '../sim/sim.js';
+import { housingCap, workers, jobs } from '../sim/sim.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
@@ -25,6 +25,31 @@ const FOG = [24, 23, 20];
 
 function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function lighten(hex, t) { const c = mix(hexRgb(hex), [245, 236, 214], t); return `rgb(${c.map(Math.round).join(',')})`; }
+// UX-02 e: the economic map modes read the same numbers the panels show, on a ramp from poor to good
+const RAMP = [[150, 52, 40], [196, 150, 64], [92, 150, 78]];
+export function ramp(v) { v = Math.max(0, Math.min(1, v)); return v < 0.5 ? mix(RAMP[0], RAMP[1], v * 2) : mix(RAMP[1], RAMP[2], (v - 0.5) * 2); }
+const DENSE = [[60, 58, 50], [214, 186, 120]];
+export const ECO_LAYERS = {
+  population: ['Population', 'People living in each known settlement; brighter is larger. Your own towns and surveyed foreign towns.'],
+  development: ['Development', 'Buildings standing against the room a town has for them.'],
+  food: ['Food', 'Your towns: the share of food need met last month. Red is hunger.'],
+  stability: ['Stability', 'Your towns: stability, red below 35, green above 65.'],
+  work: ['Work', 'Your towns: red has idle hands without a building to work in, gold is balanced, blue lacks workers.'],
+  resources: ['Resources', 'Surveyed deposits: iron, copper, tin, coal, stone and mana.'],
+};
+const DEP_COLOR = { mana: [150, 110, 210], coal: [70, 70, 76], tin: [170, 180, 190], copper: [196, 120, 70], iron: [150, 90, 70], deepIron: [150, 90, 70], stone: [176, 170, 150] };
+export function ecoValue(st, me, p, layer) {
+  const k = me.knowledge[p.id] || 0, own = p.owner === me.id;
+  if (layer === 'resources') { if (k < 2 || !p.deposits) return null; const d = Object.keys(DEP_COLOR).find(x => p.deposits[x]); return d ? { c: DEP_COLOR[d], label: d } : null; }
+  if (!p.settlement || !p.pop || (!own && k < 2)) return null;
+  if (layer === 'population') { const top = st._popTop?.day === st.day ? st._popTop.n : (st._popTop = { day: st.day, n: Math.max(1, ...st.provinces.filter(q => q.settlement && q.pop).map(q => q.pop.civilians)) }).n; return { v: Math.sqrt(p.pop.civilians / top), n: p.pop.civilians }; }
+  if (layer === 'development') { const n = p.settlement.buildings.length; return { v: Math.min(1, n / 12), n }; }
+  if (!own || p.occupier != null) return null;
+  if (layer === 'food') return { v: p.fed ?? 1, n: p.fed ?? 1 };
+  if (layer === 'stability') return { v: p.stability / 100, n: p.stability };
+  if (layer === 'work') { const w = workers(p), j = jobs(p); return { v: w ? (w - j) / w : 0, n: w - j, work: true }; }
+  return null;
+}
 function mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
 export class MapView {
@@ -336,6 +361,17 @@ export class MapView {
         else c = mix(ground, [70, 66, 60], 0.3);
         if (k === 1) c = mix(c, FOG, 0.3);
         return { c, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
+      }
+      if (this.mode === 'economy') {
+        const ground = mix(c, [42, 40, 36], 0.66), L = this.ecoLayer || 'population';
+        const e = ecoValue(st, me, p, L);
+        let col = ground;
+        if (e?.c) col = mix(ground, e.c, 0.75);
+        else if (e && (L === 'population' || L === 'development')) col = mix(ground, mix(DENSE[0], DENSE[1], e.v), 0.85);
+        else if (e?.work) col = mix(ground, e.v > 0.25 ? ramp(0.1) : e.v < -0.1 ? [80, 120, 170] : ramp(0.55), 0.7);
+        else if (e) col = mix(ground, ramp(L === 'food' ? (e.v - 0.6) / 0.4 : e.v), 0.72);
+        if (k === 1) col = mix(col, FOG, 0.35);
+        return { c: col, owner };
       }
       if (this.mode === 'network') {
         // UX-01: the networks are drawn over a quiet ground, your land a little lighter
@@ -1170,6 +1206,12 @@ export class MapView {
     if (k === 0) return p.neighbors.some(n => me.knowledge[n] > 0) ? `Unknown land · ${rc} to send surveyors` : 'Unknown land';
     const owner = p.owner !== null ? st.civs[p.owner].short : 'Unclaimed';
     let t = `${p.name} · ${owner} · ${this.biome ? BIOMES[this.biome[pid]].label : p.terrain}${k === 1 ? ' · not surveyed' : ''}`;
+    if (this.mode === 'economy') {
+      const L = this.ecoLayer || 'population', e = ecoValue(st, me, p, L);
+      t += ' · ' + (!e ? 'no reading' : L === 'resources' ? Object.keys(DEP_COLOR).filter(x => p.deposits[x]).join(', ').replace('deepIron', 'deep iron')
+        : L === 'population' ? `${Math.round(e.n).toLocaleString('en')} people` : L === 'development' ? `${e.n} buildings` : L === 'food' ? `${Math.round(e.n * 100)}% fed`
+        : L === 'stability' ? `stability ${Math.round(e.n)}` : e.n >= 0 ? `${Math.round(e.n)} idle` : `${Math.round(-e.n)} workers short`);
+    }
     if (k === 2 && anomaliesLeft(me, p)) t += ' · ✧ hides more: survey again';
     if (k === 2 && p.threat) t += ` · ${THREATS[p.threat.kind].label} (~${roundStrength(p.threat.strength)}${p.threat.kind !== 'haunting' ? ', growing' : ''})`;
     if (st.crisis && st.crisis.provs.includes(pid)) t += st.crisis.src === pid ? ' · heart of the Weeping Forest' : ' · overgrown by the Weeping Forest';

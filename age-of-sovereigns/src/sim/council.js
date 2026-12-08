@@ -50,13 +50,15 @@ export function councilAdvice(state, civ) {
 
   // deposits nobody works, while the realm buys the metal abroad
   const imports = (g) => Math.max(0, civ.lastLedger?.flows?.[g]?.imports || 0);
-  for (const p of towns) for (const [dep, good] of Object.entries(METALS)) {
-    if (!p.deposits?.[dep] || civ.knowledge[p.id] < 2) continue;
+  for (const p of towns) {
+    if (civ.knowledge[p.id] < 2) continue;
+    const found = Object.keys(METALS).filter(d => p.deposits?.[d]);
+    if (!found.length) continue;
     if (p.settlement.buildings.some(b => b.type === 'mine') || p.settlement.construction.some(c => c.type === 'mine')) continue;
     const why = whyNotBuild(state, civ, p, 'mine');
-    const buying = imports(good === 'iron' ? 'iron' : good);
-    add({ id: 'mine:' + p.id, tag: buying > 0 ? 'Recommended' : 'Optional', kind: 'Economic opportunity', prov: p.id, title: `Develop the ${dep} deposits at ${p.name}`,
-      text: `${buying > 0 ? `The realm bought ${Math.round(buying)} ${good} abroad last month. ` : ''}A mine at ${p.name} would work the ${dep} found by the survey${why ? ` (first: ${why.toLowerCase()})` : ''}.`, act: goto(p.id, 'settlement') });
+    const bought = found.map(d => [d, imports(METALS[d])]).filter(([, n]) => n > 0);
+    add({ id: 'mine:' + p.id, tag: bought.length ? 'Recommended' : 'Optional', kind: 'Economic opportunity', prov: p.id, title: `Develop the ${found.join(' and ')} deposits at ${p.name}`,
+      text: `${bought.length ? `The realm bought ${bought.map(([d, n]) => `${Math.round(n)} ${d}`).join(' and ')} abroad last month. ` : ''}A mine at ${p.name} would work the ${found.join(' and ')} found by the survey${why ? ` (first: ${why.toLowerCase()})` : ''}.`, act: goto(p.id, 'settlement') });
   }
 
   // threats near our towns
