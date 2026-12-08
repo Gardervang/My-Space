@@ -1978,6 +1978,71 @@ Spells cost **mana crystals** (from crystal works, after Crystal lore). The two 
 
 **Counterplay.** Greater Ward turns aside Firestorm and Blight. Veiled armies are hidden from rival AI and from the map. Rival realms cast too: they renew fields, restore stability, ward their towns and burn armies at war with them.
 
+## Great works and doom weapons (ASP-3)
+
+Some works take years, and the whole world watches them. Open **Great works** (Economy window, key **V**), or right-click one of your towns, to begin one. A great work is raised in three stages in a town or larger. Beginning each stage costs goods, and every month of building costs more. The month does not count while the town is occupied or besieged, while the realm cannot pay, or while inspectors are on the site. The work in hand shows in the outliner with the months still to go. Your builders raise one great work at a time, and you can give one up for half the stone and timber laid down.
+
+**Wonders of the world** exist once. Realms may race for the same wonder: the first to finish holds it, and the rivals' builders lay down their tools. A wonder gives its holder a lasting bonus and a good name abroad. Whoever takes its town takes the wonder.
+
+| Wonder | Art | Site | Holding it |
+|---|---|---|---|
+| The Great Library | Public archives | a town with a library | +3 research a month, +3 opinion abroad |
+| The Beacon of the Straits | Navigation | a coastal town | +4 gold per port, −20% survey time |
+| The Garden Terraces | Irrigation | any town | +8% growth, +2 happiness |
+| The Long Wall | Fortification | a town with walls | +20% defence, −5% army upkeep |
+| The Sanctum of the Dawn | Consecration | a town with a temple | +10 legitimacy, +1 unity, +2 happiness |
+| The World Tree | Heartwood pact | any town | +4% growth, +15% farms, +30% groves |
+| The Grand Exchange | Guild charters | a town with a market hall | +10% tax, +20% markets |
+
+**Doom weapons** are a different matter.
+
+| Doom weapon | Arts | Strike (on a province of a realm at war with you; 2-year recharge) |
+|---|---|---|
+| The Storm Engine | Stormcalling + Enchanted machinery | 250 mana: a fifth of the soldiers there fall; the town loses a twentieth of its people and a building |
+| The Sun Lance | Elemental binding + Arcane theory | 300 mana: walls and two buildings destroyed, a twelfth of the people and a third of the soldiers burn |
+| The Plague Spire | Death lore + Soul binding | 200 mana + 40 essence: an eighth of the people die, and a sixteenth in every province around, whoever holds them; the fields fail for a year; the dead feed the spire with essence |
+
+How the world answers a doom weapon:
+
+- **While it is young.** The first stage can be hidden: only courts that have surveyed the site know of it.
+- **From the second stage.** Every court knows, and they **demand that it stop**. For the player this is a decision:
+  - **Stand down.** The work is dismantled, with half its stone and timber returned. The courts think better of you for five years.
+  - **Admit inspectors.** A year without progress, during which the courts' anger halves. This can be chosen only once.
+  - **Refuse.** Courts that hate you impose **sanctions**: their trade routes with you are cut, and no new route can be signed for five years.
+- **Coalitions.** Courts that hate a defiant or finished doom weapon join wars against its holder. They may also declare a war of their own aimed at the site, wherever it stands, without needing a shared border.
+- **Using it.** Unleash a finished weapon from the Great works tab, which gives a map targeting tool, or right-click an enemy province. Every court remembers it (−40 opinion, fading over five years).
+- **Wards and capture.** A Greater Ward (ASP-2) takes half the blow. Whoever takes the weapon's town takes the weapon.
+
+Rival courts raise works of their own, answer the courts' demands by weighing the world's strength against their own, and use their weapons in war. Wonders and doom weapons are marked on the map (♜, ✸), dimmed while still being built.
+
+## Free peoples (ASP-4)
+
+Between the realms live peoples who answer to no crown. A new world places about one and a half per realm, at least three provinces from any capital, in land that suits them. Older saves gain them on loading. Each people lives in one unclaimed province that no court may claim while they live there. Their badge on the map takes their patron's colour, and they are listed in **Free peoples** (Diplomacy window, key **F**). Right-click their land for what you can do.
+
+| People | Where | Their patron gains |
+|---|---|---|
+| Free city | anywhere | +5% tax, 8 gold a month |
+| Mercenary company | anywhere | +5 recruit experience; friends (30+ favour) may hire 600 trained soldiers for 180 gold, once a year |
+| Druid circle | forest, marsh | +3% growth, +5% farms, 2 mana a month |
+| Mountain hold | mountains, hills | +10% mines, 6 metal and 4 stone a month |
+| Nomad horde | plains, desert, tundra | −8% march time, 4 horses a month; **raids** the towns of courts that have not won them over |
+| Wizards' tower | anywhere | +1 research a month, 4 mana a month |
+| Pirate haven | coast | +2 gold per port, 4 gold a month; **raids** ports within three provinces |
+
+**Winning their favour.** Each court has a favour score from 0 to 100 with each people.
+
+- **Raising it.** Favour grows by sending **envoys and gifts** (60 gold for +10, at most every three months) and by **answering their requests**. Every year or two a people asks for goods it lacks, such as gold, timber, stone, food, equipment, goods or mana. The first court to give them gets +25.
+- **Neighbours.** Living beside them adds a little each month.
+- **Fading.** Favour fades by 1 a month.
+
+**Their patron.** The court with 50+ favour that leads the next by 10 is their **patron**: it gets their bonus and the goods they send. Courts can lose the patronage to a rival who works harder.
+
+**Integration.** A patron with 80 favour whose land borders theirs may **ask them to join the realm** (100 Authority). Their province becomes a settlement of yours with all their people, a town if they are 5,000 or more.
+
+**Subduing them.** An army of yours beside them or among them that outnumbers their fighters by a fifth can **subdue** them. It loses a third of their fighters' number in soldiers, a fifth of the people die, and the rest join you. Every court that was their friend (20+ favour) remembers it, at −15 opinion fading over ten years.
+
+**Rival courts** court the peoples near them, answer their requests when they have goods to spare, hire mercenaries at war, and take them in when they can.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

@@ -75,6 +75,10 @@ import { ambitionPanel, provinceAmbitionLines, ambitionAlerts, ambitionDangers, 
 import { endingFor, ackEnding } from '../sim/ambition.js';
 import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
 import { storyPanel, storyAlert } from './origin_ui.js';
+import { worksPanel, worksAlert } from './legend_ui.js';
+import { minorsPanel, minorsAlert } from './minors_ui.js';
+import { whyNotUnleash } from '../sim/legend.js';
+import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
 import { SPELLS, whyNotCast, costText, spellsKnown } from '../sim/magic.js';
 import { ascensionsOf, ascendCost, roadOf, whyNotAscend, upkeepOf } from '../sim/ascension.js';
@@ -126,6 +130,8 @@ const SCREENS = {
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
   story: { label: 'Origin story', tab: 'Story', key: 'KeyY', fn: () => storyPanel(state) }, // ASP-1
   spells: { label: 'Spellbook', tab: 'Spellbook', key: 'KeyQ', fn: () => spellbookPanel(state) }, // ASP-2
+  works: { label: 'Great works', tab: 'Great works', key: 'KeyV', fn: () => worksPanel(state) }, // ASP-3
+  minors: { label: 'Free peoples', tab: 'Free peoples', key: 'KeyF', fn: () => minorsPanel(state) }, // ASP-4
   battle: { label: 'Battle Inspector', tab: 'Battles', key: 'KeyB', fn: () => battleInspector(state) },
   world: { label: 'The Ages of the World', tab: 'Ages', key: 'KeyG', fn: () => worldPanel(state) },
   people: { label: 'Population', tab: 'People', key: 'KeyH', fn: () => populationPanel() },
@@ -135,11 +141,11 @@ const SCREENS = {
 // UX-02: eight windows, each a set of tabs over the screens above (one look, one way to move about)
 const WINDOWS = {
   government: { label: 'Government', tabs: ['council', 'realm', 'politics', 'admin'] },
-  economy: { label: 'Economy', tabs: ['economy'] },
+  economy: { label: 'Economy', tabs: ['economy', 'works'] },
   population: { label: 'Population', tabs: ['people'] },
   knowledge: { label: 'Knowledge', tabs: ['knowledge', 'spells'] },
   military: { label: 'Military', tabs: ['war', 'battle'] },
-  diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'order'] },
+  diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'minors', 'order'] },
   adventuring: { label: 'Adventuring', tabs: ['companies', 'ops'] },
   chronicle: { label: 'Chronicle', tabs: ['story', 'chronicle', 'world', 'ambition'] },
 };
@@ -565,6 +571,7 @@ function updateHint() {
   const army = ui.selArmy != null && state.armies.find(a => a.id === ui.selArmy);
   // Waiting for an order on the map: keep the sheet small so the map stays in view (phones).
   $('#insp').classList.toggle('ordering', !!army || (sel && sel.kind === 'explorer'));
+  if (tool && tool.kind === 'doom') { const D = GREAT_WORKS[tool.work]; h.innerHTML = `<b>${esc(D.icon)} ${esc(D.label)}</b> · click a province of a realm you are at war with · Esc or right-click to stand down`; return; }
   if (tool && tool.kind === 'spell') { const S = SPELLS[tool.spell]; h.innerHTML = `<b>${esc(S.icon)} ${esc(S.label)}</b> · ${tool.army != null ? 'now click the town to open the gate to' : `click ${esc(SPELL_TARGET[S.target])}`} · Esc or right-click to stop casting`; return; }
   if (tool) { h.innerHTML = tool.from == null ? '<b>Roads</b> · click the province where the road starts · Esc to put the tool away' : `<b>Roads</b> from <b>${esc(state.provinces[tool.from].name)}</b> · hover the destination for the route and cost, click to review · Esc to restart`; return; }
   const fleet = nui.selFleet != null && (state.fleets || []).find(f => f.id === nui.selFleet);
@@ -1109,6 +1116,8 @@ function renderAlerts() {
   }
   const sa = storyAlert(state); // ASP-1: the origin story's chapter, above the general aims
   if (sa) A.unshift(sa);
+  const wa = worksAlert(state); if (wa) A.push(wa); // ASP-3: the great work in hand
+  const ma = minorsAlert(state); if (ma) A.push(ma); // ASP-4: a free people asks for help
   for (const pe of m.pending || []) {
     const v = decisionView(state, pe);
     if (v) A.push({ i: '❖', t: `Decide: ${v.title.replace(/^\S+ /, '')}${pe.prov != null ? ' · ' + state.provinces[pe.prov].name : ''}`, a: 'openEvent', arg: { id: pe.id }, tone: v.kind === 'threat' ? 'bad' : 'good' });
@@ -2246,6 +2255,11 @@ function handle(a, arg) {
     }
     case 'evAck': eventAck(arg); break;
     case 'castSpell': closeTop(); setTool({ kind: 'spell', spell: arg.spell, army: null }); break; // ASP-2
+    case 'beginWork': if (cmd({ type: 'beginWork', work: arg.work, prov: arg.prov })) { toast(`${GREAT_WORKS[arg.work].label}: the first stones are laid.`); panelDirty = alertsDirty = true; } break; // ASP-3
+    case 'abandonWork': if (cmd({ type: 'abandonWork' })) { panelDirty = alertsDirty = true; } break;
+    case 'unleashWork': closeTop(); setTool({ kind: 'doom', work: arg.work }); break;
+    case 'courtMinor': case 'minorQuest': case 'hireMinor': case 'integrateMinor': case 'subdueMinor': // ASP-4
+      if (cmd({ type: a, minor: arg.minor })) { panelDirty = alertsDirty = hudDirty = true; map.dirtyBase = true; } break;
     case 'storyAside': if (cmd({ type: 'setAsideStory', on: arg.on })) { panelDirty = alertsDirty = true; } break;
     case 'chooseEvent':
       if (cmd({ type: 'chooseEvent', id: arg.id, option: arg.option })) { decisionOpen = null; hudDirty = panelDirty = inspDirty = alertsDirty = true; renderEvent(); }
@@ -2735,6 +2749,7 @@ function setTool(t) {
   document.body.classList.toggle('tool-road', !!tool && tool.kind === 'road');
   const b = $('#tool-road'); if (b) b.classList.toggle('on', !!tool && tool.kind === 'road');
   if (tool && tool.kind === 'road') { releaseUnits(); toast('Roads: click the province where the road starts.'); }
+  if (tool && tool.kind === 'doom') { releaseUnits(); toast(`${GREAT_WORKS[tool.work].label}: choose the target.`); }
   if (tool && tool.kind === 'spell') { releaseUnits(); toast(`${SPELLS[tool.spell].label}: click ${SPELL_TARGET[SPELLS[tool.spell].target]}.`); }
   updateHint();
 }
@@ -2816,6 +2831,27 @@ function spellHover(x, y) {
 function spellTip(v) {
   return `<div class="ctx-h ${v.ok ? '' : 'bad'}">${v.ok ? SPELLS[tool.spell].icon : '✕'} ${esc(v.label)} · ${esc(costText(tool.spell))}</div>${v.why ? `<div class="ctx-why">${esc(v.why)}</div>` : '<div class="ctx-more">Click to cast · Esc to stop</div>'}`;
 }
+// ASP-3: the doom tool: a finished doom weapon is aimed like a spell, at a province of a realm at war with you
+function doomHover(x, y) {
+  const pid = map.provinceAt(x, y), D = GREAT_WORKS[tool.work];
+  const why = pid == null ? 'Choose a province' : whyNotUnleash(state, me(), tool.work, pid);
+  return { doom: true, ok: !why, why, label: `${D.label}${pid != null ? ' on ' + state.provinces[pid].name : ''}` };
+}
+function doomTip(v) {
+  const D = GREAT_WORKS[tool.work];
+  return `<div class="ctx-h bad">${v.ok ? D.icon : '✕'} ${esc(v.label)}</div>${v.why ? `<div class="ctx-why">${esc(v.why)}</div>` : `<div class="ctx-why">${esc(D.strike)}</div><div class="ctx-more">Click to unleash · Esc to stand down</div>`}`;
+}
+function doomClick(x, y) {
+  const pid = map.provinceAt(x, y), D = GREAT_WORKS[tool.work];
+  const why = pid == null ? 'Choose a province' : whyNotUnleash(state, me(), tool.work, pid);
+  if (why) { toast(why, true); return; }
+  if (cmd({ type: 'unleash', work: tool.work, prov: pid })) {
+    toast(`${D.label} is unleashed on ${state.provinces[pid].name}.`);
+    map.ping = { prov: pid, at: performance.now() };
+    map.dirtyBase = true; hudDirty = panelDirty = inspDirty = true;
+    setTool(null);
+  }
+}
 function spellClick(x, y) {
   const S = SPELLS[tool.spell], t = spellTarget(x, y);
   if (S.second && tool.army == null) {
@@ -2893,13 +2929,13 @@ function bindMap() {
     map.hover = hit ? null : pid;
     map.hoverObj = hit;
     map.hoverSea = sea;
-    const road = tool ? (tool.kind === 'spell' ? spellHover(e.clientX, e.clientY) : roadHover(e.clientX, e.clientY)) : null;
+    const road = tool ? (tool.kind === 'doom' ? doomHover(e.clientX, e.clientY) : tool.kind === 'spell' ? spellHover(e.clientX, e.clientY) : roadHover(e.clientX, e.clientY)) : null;
     const act = tool ? null : previewAt(e.clientX, e.clientY, e.shiftKey);
     c.style.cursor = act ? (act.ok ? 'pointer' : 'not-allowed') : hit || sea !== null ? 'pointer' : 'crosshair';
     if (pid === null && !hit && sea === null) { tipEl.hidden = true; return; }
     const r = map.canvas.getBoundingClientRect();
     const plain = hit ? map.objTooltip(hit) : sea !== null ? map.seaTooltip(sea) : map.tooltip(pid);
-    tipEl.innerHTML = road ? `${road.spell ? spellTip(road) : roadTip(road)}<div class="ctx-what">${esc(plain)}</div>` : act ? `${actTip(act)}<div class="ctx-what">${esc(plain)}</div>` : esc(plain);
+    tipEl.innerHTML = road ? `${road.doom ? doomTip(road) : road.spell ? spellTip(road) : roadTip(road)}<div class="ctx-what">${esc(plain)}</div>` : act ? `${actTip(act)}<div class="ctx-what">${esc(plain)}</div>` : esc(plain);
     tipEl.classList.toggle('ctx', !!(act || road));
     if (tool) c.style.cursor = 'cell';
     tipEl.hidden = false;
@@ -2918,7 +2954,7 @@ function bindMap() {
       if (ids.length) setArmies(down.shift ? [...armySel(), ...ids] : ids);
       else if (!down.shift) toast('No armies of yours in that box. Drag with the middle or right button to move the map.', true);
     } else if (down && !moved && !down.menu && pointers.size === 0) {
-      if (tool) { if (down.button === 2 || (down.type === 'touch' && down.longed)) setTool(null); else if (tool.kind === 'spell') spellClick(e.clientX, e.clientY); else roadClick(e.clientX, e.clientY); }
+      if (tool) { if (down.button === 2 || (down.type === 'touch' && down.longed)) setTool(null); else if (tool.kind === 'doom') doomClick(e.clientX, e.clientY); else if (tool.kind === 'spell') spellClick(e.clientX, e.clientY); else roadClick(e.clientX, e.clientY); }
       else if (down.type === 'touch' && down.longed) orderTarget(down.x, down.y);
       else if (down.button === 2) orderTarget(e.clientX, e.clientY, e.shiftKey);
       else if (down.button === 0) {

@@ -31,6 +31,7 @@ import { grantXp } from './sites.js';
 import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
 import { breakShift, doctrineOrders, battleLessons } from './doctrine.js';
 import { magePool } from './specialists.js';
+import { doomSiteKnown } from './legend.js'; // ASP-3
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -362,7 +363,7 @@ export function whyNotDeclare(state, civ, targetId, objective) {
   if (!p || p.owner !== targetId) return 'The objective must be their province';
   // a known Restoration anchor may be struck wherever it stands
   const anc = anchorAt(state, p.id);
-  const stop = anc && anc.amb.civ === targetId && anc.amb.known.includes(civ.id);
+  const stop = (anc && anc.amb.civ === targetId && anc.amb.known.includes(civ.id)) || doomSiteKnown(state, civ, targetId, p.id); // ASP-3: and a known doom weapon
   if (!stop && !p.neighbors.some(n => state.provinces[n].owner === civ.id)) return 'The objective must border your land';
   return null;
 }

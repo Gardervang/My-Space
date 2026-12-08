@@ -3668,7 +3668,7 @@ console.log('Origins and story chains: fifteen origins, five chains of linked ev
   const { ORIGINS, ECON, TECHS } = await import('../src/sim/data.js');
   const Dx = await import('../src/sim/decisions.js');
   const Sx = await import('../src/sim/sites.js');
-  Object.keys(ORIGINS).length === 15 ? pass(`fifteen origins: ${Object.values(ORIGINS).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
+  Object.values(ORIGINS).filter(o => !o.story).length === 15 ? pass(`fifteen starting traditions: ${Object.values(ORIGINS).filter(o => !o.story).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
   const start = (origin, seed = 4) => newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'human', color: '#335577', origin }, playerCiv: 0, noEvents: true }).state;
   const base = start(null), b0 = base.civs[0];
   const res = {};
@@ -3717,7 +3717,7 @@ console.log('Origins and story chains: fifteen origins, five chains of linked ev
   advanceDays(st, 120); advanceDays(re, 120);
   stateHash(re) === stateHash(st) && m.pending.some(e => e.ev === 'ss_song') ? pass('a chain in progress survives save and load, and fires on time') : fail('chain save');
   !st.violations.length ? pass('chain effects keep the ledger clean') : fail(st.violations[0]);
-  Dx.CHAINS.length === 5 && Object.entries(Dx.DECISIONS).filter(([, d]) => d.chain).every(([k]) => Object.values(Dx.DECISIONS).some(d => d.options.some(o => JSON.stringify(o.eff).includes(`"ev":"${k}"`))))
+  Dx.CHAINS.length === 5 && Object.entries(Dx.DECISIONS).filter(([, d]) => d.chain && !d.story && !d.raised).every(([k]) => Object.values(Dx.DECISIONS).some(d => d.options.some(o => JSON.stringify(o.eff).includes(`"ev":"${k}"`))))
     ? pass(`five chains (${Dx.CHAINS.join(', ')}); every chain step is reached by some choice`) : fail(`chains ${Dx.CHAINS}`);
   // rival realms walk the chains on their own
   const w = newGame(12, { allAI: true }).state;
@@ -5870,6 +5870,206 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   for (const c of w.civs) { c.known.grove_rites = 1; c.stock.mana = 400; }
   advanceDays(w, 360);
   w.civs.some(c => (c.stats?.spells || 0) > 0) ? pass(`rival courts cast their spells (${w.civs.reduce((t, c) => t + (c.stats?.spells || 0), 0)} in a year)`) : fail('ai magic');
+}
+
+console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');
+{
+  const LG = await import('../src/sim/legend.js');
+  const { GREAT_WORKS } = await import('../src/sim/data.js');
+  const { chooseEvent } = await import('../src/sim/decisions.js');
+  const { whyNotTreaty } = await import('../src/sim/diplo.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B, C] = state.civs;
+  const ids = Object.keys(GREAT_WORKS);
+  const wondersN = ids.filter(k => GREAT_WORKS[k].kind === 'wonder').length, doomN = ids.length - wondersN;
+  ids.every(k => LG.techsFor(k).every(t => TECHS[t]) && (!GREAT_WORKS[k].building || BUILDINGS[GREAT_WORKS[k].building]) && GREAT_WORKS[k].stages.length === 3)
+    ? pass(`${wondersN} wonders and ${doomN} doom weapons, each opened by known arts and raised in three stages`) : fail('works defs');
+  const rich = (c) => { for (const k of Object.keys(c.stock)) c.stock[k] = k === 'food' ? c.stock[k] : 50000; };
+  rich(A); rich(B); rich(C);
+  const cap = state.provinces[A.capital];
+  /^Needs irrigation/.test(LG.whyNotBegin(state, A, 'terraces', cap.id) || '') ? pass('a great work needs its art') : fail('needs tech');
+  for (const k of ids) for (const t of LG.techsFor(k)) { A.known[t] = 1; B.known[t] = 1; }
+  LG.whyNotBegin(state, A, 'great_library', cap.id)?.startsWith('Needs a library') ? pass('and its site: the Great Library needs a library in the town') : fail('site');
+  const g0 = bonus(A, 'growth');
+  const st0 = A.stock.stone;
+  const r = LG.beginWork(state, A, 'terraces', cap.id);
+  const prA = LG.projectOf(state, A.id);
+  !r && prA && A.stock.stone === st0 - GREAT_WORKS.terraces.stages[0].start.stone && state.civs.filter(c => c !== A).every(c => prA.known.includes(c.id))
+    ? pass('a wonder is begun: the first stage is paid, and every court knows of it at once') : fail(`begin ${r}`);
+  LG.whyNotBegin(state, A, 'beacon', cap.id)?.includes('one great work at a time') ? pass('one great work at a time') : fail('one at a time');
+  // a race: B builds the same wonder
+  const bCap = state.provinces[B.capital];
+  LG.beginWork(state, B, 'terraces', bCap.id);
+  LG.projectOf(state, B.id)?.id === 'terraces' ? pass('rivals may race for the same wonder') : fail('race');
+  B.stock.gold = 0;   // B's builders run out of money: the months do not count
+  LG.monthlyWorks(state);
+  LG.projectOf(state, B.id).months === 0 && /short of/.test(LG.projectOf(state, B.id).stalled || '') ? pass(`a month without pay does not count (${LG.projectOf(state, B.id).stalled})`) : fail('stall');
+  // capital occupied: stalled
+  cap.occupier = B.id; LG.monthlyWorks(state); cap.occupier = null;
+  prA.months === 1 && /occupied/.test(prA.stalled || '') ? pass('an occupied site stands still') : fail(`occ ${prA.months} ${prA.stalled}`);
+  const bTimber = B.stock.timber;
+  for (let i = 0; i < 60 && LG.projectOf(state, A.id); i++) LG.monthlyWorks(state);
+  const h = LG.holderOf(state, 'terraces');
+  h && h.civ === A.id && A.works.includes('terraces') && !LG.projectOf(state, B.id)
+    ? pass('the first to finish holds the wonder, and the rival\'s builders lay down their tools') : fail('complete');
+  bonus(A, 'growth') === g0 + 8 ? pass('the Garden Terraces: +8% growth for the realm that holds them') : fail(`bonus ${bonus(A, 'growth')} ${g0}`);
+  opinionFactors(state, B, A).some(([l, v]) => l === 'Wonders of the world' && v > 0) ? pass('a wonder raises the realm\'s name abroad') : fail('wonder opinion');
+  LG.whyNotBegin(state, B, 'terraces', bCap.id)?.includes('already stands') ? pass('a wonder exists once in the world') : fail('unique');
+  // whoever takes the town takes the wonder
+  const tw = deserialize(serialize(state)).state;
+  tw.provinces[A.capital].owner = 1; LG.monthlyWorks(tw);
+  tw.civs[1].works?.includes('terraces') && !tw.civs[0].works.includes('terraces') ? pass('whoever takes the town takes the wonder') : fail('capture');
+
+  // doom weapons: hidden, then known, then the world demands an answer
+  for (const o of state.civs) if (o !== A) { o.knowledge[cap.id] = Math.min(1, o.knowledge[cap.id] || 0); (o.trust ||= {})[A.id] = -100; }
+  const dr = LG.beginWork(state, A, 'storm_engine', cap.id);
+  const pd = LG.projectOf(state, A.id);
+  !dr && pd.known.length === 0 ? pass('a doom weapon\'s first stage is hidden from courts that have not surveyed the site') : fail(`doom hidden ${dr} ${pd && pd.known}`);
+  while (pd.stage < 1) LG.monthlyWorks(state);
+  LG.monthlyWorks(state);
+  pd.known.length === state.civs.length - 1 && pd.answer === 'asked' ? pass('from the second stage every court knows, and they demand an answer') : fail(`doom known ${pd.known} ${pd.answer}`);
+  advanceDays(state, 31);
+  const ev = (A.pending || []).find(e => e.ev === 'doom_demand');
+  ev ? pass('the demand comes to the crown as a decision') : fail('demand event');
+  // inspectors: a year of standing still
+  const m0 = pd.months;
+  chooseEvent(state, A, ev.id, 1);
+  LG.monthlyWorks(state); LG.monthlyWorks(state);
+  pd.inspect > state.day && pd.months === m0 && opinionFactors(state, B, A).some(([l]) => /under inspection/.test(l))
+    ? pass('admitting the inspectors: the work stands still for a year, and the anger halves') : fail(`inspect ${pd.months} ${m0}`);
+  LG.answerDemand(state, A, 'inspect') === 'The inspectors have already come' ? pass('inspectors come only once') : fail('inspect once');
+  makeTreaty(state, A, B, { kind: 'trade', to: B.id, good: 'food', qty: 1000, dir: 'sell' });
+  LG.answerDemand(state, A, 'refuse');
+  A.sanctions && A.sanctions.by.includes(B.id) && !state.treaties.some(t => t.kind === 'trade' && [t.a, t.b].includes(A.id) && [t.a, t.b].includes(B.id)) &&
+    /^Sanctions/.test(whyNotTreaty(state, A, { kind: 'trade', to: B.id, good: 'food', qty: 1000 }) || '')
+    ? pass('refusing: sanctions cut the angry courts\' trade, and no new routes are signed') : fail(`sanctions ${JSON.stringify(A.sanctions)} ${whyNotTreaty(state, A, { kind: 'trade', to: B.id, good: 'food', qty: 1000 })}`);
+  const far = !cap.neighbors.some(n => state.provinces[n].owner === B.id);
+  B.authority = 500;
+  const dw = whyNotDeclare(state, B, A.id, cap.id);
+  (!dw || !/border/.test(dw)) ? pass(`a known doom weapon may be struck wherever it stands${far ? ' (its site borders no land of theirs)' : ''}`) : fail(`declare ${dw}`);
+  opinionFactors(state, B, A).some(([l, v]) => /Defies the world/.test(l) && v < 0) ? pass('defiance is remembered: "Defies the world"') : fail('defy opinion');
+  // finish it, and use it in war
+  delete pd.inspect;
+  for (let i = 0; i < 80 && LG.projectOf(state, A.id); i++) LG.monthlyWorks(state);
+  LG.weaponsOf(state, A).includes('storm_engine') ? pass('the Storm Engine is finished') : fail(`doom done ${JSON.stringify(LG.projectOf(state, A.id))}`);
+  const target = state.provinces.find(p => p.owner === B.id && p.settlement && p.pop.civilians > 2000);
+  LG.whyNotUnleash(state, A, 'storm_engine', target.id) === 'Your realm does not know that land' || /at war/.test(LG.whyNotUnleash(state, A, 'storm_engine', target.id) || '') ? pass('a doom weapon is used only in war, on known land') : fail(`unleash peace ${LG.whyNotUnleash(state, A, 'storm_engine', target.id)}`);
+  A.knowledge[target.id] = 2;
+  if (!atWar(state, A.id, B.id)) declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id && p.neighbors.some(n => state.provinces[n].owner === A.id))?.id ?? target.id);
+  const host = muster(state, B, { men: 2000, dead: 0, guns: 0 }); host.prov = target.id;
+  const pop0 = target.pop.civilians, men0 = host.men, b0 = target.settlement.buildings.length;
+  const ur = LG.unleash(state, A, 'storm_engine', target.id);
+  !ur && host.men === men0 - Math.round(men0 * 0.2) && target.pop.civilians === pop0 - Math.round(pop0 * 0.05) && target.settlement.buildings.length === Math.max(0, b0 - 1)
+    ? pass(`the Storm Engine: ${men0 - host.men} soldiers and ${(pop0 - target.pop.civilians).toLocaleString('en')} people die, a building falls`) : fail(`strike ${ur} ${host.men} ${target.pop.civilians}`);
+  /gathers its strength/.test(LG.whyNotUnleash(state, A, 'storm_engine', target.id) || '') ? pass('then it must gather its strength for two years') : fail('cd');
+  opinionFactors(state, C, A).some(([l, v]) => l === 'Unleashed a doom weapon' && v <= -30) ? pass('every court remembers its use') : fail('used opinion');
+  // a ward halves a strike
+  LG.holderOf(state, 'storm_engine').cd = 0;
+  target.ward = { until: state.day + 100, by: B.id };
+  const pop1 = target.pop.civilians;
+  LG.unleash(state, A, 'storm_engine', target.id);
+  pop1 - target.pop.civilians === Math.round(pop1 * 0.05 * 0.5) ? pass('a Greater Ward takes half the blow') : fail(`ward ${pop1 - target.pop.civilians}`);
+  const s2 = deserialize(serialize(state)).state;
+  s2.wonders?.storm_engine?.civ === A.id && s2.civs[0].works.includes('storm_engine') ? pass('great works survive a save and load') : fail('save');
+  // rival courts raise works of their own
+  const { state: w } = newGame(9, { allAI: true });
+  for (const c of w.civs) { for (const k of ids) for (const t of LG.techsFor(k)) c.known[t] = 1; c.stock.gold += 3000; c.stock.stone += 1500; c.stock.timber += 1000; c.stock.mana += 1500; c.stock.civgoods += 500; }
+  advanceDays(w, 360 * 4);
+  const begun = (w.works || []).length + Object.keys(w.wonders || {}).length;
+  begun > 0 ? pass(`rival courts raise great works (${begun} begun or standing after four years)`) : fail('ai works');
+}
+
+console.log('Minor peoples (ASP-4): free cities, holds, hordes and companies between the realms');
+{
+  const MN = await import('../src/sim/minors.js');
+  const { MINOR_KINDS, MINOR } = await import('../src/sim/data.js');
+  const { whyNotClaim } = await import('../src/sim/sim.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  const ms = state.minors;
+  const dist = (from, to) => { const d = new Map([[from, 0]]), q = [from]; for (let i = 0; i < q.length; i++) for (const n of state.provinces[q[i]].neighbors) if (!d.has(n)) { d.set(n, d.get(q[i]) + 1); q.push(n); } return d.get(to); };
+  Object.keys(MINOR_KINDS).length === 7 && ms.length >= 5 && ms.every(m => state.provinces[m.prov].owner === null && state.provinces[m.prov].minor === m.id && state.civs.every(c => dist(c.capital, m.prov) >= MINOR.minFromCapital))
+    ? pass(`${ms.length} free peoples placed in unclaimed land, away from the capitals: ${ms.map(m => m.name).join(', ')}`) : fail('placement');
+  const m = ms[0], mp = state.provinces[m.prov];
+  A.knowledge[m.prov] = 2;
+  /free people/.test(whyNotClaim(state, A, mp) || '') ? pass('their land cannot be claimed') : fail(`claim ${whyNotClaim(state, A, mp)}`);
+  // envoys and gifts
+  const g0 = A.stock.gold;
+  MN.courtMinor(state, A, m);
+  MN.infOf(m, A.id) === MINOR.court.influence && A.stock.gold === g0 - MINOR.court.gold ? pass('envoys and gifts: 60 gold for 10 favour') : fail(`court ${MN.infOf(m, A.id)}`);
+  /envoys were there/.test(MN.whyNotCourt(state, A, m) || '') ? pass('and not again for three months') : fail('court cd');
+  // a patron: bonus and goods
+  m.kind = 'dwarf_hold';
+  const b0 = bonus(A, 'b_mine');
+  m.inf[A.id] = 70; m.inf[B.id] = 30;
+  MN.monthlyMinors(state);
+  m.patron === A.id && bonus(A, 'b_mine') === b0 + 10 && (A.ledger.flows.iron['minor peoples'] || 0) > 0
+    ? pass('the favoured court becomes their patron: the hold sends ore and stone, and its mines work harder') : fail(`patron ${m.patron} ${bonus(A, 'b_mine')} ${JSON.stringify(A.ledger.flows.iron)}`);
+  m.inf[B.id] = 66; MN.monthlyMinors(state);
+  m.patron === null ? pass('no patron while two courts stand within 10 of each other') : fail(`contest ${m.patron}`);
+  m.inf[B.id] = 30; MN.monthlyMinors(state);
+  // requests
+  m.nextQuest = state.day; m.quest = null;
+  MN.monthlyMinors(state);
+  const q = m.quest;
+  if (q) A.stock[q.good] = Math.max(A.stock[q.good], MN.questCost(m) + 10);
+  const i0 = MN.infOf(m, A.id), have = q && A.stock[q.good];
+  const qa = MN.answerQuest(state, A, m);
+  q && !qa && MN.infOf(m, A.id) >= Math.min(100, i0 + MINOR.quest.influence - 1) && A.stock[q.good] < have && !m.quest
+    ? pass(`they ask for help (${MN.questText(q)}); the first court to answer wins their favour`) : fail(`quest ${JSON.stringify(q)} ${qa}`);
+  // mercenaries for hire
+  const merc = ms[1]; merc.kind = 'mercenaries'; merc.pop = 2000; A.knowledge[merc.prov] = 2;
+  /friends/.test(MN.whyNotHire(state, A, merc) || '') ? pass('a mercenary company hires out only to friends') : fail('hire friends');
+  merc.inf[A.id] = 40;
+  const t0 = A.troops, h = MN.hire(state, A, merc);
+  !h && A.troops === t0 + MINOR_KINDS.mercenaries.hire.men ? pass(`a friend hires ${MINOR_KINDS.mercenaries.hire.men} trained soldiers for ${MINOR_KINDS.mercenaries.hire.gold} gold, once a year`) : fail(`hire ${h}`);
+  // integration: the patron, 80 favour, a shared border
+  m.inf[A.id] = 90; MN.monthlyMinors(state);
+  /border/.test(MN.whyNotIntegrate(state, A, m) || '') ? pass('integration needs a shared border') : fail(`integrate border ${MN.whyNotIntegrate(state, A, m)}`);
+  const nb = mp.neighbors.find(n => state.provinces[n].owner === null && state.provinces[n].minor == null);
+  state.provinces[nb].owner = A.id; state.provinces[nb].control = 100; // a fixture border
+  A.authority = 300;
+  const pop = m.pop, in0 = A.stats.popIn || 0, ir = MN.integrate(state, A, m);
+  !ir && mp.owner === A.id && mp.settlement && mp.pop.civilians === pop && (A.stats.popIn - in0) === pop && !state.minors.includes(m)
+    ? pass(`${m.name} joins the realm of its own will: ${pop.toLocaleString('en')} people and their land`) : fail(`integrate ${ir}`);
+  // conquest: an army beside them that outnumbers their fighters; their friends remember
+  const vic = ms.find(x => x !== merc && state.minors.includes(x));
+  A.knowledge[vic.prov] = 2; vic.inf[B.id] = 40;
+  /beside them/.test(MN.whyNotSubdue(state, A, vic) || '') ? pass('subduing them needs an army beside or among them') : fail('subdue army');
+  A.troops = Math.max(A.troops, 4000);
+  const host = muster(state, A, { men: Math.ceil(vic.guard * 1.3), dead: 0, guns: 0 });
+  host.prov = state.provinces[vic.prov].neighbors[0];
+  const men0 = host.men, sr = MN.subdue(state, A, vic);
+  !sr && state.provinces[vic.prov].owner === A.id && host.men < men0 && opinionFactors(state, B, A).some(([l, v]) => /Subdued our friends/.test(l) && v < 0)
+    ? pass(`subdued by the sword: ${men0 - host.men} soldiers fall, and their friends remember`) : fail(`subdue ${sr}`);
+  // raiders
+  const horde = merc; horde.kind = 'nomads'; delete horde.inf[A.id];
+  const town = state.provinces.find(p => p.owner === A.id && p.settlement && p.id !== A.capital);
+  const old = horde.prov; state.provinces[old].minor = null;
+  const spot = town.neighbors.find(n => state.provinces[n].owner === null) ?? town.neighbors[0];
+  const sp = state.provinces[spot]; const keepOwner = sp.owner; sp.owner = null; sp.minor = horde.id; horde.prov = spot;
+  for (const b of town.settlement.buildings) if (b.type === 'walls') b.type = 'farm';
+  const gold0 = A.stock.gold = 5000;
+  for (let i = 0; i < 60; i++) MN.monthlyMinors(state);
+  const lost = gold0 - A.stock.gold;
+  lost > 0 ? pass(`raiders strike the towns of courts that have not won them over (${lost} gold carried off in five years)`) : fail('raid');
+  horde.inf[A.id] = 60; A.stock.gold = 5000; horde.patron = null;
+  const r0 = (A.ledger.flows.gold.raids || 0);
+  for (let i = 0; i < 24; i++) { horde.inf[A.id] = 60; MN.monthlyMinors(state); }
+  (A.ledger.flows.gold.raids || 0) === r0 ? pass('their friends are spared') : fail('raid friends');
+  sp.minor = null; sp.owner = keepOwner;
+  const s2 = deserialize(serialize(state)).state;
+  JSON.stringify(s2.minors) === JSON.stringify(state.minors) ? pass('the free peoples survive a save and load') : fail('save minors');
+  // rival courts court them, answer them and take them in
+  const { state: w } = newGame(9, { allAI: true });
+  for (const c of w.civs) c._startPop = totalPopulation(w, c) - c.stats.births + c.stats.deaths - (c.stats.popIn || 0) + (c.stats.popOut || 0);
+  for (const c of w.civs) for (const x of w.minors) c.knowledge[x.prov] = Math.max(c.knowledge[x.prov], 1);
+  const n0 = w.minors.length;
+  advanceDays(w, 360 * 10);
+  const errs = checkInvariants(w, 'minors AI');
+  const favour = w.minors.reduce((s, x) => s + Object.values(x.inf).reduce((a, b) => a + b, 0), 0);
+  const taken = n0 - w.minors.length;
+  errs.length === 0 && (favour > 0 || taken > 0) ? pass(`rival courts court the free peoples (in ten years: ${w.minors.filter(x => x.patron != null).length} have a patron, ${taken} joined a realm)`) : fail(`ai minors ${errs[0]} ${favour}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

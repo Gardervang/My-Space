@@ -12,6 +12,7 @@ import { settledProvinces, ownedProvinces } from './sim.js';
 import { polKind } from './politics.js';
 import { knownAmbitions } from './ambition.js';
 import { SPELLS, SPELL_ORDER } from './magic.js';
+import { GREAT_WORKS } from './data.js'; // ASP-3
 
 export const metCourts = (state, m) => new Set(state.provinces.filter(p => p.owner !== null && p.owner !== m.id && (m.knowledge[p.id] || 0) > 0).map(p => p.owner));
 const surveyed = (state, m) => state.provinces.filter(p => (m.knowledge[p.id] || 0) >= 2).length;
@@ -43,6 +44,8 @@ export const PANEL_RULES = {
   war: { why: 'there is a neighbour, an army or a threat', open: (s, m) => metCourts(s, m).size > 0 || s.armies.some(a => a.civ === m.id) || s.wars.some(w => !w.ended && (w.att.includes(m.id) || w.def.includes(m.id))) || ownedProvinces(s, m).some(p => p.threat || p.neighbors.some(n => s.provinces[n].threat && (m.knowledge[n] || 0) >= 2)) },
   politics: { why: 'your form of rule has a political life of its own', open: (s, m) => !!polKind(m) },
   spells: { why: 'your scholars have mastered an art that opens a spell', open: (s, m) => SPELL_ORDER.some(k => m.known[SPELLS[k].tech]) }, // ASP-2
+  minors: { why: 'your surveyors have found a free people', open: (s, m) => (s.minors || []).some(x => (m.knowledge[x.prov] || 0) >= 1) }, // ASP-4
+  works: { why: 'your realm has an art that opens a great work, or another court has begun one', open: (s, m) => Object.values(GREAT_WORKS).some(d => m.known[d.tech]) || (s.works || []).some(x => x.known.includes(m.id)) || Object.keys(s.wonders || {}).length > 0 }, // ASP-3
   ambition: { why: 'a Grand Ambition is known or the age turns', open: (s, m) => (s.age || 1) >= 2 || knownAmbitions(s, m).length > 0 || !!m.ambition },
 };
 export const panelOpen = (state, m, id) => !PANEL_RULES[id] || PANEL_RULES[id].open(state, m);

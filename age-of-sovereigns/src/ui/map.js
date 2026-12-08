@@ -3,7 +3,9 @@ const fmtK = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
-import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA } from '../sim/data.js';
+import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA, GREAT_WORKS, MINOR_KINDS } from '../sim/data.js';
+import { minorTip } from './minors_ui.js';
+const MINOR_GLYPHS = Object.values(MINOR_KINDS).map(k => k.icon);
 import { linkLevel } from '../sim/links.js';
 import { STANCES, region } from '../sim/stances.js';
 import { housingCap, workers, jobs } from '../sim/sim.js';
@@ -844,7 +846,14 @@ export class MapView {
       const anc = anchorAt(st, p.id);
       if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) marks.push([anc.amb.kind === 'mortality' ? '☠' : '⌬', st.civs[anc.amb.civ].color]);
       if (st.crisis && st.crisis.src === p.id && st.crisis.provs.includes(p.id) && k >= 1) marks.push(['❦', '#2f5a2a']);
-      if (world && !focus) for (let i = marks.length - 1; i >= 0; i--) if (!['⚔', '✹', '❦', '☠', '⌬'].includes(marks[i][0])) marks.splice(i, 1);
+      // ASP-4: a free people lives here
+      if (k >= 1 && p.minor != null) { const mn = (st.minors || []).find(x => x.id === p.minor); if (mn) marks.push([MINOR_KINDS[mn.kind].icon, mn.patron != null ? st.civs[mn.patron].color : '#6b5a3a']); }
+      // ASP-3: a wonder or doom weapon standing here, or being raised where we know of it
+      if (k >= 1) {
+        for (const [id, w] of Object.entries(st.wonders || {})) if (w.prov === p.id) marks.push([GREAT_WORKS[id].kind === 'doom' ? '✸' : '♜', GREAT_WORKS[id].kind === 'doom' ? '#8e2a1e' : '#a07a22']);
+        for (const pr of st.works || []) if (pr.prov === p.id && (pr.civ === me.id || pr.known.includes(me.id))) marks.push([GREAT_WORKS[pr.id].kind === 'doom' ? '✸' : '♜', '#6b6453']);
+      }
+      if (world && !focus) for (let i = marks.length - 1; i >= 0; i--) if (!['⚔', '✹', '❦', '☠', '⌬', '♜', '✸', ...MINOR_GLYPHS].includes(marks[i][0])) marks.splice(i, 1);
       const detailY = p.settlement && (z >= 1.8 || (focus && z >= 1.2)) && showName ? ls * 0.75 : 0;
       let mx = x - (marks.length - 1) * ls * 0.7;
       for (const [t, col] of marks) {
@@ -1469,6 +1478,9 @@ export class MapView {
     if (anc && (anc.amb.civ === me.id || anc.amb.known.includes(me.id))) t += ` · ${st.civs[anc.amb.civ].short} ${anc.amb.kind === 'mortality' ? 'Black Sanctum' : 'Restoration anchor'}${anc.anchor.done ? '' : ' (building)'}`;
     const ln = (st.ambitions || []).find(a => a.kind === 'mortality' && a.reach && a.reach.includes(pid) && a.known.includes(me.id));
     if (ln) t += ` · under the Long Night`;
+    for (const [id, w] of Object.entries(st.wonders || {})) if (w.prov === pid) t += ` · ${GREAT_WORKS[id].label} (${st.civs[w.civ].short})`; // ASP-3
+    t += minorTip(st, me, pid); // ASP-4
+    for (const pr of st.works || []) if (pr.prov === pid && (pr.civ === me.id || pr.known.includes(me.id))) t += ` · ${st.civs[pr.civ].short} raising ${GREAT_WORKS[pr.id].label} (stage ${pr.stage + 1}/3)`;
     if (p.occupier != null) t += ` · occupied by ${st.civs[p.occupier].short}`;
     if (p.siege) t += ` · besieged by ${st.civs[p.siege.civ].short} (${Math.round(p.siege.progress / p.siege.need * 100)}%)`;
     if (battleAt(st, pid)) t += ' · battle raging';

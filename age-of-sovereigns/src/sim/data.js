@@ -1216,3 +1216,103 @@ export const MANDATE = {
   proposals: 4, expires: 90,              // proposals kept at once, and days a proposal stands
   defaults: { focus: 'balanced', budget: null, reserve: 150, approve: false },
 };
+
+// ASP-3 · Legendary projects. Wonders of the world (one of each in the world: the first realm to
+// finish it holds it) and doom weapons (built in the open, feared by every court, used in war).
+// A work is raised in three stages in one of your towns; each stage has a cost to begin and a cost
+// each month. `bonus` is what holding a finished wonder gives the realm (bonus.js keys).
+const stg = (labels, months, start, monthly) => labels.map((label, i) => ({ label, months: months[i], start: start[i], monthly: monthly[i] }));
+export const GREAT_WORKS = {
+  great_library: { kind: 'wonder', label: 'The Great Library', icon: '📚', tech: 'public_archives', building: 'library',
+    text: 'Every book in the known world, copied and kept. Scholars come from every court.',
+    bonus: { research: 3, opinion: 3 },
+    stages: stg(['Foundations', 'The reading halls', 'The collection'], [12, 18, 12],
+      [{ gold: 150, stone: 80 }, { gold: 120, timber: 60 }, { gold: 200, civgoods: 40 }], [{ gold: 5, stone: 3 }, { gold: 7, timber: 2 }, { gold: 9, civgoods: 2 }]) },
+  beacon: { kind: 'wonder', label: 'The Beacon of the Straits', icon: '🗼', tech: 'navigation', coastal: true,
+    text: 'A tower of fire over the sea lanes: ships steer by it, and pay to anchor beneath it.',
+    bonus: { portGold: 4, survey: -20 },
+    stages: stg(['The mole', 'The tower', 'The fire'], [12, 18, 12],
+      [{ gold: 120, stone: 100 }, { gold: 120, stone: 80 }, { gold: 150, timber: 80 }], [{ gold: 5, stone: 4 }, { gold: 6, stone: 4 }, { gold: 7, timber: 3 }]) },
+  terraces: { kind: 'wonder', label: 'The Garden Terraces', icon: '🌿', tech: 'irrigation',
+    text: 'Stepped gardens watered by wheels and channels: a marvel, and a granary.',
+    bonus: { growth: 8, happiness: 2 },
+    stages: stg(['Channels and wheels', 'The terraces', 'The planting'], [12, 18, 12],
+      [{ gold: 120, stone: 60 }, { gold: 140, stone: 80 }, { gold: 160, timber: 40 }], [{ gold: 5, stone: 3 }, { gold: 6, stone: 3 }, { gold: 8 }]) },
+  long_wall: { kind: 'wonder', label: 'The Long Wall', icon: '🧱', tech: 'fortification', building: 'walls',
+    text: 'A wall of towers along the marches, garrisoned and supplied: every fort in the realm holds longer.',
+    bonus: { defence: 20, upkeep: -5 },
+    stages: stg(['The line', 'The towers', 'The garrisons'], [12, 24, 12],
+      [{ gold: 150, stone: 150 }, { gold: 150, stone: 150 }, { gold: 150, equipment: 40 }], [{ gold: 5, stone: 6 }, { gold: 6, stone: 6 }, { gold: 8, equipment: 2 }]) },
+  dawn_sanctum: { kind: 'wonder', label: 'The Sanctum of the Dawn', icon: '☀', tech: 'consecration', building: 'temple',
+    text: 'The greatest temple of the age: pilgrims, processions, and a crown blessed in its light.',
+    bonus: { legit: 10, unity: 1, happiness: 2 },
+    stages: stg(['The sacred ground', 'The great dome', 'The consecration'], [12, 18, 12],
+      [{ gold: 150, stone: 100 }, { gold: 180, stone: 80 }, { gold: 200, mana: 60 }], [{ gold: 6, stone: 3 }, { gold: 8, stone: 3 }, { gold: 9 }]) },
+  world_tree: { kind: 'wonder', label: 'The World Tree', icon: '🌳', tech: 'heartwood_pact',
+    text: 'A seed of the first forest, sung into growth: its roots run under the whole realm.',
+    bonus: { growth: 4, b_farm: 15, b_grove: 30 },
+    stages: stg(['The seed', 'The sapling', 'The crown'], [12, 18, 12],
+      [{ gold: 100, mana: 60 }, { gold: 120, mana: 80 }, { gold: 150, mana: 100 }], [{ gold: 4, mana: 3 }, { gold: 5, mana: 3 }, { gold: 6, mana: 4 }]) },
+  grand_exchange: { kind: 'wonder', label: 'The Grand Exchange', icon: '⚖', tech: 'guild_charters', building: 'market',
+    text: 'A hall where the world\'s merchants meet: prices are set here, and fortunes made.',
+    bonus: { tax: 10, b_market: 20 },
+    stages: stg(['The charter', 'The hall', 'The first fair'], [12, 18, 12],
+      [{ gold: 200, stone: 60 }, { gold: 200, timber: 60 }, { gold: 250, civgoods: 60 }], [{ gold: 6, stone: 2 }, { gold: 8, timber: 2 }, { gold: 10, civgoods: 2 }]) },
+
+  storm_engine: { kind: 'doom', label: 'The Storm Engine', icon: '⛈', tech: 'stormcalling', tech2: 'enchanted_machinery',
+    text: 'Gears and lightning-rods the size of towers, that pull storms out of the sky and set them down where they are aimed.',
+    strike: 'A great storm on a province at war with you: a fifth of the soldiers there fall, and the town loses a twentieth of its people and one building.',
+    use: { mana: 250, cd: 720 },
+    stages: stg(['The great frame', 'The engines', 'The first storm'], [12, 24, 12],
+      [{ gold: 250, iron: 80, stone: 100 }, { gold: 250, equipment: 80 }, { gold: 300, mana: 200 }], [{ gold: 8, iron: 3 }, { gold: 10, equipment: 3, mana: 4 }, { gold: 12, mana: 8 }]) },
+  sun_lance: { kind: 'doom', label: 'The Sun Lance', icon: '☄', tech: 'elemental_binding', tech2: 'arcane_theory',
+    text: 'A spire of crystal that gathers the sun for a year and lets it go in a single stroke.',
+    strike: 'A beam on an enemy town at war with you: its walls and two buildings are destroyed, a twelfth of its people die, and a third of the soldiers there burn.',
+    use: { mana: 300, cd: 720 },
+    stages: stg(['The spire', 'The lenses', 'The first light'], [12, 24, 12],
+      [{ gold: 250, stone: 150 }, { gold: 250, mana: 150 }, { gold: 300, mana: 250 }], [{ gold: 8, stone: 4 }, { gold: 10, mana: 6 }, { gold: 12, mana: 8 }]) },
+  plague_spire: { kind: 'doom', label: 'The Plague Spire', icon: '☣', tech: 'death_lore', tech2: 'soul_binding',
+    text: 'A tower of bone that breathes a sickness on the wind. The sickness does not ask whose land it crosses.',
+    strike: 'A plague on a province at war with you and on every province around it, whoever holds them: an eighth of the people of the target die and a sixteenth around it, and its fields fail for a year. The dead feed the spire: soul essence.',
+    use: { mana: 200, essence: 40, cd: 720 },
+    stages: stg(['The bone foundations', 'The spire', 'The breathing'], [12, 24, 12],
+      [{ gold: 200, stone: 100, essence: 40 }, { gold: 200, essence: 60 }, { gold: 250, essence: 80 }], [{ gold: 7, essence: 2 }, { gold: 9, essence: 3 }, { gold: 11, essence: 4 }]) },
+};
+
+// ASP-4 · Minor peoples: independent free cities, holds, circles, hordes and companies that are not
+// realms. Each lives in one province nobody owns. Courts compete for their favour (influence 0–100);
+// the court they favour most (50+, and 10 ahead of the next) is their patron and has `bonus` and
+// `gives` (goods each month). `asks` are the goods they may ask for. Raiders (`raids`) strike the
+// towns of courts that have not won them over. `pop` is how many live there; `guard` their fighters.
+export const MINOR_KINDS = {
+  free_city: { label: 'Free city', icon: '⚖', name: (n) => `Free City of ${n}`, pop: [5000, 9000], guard: 900,
+    desc: 'Merchants and guilds who answer to no crown. Their patron\'s coffers fill from their fairs.',
+    bonus: { tax: 5 }, gives: { gold: 8 }, asks: ['gold', 'timber', 'stone'] },
+  mercenaries: { label: 'Mercenary company', icon: '⚔', name: (n) => `The ${n} Company`, pop: [1800, 2600], guard: 1600,
+    desc: 'Soldiers for hire who keep their own fort. Their friends may hire whole companies of trained men.',
+    bonus: { recruitExp: 5 }, gives: {}, asks: ['gold', 'equipment', 'food'], hire: { men: 600, gold: 180, every: 360, min: 30 } },
+  druid_circle: { label: 'Druid circle', icon: '❦', name: (n) => `Circle of ${n}`, pop: [1200, 2400], guard: 500, terrain: ['forest', 'marsh'],
+    desc: 'Keepers of an old wood. They teach their friends the ways of field and grove.',
+    bonus: { growth: 3, b_farm: 5 }, gives: { mana: 2 }, asks: ['food', 'mana'] },
+  dwarf_hold: { label: 'Mountain hold', icon: '⛏', name: (n) => `${n} Hold`, pop: [3000, 6000], guard: 1200, terrain: ['mountains', 'hills'],
+    desc: 'A clan hold cut deep into the rock. Its patron is paid in ore and cut stone.',
+    bonus: { b_mine: 10 }, gives: { iron: 6, stone: 4 }, asks: ['food', 'timber'] },
+  nomads: { label: 'Nomad horde', icon: '♞', name: (n) => `The ${n} Horde`, pop: [2500, 4500], guard: 1400, terrain: ['plains', 'desert', 'tundra'], raids: true,
+    desc: 'Riders of the open land. They raid those who have not won them over, and lend horses and speed to those who have.',
+    bonus: { march: -8 }, gives: { horses: 4 }, asks: ['gold', 'food', 'civgoods'] },
+  wizard_tower: { label: 'Wizards\' tower', icon: '✶', name: (n) => `Tower of ${n}`, pop: [600, 1200], guard: 600,
+    desc: 'A tower of scholars of the arts, jealous of their learning, generous to their friends.',
+    bonus: { research: 1 }, gives: { mana: 4 }, asks: ['gold', 'civgoods', 'mana'] },
+  pirates: { label: 'Pirate haven', icon: '⚓', name: (n) => `${n} Haven`, pop: [1500, 3000], guard: 1000, coastal: true, raids: true,
+    desc: 'A cove of free captains. They prey on the ports of those who have not won them over, and share the takings with their friends.',
+    bonus: { portGold: 2 }, gives: { gold: 4 }, asks: ['gold', 'timber', 'food'] },
+};
+export const MINOR = {
+  perCiv: 1.5, extra: 1, minFromCapital: 3,
+  court: { gold: 60, influence: 10, every: 90 },          // envoys and gifts
+  quest: { influence: 25, every: [360, 720], lasts: 360, amounts: { gold: 120, timber: 120, stone: 100, food: 3, equipment: 60, mana: 80, civgoods: 60 } },
+  decay: 1, neighbour: 0.5, patron: 50, lead: 10,
+  integrate: { influence: 80, authority: 100 },
+  subdue: { ratio: 1.2, loss: 0.3, popLoss: 0.2, opinion: -15, years: 10 },
+  raid: { chance: 0.12, safe: 20, gold: 40, food: 0.5 },
+};

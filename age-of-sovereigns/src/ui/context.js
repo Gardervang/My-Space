@@ -21,6 +21,8 @@ import { whyNotPolitics } from '../sim/politics.js';
 import { whyNotSplit } from '../sim/war.js';
 import { STANCES, whyNotStance } from '../sim/stances.js';
 import { spellActs } from './magic_ui.js';
+import { worksActs } from './legend_ui.js';
+import { minorActs } from './minors_ui.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
 const name = (state, civ, pid) => civ.knowledge[pid] ? state.provinces[pid].name : 'the unknown land';
@@ -273,6 +275,8 @@ function idleActions(state, civ, t) {
     acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
   } else acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
   acts.push(...spellActs(state, civ, { prov: pid })); // ASP-2: the spells that can be cast here
+  acts.push(...worksActs(state, civ, pid)); // ASP-3: great works to begin here, doom weapons to aim here
+  acts.push(...minorActs(state, civ, pid)); // ASP-4: a free people living here
   // the first entry is what a plain right-click would have done before; the rest are alternatives
   return acts.map((x, i) => i ? { ...x, alt: true } : x);
 }

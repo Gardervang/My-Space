@@ -10,6 +10,7 @@ import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
 import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES } from './data.js';
 import { endStory } from './origins.js';
+import { answerDemand, projectOf } from './legend.js';
 import { bonus } from './bonus.js';
 
 export const DECIDE = {
@@ -626,6 +627,16 @@ export const DECISIONS = {
       { label: 'Become one people here', eff: { unity: 150, legacy: 'one_people' }, ai: 1 },
     ],
   },
+  // ASP-3: the world learns of a doom weapon
+  doom_demand: {
+    title: 'The courts demand an answer', glyph: '⚠', scope: 'settled', chain: true, raised: true, wait: 90, // raised by legend.js, not by a choice
+    text: 'Envoys from every court have come to {ruler}. They know what is being built in {prov}, and they demand that it stop. They will not ask twice.',
+    options: [
+      { label: 'Stand down: dismantle the works', eff: { doom: 'halt' }, ai: 1 },
+      { label: 'Admit their inspectors for a year', eff: { doom: 'inspect' }, ai: 1, need: (s, c) => projectOf(s, c.id)?.inspected ? 'The inspectors have already come once' : null },
+      { label: 'Refuse: the work goes on', eff: { doom: 'refuse' }, ai: 1, auto: true },
+    ],
+  },
 };
 
 function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
@@ -800,6 +811,7 @@ function apply(state, civ, e, p, d) {
     civ.classesOpen.push(e.classOpen);
     notes.push(`${e.classOpen.replace(/_/g, ' ')}s may now join the hall`);
   }
+  if (e.doom) { const w = answerDemand(state, civ, e.doom); if (!w) notes.push({ halt: 'the works are taken down', inspect: 'the inspectors arrive', refuse: 'the courts answer with sanctions' }[e.doom]); } // ASP-3
   if (e.legacy && ORIGIN_LEGACIES[e.legacy]) { endStory(civ, e.legacy); notes.push(`the realm's legacy: ${ORIGIN_LEGACIES[e.legacy].label}`); }
   if (e.next && DECISIONS[e.next.ev]) {
     (civ.chainQ ||= []).push({ ev: e.next.ev, prov: p ? p.id : null, due: state.day + e.next.days });
@@ -873,6 +885,7 @@ export function effectText(eff, civ) {
   if (eff.threat) t.push('a beast pack makes its lair here');
   if (eff.tech) t.push(`learn ${TECHS[eff.tech] ? TECHS[eff.tech].label : eff.tech}`);
   if (eff.classOpen) t.push(`${eff.classOpen.replace(/_/g, ' ')}s may join the hall`);
+  if (eff.doom) t.push({ halt: 'the doom weapon is given up (half its stone and timber back); the courts think better of you for years', inspect: 'a year without progress; the courts\' anger halves meanwhile', refuse: 'the work goes on; the angry courts cut their trade and may make war on the site' }[eff.doom]);
   if (eff.legacy && ORIGIN_LEGACIES[eff.legacy]) t.push(`legacy: ${ORIGIN_LEGACIES[eff.legacy].label} (${ORIGIN_LEGACIES[eff.legacy].desc})`);
   if (eff.next) t.push('the story goes on');
   return t.length ? t.join(', ') : 'no effect';

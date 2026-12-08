@@ -67,6 +67,8 @@ import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldC
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
 import { castSpell, aiMagic } from './magic.js';
+import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
+import { placeMinors, monthlyMinors, aiMinors, minorById, courtMinor, answerQuest, hire, integrate, subdue } from './minors.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
@@ -258,6 +260,7 @@ export function newGame(seed, opts = {}) {
   initClosure(state, opts);
   placeCrisis(state, opts.crisis !== false);
   placeReckoning(state);
+  if (opts.minors !== false) placeMinors(state); // ASP-4: the free peoples between the realms
   guaranteeNearCapitals(state);
   initLinks(state);
   state.age = 1; state.ageBegan = { 1: 0 };
@@ -341,6 +344,7 @@ export function migrate(state) {
     }
   }
   for (const civ of state.civs) { civ.pending ||= []; civ.mods ||= []; civ.anomFound ||= {}; civ.evDone ||= {}; }
+  if (!state.minors && state.civs.length) placeMinors(state); // ASP-4: older saves gain the free peoples
   initClosure(state);
   for (const civ of state.civs) if ((civ.known.blast_furnace || civ.known.steel_making) && !civ.known.ironworking) civ.known.ironworking = Math.max(1, state.day); // bronze-age saves
   for (const p of state.provinces) if (p.deposits && p.deposits.copper == null) { p.deposits.copper = p.deposits.iron || 0; p.deposits.tin = false; }
@@ -612,6 +616,7 @@ export function whyNotClaim(state, civ, p) {
   if (civ.knowledge[p.id] < 2) return 'Survey it first';
   if (civ.charters.some(c => c.prov === p.id)) return 'Charter already in progress';
   if (p.threat) return `${THREATS[p.threat.kind].label} blocks a lawful claim`;
+  if (p.minor != null) return 'A free people lives here: win them over and they may join you, or subdue them'; // ASP-4
   if (!isConnected(state, civ, p)) return 'Not adjacent to land you control (61+ control)';
   if (civ.charters.length >= charterSlots(civ)) return 'Charter office is busy';
   const cost = charterCost(state, civ);
@@ -1254,6 +1259,14 @@ export function applyCommand(state, cmd) {
     case 'chooseEvent': why = chooseEvent(state, civ, cmd.id, cmd.option); break;
     case 'setAsideStory': why = setAsideStory(state, civ, cmd.on !== false); break;
     case 'cast': why = castSpell(state, civ, cmd.spell, { prov: cmd.prov, army: cmd.army, to: cmd.to }); break; // ASP-2
+    case 'beginWork': why = beginWork(state, civ, cmd.work, cmd.prov); break; // ASP-3
+    case 'abandonWork': why = abandonWork(state, civ); break;
+    case 'unleash': why = unleash(state, civ, cmd.work, cmd.prov); break;
+    case 'courtMinor': why = courtMinor(state, civ, minorById(state, cmd.minor)); break; // ASP-4
+    case 'minorQuest': why = answerQuest(state, civ, minorById(state, cmd.minor)); break;
+    case 'hireMinor': why = hire(state, civ, minorById(state, cmd.minor)); break;
+    case 'integrateMinor': why = integrate(state, civ, minorById(state, cmd.minor)); break;
+    case 'subdueMinor': why = subdue(state, civ, minorById(state, cmd.minor)); break;
     case 'sellFind': {
       const i = (state.finds || []).findIndex(f => f.id === cmd.id && f.holder === civ.id);
       if (i < 0) { why = 'Not in your treasury'; break; }
@@ -1866,6 +1879,10 @@ function monthly(state) {
   monthlyDiffusion(state);
   monthlyOps(state);
   aiMagic(state); // ASP-2: rival courts cast their spells
+  aiWorks(state); // ASP-3: rival courts raise great works, and use their doom weapons
+  monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
+  aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4
+  monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);

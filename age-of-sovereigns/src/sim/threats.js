@@ -60,7 +60,7 @@ export function monthlyThreats(state) {
     // 3. a band splits off into empty land next door
     if (t.strength >= g.spreadAt && R() < GROWTH.spreadChance) {
       // only into wild, unclaimed land with no other camp or pack beside it
-      const free = p.neighbors.map(id => state.provinces[id]).filter(q => !q.threat && !q.settlement && !q.ruin && q.owner === null &&
+      const free = p.neighbors.map(id => state.provinces[id]).filter(q => !q.threat && !q.settlement && !q.ruin && q.owner === null && q.minor == null &&
         !q.neighbors.some(n => n !== p.id && state.provinces[n].threat));
       if (free.length) {
         const q = free[Math.floor(R() * free.length)];

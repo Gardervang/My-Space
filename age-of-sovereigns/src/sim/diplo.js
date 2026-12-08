@@ -20,6 +20,8 @@ import { believes, beliefOf, confidenceText, ORDER, sharedConcern, truth } from 
 import { situationOpinion } from './situations.js';
 import { influenceOpinion, dependence } from './influence.js';
 import { accordBetween, accordName, accordsOf } from './accords.js';
+import { worksOpinion, sanctionedBy } from './legend.js'; // ASP-3
+import { minorOpinion } from './minors.js'; // ASP-4
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -85,6 +87,8 @@ export function opinionFactors(state, civ, other) {
   f.push(...influenceOpinion(state, civ, other)); // ORD-01: we think well of those we depend on
   const acc = accordBetween(state, civ.id, other.id).length;
   if (acc) f.push(['Bound by accord', Math.min(15, 8 * acc)]);
+  f.push(...worksOpinion(state, civ, other)); // ASP-3: wonders, doom weapons and sanctions
+  f.push(...minorOpinion(state, civ, other)); // ASP-4: friends among the free peoples, subdued
   const amb = ambitionOpinion(state, civ, other);
   if (amb) f.push(amb);
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
@@ -177,6 +181,7 @@ export function whyNotTreaty(state, civ, o) {
   if (o.kind !== 'trade' && hasTreaty(state, o.kind, civ.id, other.id)) return `Already have a ${T.label.toLowerCase()}`;
   if (diploUsed(state, civ) >= diploCapacity(state, civ)) return `Diplomatic capacity full (${diploCapacity(state, civ)}: grow towns to add envoys)`;
   if (o.kind === 'alliance' && truceUntil(state, civ.id, other.id)) return 'Too soon after your war';
+  if (o.kind === 'trade' && (sanctionedBy(state, civ, other.id) || sanctionedBy(state, other, civ.id))) return 'Sanctions: no trade between your courts while the doom weapon stands'; // ASP-3
   if (o.kind === 'trade') {
     if (!GOODS.includes(o.good)) return 'Choose a good';
     if (!o.qty || o.qty < 1) return 'Choose a monthly quantity';
