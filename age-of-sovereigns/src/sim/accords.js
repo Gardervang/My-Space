@@ -298,9 +298,6 @@ export function accordUtility(state, civ, other, clauses, hooks = {}) {
         if (gets) add('Guarantee of our sovereignty', 6 + (hooks.fear ? Math.max(...state.civs.filter(x => x !== other && x !== civ && !x.fallen).map(x => hooks.fear(state, other, x)), 0) / 5 : 0));
         if (gives) add('A guarantee to honour', -10 - 6 * state.wars.filter(w => w.ended == null && w.def.includes(c.to)).length);
         break;
-      case 'access':
-        add('Armies on our roads', -(hooks.fear ? hooks.fear(state, other, civ) : 30) / 10 + 2);
-        break;
       case 'goods': {
         const v = c.qty * (MARKET.ref[c.good] || 1);           // reference value a month
         const board = hooks.board ? hooks.board(state, other) : { wants: [], low: [], surplus: [] };

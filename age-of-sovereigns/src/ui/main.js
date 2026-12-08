@@ -1087,7 +1087,7 @@ function renderAlerts() {
   const lm = m.lastMonth;
   // NOD-01: hunger is local; each town going short is named, with its first cause
   const shorts = m.foodNet?.short || [];
-  for (const sh of shorts.slice(0, 4)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, d: [sh.got < sh.need ? `Reserves last about ${sh.months.toFixed(1)} months` : null, sh.causes?.[0]].filter(Boolean).join('. '), fix: sh.actions?.[0], a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, acts: [['Inspect supply', 'goto', { prov: sh.prov, tab: 'settlement' }], ['Arrange imports', 'screen', { id: 'diplomacy' }]], place: sh.prov, s: sh.got < sh.need ? `hungry, ${sh.months.toFixed(1)} months of reserves` : `food for ${sh.months.toFixed(1)} months`, tone: sh.got < sh.need ? 'bad' : 'warn' });
+  for (const sh of shorts.slice(0, 4)) A.push({ i: '🌾', t: sh.got < sh.need ? `${state.provinces[sh.prov].name} is going hungry` : `${state.provinces[sh.prov].name}: food for ${sh.months.toFixed(1)} months`, d: [sh.got < sh.need ? `Reserves last about ${sh.months.toFixed(1)} months` : null, sh.causes?.[0]?.text].filter(Boolean).join('. '), fix: sh.actions?.[0]?.text, a: 'goto', arg: { prov: sh.prov, tab: 'settlement' }, acts: [['Inspect supply', 'goto', { prov: sh.prov, tab: 'settlement' }], ['Arrange imports', 'screen', { id: 'diplomacy' }]], place: sh.prov, s: sh.got < sh.need ? `hungry, ${sh.months.toFixed(1)} months of reserves` : `food for ${sh.months.toFixed(1)} months`, tone: sh.got < sh.need ? 'bad' : 'warn' });
   // NOD-01: people fleeing a town
   for (const [pid, r] of Object.entries(m.migration?.byProv || {})) if (r.fled > 0) A.push({ i: '⇢', t: `${fmt(r.fled)} flee ${state.provinces[pid].name}`, d: r.cause ? `Because of ${r.cause}` : '', a: 'goto', arg: { prov: +pid, tab: 'settlement' }, acts: [['See why', 'goto', { prov: +pid, tab: 'settlement' }]], place: +pid, s: `${fmt(r.fled)} have fled${r.cause ? ` (${r.cause})` : ''}`, tone: 'bad' });
   // NOD-01: thirsty towns (households short) and fields left dry
@@ -2588,7 +2588,6 @@ const isPinned = (s) => !!s && uiStore().pins.includes(`${s.kind}:${s.id}`);
 function renderPins() {
   const el = $('#pins'); if (!el || !state) return;
   const U = uiStore();
-  const pins = U.pins.map(k => { const [kind, id] = k.split(':'); return { kind, id: +id, k }; }).filter(s => objName(s));
   el.innerHTML = `<button class="pin pin--tool" data-nav="search" title="Search provinces, armies, realms, techniques and people (/)">⌕</button>`
     + `<button class="pin pin--tool" data-nav="back" title="Back (Backspace or Alt+←)" ${nav.i > 0 ? '' : 'disabled'}>‹</button><button class="pin pin--tool" data-nav="fwd" title="Forward (Alt+→)" ${nav.i < nav.hist.length - 1 ? '' : 'disabled'}>›</button>`
     + U.views.map((v, i) => `<span class="pin view"><button data-nav="view" data-i="${i}" title="Return to this view of the map">☆ ${esc(v.name)}</button><button class="x" data-nav="unview" data-i="${i}" aria-label="Forget">×</button></span>`).join('')

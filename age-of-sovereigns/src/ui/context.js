@@ -19,7 +19,7 @@ import { THREATS, TERRAIN, WAR, GIFT } from '../sim/data.js';
 import { whyNotGift } from '../sim/diplo.js';
 import { whyNotPolitics } from '../sim/politics.js';
 import { whyNotSplit } from '../sim/war.js';
-import { STANCES, whyNotStance, borderAt } from '../sim/stances.js';
+import { STANCES, whyNotStance } from '../sim/stances.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
 const name = (state, civ, pid) => civ.knowledge[pid] ? state.provinces[pid].name : 'the unknown land';
@@ -248,7 +248,7 @@ function idleActions(state, civ, t) {
     acts.push({ key: 'diplo', label: `Relations with ${owner.short}`, icon: '✉', ok: true, open: { screen: 'diplomacy', civ: owner.id } });
     acts.push({ key: 'accord', label: `Propose an accord to ${owner.short}…`, icon: '✍', ok: !atWar(state, civ.id, owner.id), why: atWar(state, civ.id, owner.id) ? 'You are at war with them: only peace can be talked of' : null, open: { screen: 'order', civ: owner.id } });
     const comp = state.companies.find(c => c.civ === civ.id && !c.assignment);
-    const gAmt = GIFT.amounts.find(n => n * 4 <= civ.stock.gold) || GIFT.amounts[0], gw = whyNotGift(state, civ, owner.id, gAmt);
+    const gAmt = [...GIFT.amounts].reverse().find(n => n * 4 <= civ.stock.gold) || GIFT.amounts[0], gw = whyNotGift(state, civ, owner.id, gAmt);
     acts.push({ key: 'gift', label: `Send a gift of ${gAmt} gold to ${owner.short}`, icon: '❦', ok: !gw, why: gw, cmds: gw ? [] : [{ type: 'gift', to: owner.id, amount: gAmt }] });
     if (civ.pol?.heir && civ.pol.heir.match == null) { const mw = whyNotPolitics(state, civ, { action: 'marry', target: owner.id }); acts.push({ key: 'marry', label: `Betroth your heir to the court of ${owner.short}`, icon: '♡', ok: !mw, why: mw, cmds: mw ? [] : [{ type: 'politics', action: 'marry', target: owner.id }] }); }
     acts.push({ key: 'court', label: `Investigate the court of ${owner.short}`, icon: '◉', ok: !!comp, why: comp ? null : 'No company of yours is free for an operation', open: { screen: 'ops' } });
