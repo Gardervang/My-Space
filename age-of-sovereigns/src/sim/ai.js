@@ -39,6 +39,8 @@ import { BRANCHES } from './data.js';
 import { aiCommanders } from './command.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 import { lessonTechs, aiDoctrine } from './doctrine.js';
+import { aiOrder, counterPriority } from './order.js';
+import { aiSituations } from './situations.js';
 
 export function advance(state) {
   tick(state);
@@ -136,7 +138,7 @@ export function planCiv(state, civ) {
     const urgent = crisisTechs(state).find(id => TECHS[id]?.field === f && !r.offers.includes(id) && !whyNotDirect(state, civ, f, id));
     if (urgent && act(state, civ, { type: 'directResearch', field: f, tech: urgent }, `Pursue ${TECHS[urgent].label} deliberately: the crisis demands it.`)) continue;
     if (!r.offers.length) continue;
-    const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...researchPriority(civ)];
+    const prio = [...crisisTechs(state), ...lessonTechs(state, civ), ...counterPriority(state, civ), ...researchPriority(civ)];
     // knowledge recovered from the ruins comes first: it is rare and opens the Grand Ambitions
     const rank = (id) => { if (TECHS[id]?.discovered) return -1; const i = prio.indexOf(id); return i < 0 ? 99 : i; };
     // a long study counts against its rank: one deep project must not hold a field for decades
@@ -172,6 +174,8 @@ export function planCiv(state, civ) {
   pathPolicies(state, civ);
   aiGovernment(state, civ, act);
   aiPolitics(state, civ, act); // GOV-01
+  aiOrder(state, civ, act); // ORD-01: answer what the court fears and wants abroad
+  aiSituations(state, civ, act); // ORD-01: demands, coalitions, guarantees, inspections
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);

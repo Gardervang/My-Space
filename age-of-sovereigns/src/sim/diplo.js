@@ -16,6 +16,10 @@ import { permits, pathProfile } from './paths.js';
 import { ascensionClash } from './ascension.js';
 import { refugeeOpinion } from './migration.js';
 import { creditOpinion } from './credit.js';
+import { believes, beliefOf, confidenceText, ORDER, sharedConcern, truth } from './order.js';
+import { situationOpinion } from './situations.js';
+import { influenceOpinion, dependence } from './influence.js';
+import { accordBetween, accordName, accordsOf } from './accords.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -35,7 +39,10 @@ export function fearOf(state, civ, other) {
 // Path compatibility: what the observer can see of how the other realm lives.
 function compatibility(state, civ, other) {
   const out = [];
-  if (permits(other) && !permits(civ)) out.push(['They raise the dead', -25]);
+  // ORD-01: what the observer believes, not what is true
+  const dead = beliefOf(civ, other.id, 'dead');
+  if (dead && dead.c >= ORDER.suspect && !permits(civ) && (civ.path || 'conventional') !== 'deathly')
+    out.push([dead.c >= ORDER.believe ? 'They raise the dead' : 'Rumoured to raise the dead', dead.c >= ORDER.believe ? -25 : -10]);
   const me = pathProfile(state, civ).identity, them = pathProfile(state, other).identity;
   if (me === 'Verdant realm' && them === 'Industrial realm') out.push(['Their smoke chokes the groves', -10]);
   if (me === 'Industrial realm' && them === 'Verdant realm') out.push(['Their groves smother good land', -10]);
@@ -73,6 +80,10 @@ export function opinionFactors(state, civ, other) {
   if (other.borders && OPS.borders[other.borders].opinion) f.push([OPS.borders[other.borders].label, OPS.borders[other.borders].opinion]);
   const ref = refugeeOpinion(state, civ, other); if (ref) f.push(ref);
   f.push(...creditOpinion(state, civ, other)); // NOD-01: debts between courts // NOD-01: what became of our refugees
+  f.push(...situationOpinion(state, civ, other)); // ORD-01: who stood where in the world's disputes
+  f.push(...influenceOpinion(state, civ, other)); // ORD-01: we think well of those we depend on
+  const acc = accordBetween(state, civ.id, other.id).length;
+  if (acc) f.push(['Bound by accord', Math.min(15, 8 * acc)]);
   const amb = ambitionOpinion(state, civ, other);
   if (amb) f.push(amb);
   if ((other.feats || []).includes('forest_slayer') && civ.path === 'verdant') f.push(['Killed the thinking forest', -20]);
@@ -84,6 +95,15 @@ export function opinionFactors(state, civ, other) {
   if ((civ.authorityType || 'hereditary_monarchy') === (other.authorityType || 'hereditary_monarchy')) f.push(['Kindred rule', 8]);
   return f;
 }
+// what the accord designer needs to weigh clauses as a court would
+export const accordHooks = {
+  opinion: (state, a, b) => opinionOf(state, a, b),
+  fear: (state, a, b) => fearOf(state, a, b),
+  board: (state, c) => marketBoard(state, c),
+  treaty: (state, a, b, o) => treatyUtility(state, a, b, o),
+  dependence: (state, a, b) => dependence(state, a, b),
+  hiding: (state, c) => truth(state, c, 'dead') || truth(state, c, 'veil') || truth(state, c, 'necromancy'),
+};
 export function opinionOf(state, civ, other) {
   return clamp(opinionFactors(state, civ, other).reduce((s, [, v]) => s + v, 0), -100, 100);
 }
@@ -93,7 +113,7 @@ export function diploCapacity(state, civ) {
   const towns = settledProvinces(state, civ).filter(p => p.settlement.tier >= 2).length;
   return Math.min(DIPLO.capacityCap + bonus(civ, 'diploCap'), DIPLO.baseCapacity + towns + bonus(civ, 'diploCap'));
 }
-export const diploUsed = (state, civ) => treatiesOf(state, civ.id).length;
+export const diploUsed = (state, civ) => treatiesOf(state, civ.id).length + accordsOf(state, civ.id).length; // ORD-01: each accord needs its envoys too
 
 // ------------------------------------------------------------------ the market board
 // Published wants and surpluses: what merchants of every court can see.
@@ -156,6 +176,7 @@ export function treatyUtility(state, civ, other, o) {
   add('Trust', trustOf(other, civ.id) / 5);
   add('Opinion', opin / 5);
   if (o.kind !== 'trade' && diploUsed(state, other) >= diploCapacity(state, other)) add('No envoys to spare', -20);
+  add('Their influence over us', dependence(state, civ, other) / 6); // ORD-01
   const T = DIPLO.treaties[o.kind];
   if (o.kind === 'nap') {
     add('Security from a feared neighbour', fearMe / 4);
@@ -172,6 +193,8 @@ export function treatyUtility(state, civ, other, o) {
       threat = Math.max(threat, Math.min(fearOf(state, other, x), fearOf(state, civ, x)) / 4);
     }
     add('Common threat', threat);
+    const shared = sharedConcern(state, other, civ); // ORD-01: a rival both courts have reason to fear
+    if (shared) add(`Shared concern: ${state.civs[shared.rival].short}`, shared.w / 5);
     add('Risk of their wars', -10 * warsOf(state, civ.id).length);
   } else if (o.kind === 'access') {
     if (hasTreaty(state, 'alliance', civ.id, other.id)) add('Allies', 10);

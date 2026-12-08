@@ -12,6 +12,7 @@
 // keep its guilds' secrets (gold every month): what leaks from it is halved. Espionage keeps its
 // own route (OPS-01 knowledge operations turn stolen papers straight into opportunities).
 
+import { researchPartners, ACCORD, setTeachHook } from './accords.js';
 import { TECHS } from './data.js';
 import { post, log } from './sim.js';
 import { hasTreaty, bordering } from './war.js';
@@ -53,6 +54,7 @@ export function channels(state, to, from) {
   if (bordering(state, to.id, from.id)) out.push(['border', DIFFUSION.border]);
   if (hasTreaty(state, 'trade', to.id, from.id)) out.push(['trade', DIFFUSION.trade]);
   if (hasTreaty(state, 'alliance', to.id, from.id)) out.push(['alliance', DIFFUSION.alliance]);
+  if (researchPartners(state, to.id, from.id)) out.push(['research accord', ACCORD.research]); // ORD-01
   return out;
 }
 export const leakFactor = (civ) => (civ.secrecy ? DIFFUSION.secrecy.factor : 1);
@@ -79,8 +81,11 @@ function gain(state, civ, id, pts, source) {
   const costMult = foreignCostMult(state, civ, id);
   (civ.discoveries ||= []).push({ tech: id, evidence: 'diffusion', costMult, day: state.day, foreign: Number(main), route: 'diffusion' });
   civ.stats.diffused = (civ.stats.diffused || 0) + 1;
+  (civ.taughtBy ||= {})[main] = (civ.taughtBy[main] || 0) + 1; // ORD-01: scientific influence
   log(state, civ.id, `Knowledge of ${TECHS[id].label} has reached you from ${state.civs[main].short}: a foreign-route opportunity at ${Math.round(costMult * 100)}% of the work.`);
 }
+
+setTeachHook((state, civ, id, pts, from) => gain(state, civ, id, pts, from)); // ORD-01: specialists sent by accord
 
 export function monthlyDiffusion(state) {
   // secrecy is paid for, or it lapses

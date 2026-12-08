@@ -2747,6 +2747,361 @@ console.log('NOD-01 credit between realms: lenders abroad, frozen by war, rememb
   }
 }
 
+console.log('ORD-01 interests and beliefs: courts believe what they can see, want what the world gives them, and act on it');
+{
+  const O = await import('../src/sim/order.js');
+  const DP = await import('../src/sim/diplo.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state } = newGame(7, { mapSize: 'standard' });
+  advanceDays(state, 365 * 4);
+  const A = state.civs.find(c => c.id !== state.playerCiv && !O.truth(state, c, 'dead'));
+  const B = state.civs.find(c => c !== A && c.id !== state.playerCiv);
+  const cap = state.provinces[A.capital];
+  // an ossuary B cannot see: no belief
+  {
+    const s = clone(state), a = s.civs[A.id], b = s.civs[B.id], p = s.provinces[A.capital];
+    p.settlement.buildings.push({ id: s.nextId++, type: 'ossuary', method: 'traditional' });
+    const visible = b.knowledge[p.id] >= 2 || p.neighbors.some(n => s.provinces[n].owner === b.id);
+    if (!visible) { delete (b.beliefs || {})[a.id]; O.renewBeliefs(s, b); !O.beliefOf(b, a.id, 'necromancy') ? pass(`an ossuary ${b.short} has never seen raises no belief`) : fail('unseen belief'); }
+    else pass('(the capital is in sight in this world)');
+    // seen: a suspicion that the dead are raised — false, since the law forbids it
+    b.knowledge[p.id] = 2; delete (b.beliefs || {})[a.id];
+    O.renewBeliefs(s, b);
+    const d = O.beliefOf(b, a.id, 'dead'), n = O.beliefOf(b, a.id, 'necromancy');
+    d && d.c >= O.ORDER.suspect && d.c < O.ORDER.believe && n && n.c >= O.ORDER.sure && !O.truth(s, a, 'dead')
+      ? pass(`${b.short} sees the ossuary at ${p.name}: the arts of death ${O.confidenceText(n.c)}, the dead raised ${O.confidenceText(d.c)} — a mistaken belief, since ${a.short} forbids it`) : fail(`seen ${JSON.stringify(d)} ${JSON.stringify(n)}`);
+    const f = DP.opinionFactors(s, b, a).find(x => /raise the dead/.test(x[0]));
+    f && /Rumoured/.test(f[0]) ? pass(`opinion follows belief, not truth: "${f[0]}" ${f[1]}`) : fail(`opinion ${JSON.stringify(f)}`);
+    // the law is proclaimed: believed; the dead seen at work: certain
+    a.laws = { ...(a.laws || {}), reanimation: 'permitted' }; O.renewBeliefs(s, b);
+    const d2 = O.beliefOf(b, a.id, 'dead').c;
+    p.pop.undead = 400; O.renewBeliefs(s, b);
+    const d3 = { ...O.beliefOf(b, a.id, 'dead') };
+    d2 >= O.ORDER.believe && d3.c >= O.ORDER.sure && /fields/.test(d3.why) && O.truth(s, a, 'dead')
+      ? pass(`word of the law: believed (${d2}); the dead seen in the fields: ${O.confidenceText(d3.c)} (“${d3.why}”)`) : fail(`law ${d2} seen ${JSON.stringify(d3)}`);
+    // signs gone: the belief fades; a fresh report finding no raised dead clears it at once
+    p.pop.undead = 0; a.laws.reanimation = 'forbidden'; p.settlement.buildings = p.settlement.buildings.filter(x => x.type !== 'ossuary');
+    O.renewBeliefs(s, b);
+    const fading = O.beliefOf(b, a.id, 'dead').c;
+    b.intel[a.id] = { day: s.day, quality: 'exact', techs: Object.keys(a.known), dead: 0, soldiers: 0, power: 0, gold: 0, research: [] };
+    O.renewBeliefs(s, b);
+    fading < d3.c && !O.beliefOf(b, a.id, 'dead') ? pass(`without signs the belief fades (${d3.c} → ${fading}); a fresh report counting no raised dead clears it`) : fail(`fade ${fading} ${JSON.stringify(O.beliefOf(b, a.id, 'dead'))}`);
+  }
+  // interests: faith, land lost, and the AI answers through ordinary commands
+  {
+    const s = clone(state), a = s.civs[A.id], b = s.civs[B.id], p = s.provinces[A.capital];
+    b.ai = true;
+    b.authorityType = 'theocracy'; b.path = 'conventional'; b.laws = { ...(b.laws || {}), reanimation: 'forbidden' };
+    a.laws = { ...(a.laws || {}), reanimation: 'permitted' }; p.pop.undead = 300; b.knowledge[p.id] = 2;
+    const lostHere = s.provinces.find(q => q.owner === a.id && q.id !== a.capital) || p;
+    b.lost = [lostHere.id];
+    O.renewBeliefs(s, b);
+    const I = O.computeInterests(s, b); b.interests = I;
+    const rel = I.find(i => i.kind === 'religious' && i.civ === a.id), his = I.find(i => i.kind === 'historical' && i.civ === a.id);
+    rel && his ? pass(`${b.short} (a theocracy) wants to “${rel.text}” (${rel.why}) and to “${his.text}”`) : fail(`interests ${JSON.stringify(I)}`);
+    // the court answers: it studies a countermeasure and the AI ranks it first
+    const acts = [];
+    const fake = (st, civ, cmd, why) => { acts.push([cmd, why]); return true; };
+    // force the yearly turn
+    for (let k = 0; k < 12; k++) { O.aiOrder(s, b, fake); if ((b.orderLog || []).length) break; s.day += 31; }
+    const study = O.counterPriority(s, b);
+    (b.orderLog || []).length && study.some(t => O.CAPS.dead.counter.includes(t)) && b.orderLog.every(e => e.interest && e.why)
+      ? pass(`${b.short} acts: ${b.orderLog.map(e => e.text).slice(0, 3).join(' ')} — every act names its interest (“${b.orderLog[0].interest}”)`) : fail(`aiOrder ${JSON.stringify(b.orderLog)} ${study}`);
+    // a court that does not fear the dead holds no such interest
+    const c2 = s.civs.find(x => x !== a && x !== b);
+    c2.path = 'deathly'; c2.knowledge[p.id] = 2; O.renewBeliefs(s, c2);
+    !O.computeInterests(s, c2).some(i => i.cap === 'dead') ? pass(`a deathly court sees the same dead and is not alarmed by them`) : fail('deathly alarm');
+    // shared concern: an alliance against the same rival is easier to accept
+    c2.path = 'conventional'; c2.authorityType = 'theocracy'; c2.interests = O.computeInterests(s, c2);
+    const sh = O.sharedConcern(s, c2, b);
+    const ev = DP.treatyUtility(s, b, c2, { to: c2.id, kind: 'alliance' });
+    sh && ev.factors.some(f => /Shared concern/.test(f[0])) ? pass(`${b.short} and ${c2.short} share a concern about ${s.civs[sh.rival].short}: the alliance offer counts it (+${ev.factors.find(f => /Shared concern/.test(f[0]))[1]})`) : fail(`shared ${JSON.stringify(sh)} ${JSON.stringify(ev.factors)}`);
+  }
+  // what the player may see of other courts
+  {
+    const s = clone(state), me = s.civs[s.playerCiv], o = s.civs.find(c => c !== me);
+    o.interests = O.computeInterests(s, o); if (!o.interests.length) o.interests = [{ kind: 'security', w: 50, text: 't', why: 'w', civ: me.id }];
+    me.knowledge[o.capital] = 0; s.treaties = s.treaties.filter(t => !(t.a === o.id || t.b === o.id)); delete me.intel[o.id];
+    const touching = s.provinces.some(p => p.owner === me.id && p.neighbors.some(n => s.provinces[n].owner === o.id));
+    const v0 = O.interestView(s, me, o);
+    me.knowledge[o.capital] = 1;
+    const v1 = O.interestView(s, me, o);
+    me.intel[o.id] = { day: s.day, quality: 'approximate', techs: [], dead: 0 };
+    const v2 = O.interestView(s, me, o);
+    (touching || v0.level === 'none') && v1.level === 'envoys' && v1.list.length <= 1 && v2.level === 'full' && v2.list.length === o.interests.length && O.beliefsAboutView(s, me, o)
+      ? pass(`another court's interests: hidden before contact, its strongest one through envoys, all of them (and what it believes of us) with a fresh report`) : fail(`views ${v0.level} ${v1.level} ${v2.level}`);
+  }
+  // a living world: thirty AI years, beliefs and interests everywhere, every reaction explained
+  {
+    const { state: w } = newGame(13, { allAI: true, mapSize: 'standard' });
+    advanceDays(w, 365 * 30);
+    const kinds = new Set(w.civs.flatMap(c => (c.interests || []).map(i => i.kind)));
+    const believed = w.civs.reduce((n, c) => n + Object.values(c.beliefs || {}).reduce((m, x) => m + Object.keys(x).length, 0), 0);
+    const logs = w.civs.flatMap(c => c.orderLog || []);
+    const grounded = w.civs.every(c => (c.interests || []).every(i => !i.cap || O.beliefOf(c, i.civ, i.cap)));
+    kinds.size >= 4 && believed >= 6 && logs.length >= 3 && logs.every(e => e.interest && e.why) && grounded && !w.violations.length
+      ? pass(`after 30 years: ${kinds.size} kinds of interest (${[...kinds].join(', ')}), ${believed} beliefs held, ${logs.length} reactions, each naming its interest and cause; no interest without a belief behind it`)
+      : fail(`world kinds ${[...kinds]} beliefs ${believed} logs ${logs.length} grounded ${grounded} v ${w.violations[0]}`);
+  }
+}
+
+console.log('ORD-01 international situations: disputes that draw in several courts, settled by accord, guarantee or war');
+{
+  const O = await import('../src/sim/order.js');
+  const SI = await import('../src/sim/situations.js');
+  const AC = await import('../src/sim/accords.js');
+  const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
+  const DP = await import('../src/sim/diplo.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state: base } = newGame(7, { mapSize: 'standard' });
+  advanceDays(base, 365 * 3);
+  // the player raises the dead, and every court comes to believe it
+  const s0 = clone(base), me = s0.civs[s0.playerCiv];
+  me.laws = { ...(me.laws || {}), reanimation: 'permitted' };
+  for (const o of s0.civs) if (o !== me) { (o.beliefs ||= {})[me.id] = { dead: { c: 90, why: 'seen in the fields', since: s0.day, seen: s0.day } }; o.interests = O.computeInterests(s0, o); }
+  while (dateOf(s0.day).month % 3 !== 1) tick(s0);
+  SI.monthlySituations(s0);
+  const sit = s0.situations.find(x => x.kind === 'dead' && x.subject === me.id && !x.ended);
+  const against = sit ? SI.demandersOf(s0, sit) : [];
+  sit && sit.parties[me.id]?.stance === 'claims' && against.length
+    ? pass(`${sit.title} opens: ${Object.entries(sit.parties).map(([id, p]) => `${s0.civs[id].short} ${p.stance}`).join(', ')}`) : fail(`no situation ${JSON.stringify(sit && sit.parties)}`);
+  if (sit) {
+    const by = s0.civs[against[0]];
+    by.authority = 500;
+    const st = clone(s0); // keep a copy for the other branches
+    // a demand comes to the player as an offer; refusing raises tension and is remembered
+    const r = applyCommand(s0, { type: 'situation', civ: by.id, id: sit.id, act: 'demand' });
+    const offer = s0.offers.find(o => o.kind === 'situation' && o.to === me.id);
+    const t0 = sit.tension;
+    r.ok && offer ? applyCommand(s0, { type: 'answer', civ: me.id, id: offer.id, accept: false }) : null;
+    const f = DP.opinionFactors(s0, by, me).find(x => /Refused our demand/.test(x[0]));
+    r.ok && offer && sit.tension >= t0 + 20 && f && !s0.offers.some(o => o.kind === 'situation')
+      ? pass(`${by.short} demands; the crown refuses: tension ${Math.round(t0)} → ${Math.round(sit.tension)}, and ${by.short} remembers (“${f[0]}” ${f[1]})`) : fail(`refuse ${JSON.stringify(r)} ${t0} ${sit.tension} ${JSON.stringify(f)}`);
+    const too = SI.whyNotInitiative(s0, by, sit, 'demand');
+    too ? pass(`no second demand at once: “${too}”`) : fail('demand spam');
+    // comply: an accord with the remedy, the law changes, the situation is settled
+    const s1 = clone(st), sit1 = s1.situations.find(x => x.id === sit.id), me1 = s1.civs[me.id];
+    applyCommand(s1, { type: 'situation', civ: by.id, id: sit.id, act: 'demand' });
+    const o1 = s1.offers.find(o => o.kind === 'situation');
+    applyCommand(s1, { type: 'answer', civ: me.id, id: o1.id, accept: true });
+    const acc = s1.accords.find(x => x.situationKey === sit1.key);
+    acc && sit1.ended && sit1.outcome === 'resolved' && !permits(me1) && acc.clauses.some(c => c.type === 'inspections')
+      ? pass(`complying settles it by accord: ${acc.clauses.map(c => AC.clauseText(s1, c, acc.parties)).join('; ')}`) : fail(`comply ${JSON.stringify(acc)} ${sit1.ended} ${permits(me1)}`);
+    // the settled question does not reopen while the accord holds; breaking it costs trust everywhere
+    while (dateOf(s1.day).month % 3 !== 1) tick(s1);
+    SI.monthlySituations(s1);
+    const reopened = s1.situations.some(x => x.key === sit1.key && !x.ended);
+    const trust0 = s1.civs[by.id].trust?.[me.id] || 0;
+    me1.laws.reanimation = 'permitted';
+    AC.monthlyAccords(s1);
+    const trust1 = s1.civs[by.id].trust?.[me.id] || 0;
+    !reopened && !s1.accords.includes(acc) && trust1 <= trust0 + AC.ACCORD.breachTrust + 1 && me1.breaches >= 1
+      ? pass(`the question stays closed while the accord holds; raising the dead again breaks it (${by.short}'s trust ${Math.round(trust0)} → ${Math.round(trust1)})`) : fail(`breach ${reopened} ${trust0} ${trust1}`);
+    // inspectors at an innocent court clear its name
+    const s2 = clone(st), sit2 = s2.situations.find(x => x.id === sit.id), me2 = s2.civs[me.id];
+    me2.laws.reanimation = 'forbidden';
+    for (const p of s2.provinces) if (p.owner === me2.id && p.pop) p.pop.undead = 0;
+    s2.civs[by.id].stock.gold = 500;
+    applyCommand(s2, { type: 'situation', civ: by.id, id: sit.id, act: 'investigate' });
+    const io = s2.offers.find(o => o.kind === 'inspection');
+    io && applyCommand(s2, { type: 'answer', civ: me.id, id: io.id, accept: true });
+    const still = O.beliefOf(s2.civs[by.id], me.id, 'dead');
+    io && !(still && still.c >= O.ORDER.suspect) && /nothing/.test(sit2.log.at(-1).text)
+      ? pass(`an innocent court admits inspectors: ${by.short}'s belief is cleared (“${sit2.log.at(-1).text}”)`) : fail(`inspect ${!!io} ${JSON.stringify(still)} ${sit2.log.at(-1)?.text}`);
+    // a guarantee: a war on the subject is a war with the guarantor
+    const s3 = clone(st), sit3 = s3.situations.find(x => x.id === sit.id);
+    const g = s3.civs.find(c => c.id !== me.id && c.id !== by.id && !SI.demandersOf(s3, sit3).includes(c.id) && !c.fallen);
+    if (g) {
+      g.authority = 200;
+      if (!sit3.parties[g.id]) sit3.parties[g.id] = { stance: 'neutral', why: 'test', since: s3.day };
+      const rg = applyCommand(s3, { type: 'situation', civ: g.id, id: sit.id, act: 'guarantee' });
+      const j = SI.situationJoiners(s3, by.id, me.id);
+      rg.ok && j.def.includes(g.id) ? pass(`${g.short} guarantees ${me.short}: if ${by.short} attacks, ${g.short} defends (${DP.opinionFactors(s3, me, g).find(x => /Guarantees us/.test(x[0]))?.[0]})`) : fail(`guarantee ${JSON.stringify(rg)} ${JSON.stringify(j)}`);
+    } else pass('(no third court to guarantee in this world)');
+    // a coalition: members march together, and an attack on one brings in the rest
+    const s4 = clone(st), sit4 = s4.situations.find(x => x.id === sit.id);
+    for (const c of s4.civs) if (!c.fallen && c.id !== me.id && SI.demandersOf(s4, sit4).length < 2 && !sit4.parties[c.id]?.stance?.match(/demands|contain/)) sit4.parties[c.id] = { stance: 'demands', why: 'test', since: s4.day, chosen: true };
+    const members = SI.demandersOf(s4, sit4);
+    sit4.tension = 60;
+    for (const id of members) { s4.civs[id].authority = 200; applyCommand(s4, { type: 'situation', civ: id, id: sit.id, act: 'coalition' }); }
+    const jj = SI.situationJoiners(s4, members[0], me.id), jd = SI.situationJoiners(s4, me.id, members[0]);
+    members.length < 2 ? pass(`(one court presses: a coalition of ${members.length})`) :
+      jj.att.length === members.length - 1 && jd.def.length === members.length - 1 ? pass(`a coalition of ${members.map(id => s4.civs[id].short).join(', ')}: a war by one is a war by all, and a war on one is a war on all`) : fail(`coalition ${JSON.stringify(jj)} ${JSON.stringify(jd)}`);
+    // situations and accords survive a save and load
+    const s5 = clone(s1);
+    s5.situations.length === s1.situations.length && s5.accords.length === s1.accords.length && stateHash(s5) === stateHash(s1) ? pass('situations and accords survive a save and load') : fail('save');
+  }
+  // accords carry the same commitments as treaties: a non-aggression clause forbids war
+  {
+    const s = clone(base);
+    const [a, b] = s.civs.filter(c => !c.fallen && c.id !== s.playerCiv);
+    AC.makeAccord(s, [a.id, b.id], [{ type: 'nap' }, { type: 'research' }]);
+    const br0 = a.breaches || 0;
+    const bound = W.hasTreaty(s, 'nap', a.id, b.id) && AC.researchPartners(s, a.id, b.id);
+    W.declareWar(s, a, b.id, s.provinces.find(p => p.owner === b.id).id);
+    bound && (a.breaches || 0) === br0 + 1 && !AC.accordBetween(s, a.id, b.id).length
+      ? pass(`an accord's non-aggression clause binds like the treaty: ${a.short} breaks it by declaring war, and war ends the accord`) : fail(`nap accord ${bound} ${a.breaches} ${AC.accordBetween(s, a.id, b.id).length}`);
+    // a water-sharing clause: a town upstream leaves part of its draw in the river
+    const p = s.provinces.find(q => q.owner === a.id && q.settlement);
+    AC.makeAccord(s, [a.id, b.id], [{ type: 'water_share', by: a.id, to: b.id, basin: null }]);
+    AC.waterPledge(s, p, 0) === AC.ACCORD.waterShare && AC.waterPledge(s, s.provinces.find(q => q.owner === b.id), 0) === 0
+      ? pass(`a water-sharing clause leaves ${AC.ACCORD.waterShare * 100}% of ${a.short}'s draw in the river in drought, and binds only ${a.short}`) : fail('water pledge');
+  }
+  // the AI raises, presses and settles situations on its own, without breaking the world
+  {
+    const { state: w } = newGame(11, { allAI: true, mapSize: 'standard' });
+    advanceDays(w, 365 * 45);
+    const all = w.situations;
+    const acts = all.flatMap(s => s.log.map(e => e.text));
+    all.length && acts.some(t => /demands/.test(t)) && w.violations.length === 0
+      ? pass(`45 AI years: ${all.length} situation(s) (${all.map(s => `${s.title}: ${s.ended ? s.outcome : `open, tension ${Math.round(s.tension)}`}`).join('; ')}), ${w.accords.length} accord(s) in force`) : fail(`ai ${all.length} ${w.violations.length}`);
+  }
+}
+
+console.log('ORD-01 accord designer: treaties made of clauses, weighed as the other court weighs them, run on the ledgers');
+{
+  const AC = await import('../src/sim/accords.js');
+  const DP = await import('../src/sim/diplo.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state: base } = newGame(7, { mapSize: 'standard' });
+  advanceDays(base, 365 * 6);
+  const me0 = base.civs[base.playerCiv];
+  for (const p of base.provinces) me0.knowledge[p.id] = Math.max(me0.knowledge[p.id] || 0, 1);
+  const B0 = base.civs.find(c => c.ai && !c.fallen && !atWar(base, me0.id, c.id));
+  // the clauses that are the same commitments as treaties are weighed exactly as those treaties
+  {
+    const tu = DP.treatyUtility(base, me0, B0, { to: B0.id, kind: 'nap' }).u;
+    const au = AC.accordUtility(base, me0, B0, [{ type: 'nap' }], DP.accordHooks).u;
+    Math.abs(tu - au) <= 2 ? pass(`a non-aggression clause weighs as the pact does (${au} vs ${tu})`) : fail(`nap ${au} vs ${tu}`);
+  }
+  // a court refuses what costs it, and signs when it is paid for: the designer shows why
+  {
+    const s = clone(base), me = s.civs[me0.id], B = s.civs[B0.id];
+    me.stock.gold = 5000;
+    const ask = [{ type: 'research' }, { type: 'inspections', by: B.id, to: [me.id] }];
+    const no = applyCommand(s, { civ: me.id, type: 'accord', with: [B.id], clauses: ask });
+    const sweet = [...ask, { type: 'payment', by: me.id, to: B.id, gold: 400, once: true }];
+    const ev = AC.accordUtility(s, me, B, sweet, DP.accordHooks);
+    const g0 = me.stock.gold;
+    const yes = ev.accept ? applyCommand(s, { civ: me.id, type: 'accord', with: [B.id], clauses: sweet }) : { ok: false };
+    const x = AC.accordBetween(s, me.id, B.id)[0];
+    !no.ok && /declines/.test(no.reason) && yes.ok && x && me.stock.gold <= g0 - 399 && me.intel?.[B.id]?.quality === 'exact'
+      ? pass(`${B.short} refuses research and inspection alone (“${no.reason}”), signs when paid 400 gold (${ev.u > 0 ? '+' : ''}${ev.u}); the inspectors' report arrives at once`) : fail(`sweeten ${JSON.stringify(no)} ${JSON.stringify(yes)} ${ev.u} ${me.intel?.[B.id]?.quality}`);
+    // duplicates and capacity
+    const dup = AC.whyNotAccord(s, me, { with: [B.id], clauses: [{ type: 'nap' }, { type: 'nap' }] });
+    /twice/.test(dup || '') ? pass(`a clause cannot appear twice (“${dup}”)`) : fail(`dup ${dup}`);
+    DP.diploUsed(s, me) === DP.treatiesOf(s, me.id).length + 1 ? pass(`an accord takes an envoy like a treaty (${DP.diploUsed(s, me)} of ${DP.diploCapacity(s, me)} in use)`) : fail('capacity');
+  }
+  // deliveries run every month; three short months are a breach that costs trust with every party
+  {
+    const s = clone(base), me = s.civs[me0.id], B = s.civs[B0.id];
+    me.stock.timber = 1000;
+    AC.makeAccord(s, [me.id, B.id], [{ type: 'goods', by: me.id, to: B.id, good: 'timber', qty: 100, price: 0 }]);
+    const b0 = B.stock.timber;
+    AC.monthlyAccords(s);
+    const got = B.stock.timber - b0;
+    me.stock.timber = 0;
+    const t0 = B.trust?.[me.id] || 0;
+    for (let k = 0; k < 3; k++) AC.monthlyAccords(s);
+    got === 100 && !AC.accordBetween(s, me.id, B.id).length && (B.trust[me.id] - t0) <= AC.ACCORD.breachTrust + 1 && s.brokenAccords?.length
+      ? pass(`100 timber a month reaches ${B.short}; three empty months break the accord (trust ${Math.round(t0)} → ${Math.round(B.trust[me.id])})`) : fail(`goods ${got} ${AC.accordBetween(s, me.id, B.id).length} ${t0} ${B.trust?.[me.id]}`);
+  }
+  // masters sent teach a technique; a ceded province changes hands at signing
+  {
+    const s = clone(base), me = s.civs[me0.id], B = s.civs[B0.id];
+    const { absorbable } = await import('../src/sim/diffusion.js');
+    const tech = Object.keys(B.known).find(t => TECHS[t] && !me.known[t] && absorbable(me, t));
+    if (tech) {
+      AC.makeAccord(s, [me.id, B.id], [{ type: 'teach', by: B.id, to: me.id, tech }]);
+      const before = JSON.stringify(me.diffusion?.[tech] ?? me.progress?.[tech] ?? me.absorb?.[tech] ?? null);
+      for (let k = 0; k < 12; k++) AC.monthlyAccords(s);
+      const after = JSON.stringify(me.diffusion?.[tech] ?? me.progress?.[tech] ?? me.absorb?.[tech] ?? null);
+      me.known[tech] || before !== after ? pass(`${B.short}'s masters of ${TECHS[tech].label} teach at your court (${before} → ${me.known[tech] ? 'learned' : after})`) : fail(`teach ${tech} ${before} ${after}`);
+    } else pass('(no technique to teach in this world)');
+    const p = s.provinces.find(q => q.owner === B.id && q.id !== B.capital);
+    AC.makeAccord(s, [me.id, B.id], [{ type: 'cede', by: B.id, to: me.id, prov: p.id }]);
+    p.owner === me.id ? pass(`${p.name} is ceded to you when the accord is signed`) : fail('cede');
+  }
+  // an AI court's proposal reaches the player as an offer, which can be signed
+  {
+    const s = clone(base), me = s.civs[me0.id], B = s.civs[B0.id];
+    const r = applyCommand(s, { civ: B.id, type: 'accord', with: [me.id], clauses: [{ type: 'research' }] });
+    const o = s.offers.find(x => x.kind === 'accord' && x.to === me.id);
+    o && applyCommand(s, { civ: me.id, type: 'answer', id: o.id, accept: true });
+    r.ok && r.detail?.pending && o && AC.researchPartners(s, me.id, B.id) ? pass(`${B.short} proposes a shared research programme; the player signs it`) : fail(`offer ${JSON.stringify(r)} ${!!o}`);
+  }
+}
+
+console.log('ORD-01 influence and great powers: what others depend on a court for, in six kinds');
+{
+  const IN = await import('../src/sim/influence.js');
+  const AC = await import('../src/sim/accords.js');
+  const DP = await import('../src/sim/diplo.js');
+  const SI = await import('../src/sim/situations.js');
+  const W = await import('../src/sim/war.js');
+  const clone = (st) => deserialize(serialize(st)).state;
+  const { state: base } = newGame(7, { mapSize: 'standard' });
+  advanceDays(base, 365 * 6);
+  const civs = base.civs.filter(c => !c.fallen);
+  const [A0, B0] = civs.filter(c => c.ai).sort((x, y) => W.realmPower(base, x) - W.realmPower(base, y));
+  // each kind arises from a real dependency, and names it
+  {
+    const s = clone(base), A = s.civs[A0.id], B = s.civs[B0.id];
+    const before = IN.measure(s, A, B).total;
+    A.stock.mana = 5000; A.stock.timber = 5000;
+    AC.makeAccord(s, [A.id, B.id], [{ type: 'goods', by: A.id, to: B.id, good: 'timber', qty: 300, price: 0 }, { type: 'goods', by: A.id, to: B.id, good: 'mana', qty: 40, price: 0 }, { type: 'guarantee', by: A.id, to: B.id }, { type: 'teach', by: A.id, to: B.id, tech: Object.keys(A.known).find(t => !B.known[t]) || 'x' }]);
+    (B.taughtBy ||= {})[A.id] = 4;
+    const x = IN.measure(s, A, B);
+    const has = (k) => (x.kinds[k]?.[0] || 0) > 0;
+    has('military') && has('economic') && has('scientific') && has('supernatural') && x.total > before
+      ? pass(`${A.short}, the weaker court, comes to hold ${x.total} over ${B.short} (from ${before}): ${Object.entries(x.kinds).map(([k, [v, why]]) => `${k} ${v} (${why.map(w => w[0]).join('; ')})`).join(' · ')}`) : fail(`kinds ${JSON.stringify(x)}`);
+    // loans abroad are economic influence
+    (B.loans ||= []).push({ id: s.nextId++, principal: 600, rate: 0.01, day: s.day, due: s.day + 720, from: { town: {}, inst: {}, realm: { [A.id]: 600 } }, foreign: A.id, missed: 0 });
+    const y = IN.measure(s, A, B);
+    y.kinds.economic[0] > x.kinds.economic[0] && y.kinds.economic[1].some(w => /owes/.test(w[0])) ? pass(`a loan of 600 gold to ${B.short} adds to ${A.short}'s economic influence (${x.kinds.economic[0]} → ${y.kinds.economic[0]})`) : fail('loan');
+    // dependence changes opinion and the weight of proposals
+    s.influence = IN.readInfluence(s);
+    const f = DP.opinionFactors(s, B, A).find(z => /We depend on them/.test(z[0]));
+    const tu = DP.treatyUtility(s, A, B, { to: B.id, kind: 'access' }).factors.find(z => /influence over us/.test(z[0]));
+    f && tu ? pass(`${B.short} thinks better of the court it depends on (“${f[0]}” +${f[1]}), and weighs its proposals higher (${tu[0]} +${tu[1]})`) : fail(`opinion ${JSON.stringify(f)} ${JSON.stringify(tu)}`);
+    // a client follows its patron in a situation
+    const C = s.civs.find(c => c !== A && c !== B && !c.fallen);
+    const sit = { id: s.nextId++, kind: 'dead', key: 'dead:test', subject: A.id, started: s.day, ended: null, tension: 10, parties: { [A.id]: { stance: 'claims', why: 'x', since: s.day } }, coalition: [], log: [], data: {}, quiet: 0, demand: null, lastDemand: -9999, refused: [] };
+    for (const id of Object.keys(B.beliefs || {})) delete B.beliefs[id].dead;
+    s.situations.push(sit);
+    for (const c of s.civs) if (c !== A && !c.fallen) { (c.beliefs ||= {})[A.id] = { dead: { c: 90, why: 'test', since: s.day, seen: s.day } }; }
+    while (dateOf(s.day).month % 3 !== 1) tick(s);
+    s.influence = IN.readInfluence(s);
+    SI.monthlySituations(s);
+    const pat = IN.patronOf(s, B);
+    pat?.id === A.id && sit.parties[B.id]?.stance === 'supports' && /depends on/.test(sit.parties[B.id].why)
+      ? pass(`${B.short}, a client of ${A.short} (${pat.t}), stands by it in ${sit.title || 'the dispute'}: “${sit.parties[B.id].why}”`) : fail(`client ${JSON.stringify(pat)} ${JSON.stringify(sit.parties[B.id])} ${!!C}`);
+  }
+  // the world's reading: standings, tiers, and a court's reach counts in a dispute
+  {
+    const { state: w } = newGame(11, { allAI: true, mapSize: 'standard' });
+    advanceDays(w, 365 * 30);
+    const I = w.influence;
+    const tiers = Object.values(I.tier);
+    I && I.order.length === w.civs.filter(c => !c.fallen).length && tiers.includes('great') && I.order.every((id, i) => i === 0 || I.standing[I.order[i - 1]] >= I.standing[id])
+      ? pass(`30 AI years: ${I.order.map(id => `${w.civs[id].short} ${I.tier[id]} (standing ${I.standing[id]}: strength ${Math.round(I.power[id])}, reach ${I.reach[id]})`).join(', ')}`) : fail(`reading ${JSON.stringify(I && I.standing)}`);
+    const s2 = clone(w);
+    s2.influence.reach = Object.fromEntries(Object.keys(s2.influence.reach).map(k => [k, 0]));
+    const sit = { parties: Object.fromEntries(w.civs.filter(c => !c.fallen).map((c, i) => [c.id, { stance: i === 0 ? 'claims' : 'demands' }])), coalition: [], subject: w.civs.find(c => !c.fallen).id };
+    const b1 = SI.balance(w, sit), b0 = SI.balance(s2, sit);
+    b1.against > b0.against ? pass(`reach counts beside armies in a dispute (weight against ${Math.round(b0.against)} by armies alone, ${Math.round(b1.against)} with influence)`) : fail('balance');
+    const s3 = clone(w), any = s3.civs.find(c => !c.fallen && c.id !== I.order[0]);
+    any.taughtBy = { [I.order[0]]: 10 };
+    while (dateOf(s3.day).month % 3 !== 2) s3.day++;
+    for (let i = 0; i < 20; i++) IN.monthlyInfluence(s3); // five years of readings, with no new knowledge
+    const v1 = any.taughtBy[I.order[0]] || 0;
+    v1 < 8 && v1 > 7 ? pass(`old debts of knowledge fade: 10 techniques learned from ${w.civs[I.order[0]].short} weigh as ${v1} five years on`) : fail(`fade ${v1}`);
+    const s4 = clone(w);
+    JSON.stringify(s4.influence.standing) === JSON.stringify(w.influence.standing) ? pass('the reading survives a save and load') : fail('save');
+  }
+}
+
 console.log('Classes and peoples: every people begins with two of the three basic callings');
 {
   const Sx = await import('../src/sim/sites.js');
@@ -3459,6 +3814,7 @@ console.log('INF-01: links between provinces (travel, supply, upkeep, decay, pro
   const S = await import('../src/sim/sim.js');
   const L = await import('../src/sim/links.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   const { INFRA } = await import('../src/sim/data.js');
   // the Bronze Age start: capitals have level-1 links to their neighbours, every other link is wilderness
   {
@@ -3591,6 +3947,7 @@ console.log('Unit archetypes: formations in muster, battle, siege and march (GDD
 {
   const U = await import('../src/sim/units.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   const n = Object.keys(U.UNITS).length;
   n + 2 >= 15 && n + 2 <= 21 ? pass(`${n} living archetypes plus batteries and the raised dead: ${n + 2} (vertical slice asks 15–20, plus dragon riders)`) : fail(`archetypes ${n}`);
   const setup = () => {
@@ -3690,6 +4047,7 @@ console.log('CMB-01 / DMG-01 battle engine: rounds, sections, lines and the dama
   const U = await import('../src/sim/units.js');
   const BT = await import('../src/sim/battle.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   const hv = BT.hitValue;
   const maa = U.UNITS.men_at_arms, sg = U.UNITS.shield_guards;
   // defence layers
@@ -3988,6 +4346,7 @@ console.log('v1.8 war shapes the realm: doctrine, adaptation, sustainment and sp
   const DC = await import('../src/sim/doctrine.js');
   const SP = await import('../src/sim/specialists.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   const AT = await import('../src/sim/attrition.js');
   const U = await import('../src/sim/units.js');
   const SM = await import('../src/sim/sim.js');
@@ -4094,6 +4453,7 @@ console.log('Coherence: path identity, matchups, grievances, situational doctrin
 {
   const U = await import('../src/sim/units.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   const DC = await import('../src/sim/doctrine.js');
   const G = await import('../src/sim/guide.js');
   const BU = await import('../src/ui/battle_ui.js');
@@ -4253,6 +4613,7 @@ console.log('Traditions need practice; Scholarship, Devotion and Ingenuity');
   const K = await import('../src/sim/knowledge.js');
   const SM = await import('../src/sim/sim.js');
   const W = await import('../src/sim/war.js');
+  const { permits } = await import('../src/sim/paths.js');
   // a court that has never fought cannot found war colleges, however much Unity it has
   {
     const { state } = newGame(11, { established: true });

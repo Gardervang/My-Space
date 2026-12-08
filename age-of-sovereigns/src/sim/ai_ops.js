@@ -2,6 +2,7 @@
 // Same validators and commands as the player, and only the AI's own information:
 // its reports, its estimates of suspicion, the agents its own counterespionage has found.
 
+import { investigateFirst } from './order.js';
 import { OPS } from './data.js';
 import { applyCommand, discoveryPrereq } from './sim.js';
 import { rand } from './rng.js';
@@ -116,7 +117,9 @@ export function planOps(state, civ) {
     if (done) continue;
     // then intelligence: enemies first, then neighbours with no or stale reports
     const stale = (t) => !civ.intel[t.id] || state.day - civ.intel[t.id].day > 2 * 365;
-    const order = others.filter(stale).sort((a, b) => (atWar(state, civ.id, b.id) - atWar(state, civ.id, a.id)) || (bordering(state, civ.id, b.id) - bordering(state, civ.id, a.id)));
+    // a court that suspects a rival of a dangerous art makes sure of it first (ORD-01)
+    const first = investigateFirst(state, civ);
+    const order = others.filter(t => stale(t) || t.id === first).sort((a, b) => ((b.id === first) - (a.id === first)) || (atWar(state, civ.id, b.id) - atWar(state, civ.id, a.id)) || (bordering(state, civ.id, b.id) - bordering(state, civ.id, a.id)));
     for (const t of order) if (tryOp(k, t, 'intel')) break;
   }
 }

@@ -4,7 +4,11 @@ import { rc, RC } from './input.js';
 // main.js routes to validated commands. All acceptance previews use the same utility
 // functions the AI uses to decide, so what you see is why they answer as they do.
 
-import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS, TECHS } from '../sim/data.js';
+import { absorbable } from '../sim/diffusion.js';
+import { INTERESTS, CAPS, ORDER, interestView, beliefsAboutView, believes, confidenceText } from '../sim/order.js';
+import { SIT, STANCES, KINDS, openSituations, whyNotInitiative, balance } from '../sim/situations.js';
+import { accordsOf, clauseText, accordName, CLAUSES, ACCORD, whyNotAccord, whyNotClause, accordUtility } from '../sim/accords.js';
+import { WAR, DIPLO, GOODS, LABEL, TERRAIN, TIERS, MARKET, AUTHORITIES, CIVICS, TECHS, BRANCHES } from '../sim/data.js';
 import { formatDate, settledProvinces } from '../sim/sim.js';
 import { foreignRate, standingOf, CREDIT } from '../sim/credit.js';
 import {
@@ -20,7 +24,7 @@ import { supplyOf } from '../sim/attrition.js';
 import { commanderOf, leadership, tactics, delayRounds, whyNotCommand, COMMAND } from '../sim/command.js';
 import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../sim/units.js';
 import {
-  opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard,
+  opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard, accordHooks,
   whyNotTreaty, treatyUtility, tradeRoute,
 } from '../sim/diplo.js';
 import { pathProfile, permits } from '../sim/paths.js';
@@ -40,7 +44,8 @@ function verdict(ev, yes = 'They would accept', no = 'They would refuse') {
 }
 
 // UI drafts (not saved)
-export const ui = { selArmy: null, peace: { war: null, cede: [], gold: 0, mode: 'demand' }, trade: { to: null, good: 'food', qty: 6000, sell: false }, muster: null };
+export const ui = { selArmy: null, peace: { war: null, cede: [], gold: 0, mode: 'demand' }, trade: { to: null, good: 'food', qty: 6000, sell: false }, muster: null,
+  accord: { with: [], clauses: [], add: 'nap', p: { by: null, to: null, good: 'food', qty: 6000, price: 0, gold: 100, once: false, tech: null, what: 'dead', prov: null } } };
 
 // ------------------------------------------------------------------ province panel pieces
 export function provinceWarBlock(state, p) {
@@ -307,6 +312,10 @@ export function diploPanel(state) {
     h += `<div class="card offer"><b>${esc(from.short)} asks you for a loan of ${n0(o.amount)} gold</b><p class="small">Lent from your treasury beyond its reserve, then your townsfolk's savings, at ${(foreignRate(from) * 100).toFixed(2)}% a month, paid back to them; due in ${CREDIT.term} months. Its standing with lenders: ${Math.round(standingOf(from))}${from.credit?.defaults ? `, ${from.credit.defaults} default${from.credit.defaults > 1 ? 's' : ''}` : ''}. War between you would freeze it. Answer by ${formatDate(o.expires)}.</p>
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Lend</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }
+  h += situationOffers(state, m);
+  h += situationsBlock(state, m);
+  h += accordsBlock(state, m);
+  h += ourInterests(state, m);
   h += `<h3>Your board</h3>${boardLine(marketBoard(state, m))}`;
   for (const c of state.civs) {
     if (c === m) continue;
@@ -316,14 +325,14 @@ export function diploPanel(state) {
     const op = opinionOf(state, m, c);
     const theirOp = opinionOf(state, c, m);
     const truce = truceUntil(state, m.id, c.id);
-    h += `<div class="card"><div class="row">${chip(c)}<span class="small">${esc(c.name)} · ${esc(pathProfile(state, c).identity)}${permits(c) ? ' · raises the dead' : ''}</span>
+    h += `<div class="card"><div class="row">${chip(c)}<span class="small">${esc(c.name)} · ${esc(pathProfile(state, c).identity)}${believes(m, c.id, 'dead', ORDER.believe) ? ' · raises the dead' : ''}</span>
       ${atWar(state, m.id, c.id) ? '<span class="chip warn">At war</span>' : truce ? `<span class="chip">Truce to ${formatDate(truce)}</span>` : ''}</div>
       <dl class="kv"><dt>Form of rule</dt><dd data-tip="${esc(AUTHORITIES[c.authorityType]?.desc || '')}">${esc(AUTHORITIES[c.authorityType]?.label || 'Hereditary monarchy')}${(c.civics || []).length ? ` · ${c.civics.map(x => esc(CIVICS[x]?.label || x)).join(', ')}` : ''}</dd>
       <dt>Your opinion of them</dt><dd data-tip="${factorsTip(of)}">${op > 0 ? '+' : ''}${op}</dd>
       <dt>Their opinion of you</dt><dd data-tip="${factorsTip(opinionFactors(state, c, m))}">${theirOp > 0 ? '+' : ''}${theirOp}</dd>
       <dt>Their trust in you</dt><dd>${trustOf(c, m.id)}</dd>
       <dt>Their fear of you · yours of them</dt><dd>${fearOf(state, c, m)} · ${fearOf(state, m, c)}</dd></dl>
-      ${boardLine(marketBoard(state, c))}`;
+      ${boardLine(marketBoard(state, c))}${courtOrder(state, m, c)}`;
     const ts = treatiesOf(state, m.id).filter(t => partner(t, m.id) === c.id);
     for (const t of ts) {
       const T = DIPLO.treaties[t.kind];
@@ -347,7 +356,163 @@ export function diploPanel(state) {
     }
     h += '</div>';
   }
+  h += accordDesigner(state, m);
   h += tradeBuilder(state, m);
+  return h;
+}
+
+// ORD-01: international situations and accords
+function situationOffers(state, m) {
+  let h = '';
+  for (const o of state.offers.filter(x => x.to === m.id && (x.kind === 'situation' || x.kind === 'inspection'))) {
+    const s = (state.situations || []).find(x => x.id === o.sit);
+    if (!s) continue;
+    const from = state.civs[o.from];
+    const K = KINDS[s.kind];
+    const b = balance(state, s);
+    const weigh = `<p class="small muted">Weight against you ${Math.round(b.against)} · with you ${Math.round(b.subject)}. Tension ${Math.round(s.tension)} of ${SIT.warTension}: refusing raises it; at ${SIT.warTension} a coalition may march.</p>`;
+    if (o.kind === 'situation') h += `<div class="card offer"><b>${esc(from.short)} demands that you ${esc(K.remedyText)}</b><p class="small">${esc(s.title)} · answer by ${formatDate(o.expires)}. Complying makes it an accord for 10 years and settles the situation; breaking the accord later costs trust with every party.</p>${weigh}
+      <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Comply</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Refuse</button></div></div>`;
+    else h += `<div class="card offer"><b>${esc(from.short)} asks you to admit inspectors</b><p class="small">${esc(s.title)} · answer by ${formatDate(o.expires)}. Inspectors see the truth for a year, so what other courts believe of you comes to match what you do. Refusing deepens their suspicion.</p>${weigh}
+      <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Admit</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Refuse</button></div></div>`;
+  }
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'accord')) {
+    const from = state.civs[o.from];
+    const parties = [from.id, ...[].concat(o.o.with)];
+    h += `<div class="card offer"><b>${esc(from.short)} proposes an accord</b><ul class="plain">${o.o.clauses.map(c => `<li class="small">• ${esc(clauseText(state, c, parties))}</li>`).join('')}</ul><p class="small muted">Answer by ${formatDate(o.expires)}.</p>
+      <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Accept</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
+  }
+  return h;
+}
+const INIT = {
+  demand: ['Demand the remedy', () => `${SIT.demand.authority} Authority. The subject has ${SIT.answerDays} days to comply or refuse; refusing raises tension.`],
+  coalition: ['Join the coalition', () => `${SIT.coalition.authority} Authority. Coalition members count in full against the subject; a war on one brings in all, and at tension ${SIT.warTension} its leader may march.`],
+  guarantee: ['Guarantee them', () => `${SIT.guarantee.authority} Authority. A war on the subject becomes a war with you; lowers tension.`],
+  investigate: ['Propose inspection', () => `${SIT.investigate.gold} gold. If the subject admits inspectors, every party learns the truth.`],
+  neutral: ['Declare neutrality', () => 'Stand aside: you count on neither side and join no war over it.'],
+  comply: ['Comply of our own accord', () => 'Make the remedy an accord now and settle the situation.'],
+};
+function situationsBlock(state, m) {
+  const list = openSituations(state).filter(s => s.parties[m.id] || state.provinces.some(p => p.owner === s.subject && m.knowledge[p.id] > 0));
+  let h = `<details ${list.some(s => s.parties[m.id]) ? 'open' : ''}><summary><b>International situations</b> ${list.length ? `<span class="muted">(${list.length})</span>` : ''}</summary><p class="small muted">Disputes that draw in several courts: the raised dead, a river in drought, refugees, a Grand Ambition. Each court takes a stance from its own interests and beliefs; tension rises while demands go unmet and falls with guarantees and time. A situation ends when its cause passes, when no one presses it, by an accord, or in war.</p>`;
+  if (!list.length) return h + '<p class="small muted">None that concern you.</p></details>';
+  for (const s of list) {
+    const b = balance(state, s);
+    const me = s.parties[m.id];
+    h += `<div class="card"><div class="row"><b>${esc(s.title)}</b><span class="chip ${s.tension >= 70 ? 'warn' : ''}">Tension ${Math.round(s.tension)}</span></div>
+      <p class="small muted">Remedy sought: ${esc(state.civs[s.subject].short)} should ${esc(KINDS[s.kind].remedyText)}. Weight against ${Math.round(b.against)} · with ${Math.round(b.subject)}${(s.coalition || []).length ? ` · coalition: ${s.coalition.map(id => esc(state.civs[id].short)).join(', ')}` : ''}${s.demand ? ` · demand by ${esc(state.civs[s.demand.by].short)} awaits an answer until ${formatDate(s.demand.until)}` : ''}</p>
+      <ul class="plain">${Object.entries(s.parties).map(([id, p]) => `<li class="small">${chip(state.civs[id])} <b>${esc(STANCES[p.stance]?.label || p.stance)}</b> <span class="muted">— ${esc(p.why)}</span></li>`).join('')}</ul>`;
+    if (me) {
+      const acts = m.id === s.subject ? ['comply'] : ['demand', 'coalition', 'guarantee', 'investigate', 'neutral'];
+      h += '<div class="row">' + acts.map(a => { const why = whyNotInitiative(state, m, s, a); return `<button class="btn" ${act('situation', { id: s.id, act: a })} ${why ? 'disabled' : ''} data-tip="${esc(`<b>${INIT[a][0]}</b><p class='small'>${esc(INIT[a][1]())}</p>${why ? `<p class='small'>${esc(why)}</p>` : ''}`)}">${INIT[a][0]}</button>`; }).join('') + '</div>';
+    }
+    if (s.log.length) h += `<details><summary class="small">What has happened</summary><ul class="plain">${s.log.slice(-8).reverse().map(e => `<li class="small">${formatDate(e.day)}: ${esc(e.text)}</li>`).join('')}</ul></details>`;
+    h += '</div>';
+  }
+  return h + '</details>';
+}
+function accordsBlock(state, m) {
+  const list = accordsOf(state, m.id);
+  if (!list.length) return '';
+  return `<h3>Accords</h3>${list.map(x => `<div class="card"><div class="row"><b>${esc(accordName(state, x))}</b><span class="small muted">${x.end ? `until ${formatDate(x.end)}` : ''}</span><button class="btn" ${act('endAccord', { id: x.id })} data-tip="${esc("<p class='small'>Withdrawing before its term costs trust with every other party (−10).</p>")}">End</button></div>
+    <ul class="plain">${x.clauses.map(c => `<li class="small">• ${esc(clauseText(state, c, x.parties))}${CLAUSES[c.type]?.mutual ? ` <span class="muted">(${x.parties.map(id => esc(state.civs[id].short)).join(', ')})</span>` : ''}</li>`).join('')}</ul></div>`).join('')}`;
+}
+
+// ORD-01: interests and beliefs, as far as the realm can know them
+const pct0 = (c) => `${confidenceText(c)}`;
+function interestLine(i, state) {
+  const I = INTERESTS[i.kind];
+  return `<li class="small" data-tip="${esc(`<b>${I.label} interest</b> · weight ${i.w}<p class='small'>${esc(i.why)}.</p>`)}"><span class="muted">${I.icon} ${I.label}</span> ${esc(i.text)} <span class="muted">(${i.w})</span></li>`;
+}
+function ourInterests(state, m) {
+  const list = interestView(state, m, m).list;
+  return `<details open><summary><b>Our interests abroad</b></summary><p class="small muted">Read from the world each year: lost land, the passes on the border, what comes by contract, the seas our ports share, what we believe others are doing. Other courts have interests of their own; they act on them through the same treaties, research and agents you use.</p>${list.length ? `<ul class="plain">${list.map(i => interestLine(i, state)).join('')}</ul>` : '<p class="small muted">Nothing abroad weighs on the court yet.</p>'}</details>`;
+}
+function courtOrder(state, m, c) {
+  let h = '';
+  const ours = Object.entries(m.beliefs?.[c.id] || {}).filter(([, b]) => b.c >= ORDER.forget);
+  if (ours.length) h += `<p class="small"><span class="muted">What we believe of them:</span> ${ours.map(([cap, b]) => `<span data-tip="${esc(`<p class='small'>${esc(b.why)} · ${pct0(b.c)} (${Math.round(b.c)})</p>`)}">${esc(CAPS[cap].label)} <span class="muted">(${pct0(b.c)})</span></span>`).join(' · ')}</p>`;
+  const v = interestView(state, m, c);
+  if (v.level === 'none') return h;
+  h += `<p class="small"><span class="muted">Their interests${v.level === 'envoys' ? ' (what our envoys hear; a report or an alliance would tell more)' : ''}:</span></p>${v.list.length ? `<ul class="plain">${v.list.map(i => interestLine(i, state)).join('')}</ul>` : '<p class="small muted">None we can see.</p>'}`;
+  const theirs = beliefsAboutView(state, m, c);
+  if (theirs && theirs.length) h += `<p class="small"><span class="muted">What they believe of us:</span> ${theirs.map(b => `<span data-tip="${esc(`<p class='small'>${esc(b.why)}${b.true ? '' : ' — <b>mistaken</b>'}</p>`)}">${esc(CAPS[b.cap].label)} <span class="muted">(${pct0(b.c)}${b.true ? '' : ', mistaken'})</span></span>`).join(' · ')}</p>`;
+  if (v.level === 'full' && (c.orderLog || []).length) h += `<details><summary class="small">How they have acted</summary><ul class="plain">${c.orderLog.slice(-6).reverse().map(e => `<li class="small">${formatDate(e.day)}: ${esc(e.text)} <span class="muted">(${esc(e.interest)})</span></li>`).join('')}</ul></details>`;
+  return h;
+}
+
+// ORD-01: the accord designer. Clauses are assembled freely; each other court weighs them by the
+// same factors its AI uses (accordUtility), shown before anything is sent.
+export function draftClause(state, m, A) {
+  const P = A.p, parties = [m.id, ...A.with];
+  const T = CLAUSES[A.add];
+  if (!T) return null;
+  if (T.mutual) return { type: A.add };
+  const by = parties.includes(P.by) ? P.by : m.id;
+  const to = parties.includes(P.to) && P.to !== by ? P.to : parties.find(id => id !== by);
+  switch (A.add) {
+    case 'guarantee': case 'water_share': return { type: A.add, by, to };
+    case 'inspections': return { type: A.add, by, to: parties.filter(id => id !== by) };
+    case 'goods': return { type: 'goods', by, to, good: P.good, qty: P.qty | 0, price: Math.max(0, +P.price || 0) };
+    case 'payment': return { type: 'payment', by, to, gold: P.gold | 0, once: !!P.once };
+    case 'teach': return { type: 'teach', by, to, tech: P.tech };
+    case 'forbid': return { type: 'forbid', by, what: P.what };
+    case 'cede': return { type: 'cede', by, to, prov: P.prov };
+  }
+  return null;
+}
+function accordDesigner(state, m) {
+  const A = ui.accord;
+  const met = state.civs.filter(c => c !== m && !c.fallen && !atWar(state, m.id, c.id) && state.provinces.some(p => p.owner === c.id && m.knowledge[p.id] > 0));
+  A.with = A.with.filter(id => met.some(c => c.id === id));
+  let h = `<h3>Design an accord</h3><p class="small muted">An accord binds two or more courts for ${ACCORD.years} years with up to ${ACCORD.maxClauses} clauses, each run every month on the ledgers, the rivers and the war rules. Each court weighs every clause by what it gives and gets and by its own interests; the numbers are the ones it uses. A breach costs ${-ACCORD.breachTrust} trust with every party; withdrawing early, 10.</p>`;
+  if (!met.length) return h + '<p class="small muted">No court you have met is free to sign.</p>';
+  h += `<div class="row"><span class="small muted">Parties: you and</span>${met.map(c => `<button class="btn ${A.with.includes(c.id) ? 'solid' : ''}" ${act('accordWith', { id: c.id })}>${esc(c.short)}</button>`).join('')}</div>`;
+  if (!A.with.length) return h + '<p class="small muted">Choose one court or more.</p>';
+  const parties = [m.id, ...A.with];
+  const name = (id) => esc(state.civs[id].short);
+  // the clauses so far
+  if (A.clauses.length) h += `<ul class="plain">${A.clauses.map((c, i) => { const w = whyNotClause(state, parties, c); return `<li class="small">• ${esc(clauseText(state, c, parties))}${w ? ` <span class="down">(${esc(w)})</span>` : ''} <a href="#" ${act('accordDel', { i })}>remove</a></li>`; }).join('')}</ul>`;
+  else h += '<p class="small muted">No clauses yet.</p>';
+  // the clause to add
+  const P = A.p, T = CLAUSES[A.add];
+  const sel = (f, opts, cur) => `<select data-act="accordDraft" data-field="${f}">${opts.map(([v, t]) => `<option value="${esc(String(v))}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const draft = draftClause(state, m, A);
+  let fields = '';
+  if (!T.mutual) {
+    fields += ` <label class="small">from ${sel('by', parties.map(id => [id, state.civs[id].short]), draft.by)}</label>`;
+    if (!['forbid', 'inspections'].includes(A.add)) fields += ` <label class="small">to ${sel('to', parties.filter(id => id !== draft.by).map(id => [id, state.civs[id].short]), draft.to)}</label>`;
+  }
+  if (A.add === 'goods') fields += ` <label class="small">${sel('good', GOODS.map(g => [g, LABEL[g]]), P.good)}</label> <label class="small">a month <input type="number" min="1" value="${P.qty}" data-draft="accord-qty" style="width:6em"></label> <label class="small">at <input type="number" min="0" step="0.1" value="${P.price}" data-draft="accord-price" style="width:4em"> gold each (0: given)</label>`;
+  if (A.add === 'payment') fields += ` <label class="small"><input type="number" min="1" value="${P.gold}" data-draft="accord-gold" style="width:5em"> gold</label> <label class="small">${sel('once', [[0, 'a year'], [1, 'once, at signing']], P.once ? 1 : 0)}</label>`;
+  if (A.add === 'teach') {
+    const by = state.civs[draft.by], to = state.civs[draft.to];
+    const techs = Object.keys(by.known).filter(t => TECHS[t] && !to.known[t] && absorbable(to, t) && (by.id === m.id || (m.intel?.[by.id]?.techs || []).includes(t) || hasTreaty(state, 'alliance', m.id, by.id))).sort((a, b) => TECHS[a].label.localeCompare(TECHS[b].label));
+    if (!techs.includes(P.tech)) { P.tech = techs[0] || null; draft.tech = P.tech; }
+    fields += techs.length ? ` <label class="small">masters of ${sel('tech', techs.map(t => [t, TECHS[t].label]), P.tech)}</label>` : ' <span class="small muted">(no technique you know they lack' + (by.id !== m.id ? ', that you know of' : '') + ')</span>';
+  }
+  if (A.add === 'forbid') fields += ` <label class="small">${sel('what', [['dead', 'raising the dead'], ...Object.entries(BRANCHES).map(([k, b]) => [k, `study of ${b.label}`])], P.what)}</label>`;
+  if (A.add === 'cede') {
+    const provs = state.provinces.filter(p => p.owner === draft.by && p.id !== state.civs[draft.by].capital && (draft.by === m.id || m.knowledge[p.id] > 0)).sort((a, b) => a.name.localeCompare(b.name));
+    if (!provs.some(p => p.id === P.prov)) { P.prov = provs[0]?.id ?? null; draft.prov = P.prov; }
+    fields += provs.length ? ` <label class="small">${sel('prov', provs.map(p => [p.id, p.name]), P.prov)}</label>` : ' <span class="small muted">(no province to cede)</span>';
+  }
+  const dw = draft ? whyNotClause(state, parties, draft) : 'Choose a clause';
+  const full = A.clauses.length >= ACCORD.maxClauses;
+  h += `<div class="row"><label class="small">Add ${sel('add', Object.entries(CLAUSES).map(([k, c]) => [k, c.label]), A.add)}</label>${fields}
+    <button class="btn" ${act('accordAdd')} ${dw || full ? 'disabled' : ''} data-tip="${esc(`<b>${esc(T.label)}</b><p class='small'>${esc(T.desc)}</p>${dw ? `<p class='small'>${esc(dw)}</p>` : ''}`)}">Add</button></div>`;
+  if (!A.clauses.length) return h;
+  // what each court would say
+  const o = { with: A.with, clauses: A.clauses };
+  const why = whyNotAccord(state, m, o);
+  if (why) return h + `<div class="why">${esc(why)}</div>`;
+  for (const id of A.with) {
+    const c = state.civs[id];
+    if (!c.ai) { h += `<p class="small muted">${name(id)} is ruled by a player: the proposal goes to them.</p>`; continue; }
+    h += verdict(accordUtility(state, m, c, A.clauses, accordHooks), `${c.short} would sign`, `${c.short} would refuse`);
+  }
+  const room = diploUsed(state, m) < diploCapacity(state, m);
+  h += `<div class="row"><button class="btn solid" ${act('accordPropose')} ${room ? '' : 'disabled'}>Propose the accord</button><button class="btn" ${act('accordClear')}>Clear</button>${room ? '' : '<span class="small down">No envoys to spare</span>'}</div>`;
   return h;
 }
 

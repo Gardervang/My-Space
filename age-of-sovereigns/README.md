@@ -1397,6 +1397,159 @@ Realms lend to one another.
 
 Measured: AI courts seldom lend or borrow abroad. They rarely hold more than 600 gold, and their taxes usually fall short of their fixed expenses, so they borrow little. Foreign credit mostly serves a player who keeps a full treasury or needs gold quickly.
 
+## The living world order, first slice (ORD-01): interests and beliefs
+
+Other courts react to what your realm is becoming, but only to what they know of it, and through what they want (`src/sim/order.js`).
+
+**Beliefs.** Each court keeps beliefs about every other court: that it raises the dead, studies the arts of death, burns coal in manufactories, tends druidic groves, trains battle magic, builds ancient machines, opens paths beyond the Veil, or commands dragons. A belief has a confidence (suspected 35, believed 60, certain 85) and names its sign. Signs come only from what the court could observe:
+
+| Sign | Confidence |
+| --- | --- |
+| An ossuary in a town it has surveyed, or one on its border | the arts of death certain; the raised dead only suspected |
+| Smoke over a manufactory or colliery, a druidic grove | certain |
+| An academy, crystal being cut | battle magic suspected |
+| The raised dead at work in a town it can see; their army marching through its land | certain |
+| A law permitting the raising of the dead (word travels to every court in contact) | believed |
+| Its envoys at an allied court | 75 for each art the ally knows |
+| Its spies' report, for three years | 95 if exact, 75 otherwise; partial and false reports mislead |
+
+Beliefs are renewed every three months. Without a fresh sign a belief fades (4 a renewal) and is dropped below 15. A fresh report that finds no raised dead, or none of an art's techniques, clears a suspicion at once, and a false report can clear a true one. So courts can be wrong: an ossuary kept for the old rites makes neighbours suspect the dead are raised, and opinion follows the belief (*Rumoured to raise the dead*, −10; *They raise the dead*, −25), not the truth.
+
+**Interests.** Once a year each court reads its interests from the world and keeps its five strongest. Each has a weight and names its cause:
+
+| Interest | Arises from |
+| --- | --- |
+| Historical | land taken from it, held by another court (35 + 15 a province) |
+| Territorial | a pass, strait or mountain held by a neighbour above one of its towns (20 + a quarter of its fear) |
+| Security | a neighbour whose forces are much stronger (fear − 20); a dangerous art it believes another court has, weighed by its own path (a deathly court does not fear the raised dead; a verdant one fears industry) |
+| Economic | food, metal, coal, timber, equipment, mana or essence that reaches it by contract (more when its stocks are thin) |
+| Commercial | a sea where two or more of its ports trade alongside other courts' |
+| Religious | a theocracy, a holy order, the Devotion tradition or a divine ascension, against a court believed to raise the dead |
+| Scientific | techniques it can see abroad (by report or alliance) and could take up |
+| Ideological | a court governed as it is |
+| Environmental | Deathly, industrial or Verdant land (stage 2+) on its border, of a kind its own path opposes |
+| Existential | a rival's Grand Ambition it knows of; a court believed to open paths beyond the Veil |
+
+**Reactions are actions.** Once a year an AI court answers each interest of weight 30 or more, and records what it did and why. It does this through the ordinary commands:
+
+- It studies countermeasures to what it fears: grave wardens, consecration and warding against the dead; warding against battle magic and the Veil; longbows and crossbows against dragons. These go to the top of its research.
+- It sends its agents to make sure of a suspicion before acting on it.
+- It proposes alliances to courts that share its concern, and an alliance offer counts a *shared concern* about the same rival (weight ÷ 5).
+- A court much weaker than the one it fears seeks protection, or a pact with that court.
+- A court that depends on a neighbour's goods, or shares its form of rule, seeks a pact with it.
+- Merchant republics and cartels sell civilian goods to courts believed to keep the dead, coal to industry, and mana to battle magic.
+
+**What the player sees** (Diplomacy screen):
+
+- Your own interests.
+- What you believe of each court, with the sign behind each belief.
+- Each court's interests: its strongest through your envoys once you have met it, and all of them with a fresh report on it or an alliance.
+- What it believes of you, marked where it is mistaken, and how it has acted, with the same report or alliance.
+
+Measured: on Standard maps over 30 AI years, every court holds 2–5 interests and 2–8 beliefs; reactions are a few a decade per court, mostly countermeasures, investigations and alliances against a shared rival. Ledgers and populations are as before.
+
+## The living world order, second slice (ORD-01): international situations and accords
+
+When something one court does concerns several others, it becomes an *international situation*: a dispute with a subject, parties, stances, a tension from 0 to 100, and a remedy (`src/sim/situations.js`). Settlements are *accords*, treaties made of clauses that run on the existing ledgers, rivers and war rules (`src/sim/accords.js`).
+
+**Kinds.** Situations are looked for every three months:
+
+| Situation | Opens when | Remedy sought |
+| --- | --- | --- |
+| The Question of the Raised Dead | two courts believe a court raises the dead, and one of them holds a religious or security interest of 30+ about it | forbid the raising of the dead, and admit inspectors |
+| The Waters of a basin | a drought in a basin where one court's towns upstream drink the river dry for another court's town below | leave 30% of its fields' and workshops' draw in the river while the drought lasts |
+| The Exodus | a court whose refugees other courts are sheltering | pay its hosts 25 gold for every thousand refugees |
+| The Dispute of a Grand Ambition | a rival's Grand Ambition that other courts know of | admit inspectors to its works, and study them jointly |
+
+Every court takes a stance from its own interests and beliefs, and the reason is shown: the subject *claims its right*; others *support* it (a deathly court will not condemn the dead), *profit* from it (a merchant court trading with it), *demand a remedy* (from a religious interest), *seek to contain it* (from a security interest), *propose joint investigation*, or stay *neutral*. Stances are reread every three months, so a court changes sides as its beliefs change.
+
+**Tension** rises each month by the weight of the courts demanding a remedy, by each coalition member and by every refusal (+20), and falls with guarantees (−10), compliance and time. A situation ends when its cause passes (the belief fades, the drought ends), when no court has pressed it for a year, by an accord, or in war.
+
+**Initiatives** (the same for AI courts and the player):
+
+| Initiative | Cost | Effect |
+| --- | --- | --- |
+| Demand the remedy | 10 Authority, once every 2 years | the subject has 180 days to comply or refuse; no answer counts as refusal, and the demander remembers it (−15 opinion for 5 years) |
+| Join or found a coalition | 20 Authority; needs tension 40 or a refused demand | members count in full against the subject; a war by one member on the subject brings in the rest, and so does a war by the subject on any member |
+| Guarantee the subject | 10 Authority | a war on the subject becomes a war with the guarantor; opinion +15 |
+| Propose inspection | 40 gold | if the subject admits inspectors, each party gets an exact report and its beliefs are renewed: an innocent subject clears its name, a guilty one is seen as it is. Refusing deepens suspicion (+10) |
+| Declare neutrality | — | count on neither side and join no war over it |
+| Comply | — | the subject makes the remedy an accord of its own accord |
+
+**The AI** answers a demand by weighing the power against it (coalition members in full, others at 40%) against the power on its side (guarantors at 80%) and against what it would lose. A deathly realm gives up its dead only to an overwhelming coalition, while an innocent court admits inspectors gladly. A coalition leader declares war at tension 100 if its side is 1.3 times stronger than the subject and its guarantors. Otherwise the standoff stays cold.
+
+**Accords.** An accord binds two or more courts for 10 years with any of these clauses:
+
+| Clause | Effect |
+| --- | --- |
+| Non-aggression, protection, passage | the same as the treaty of that name: war on a protected party brings in the protector, and war on a partner breaks the pact |
+| Guarantee | the guarantor defends the guaranteed in any war |
+| Goods, payment | delivered or paid every month from stock and treasury |
+| Joint research | each side learns the other's techniques faster (diffusion +15%) |
+| Sending masters | a technique is taught to the partner (40 points a year) |
+| Water sharing | the upstream court leaves 30% of its draw in the river during droughts |
+| Forbid | the raising of the dead, or a branch of study |
+| Inspections | an exact report on the bound court for every inspecting party, renewed each year |
+| Cession | a province changes hands |
+
+Kept accords build trust slowly (+0.25 a month). Three short months of goods or payment, raising the dead under a forbid, or studying a forbidden branch is a *breach*: the accord ends, every party loses 30 trust in the breaker, and the breaker loses legitimacy. Withdrawing early costs 10 trust with each party. War between parties ends their accords. A situation settled by an accord does not reopen while the accord holds.
+
+**What the player sees** (Diplomacy screen): every situation that concerns the realm, or whose subject it knows, with its tension, the parties' stances and reasons, the power on each side, and what has happened. The initiatives open to you are shown with their costs and the reason any is closed. A demand or a request for inspectors arrives as an offer to comply or refuse, beside the weight against you. Your accords are listed, clause by clause.
+
+Measured: on Standard maps over 45–60 AI years, worlds see one to three situations, most often about the raised dead or a Grand Ambition. Demands, refusals, guarantees and inspections follow from the courts' interests. About half are settled by accord, and the rest fade or stand cold at high tension against a subject too strong to coerce.
+
+## The living world order, third slice (ORD-01): the accord designer
+
+Any court can now assemble an accord from clauses (the table in the previous section) and offer it to one or more courts. It appears in the Diplomacy screen under *Design an accord*.
+
+- **Assembling.** Choose the parties, then add clauses one at a time: who gives and who receives, the good and its quantity and price (price 0 means the goods are given as part of the bargain), the gold a year or once, the technique to teach, what is forbidden, or the province to cede. Each clause is checked as it is drafted: you cannot teach what you do not know, cede a capital, or name the same clause twice. An accord holds at most 8 clauses.
+- **Weighing.** Each AI party weighs the whole accord as its AI does (`accordUtility`), and the designer shows the sum and the largest factors before anything is sent:
+  - Its opinion of you and its trust in you.
+  - The non-aggression, protection and passage clauses, weighed by exactly the factors of the treaty of that name: a much stronger court will not bind its own hand.
+  - What it gives and what it gets: goods by what its market wants or has in surplus, and gold by amount.
+  - Its interests:
+    - A court that fears your dead values forbidding them and inspecting you.
+    - A court with a scientific interest values your masters.
+    - A court hiding the dead or the Veil dreads inspectors (−20).
+    - A province it lost counts +15 to have back.
+
+  It signs at 0 or more. So the way to an accord a court would refuse is to pay for it: gold once or yearly, goods it lacks, a technique it wants.
+- **Envoys.** Each accord takes an envoy, like a treaty, on both sides.
+- **Players.** A proposal to a court ruled by a player arrives as an offer listing the clauses.
+- **The AI** also proposes accords: a court with a scientific interest of 30+ offers a shared research programme to the court it wants to learn from, if it thinks well of it (opinion 10+), no more than once in three years. AI courts sign among themselves by the same rule.
+
+Measured: on Standard maps over 50 AI years, 2–3 research programmes are in force at a time, beside the situation settlements.
+
+## The living world order, fourth slice (ORD-01): influence and great powers
+
+A court is great by what others depend on it for, not only by its armies (`src/sim/influence.js`, the **World order** screen, key I). Every three months each court's influence over every other is read from real dependencies, in six kinds (0–100 each):
+
+| Kind | Arises from |
+| --- | --- |
+| Military | guaranteeing the other (80 × its share of the two courts' strength), protection or alliance (60 ×), passage for its armies (5), holding the heights above the other's towns (half the territorial interest), or being much the stronger neighbour (from 1.5×) |
+| Economic | goods it supplies by contract or accord (by their share of the other's imports and their value), gold the other owes it (principal ÷ 20, at most 50), contributions it pays (÷ 10) |
+| Cultural | its people living in the other's towns (by share of the population), kinship (8), the same form of rule (6), richer traditions (4 a node, at most 25); needs contact |
+| Religious | a court of faith (religiosity 20+), looked to most by devout courts (×1.5); leading a cause against the raised dead that the other shares (15). Nothing from a devout court that believes it raises the dead |
+| Scientific | techniques that reached the other from it by diffusion (5 each, fading about 5% a year), masters sent (20), a shared research programme it leads, the other's wish to learn from it |
+| Supernatural | mana and essence it supplies, and arts (battle magic, dragons, the Veil, the dead) with which it protects an ally that lacks them |
+
+A court's influence over another is its strongest kind plus a quarter of the others, at most 100. Each kind keeps its causes, shown on hover.
+
+**Standing.** A court's *reach* is the sum of its influence over all others. Its *standing* is 40% its strength and 60% its reach, each against the world's first. A standing of 80+ makes a *great power*, and so does being in the first quarter of the world's courts with 45+. 45+ makes a *regional power*, and below that a *minor court*. Rising or falling a tier is announced. So a small court whose goods, loans, scholars or temples others depend on can stand above a larger one that only fields armies.
+
+**Effects:**
+- **Opinion.** A court that depends on another 20+ thinks better of it: *We depend on them (economic)*, up to +12.
+- **Proposals.** Treaties and accords from a court weigh more with those who depend on it (*Their influence over us*, influence ÷ 6).
+- **Situations.** A court that depends on another 40+ is its client. In an international situation it stands by its patron when the patron is the subject, and follows its patron's demand when it would otherwise stay neutral. A party's weight in the balance of a situation is its strength × (1 + reach ÷ 300).
+
+**The World order screen** shows:
+- The powers of the world, ranked, with strength, reach and reach by kind. Courts you have not met stay unknown.
+- Your influence over each court, and each court's over you, with causes.
+- The web of clients and patrons among the courts you know.
+- How each kind of influence is gained.
+
+Measured: on Standard maps after 30 AI years, one or two great powers, one or two regional powers and the rest minor, with reaches of 60–200. On Vertical maps after 45 years, two or three great powers. A court with half the strength of another but wide scientific and cultural reach can stand above it.
+
 ## World generation: geography first (WGN-01, stage one)
 
 *Generate a world with a history, not a randomized map with civilizations placed on it.* (Stage one, now `geography_v1.js`, kept for its saves.) A new world is no longer provinces with terrain scattered over them: the land is made first and the provinces are drawn over it.

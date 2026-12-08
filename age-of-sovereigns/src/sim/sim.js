@@ -21,7 +21,7 @@ import { monthlyPrices, priceIdx } from './prices.js';
 import { monthlyCredit, whyNotBorrow, borrow, whyNotRepay, repay, whyNotBorrowAbroad, lenderAnswer, lendAbroad } from './credit.js';
 import { bonus, pct } from './bonus.js';
 import { sanitizeGovernment, foundingGovernment, startReign, successorName, lifespan, monthlyGovernment, govLegit, whyNotCivic, adoptCivic, whyNotReform, reform } from './government.js';
-import { CIVICS, AUTHORITIES, techCost } from './data.js';
+import { CIVICS, AUTHORITIES, techCost, GOV } from './data.js';
 import {
   tickExpeditions, monthlyCharacters, startingParty, startClasses, refreshHall, launch, choose, whyNotExpedition,
   hireCost, discoveryAvailable, discoveryCost, VARIANTS, ATTRS,
@@ -41,7 +41,11 @@ import {
   whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader,
 } from './war.js';
 import { whyNotBuildFleet, buildFleet, whyNotSail, sailFleet, whyNotDisbandFleet, disbandFleet, tickFleets, monthlyFleets } from './navy.js';
-import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty } from './diplo.js';
+import { monthlyOrder } from './order.js';
+import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord } from './accords.js';
+import { monthlyInfluence } from './influence.js';
+import { monthlySituations, whyNotInitiative, initiative, answerDemand, answerInspection } from './situations.js';
+import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty, accordHooks, diploUsed, diploCapacity } from './diplo.js';
 import {
   tickOps, monthlyOps, formCompany, whyNotForm, whyNotJoin, joinCompany, leaveCompany, companyOf, activeMembers,
   whyNotOp, launchOp, recallOp, whyNotGuard, setGuard, whyNotRansom, payRansom, readyMembers, busyWhy, sendHomeToRest,
@@ -142,7 +146,7 @@ export function newGame(seed, opts = {}) {
   const state = {
     version: 5, vocations: 2, dataVersion: DATA_VERSION, seed, mapSize, day: 0, nextId: 1,
     ...(topology !== 'classic' ? { topology, worldAttempt: world.attempt, worldGen: world.worldGen, regions: world.regions, landmasses: world.landmasses, strategy: world.strategy, landmarks: world.landmarks } : {}),
-    armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [],
+    armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [], accords: [], situations: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
     characters: [], expeditions: [], items: [], finds: [], pairs: {},
@@ -262,6 +266,7 @@ export function newSite(variant) {
 
 // Bring a Prototype A save up to the current shape.
 export function migrate(state) {
+  state.accords ||= []; state.situations ||= []; // ORD-01
   if (state.version === 1) {
     const w = generateWorld(state.seed);
     state.characters = []; state.expeditions = []; state.items = []; state.pairs = {};
@@ -772,7 +777,7 @@ export function applyCommand(state, cmd) {
     }
     case 'declare': {
       why = whyNotDeclare(state, civ, cmd.target, cmd.objective); if (why) break;
-      why = politicalGate(state, civ, { kind: 'war', target: cmd.target }, cmd.force || civ.ai); if (why) break; // GOV-01
+      why = politicalGate(state, civ, { kind: 'war', target: cmd.target, also: { authority: WAR.declareAuthority } }, cmd.force || civ.ai); if (why) break; // GOV-01
       detail = { war: declareWar(state, civ, cmd.target, cmd.objective).id };
       break;
     }
@@ -811,6 +816,40 @@ export function applyCommand(state, cmd) {
       makeTreaty(state, civ, other, o);
       break;
     }
+    case 'situation': { // ORD-01: initiatives in an international situation
+      const s = (state.situations || []).find(x => x.id === cmd.id);
+      why = whyNotInitiative(state, civ, s, cmd.act, cmd); if (why) break;
+      why = initiative(state, civ, s, cmd.act, cmd);
+      break;
+    }
+    case 'accord': { // ORD-01: a treaty of several clauses
+      const o = { with: [].concat(cmd.with).map(Number), clauses: cmd.clauses || [], name: cmd.name || null };
+      why = whyNotAccord(state, civ, o); if (why) break;
+      const others = o.with.map(id => state.civs[id]);
+      if (diploUsed(state, civ) >= diploCapacity(state, civ)) { why = `Diplomatic capacity full (${diploCapacity(state, civ)}: grow towns to add envoys)`; break; }
+      const busy = others.find(x => diploUsed(state, x) >= diploCapacity(state, x));
+      if (busy) { why = `${busy.short} has no envoys to spare`; break; }
+      const human = others.find(x => !x.ai);
+      if (human) {
+        if (state.offers.some(x => x.kind === 'accord' && x.from === civ.id && x.to === human.id)) { why = 'An offer is already waiting for an answer'; break; }
+        state.offers.push({ id: state.nextId++, kind: 'accord', from: civ.id, to: human.id, o, expires: state.day + 60 });
+        log(state, human.id, `${civ.short} proposes an accord.`);
+        detail = { pending: true };
+        break;
+      }
+      const evs = others.map(x => accordUtility(state, civ, x, o.clauses, accordHooks));
+      detail = evs[0];
+      const no = evs.findIndex(ev => !ev.accept);
+      if (no >= 0) { const ev = evs[no]; why = `${others[no].short} declines (${ev.u}): ` + ev.factors.slice().sort((a, b) => a[1] - b[1]).slice(0, 2).map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`).join(', '); break; }
+      makeAccord(state, [civ.id, ...o.with], o.clauses, { name: o.name });
+      break;
+    }
+    case 'endAccord': {
+      const x = (state.accords || []).find(a => a.id === cmd.id && a.parties.includes(civ.id));
+      if (!x) { why = 'No such accord'; break; }
+      endAccord(state, civ, x);
+      break;
+    }
     case 'cancelTreaty': {
       const t = state.treaties.find(x => x.id === cmd.id && (x.a === civ.id || x.b === civ.id));
       if (!t) { why = 'No such agreement'; break; }
@@ -823,10 +862,21 @@ export function applyCommand(state, cmd) {
       const o = state.offers[i];
       state.offers.splice(i, 1);
       const from = state.civs[o.from];
+      // ORD-01: a demand or a request for inspectors in an international situation
+      if (o.kind === 'situation' || o.kind === 'inspection') {
+        const s = (state.situations || []).find(x => x.id === o.sit && !x.ended);
+        if (!s) { why = 'The situation has ended'; break; }
+        if (o.kind === 'situation') answerDemand(state, s, !!cmd.accept, cmd.accept ? 'by the crown\'s decision' : 'the crown will not bow');
+        else answerInspection(state, s, o.from, !!cmd.accept);
+        break;
+      }
       if (!cmd.accept) { log(state, civ.id, `You declined ${from.short}'s offer.`); log(state, from.id, `${civ.short} declined our offer.`); break; }
       if (o.kind === 'loan') {
         why = whyNotBorrowAbroad(state, from, civ, o.amount); if (why) { why = 'No longer valid: ' + why; break; }
         lendAbroad(state, civ, from, o.amount);
+      } else if (o.kind === 'accord') {
+        why = whyNotAccord(state, from, o.o); if (why) { why = 'No longer valid: ' + why; break; }
+        makeAccord(state, [from.id, ...[].concat(o.o.with)], o.o.clauses, { name: o.o.name || null });
       } else if (o.kind === 'peace') {
         const war = state.wars.find(w => w.id === o.war);
         why = whyNotPeace(state, from, war, o.terms); if (why) { why = 'No longer valid: ' + why; break; }
@@ -1258,7 +1308,7 @@ export function applyCommand(state, cmd) {
     // ---- Grand Ambition and the regional crisis (Prototype E)
     case 'civic': {
       const replace = cmd.replace != null && CIVICS[cmd.replace] ? cmd.replace : null;
-      why = whyNotCivic(state, civ, cmd.civic, replace) || politicalGate(state, civ, { kind: 'civic', civic: cmd.civic }, cmd.force || civ.ai); // GOV-01
+      why = whyNotCivic(state, civ, cmd.civic, replace) || politicalGate(state, civ, { kind: 'civic', civic: cmd.civic, also: replace != null ? GOV.swapCost : GOV.civicCost }, cmd.force || civ.ai); // GOV-01
       if (!why) adoptCivic(state, civ, cmd.civic, replace);
       break;
     }
@@ -1271,7 +1321,7 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'reform': {
-      why = whyNotReform(state, civ, cmd.to) || politicalGate(state, civ, { kind: 'reform', to: cmd.to }, cmd.force || civ.ai); // GOV-01
+      why = whyNotReform(state, civ, cmd.to) || politicalGate(state, civ, { kind: 'reform', to: cmd.to, also: GOV.reformCost }, cmd.force || civ.ai); // GOV-01
       if (!why) reform(state, civ, cmd.to);
       break;
     }
@@ -1637,6 +1687,10 @@ function monthly(state) {
   monthlyWar(state);
   monthlyFleets(state);
   monthlyDiplomacy(state);
+  monthlyOrder(state); // ORD-01: what courts believe of each other, and what they want
+  monthlyAccords(state); // ORD-01: clauses run on the ledger, the rivers and the war rules
+  monthlySituations(state); // ORD-01: disputes that draw in several courts
+  monthlyInfluence(state); // ORD-01: who depends on whom, and the great powers
   monthlyDiffusion(state);
   monthlyOps(state);
   monthlyDecisions(state, dateOf(state.day).month);

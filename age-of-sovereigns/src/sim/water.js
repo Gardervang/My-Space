@@ -4,6 +4,7 @@
 // streams), its wells and any aqueduct, households first, then fields and workshops. What is
 // drawn but not consumed flows on, so a thirsty city upstream leaves less for the farms below.
 // Droughts are slow conditions of a whole basin, not single-month dice.
+import { waterPledge } from './accords.js';
 import { BUILDINGS } from './data.js';
 import { rand } from './rng.js';
 import { log, dateOf } from './sim.js';
@@ -146,6 +147,8 @@ export function monthlyWater(state) {
       + (p.lake ? WATER.lake * dr : 0) + (p.oasis ? WATER.oasis : 0) + (p.water?.aqNext || 0);
     const avail = surfAvail + extra;
     const dm = demands(p);
+    // ORD-01: a court bound to share the water leaves part of its fields' and workshops' draw in the river
+    if (dr < 1 && p.owner != null && state.accords?.length) { const k = 1 - waterPledge(state, p, b.root[i]); dm.I *= k; dm.W *= k; }
     const g = allocate(avail, dm.H, dm.I, dm.W);
     const drawn = g.H + g.I + g.W;
     const used = g.H * WATER.consume.H + g.I * WATER.consume.I + g.W * WATER.consume.W;

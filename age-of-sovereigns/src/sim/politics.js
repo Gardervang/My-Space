@@ -315,7 +315,9 @@ export function politicalGate(state, civ, m, force = false, dry = false) {
   if (t.pass) { if (!dry) record(state, civ, m, t, t.emergency ? 'emergency' : 'vote'); return null; }
   const cost = overrideCost(state, civ, t);
   const tallyText = pol.kind === 'senate' ? `${t.yes} of 100 seats` : `${t.yes} for, ${t.no} against`;
-  if (!force || short(civ, cost)) {
+  // the override is paid on top of what the measure itself costs (m.also), so both must be affordable
+  const both = { ...cost }; for (const [k, v] of Object.entries(m.also || {})) both[k] = (both[k] || 0) + v;
+  if (!force || short(civ, both)) {
     if (!dry && force) {
       const label = measureLabel(state, m);
       if (!pol.votes.some(v => v.label === label && v.how === 'failed' && state.day - v.day < YEAR)) record(state, civ, m, t, 'failed');

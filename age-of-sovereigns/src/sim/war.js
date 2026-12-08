@@ -10,6 +10,8 @@
 // blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
 // separate and affects willingness to negotiate and happiness, never score.
 
+import { accordHas, accordDefenders } from './accords.js';
+import { situationJoiners } from './situations.js';
 import { transferGranary } from './supply.js';
 import { anchorAt } from './ambition.js';
 import { covenantForbids } from './reckoning.js';
@@ -44,8 +46,10 @@ export function warsOf(state, civId) { return state.wars.filter(w => !w.ended &&
 export function sideOf(war, civId) { return war.att.includes(civId) ? 'att' : war.def.includes(civId) ? 'def' : null; }
 export const other = (side) => (side === 'att' ? 'def' : 'att');
 export function hasTreaty(state, kind, a, b) {
-  return state.treaties.some(t => t.kind === kind && ((t.a === a && t.b === b) || (t.a === b && t.b === a)));
+  return state.treaties.some(t => t.kind === kind && ((t.a === a && t.b === b) || (t.a === b && t.b === a)))
+    || (ACCORD_KIND[kind] ? accordHas(state, ACCORD_KIND[kind], a, b) : false); // ORD-01: the same commitments inside an accord
 }
+const ACCORD_KIND = { nap: 'nap', alliance: 'protect', access: 'access' };
 export function truceUntil(state, a, b) {
   const t = state.truces.find(t => ((t.a === a && t.b === b) || (t.a === b && t.b === a)) && t.until > state.day);
   return t ? t.until : null;
@@ -320,8 +324,22 @@ export function declareWar(state, civ, targetId, objective) {
     war.def.push(ally);
     log(state, ally, `${state.civs[ally].short} honours its alliance and joins ${target.short} against ${civ.short}.`, true);
   }
+  // ORD-01: guarantors and protectors by accord, and coalitions and guarantors of international situations
+  const sj = situationJoiners(state, civ.id, targetId);
+  for (const id of [...accordDefenders(state, targetId, civ.id), ...sj.def]) {
+    if (id === civ.id || war.def.includes(id) || war.att.includes(id) || state.civs[id].fallen) continue;
+    if (hasTreaty(state, 'alliance', id, civ.id)) continue;
+    war.def.push(id);
+    log(state, id, `${state.civs[id].short} keeps its word and joins ${target.short} against ${civ.short}.`, true);
+  }
+  for (const id of sj.att) {
+    if (war.def.includes(id) || war.att.includes(id) || state.civs[id].fallen || hasTreaty(state, 'alliance', id, targetId) || truceUntil(state, id, targetId)) continue;
+    war.att.push(id);
+    log(state, id, `${state.civs[id].short} marches with its coalition against ${target.short}.`, true);
+  }
   // War ends every agreement between the sides (trade is embargoed).
   state.treaties = state.treaties.filter(t => !((war.att.includes(t.a) && war.def.includes(t.b)) || (war.att.includes(t.b) && war.def.includes(t.a))));
+  state.accords = (state.accords || []).filter(x => !(x.parties.some(p => war.att.includes(p)) && x.parties.some(p => war.def.includes(p))));
   const sideSoldiers = (side) => war[side].reduce((s, id) => s + soldiersOf(state, state.civs[id]), 0);
   war.base = Math.max(500, Math.round(0.5 * Math.min(sideSoldiers('att'), sideSoldiers('def'))));
   // WGN-01: in a world of regions a war takes the name of the land it is fought over

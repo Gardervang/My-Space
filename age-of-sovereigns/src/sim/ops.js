@@ -9,6 +9,7 @@
 // success and survival are separate. Company ratings are derived on demand, never stored.
 // Suspicion is held per host realm and company; the operator only ever sees an estimate.
 
+import { setSnapshot } from './accords.js';
 import { bonus } from './bonus.js';
 import { OPS, TECHS, FIELDS, COMPANY } from './data.js';
 import { notify } from './events.js';
@@ -524,7 +525,7 @@ function finishOp(state, op, outcome) {
 }
 
 // ------------------------------------------------------------------ outcomes
-function realSnapshot(state, host) {
+export function realSnapshot(state, host) {
   const armies = armiesOf(state, host.id);
   return {
     soldiers: Math.round(host.troops + armies.reduce((s, a) => s + a.men, 0)),
@@ -816,3 +817,5 @@ export { PROFESSIONS };
 export function applyOpOutcome(state, op, band) {
   ({ intel: intelOutcome, knowledge: knowledgeOutcome, sabotage: sabotageOutcome, rescue: rescueOutcome, parley: parleyOutcome })[op.kind](state, op, band);
 }
+
+setSnapshot(realSnapshot); // ORD-01: inspectors write the same exact report a spy would

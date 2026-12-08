@@ -724,3 +724,7 @@ label.unitrow { display: flex; width: 100%; justify-content: space-between; alig
 .focus-row .btn.focus{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:6px 8px}
 .focus-row .btn.focus small{font-size:11px;opacity:.75;text-transform:none;letter-spacing:0}
 .focus-row .btn.focus.on{border-color:var(--brass);color:var(--brass)}
+
+/* ORD-01: interests and beliefs */
+ul.plain { list-style: none; margin: 4px 0; padding: 0; }
+ul.plain li { margin: 2px 0; }

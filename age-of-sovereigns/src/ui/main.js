@@ -41,7 +41,8 @@ import { MapView } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { worldPanel } from './world_ui.js';
-import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder } from './war_ui.js';
+import { orderPanel } from './order_ui.js';
+import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
@@ -106,6 +107,7 @@ const SCREENS = {
   ops: { label: 'Operations', key: 'KeyO', fn: () => opsPanel(state) },
   war: { label: 'War', key: 'KeyW', fn: () => warPanel(state) },
   diplomacy: { label: 'Diplomacy', key: 'KeyD', fn: () => diploPanel(state) },
+  order: { label: 'World order', key: 'KeyI', fn: () => orderPanel(state) },
   ambition: { label: 'Ambition', key: 'KeyA', fn: () => ambitionPanel(state) },
   politics: { label: 'Politics', key: 'KeyP', fn: () => politicsPanel(state) },
   chronicle: { label: 'Chronicle', key: 'KeyL', fn: () => chroniclePanel() },
@@ -433,7 +435,7 @@ function renderHud() {
   }
   const dot = (id, on) => document.querySelector(`#dock [data-screen=${id}]`)?.classList.toggle('alert', on);
   dot('war', warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'));
-  dot('diplomacy', state.offers.some(o => o.to === m.id && (o.kind === 'treaty' || o.kind === 'loan')));
+  dot('diplomacy', state.offers.some(o => o.to === m.id && ['treaty', 'loan', 'situation', 'inspection', 'accord'].includes(o.kind)));
   dot('ops', opsAlert(state));
   dot('companies', !!myDecision());
   dot('knowledge', FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))));
@@ -906,6 +908,9 @@ function renderAlerts() {
   if (pend) A.push({ i: '!', t: `Your company awaits orders at ${state.provinces[pend.site].name}`, a: 'openDecision', tone: 'bad' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'peace')) A.push({ i: '✉', t: `${state.civs[o.from].short} offers peace`, a: 'screen', arg: { id: 'war' }, tone: 'good' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'loan')) A.push({ i: '✉', t: `${state.civs[o.from].short} asks for a loan of ${o.amount} gold`, a: 'screen', arg: { id: 'diplomacy' } });
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'situation')) A.push({ i: '⚖', t: `${state.civs[o.from].short} makes a demand of you`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'bad' });
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'inspection')) A.push({ i: '⚖', t: `${state.civs[o.from].short} asks to send inspectors`, a: 'screen', arg: { id: 'diplomacy' } });
+  for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'accord')) A.push({ i: '✉', t: `${state.civs[o.from].short} proposes an accord`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'treaty')) A.push({ i: '✉', t: `${state.civs[o.from].short} sends a proposal`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'good' });
   for (const w of warsOf(state, m.id)) {
     const foes = (w.att.includes(m.id) ? w.def : w.att).map(id => state.civs[id].short).join(', ');
@@ -1591,6 +1596,9 @@ function bindGlobal() {
       if (d.dataset.draft === 'trade') ui.trade.qty = v;
       else if (d.dataset.draft === 'peace') ui.peace.gold = v;
       else if (d.dataset.draft === 'muster') ui.muster = readMuster();
+      else if (d.dataset.draft === 'accord-qty') ui.accord.p.qty = v;
+      else if (d.dataset.draft === 'accord-gold') ui.accord.p.gold = v;
+      else if (d.dataset.draft === 'accord-price') ui.accord.p.price = Math.max(0, parseFloat(d.value) || 0);
       d.blur(); panelDirty = inspDirty = true; return;
     }
     const s = e.target.closest('select[data-act]');
@@ -1608,6 +1616,15 @@ function bindGlobal() {
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
+    if (a === 'accordDraft') { // ORD-01 accord designer
+      const f = s.dataset.field, P = ui.accord.p;
+      if (f === 'add') ui.accord.add = s.value;
+      else if (f === 'good') { P.good = s.value; P.qty = s.value === 'food' ? 6000 : 30; }
+      else if (f === 'once') P.once = s.value === '1';
+      else if (f === 'tech' || f === 'what') P[f] = s.value;
+      else P[f] = +s.value;
+      panelDirty = true; return;
+    }
     if (a === 'tradeDraft') {
       const f = s.dataset.field;
       ui.trade[f] = f === 'good' ? s.value : f === 'sell' ? s.value === '1' : +s.value;
@@ -1766,6 +1783,16 @@ function handle(a, arg) {
       const gold = arg.from == null ? 0 : Math.max(0, parseInt($('#peace-gold')?.value, 10) || 0);
       const r = applyCommand(state, { civ: state.playerCiv, type: 'peace', war: arg.war, from: arg.from, cede: arg.cede, gold });
       if (!r.ok) toast(r.reason, true); else toast(r.detail?.pending ? 'Your envoy carries the offer.' : 'Peace is signed.');
+      panelDirty = hudDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
+      break;
+    }
+    case 'accordWith': { const w = ui.accord.with; const i = w.indexOf(arg.id); i >= 0 ? w.splice(i, 1) : w.push(arg.id); panelDirty = true; break; }
+    case 'accordAdd': { const c = draftClause(state, state.civs[state.playerCiv], ui.accord); if (c) ui.accord.clauses.push(c); panelDirty = true; break; }
+    case 'accordDel': ui.accord.clauses.splice(arg.i, 1); panelDirty = true; break;
+    case 'accordClear': ui.accord.clauses = []; panelDirty = true; break;
+    case 'accordPropose': {
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'accord', with: [...ui.accord.with], clauses: ui.accord.clauses });
+      if (!r.ok) toast(r.reason, true); else { toast(r.detail?.pending ? 'Proposal sent.' : 'The accord is signed.'); ui.accord.clauses = []; }
       panelDirty = hudDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
       break;
     }
