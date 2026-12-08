@@ -2043,7 +2043,8 @@ function settleCiv(state, civ) {
       if (!(state.rules && state.rules.noEvents)) investigate(state, civ, f, fieldsGain[f]);
       continue;
     }
-    if (!r.active) continue;
+    // no subject chosen yet: the scholars' notes are kept for the next project (up to a year's work)
+    if (!r.active) { r.bank = r2(Math.min((r.bank || 0) + fieldsGain[f], Math.max(r.bank || 0, fieldsGain[f] * 12))); continue; }
     r.progress = r2(r.progress + fieldsGain[f]);
     const t = TECHS[r.active];
     // false intelligence (OPS-01): revealed only when the work is half done

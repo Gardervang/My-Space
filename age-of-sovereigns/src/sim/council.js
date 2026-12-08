@@ -16,6 +16,9 @@ const RANK = { Urgent: 0, Important: 1, Recommended: 2, Optional: 3 };
 const METALS = { iron: 'iron', copper: 'copper', tin: 'tin' };
 // when to suggest selling: gold below `thin`, under `months` of a monthly loss, or below `modest` while
 // a good lies `pile` times over its keep; and stock above what the realm keeps for its own works
+// warn when a store will last fewer than `warn` months at last month's use; `urgent` raises it to Important
+const FIELD_NAME = { society: 'Society', nature: 'Natural Philosophy', engineering: 'Engineering', supernatural: 'the Supernatural' };
+const RUNOUT = { warn: 6, urgent: 3 };
 const SELL = { thin: 150, months: 24, pile: 5, modest: 400, keep: { timber: 120, stone: 150, iron: 80, civgoods: 80 } };
 
 export function councilAdvice(state, civ) {
@@ -68,6 +71,24 @@ export function councilAdvice(state, civ) {
       text: `Its buildings need ${Math.round(j - w)} more workers than it has. Directed settlement (Population window) sends idle people from other towns; or let it grow.`, act: { a: 'screen', arg: { id: 'people' } } });
   }
 
+  // stores running out: metal feeds workshops and smithies, equipment keeps the soldiers ready
+  const net = (g) => Object.values(civ.lastLedger?.flows?.[g] || {}).reduce((s, v) => s + v, 0);
+  const smithy = towns.some(p => p.settlement.buildings.some(b => b.type === 'smithy') || p.settlement.construction.some(c => c.type === 'smithy'));
+  const mineAny = towns.some(p => p.settlement.buildings.some(b => b.type === 'mine') || p.settlement.construction.some(c => c.type === 'mine'));
+  for (const [g, word] of [['equipment', 'equipment'], ['iron', 'metal']]) {
+    const n = net(g), have = civ.stock[g] || 0;
+    if (n >= 0 || !civ.lastLedger) continue;
+    const months = have / -n;
+    if (months >= RUNOUT.warn) continue;
+    const gone = have < 1;
+    const fix = g === 'equipment'
+      ? (smithy ? 'A smithy is at work: it needs metal to make more.' : 'A smithy turns metal into equipment; or buy it at market.')
+      : (mineAny ? 'Your mine cannot keep up: another, or metal bought at market, would.' : 'A mine on a metal deposit keeps it coming; or buy metal at market.');
+    const what = g === 'equipment' ? `Your soldiers wear out ${Math.round(-n)} equipment a month. Without it their readiness falls month by month, and with it their worth in battle.` : `Workshops and smithies use ${Math.round(-n)} metal a month. Without it they stand idle.`;
+    add({ id: 'runout:' + g, tag: gone || months < RUNOUT.urgent ? 'Important' : 'Recommended', kind: 'Future shortage', title: gone ? `The realm is out of ${word}` : `${word[0].toUpperCase() + word.slice(1)} runs out in ${Math.max(1, Math.round(months))} month${Math.round(months) === 1 ? '' : 's'}`,
+      text: `${what} ${fix}`, act: { a: 'screen', arg: { id: 'economy' } } });
+  }
+
   // deposits nobody works, while the realm buys the metal abroad
   const imports = (g) => Math.max(0, civ.lastLedger?.flows?.[g]?.imports || 0);
   for (const p of towns) {
@@ -77,7 +98,7 @@ export function councilAdvice(state, civ) {
     if (p.settlement.buildings.some(b => b.type === 'mine') || p.settlement.construction.some(c => c.type === 'mine')) continue;
     const why = whyNotBuild(state, civ, p, 'mine');
     const bought = found.map(d => [d, imports(METALS[d])]).filter(([, n]) => n > 0);
-    add({ id: 'mine:' + p.id, tag: bought.length ? 'Recommended' : 'Optional', kind: 'Economic opportunity', prov: p.id, title: `Develop the ${found.join(' and ')} deposits at ${p.name}`,
+    add({ id: 'mine:' + p.id, tag: bought.length || net('iron') < 0 ? 'Recommended' : 'Optional', kind: 'Economic opportunity', prov: p.id, title: `Develop the ${found.join(' and ')} deposits at ${p.name}`,
       text: `${bought.length ? `The realm bought ${bought.map(([d, n]) => `${Math.round(n)} ${d}`).join(' and ')} abroad last month. ` : ''}A mine at ${p.name} would work the ${found.join(' and ')} found by the survey${why ? ` (first: ${why.toLowerCase()})` : ''}.`, act: goto(p.id, 'settlement') });
   }
 
@@ -101,8 +122,8 @@ export function councilAdvice(state, civ) {
 
   // research left idle
   const idle = FIELDS.filter(f => !civ.research[f].active && civ.research[f].offers.length);
-  if (idle.length) add({ id: 'research', tag: 'Recommended', kind: 'Knowledge', title: idle.length > 1 ? `Give ${idle.length} fields of study a subject` : `Choose a study in ${idle[0]}`,
-    text: `Scholars in ${idle.join(', ')} wait for a subject: ${civ.research[idle[0]].offers.slice(0, 3).map(id => TECHS[id]?.label).filter(Boolean).join(', ')} are on offer.`, act: { a: 'screen', arg: { id: 'knowledge' } } });
+  if (idle.length) add({ id: 'research', tag: 'Recommended', kind: 'Knowledge', title: idle.length > 1 ? `Give ${idle.length} fields of study a subject` : `Choose a study in ${FIELD_NAME[idle[0]]}`,
+    text: `Scholars in ${idle.map(f => FIELD_NAME[f]).join(', ')} wait for a subject: ${idle.map(f => civ.research[f].offers[0]).map(id => TECHS[id]?.label).filter(Boolean).slice(0, 4).join(', ')} ${idle.length > 1 ? 'are' : 'is'} on offer.${idle.some(f => civ.research[f].bank > 0) ? ` Their notes are kept until you choose (${idle.map(f => Math.round(civ.research[f].bank || 0)).join(' · ')} work saved).` : ''}`, act: { a: 'screen', arg: { id: 'knowledge' } } });
 
   // land to claim
   if (civ.charters.length === 0) {

@@ -3543,6 +3543,17 @@ console.log('A lean start: a young realm has little gold, and earns more by work
   councilAdvice(s, m).some(x => x.id === 'sell') ? pass('a modest treasury beside a great pile of timber also hears it') : fail('no advice for a pile');
   m.stock.gold = 900;
   !councilAdvice(s, m).some(x => x.id === 'sell') ? pass('with gold to spare it says nothing of selling') : fail('sell advice while rich');
+  // research waits for a subject without losing the scholars' work
+  const { state: r } = newGame(3, { mapSize: 'standard' });
+  const rm = r.civs[r.playerCiv];
+  advanceDays(r, 31 * 4);
+  const bank = rm.research.society.bank, offer = rm.research.society.offers[0];
+  applyCommand(r, { civ: rm.id, type: 'research', field: 'society', tech: offer });
+  bank > 0 && rm.research.society.progress === bank ? pass(`four months without a subject: ${bank} work is kept and starts the first project`) : fail(`bank ${bank} progress ${rm.research.society.progress}`);
+  // stores that will run out are named before they do
+  advanceDays(r, 31 * 6);
+  const ro = councilAdvice(r, rm).filter(x => x.id.startsWith('runout:'));
+  ro.length && ro.every(x => /month|out of/.test(x.title)) ? pass(`before the stores run dry the council warns: ${ro.map(x => x.title).join('; ')}`) : fail(`runout ${JSON.stringify(ro.map(x => x.title))} eq ${rm.stock.equipment} iron ${rm.stock.iron}`);
 }
 
 console.log('Classes and peoples: every people begins with two of the three basic callings');
