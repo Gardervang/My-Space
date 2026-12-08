@@ -178,7 +178,7 @@ function start(s, g) {
   news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
   if (!map) { map = new MapView($('#map'), geo, state); bindMap(); bindNav(); bindOutliner(); }
   else map.setState(state, geo);
-  nav.hist = []; nav.i = -1; renderPins(); toggleOutliner(!!uiStore().olHidden); renderOutliner();
+  nav.hist = []; nav.i = -1; renderPins(); toggleOutliner(uiStore().olHidden ?? (window.innerWidth <= 760)); renderOutliner(); // on a phone the outliner starts folded: it would cover the map
   map.detail = settings.mapDetail;
   map.resize();
   map.selected = null; map._hlKey = null; ui.selArmy = null; map.selArmy = null;
@@ -2112,6 +2112,7 @@ function setMode(mode) {
 }
 
 function handle(a, arg) {
+  alertsDirty = true; // QA: whatever a button did, the outliner and situations show it at once, paused or not
   switch (a) {
     case 'clear': cmd({ type: 'clear', prov: arg.prov, troops: parseInt($('#clear-n')?.value, 10) || 0 }); break;
     case 'levy': cmd({ type: 'levy' }); break;
@@ -2504,11 +2505,12 @@ function bindOutliner() {
     const h = e.target.closest('[data-olfold]');
     if (h) { U.olFold[h.dataset.olfold] = !U.olFold[h.dataset.olfold]; renderOutliner(); return; }
     const r = e.target.closest('[data-olk]');
-    if (r && r.dataset.olk.startsWith('advice|')) { const x = adviceNow().find(a => 'advice|' + a.id === r.dataset.olk); if (x) handle(x.act.a, x.act.arg); return; }
+    if (r && r.dataset.olk.startsWith('advice|')) { const x = adviceNow().find(a => 'advice|' + a.id === r.dataset.olk); if (x) { handle(x.act.a, x.act.arg); if (window.innerWidth <= 760) toggleOutliner(true); } return; }
     if (r) {
       const o = olObj(r.dataset.olk);
       if (o.kind === 'army' && state.armies.some(a => a.id === o.id && a.civ === me().id)) { if (e.shiftKey) { const ids = armySel(); setArmies(ids.includes(o.id) ? ids.filter(i => i !== o.id) : [...ids, o.id]); } else setArmies([o.id]); }
       else { releaseUnits(); select(o); }
+      if (window.innerWidth <= 760) { toggleOutliner(true); const at = whereOf(o); if (at != null) map.centerOn(at); } // on a phone (no right-click) the sheet gives way to the card, and the map goes there
       renderOutliner();
     }
   });

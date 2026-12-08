@@ -932,3 +932,10 @@ body.ol-hidden .compass{right:18px}
 .panel h3::before{content:"◆";font-size:8px;color:var(--brass);opacity:.8}
 .ol-sec>h4,.ol-h{letter-spacing:.1em}
 @media (max-width:760px){.compass{display:none}}
+/* QA: on a phone the outliner is a sheet over the map, folded until asked for */
+@media (max-width:760px){
+  body:not(.ol-hidden) .outliner{left:8px;right:8px;width:auto;top:8px;bottom:58px;z-index:9}
+  body.ol-hidden .outliner{top:8px;right:8px}
+  .compass{display:none}
+  .toasts{top:64px;bottom:auto}
+}
