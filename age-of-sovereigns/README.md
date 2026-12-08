@@ -1923,7 +1923,7 @@ Measured over 30 years with AI courts only (seeds 1–3 standard, 4 and 7 on the
 | Readiness, year 12 | mostly 2–50% | mostly 99–100% |
 | Wars, standard map | 0 | 1–3 |
 | Wars, large map | 0 | 4–12 |
-| Towns at year 30, standard map | 25–29 | 30–42 |
+| Towns at year 30, standard map | 25–29 | 27–42 |
 | Courts destroyed | 0 | 0 |
 
 A war lasts three months to a year. Most end with one to three provinces ceded; some end in reparations or a white peace. Allies join the defence, and a court weakened by one war may be set upon by several neighbours at once. From the eighth year a neighbour may also march on the player.
