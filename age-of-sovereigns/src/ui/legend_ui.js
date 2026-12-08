@@ -63,7 +63,7 @@ export function worksPanel(state) {
     return `<div class="work ${h ? 'work--done' : techOk ? '' : 'work--locked'} ${d.kind === 'doom' ? 'work--doom' : ''}">
       <div class="work__h"><i>${d.icon}</i><b>${esc(d.label)}</b><span class="work__kind">${d.kind === 'doom' ? 'Doom weapon' : 'Wonder'}</span></div>
       <p class="small">${esc(d.text)}</p>
-      <p class="small">${d.kind === 'doom' ? `<b>Strike:</b> ${esc(d.strike)} Costs ${esc(costLine(Object.fromEntries(Object.entries(d.use).filter(([k]) => k !== 'cd'))))}; two years to recharge.` : `<b>Holding it:</b> ${esc(bonusLine(d.bonus))}.`}</p>
+      <p class="small">${d.kind === 'doom' ? `<b>Strike:</b> ${esc(d.strike)} Costs ${esc(costLine(Object.fromEntries(Object.entries(d.use).filter(([k]) => k !== 'cd'))))}; three years to recharge.` : `<b>Holding it:</b> ${esc(bonusLine(d.bonus))}.`}</p>
       <p class="small muted">Site: ${esc(siteText(id))}. ${d.stages.map(s => `${esc(s.label)} (${s.months} months)`).join(' → ')}. To begin: ${esc(costLine(d.stages[0].start))}.</p>
       <p class="small">${status}</p>${begin}</div>`;
   };

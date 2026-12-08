@@ -43,7 +43,7 @@ export function placeMinors(state) {
   for (const c of state.civs) for (const [id, dd] of rings(state, c.capital, MINOR.minFromCapital - 1)) if (dd < MINOR.minFromCapital) near.add(id);
   const free = (p) => p.owner === null && !p.settlement && !p.ruin && !p.threat && !p.envActor && p.minor == null && !near.has(p.id) &&
     !(state.crisis && state.crisis.src === p.id) && !p.neighbors.some(n => state.provinces[n].minor != null);
-  const want = Math.round(state.civs.length * MINOR.perCiv) + MINOR.extra;
+  const want = Math.min(Math.round(state.civs.length * MINOR.perCiv) + MINOR.extra, Math.round(state.provinces.length / MINOR.perProvinces));
   const kinds = Object.keys(MINOR_KINDS);
   const k0 = Math.floor(r() * kinds.length);
   for (let i = 0; i < want * 3 && state.minors.length < want; i++) {

@@ -55,11 +55,12 @@ export const standingOf = (civ) => civ.credit?.standing ?? CREDIT.start;
 export const debtOf = (civ) => r2((civ.loans || []).reduce((s, l) => s + l.principal, 0));
 export function rateOf(civ) {
   const s = standingOf(civ);
-  const banks = (civ.pillars || []).includes('banks') ? CREDIT.banks : 0;
+  const banks = ((civ.pillars || []).includes('banks') ? CREDIT.banks : 0) + (civ.known?.central_banking ? CREDIT.banks : 0); // ASP-5
   return Math.round(Math.max(0.002, CREDIT.rate + CREDIT.extra * clamp((CREDIT.best - s) / CREDIT.best, 0, 1) - banks) * 10000) / 10000;
 }
 // the most the realm may owe: two years of its taxes
-export const debtCap = (civ) => Math.round(CREDIT.capMonths * (civ.lastMonth?.tax || 0));
+export const debtMonths = (civ) => Math.round(CREDIT.capMonths * (civ.known?.central_banking ? 1.5 : 1));
+export const debtCap = (civ) => Math.round(CREDIT.capMonths * (civ.known?.central_banking ? 1.5 : 1) * (civ.lastMonth?.tax || 0)); // ASP-5: a bank of the realm
 
 // who could lend, and how much: half of what each could spare
 export function lenders(state, civ) {
@@ -81,7 +82,7 @@ export const borrowRoom = (state, civ) => Math.max(0, Math.floor(Math.min(availa
 export function whyNotBorrow(state, civ, amt) {
   if (!(amt >= CREDIT.minLoan)) return `A loan is at least ${CREDIT.minLoan} gold`;
   if (standingOf(civ) < CREDIT.minStanding) return `Nobody will lend: your standing with lenders is ${Math.round(standingOf(civ))} (needs ${CREDIT.minStanding})`;
-  if (debtOf(civ) + amt > debtCap(civ)) return `You may owe at most ${CREDIT.capMonths} months of taxes (${debtCap(civ)} gold); you owe ${Math.round(debtOf(civ))}`;
+  if (debtOf(civ) + amt > debtCap(civ)) return `You may owe at most ${debtMonths(civ)} months of taxes (${debtCap(civ)} gold); you owe ${Math.round(debtOf(civ))}`;
   const av = available(state, civ);
   if (av < amt) return `Your townsfolk and institutions could lend only ${Math.floor(av)} gold`;
   return null;
@@ -208,7 +209,7 @@ export function whyNotBorrowAbroad(state, civ, L, amt) {
   if (!L || L === civ || L.fallen) return 'No such realm';
   if (!(amt >= CREDIT.minLoan)) return `A loan is at least ${CREDIT.minLoan} gold`;
   if (atWar(state, civ.id, L.id)) return 'You are at war';
-  if (debtOf(civ) + amt > debtCap(civ)) return `You may owe at most ${CREDIT.capMonths} months of taxes (${debtCap(civ)} gold); you owe ${Math.round(debtOf(civ))}`;
+  if (debtOf(civ) + amt > debtCap(civ)) return `You may owe at most ${debtMonths(civ)} months of taxes (${debtCap(civ)} gold); you owe ${Math.round(debtOf(civ))}`;
   if (canLend(state, L) < amt) return `${L.short} could lend only ${canLend(state, L)} gold (it keeps ${ABROAD.reserve} in reserve)`;
   return null;
 }

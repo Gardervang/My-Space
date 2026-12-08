@@ -541,6 +541,39 @@ Object.assign(TECHS, {
   draconic_binding:  { field: 'supernatural', cost: 720, label: 'Draconic binding', req: ['draconic_anatomy'], reqAny: [['soul_binding'], ['elemental_binding']], branch: 'draconic', bonus: { opinion: -10, authority: 0.5 }, effect: 'Dragons held by sigil and chain: obedient and resentful. Other courts are appalled (opinion −10); +0.5 Authority a month.' },
   dragon_rider_orders: { field: 'society', cost: 720, label: 'Dragon Rider Orders', req: ['drill_regulations'], reqAny: [['flight_harness', 'dragon_husbandry'], ['draconic_communion'], ['draconic_binding']], branch: 'draconic', effect: 'Rider training and an aerial doctrine: armies may field Dragon riders, who can strike a wyrm in the air. Reached by husbandry and harness, by communion, or by binding.' },
 });
+// ---- ASP-5: the expanded catalogue. Later study, and milestones (`milestone: true`): techniques that
+// change how the realm is played, not only how much it yields. Each milestone's capability is
+// wired where it acts (diffusion, credit, reigns, great works, spells, maps); see catalogue.js.
+Object.assign(TECHS, {
+  // Society
+  written_law:       { field: 'society', cost: 120, label: 'Written law', bonus: { legit: 5, control: 5 }, effect: 'Formal legal codes cut in stone: +5 legitimacy, frontier land aims for 5 more control.' },
+  printing_press:    { field: 'society', cost: 720, label: 'Printing press', req: ['public_archives', 'water_mills'], milestone: true, bonus: { research: 1.5 }, effect: 'Movable type: +1.5 research work in every field, and knowledge crosses borders a quarter faster to you and a quarter faster from you.' },
+  central_banking:   { field: 'society', cost: 720, label: 'Central banking', req: ['guild_charters', 'census_rolls'], milestone: true, bonus: { tax: 4 }, effect: 'A bank of the realm: +4% taxes, loans cost 0.2% a month less, and the realm may owe half again as much.' },
+  chartered_companies: { field: 'society', cost: 720, label: 'Chartered companies', req: ['guild_charters', 'navigation'], bonus: { portGold: 3, tax: 3, b_market: 15 }, effect: 'Merchant companies with royal charters: +3 gold from each port, +3% taxes, market halls yield 15% more.' },
+  public_education:  { field: 'society', cost: 720, label: 'Public education', req: ['printing_press', 'poor_relief'], bonus: { research: 2, recruitExp: 5, b_library: 20 }, effect: 'Parish schools in every town: +2 research work in every field, libraries yield 20% more, recruits join with 5 more experience.' },
+  international_law: { field: 'society', cost: 1200, label: 'International law', req: ['diplomatic_corps', 'printing_press'], milestone: true, bonus: { diploCap: 2, opinion: 5 }, effect: 'Treaties written as law between nations: two more treaties, other courts think better of you (+5), and sanctions against you are lifted a third sooner.' },
+  constitutional_government: { field: 'society', cost: 1200, label: 'Constitutional government', req: ['imperial_administration', 'printing_press'], milestone: true, bonus: { legit: 10, happiness: 3, tax: 4 }, effect: 'Power written down and divided: +10 legitimacy, +3 happiness, +4% taxes, and the realm never falls into a succession crisis from a weak claim.' },
+  // Natural Philosophy
+  epidemiology:      { field: 'nature', cost: 720, label: 'Epidemiology', req: ['public_health'], milestone: true, bonus: { growth: 3 }, effect: 'Disease traced and contained: +3% population growth, and plague (a Plague Spire\'s breath among it) kills half as many of your people.' },
+  geology:           { field: 'nature', cost: 300, label: 'Geology', req: ['deep_excavation'], bonus: { b_mine: 15, b_quarry: 15 }, effect: 'Strata read like pages: mines and quarries yield 15% more.' },
+  advanced_ecology:  { field: 'nature', cost: 720, label: 'Advanced ecology', req: ['selective_breeding', 'star_calendars'], bonus: { b_farm: 8, b_forest: 15, happiness: 1 }, effect: 'Land kept in balance: farms yield 8% more, forest camps 15%, +1 happiness.' },
+  // Engineering
+  hydraulic_engineering: { field: 'engineering', cost: 720, label: 'Hydraulic engineering', req: ['irrigation', 'masonry'], bonus: { b_farm: 8, growth: 2 }, effect: 'Dams, sluices and cisterns: farms yield 8% more, +2% population growth.' },
+  advanced_shipbuilding: { field: 'engineering', cost: 720, label: 'Advanced shipbuilding', req: ['navigation', 'refined_metallurgy'], bonus: { portGold: 3, march: -5 }, effect: 'Carvel hulls and stern rudders: +3 gold from each port, armies march 5% faster.' },
+  gunpowder:         { field: 'engineering', cost: 1200, label: 'Gunpowder', req: ['steel_making', 'alchemy'], milestone: true, bonus: { siege: 40, combat: 6, defence: 10 }, effect: 'The alchemists\' black powder: cannon breach walls (sieges 40% faster), +6% combat, garrisons hold 10% stronger, and Musketeers can be raised without manufactories.' },
+  steam_power:       { field: 'engineering', cost: 1200, label: 'Steam power', req: ['manufactories'], path: 'industrial', milestone: true, bonus: { b_factory: 30, b_mine: 15, b_colliery: 20 }, effect: 'Engines that never tire: manufactories yield 30% more, mines 15%, collieries 20%. The age of machines begins.' },
+  rail_transport:    { field: 'engineering', cost: 1440, label: 'Rail transport', req: ['steam_power', 'road_building'], path: 'industrial', milestone: true, bonus: { march: -25, control: 10 }, effect: 'Iron roads: armies march 25% faster and frontier land aims for 10 more control. Mobilisation is counted in days.' },
+  aeronautics:       { field: 'engineering', cost: 1440, label: 'Aeronautics', req: ['astronomy'], reqAny: [['steam_power'], ['enchanted_machinery'], ['flight_harness']], milestone: true, bonus: { survey: -40, march: -10 }, effect: 'Airships: surveys take 40% less time, armies march 10% faster, and each season the airships chart a stretch of the unknown world beyond your maps.' },
+  // The Supernatural
+  leyline_theory:    { field: 'supernatural', cost: 300, label: 'Leyline theory', req: ['crystal_lore'], bonus: { b_crystal: 20, research: 0.5 }, effect: 'The lines between the crystals mapped: crystal delvings yield 20% more, +0.5 research work in every field.' },
+  arcane_communication: { field: 'supernatural', cost: 720, label: 'Arcane communication', req: ['leyline_theory', 'civil_service'], bonus: { authority: 0.5, control: 10, diploCap: 1 }, effect: 'Speaking-stones in every hall: +0.5 Authority a month, frontier land aims for 10 more control, one more treaty.' },
+  ritual_architecture: { field: 'supernatural', cost: 720, label: 'Ritual architecture', req: ['leyline_theory', 'masonry'], milestone: true, bonus: { b_academy: 15, b_temple: 15 }, effect: 'Buildings laid on the leylines: academies and temples yield 15% more, and great works rise a third faster.' },
+  magical_metallurgy: { field: 'supernatural', cost: 720, label: 'Magical metallurgy', req: ['crystal_lore', 'steel_making'], bonus: { combat: 8, b_smithy: 10 }, effect: 'Crystal quenched into steel: enchanted blades and mail, +8% combat strength, smithies yield 10% more.' },
+  spatial_manipulation: { field: 'supernatural', cost: 1200, label: 'Spatial manipulation', req: ['arcane_theory'], reqAny: [['planar_paths'], ['leyline_theory']], path: 'magical', milestone: true, bonus: { march: -20 }, effect: 'Space folded at will: armies march 20% faster, and an Arcane Gateway recharges in half the time.' },
+  planar_summoning:  { field: 'supernatural', cost: 1200, label: 'Planar summoning', req: ['veil_studies'], branch: 'planar', path: 'magical', milestone: true, effect: 'Entities called from beyond the Veil: the spell Summon the Host binds a host of spirits to one of your armies.' },
+  mastery_of_mortality: { field: 'supernatural', cost: 1200, label: 'Mastery of mortality', reqAny: [['soul_binding'], ['biomancy'], ['consecration']], path: 'magical', milestone: true, bonus: { growth: 2, legit: 5 }, effect: 'Life prolonged by art: rulers live a third longer, +2% population growth, +5 legitimacy.' },
+  reality_weaving:   { field: 'supernatural', cost: 1440, label: 'Reality weaving', req: ['spatial_manipulation', 'elemental_binding'], path: 'magical', milestone: true, effect: 'The world\'s weave unpicked and rewoven: the spell Weave the Land makes a town\'s fields richer for good and undoes curses laid on it.' },
+});
 // the existing magical lines belong to their branches
 for (const id of ['death_lore', 'reanimation', 'soul_binding']) TECHS[id].branch = 'deathly';
 for (const id of ['grove_rites', 'heartwood_pact']) TECHS[id].branch = 'verdant';
@@ -1262,19 +1295,19 @@ export const GREAT_WORKS = {
   storm_engine: { kind: 'doom', label: 'The Storm Engine', icon: '⛈', tech: 'stormcalling', tech2: 'enchanted_machinery',
     text: 'Gears and lightning-rods the size of towers, that pull storms out of the sky and set them down where they are aimed.',
     strike: 'A great storm on a province at war with you: a fifth of the soldiers there fall, and the town loses a twentieth of its people and one building.',
-    use: { mana: 250, cd: 720 },
+    use: { mana: 250, cd: 1080 },
     stages: stg(['The great frame', 'The engines', 'The first storm'], [12, 24, 12],
       [{ gold: 250, iron: 80, stone: 100 }, { gold: 250, equipment: 80 }, { gold: 300, mana: 200 }], [{ gold: 8, iron: 3 }, { gold: 10, equipment: 3, mana: 4 }, { gold: 12, mana: 8 }]) },
   sun_lance: { kind: 'doom', label: 'The Sun Lance', icon: '☄', tech: 'elemental_binding', tech2: 'arcane_theory',
     text: 'A spire of crystal that gathers the sun for a year and lets it go in a single stroke.',
     strike: 'A beam on an enemy town at war with you: its walls and two buildings are destroyed, a twelfth of its people die, and a third of the soldiers there burn.',
-    use: { mana: 300, cd: 720 },
+    use: { mana: 300, cd: 1080 },
     stages: stg(['The spire', 'The lenses', 'The first light'], [12, 24, 12],
       [{ gold: 250, stone: 150 }, { gold: 250, mana: 150 }, { gold: 300, mana: 250 }], [{ gold: 8, stone: 4 }, { gold: 10, mana: 6 }, { gold: 12, mana: 8 }]) },
   plague_spire: { kind: 'doom', label: 'The Plague Spire', icon: '☣', tech: 'death_lore', tech2: 'soul_binding',
     text: 'A tower of bone that breathes a sickness on the wind. The sickness does not ask whose land it crosses.',
     strike: 'A plague on a province at war with you and on every province around it, whoever holds them: an eighth of the people of the target die and a sixteenth around it, and its fields fail for a year. The dead feed the spire: soul essence.',
-    use: { mana: 200, essence: 40, cd: 720 },
+    use: { mana: 200, essence: 40, cd: 1080 },
     stages: stg(['The bone foundations', 'The spire', 'The breathing'], [12, 24, 12],
       [{ gold: 200, stone: 100, essence: 40 }, { gold: 200, essence: 60 }, { gold: 250, essence: 80 }], [{ gold: 7, essence: 2 }, { gold: 9, essence: 3 }, { gold: 11, essence: 4 }]) },
 };
@@ -1308,11 +1341,11 @@ export const MINOR_KINDS = {
     bonus: { portGold: 2 }, gives: { gold: 4 }, asks: ['gold', 'timber', 'food'] },
 };
 export const MINOR = {
-  perCiv: 1.5, extra: 1, minFromCapital: 3,
+  perCiv: 1.5, extra: 1, perProvinces: 20, minFromCapital: 3,  // about one per 20 provinces, at most 1.5 a realm
   court: { gold: 60, influence: 10, every: 90 },          // envoys and gifts
   quest: { influence: 25, every: [360, 720], lasts: 360, amounts: { gold: 120, timber: 120, stone: 100, food: 3, equipment: 60, mana: 80, civgoods: 60 } },
   decay: 1, neighbour: 0.5, patron: 50, lead: 10,
   integrate: { influence: 80, authority: 100 },
   subdue: { ratio: 1.2, loss: 0.3, popLoss: 0.2, opinion: -15, years: 10 },
-  raid: { chance: 0.12, safe: 20, gold: 40, food: 0.5 },
+  raid: { chance: 0.06, safe: 20, gold: 25, food: 0.25 },
 };

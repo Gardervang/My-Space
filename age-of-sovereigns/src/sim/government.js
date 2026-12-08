@@ -110,7 +110,7 @@ export function imposeAuthority(state, civ, to) {
 // Monthly chance that a ruler of this age dies: small in youth, rising steeply after fifty.
 // Long-lived peoples age more slowly: their ages scale by this factor.
 export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1, gnome: 1.8, goblin: 0.7, centaur: 1.1, minotaur: 1 };
-export const lifespan = (civ) => LIFESPAN[civ.ancestry] || 1;
+export const lifespan = (civ) => (LIFESPAN[civ.ancestry] || 1) * (civ.known?.mastery_of_mortality ? 4 / 3 : 1); // ASP-5: life prolonged by art
 export const deathChance = (age) => age < 40 ? 0.0008 : Math.min(0.08, 0.0008 * Math.exp((age - 40) / 9));
 
 export function successorName(state, civ) {
@@ -140,7 +140,7 @@ export function succeed(state, civ, why) {
   (civ.rulers ||= []).push({ name: old || 'the founder', cls: civ.rulerClass || 'warrior', from: civ.reign?.since ?? 0, to: state.day, why });
   if (civ.rulers.length > 30) civ.rulers.shift();
   const A = AUTHORITIES[authorityOf(civ)];
-  const calm = hasCivic(civ, 'ancestral_traditions');
+  const calm = hasCivic(civ, 'ancestral_traditions') || !!civ.known?.constitutional_government; // ASP-5: power written down
   let note;
   switch (A.succession) {
     case 'heir':

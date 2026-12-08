@@ -68,6 +68,7 @@ import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, is
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
 import { castSpell, aiMagic } from './magic.js';
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
+import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { placeMinors, monthlyMinors, aiMinors, minorById, courtMinor, answerQuest, hire, integrate, subdue } from './minors.js';
 import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
@@ -1331,6 +1332,7 @@ export function applyCommand(state, cmd) {
       ascend(state, civ, cmd.ascension);
       break;
     }
+    case 'wish': why = toggleWish(state, civ, cmd.tech); break; // ASP-5: the research wish list
     case 'shelve': {
       why = whyNotShelve(state, civ, cmd.field, cmd.tech); if (why) break;
       const r = civ.research[cmd.field];
@@ -1831,6 +1833,11 @@ export function drawOffers(state, civ, field, after = null) {
     const i = next.length > 1 ? Math.floor(rand(state, `research:${civ.id}:${field}`) * next.length) : 0;
     r.offers.push(next[i]); pool.splice(pool.indexOf(next[i]), 1);
   }
+  // ASP-5: a wish on the court's list, or a step on the road to one, is taken up first
+  const wish = wishedIn(civ, pool) || wishRoads(civ).find(id => pool.includes(id));
+  if (wish && r.offers.length < offerSlots(civ) && !r.offers.includes(wish)) {
+    r.offers.push(wish); pool.splice(pool.indexOf(wish), 1);
+  }
   // a lesson of war puts what the officers urge among the offers (v1.8 adaptation)
   const urged = lessonTechs(state, civ).filter(id => pool.includes(id));
   if (urged.length && r.offers.length < offerSlots(civ) && !r.offers.some(id => lessonTechs(state, civ).includes(id))) {
@@ -1882,6 +1889,7 @@ function monthly(state) {
   aiWorks(state); // ASP-3: rival courts raise great works, and use their doom weapons
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4
+  monthlyCatalogue(state); // ASP-5: wishes granted, airships charting
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyDecisions(state, dateOf(state.day).month);

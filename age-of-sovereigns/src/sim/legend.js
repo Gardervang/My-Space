@@ -38,6 +38,7 @@ export const LEGEND = {
   sanctionDays: 1800,
   coalitionChance: 0.08,       // a month, for a court that hates a defiant doom weapon and can make war
   hate: -10,                   // opinion below which a court acts against a doom weapon
+  aiUse: 0.15, aiFoe: 0.6,     // a rival court with a ready weapon uses it in a month with this chance, on a foe at least this strong
   ward: 0.5,                   // a warded province takes half a strike
   storm: { army: 0.2, pop: 0.05 },
   lance: { army: 0.33, pop: 0.08, buildings: 2 },
@@ -80,6 +81,7 @@ export function whyNotBegin(state, civ, id, pid) {
   if (!d) return 'No such work';
   for (const t of techsFor(id)) if (!has(civ, t)) return `Needs ${t.replace(/_/g, ' ')}`;
   if (wonders(state)[id]) return `${d.label} already stands in ${state.provinces[wonders(state)[id].prov].name}`;
+  if (d.kind === 'doom' && weaponsOf(state, civ).length) return `${civ.short} already holds ${W(weaponsOf(state, civ)[0]).label}: one doom weapon to a realm`;
   const mine = projectOf(state, civ.id);
   if (mine) return mine.id === id ? 'Already being raised' : `Your builders are raising ${W(mine.id).label}: one great work at a time`;
   const why = whyNotSite(state, civ, id, state.provinces[pid]);
@@ -149,7 +151,7 @@ export function monthlyWorks(state) {
     const st = d.stages[pr.stage];
     pay(civ, st.monthly);
     for (const k of ['stone', 'timber']) if (st.monthly[k]) pr.spent[k] = (pr.spent[k] || 0) + st.monthly[k];
-    pr.months++;
+    pr.months += civ.known?.ritual_architecture ? 1.5 : 1; // ASP-5: laid on the leylines, a third faster
     if (pr.months < st.months) continue;
     if (pr.stage + 1 < d.stages.length) {
       const next = d.stages[pr.stage + 1];
@@ -233,7 +235,7 @@ export function answerDemand(state, civ, how) {
 function sanction(state, civ) {
   const by = state.civs.filter(o => o !== civ && !o.fallen && opinionOf(state, o, civ) < LEGEND.hate).map(o => o.id);
   if (!by.length) return;
-  civ.sanctions = { by, until: state.day + LEGEND.sanctionDays };
+  civ.sanctions = { by, until: state.day + Math.round(LEGEND.sanctionDays * (civ.known?.international_law ? 2 / 3 : 1)) }; // ASP-5: international law
   const cut = state.treaties.filter(t => t.kind === 'trade' && ((t.a === civ.id && by.includes(t.b)) || (t.b === civ.id && by.includes(t.a))));
   state.treaties = state.treaties.filter(t => !cut.includes(t));
   log(state, civ.id, `Sanctions: ${by.map(id => state.civs[id].short).join(', ')} cut their trade with ${civ.short}${cut.length ? ` (${cut.length} route${cut.length > 1 ? 's' : ''} closed)` : ''}.`, true);
@@ -355,8 +357,9 @@ export function unleash(state, civ, id, pid) {
     const men = burn(L.lance.army), dead = hurt(p, L.lance.pop), gone = wreck(L.lance.buildings, true);
     what = `the sun falls on ${p.name}: ${dead.toLocaleString('en')} people and ${men.toLocaleString('en')} soldiers burn${gone.length ? `; ${gone.map(g => BUILDINGS[g].label.toLowerCase()).join(', ')} destroyed` : ''}`;
   } else if (id === 'plague_spire') {
-    let dead = hurt(p, L.plague.pop);
-    for (const n of p.neighbors) dead += hurt(state.provinces[n], L.plague.around);
+    const shield = (q) => (q.owner != null && state.civs[q.owner]?.known?.epidemiology ? 0.5 : 1); // ASP-5: epidemiology
+    let dead = hurt(p, L.plague.pop * shield(p));
+    for (const n of p.neighbors) dead += hurt(state.provinces[n], L.plague.around * shield(state.provinces[n]));
     if (p.settlement) (foe.mods ||= []).push({ key: 'b_farm', amt: L.plague.farm, until: state.day + 360, prov: p.id, src: d.label });
     post(civ, 'essence', Math.round(dead / L.plague.essencePer), 'great works');
     what = `plague breathes over ${p.name} and the land around it: ${dead.toLocaleString('en')} die`;
@@ -375,8 +378,10 @@ export function aiWorks(state) {
   for (const civ of state.civs) {
     if (!civ.ai || civ.fallen) continue;
     for (const id of weaponsOf(state, civ)) {
-      if (rand(state, 'legend:use:' + civ.id) > 0.5) continue;
-      const targets = state.provinces.filter(p => p.owner != null && p.settlement && atWar(state, civ.id, p.owner) && (civ.knowledge[p.id] || 0) >= 1)
+      if (rand(state, 'legend:use:' + civ.id) > LEGEND.aiUse) continue;
+      // only against a foe of real strength: a court does not burn a beaten enemy's towns
+      const own = realmPower(state, civ);
+      const targets = state.provinces.filter(p => p.owner != null && p.settlement && atWar(state, civ.id, p.owner) && (civ.knowledge[p.id] || 0) >= 1 && realmPower(state, state.civs[p.owner]) >= own * LEGEND.aiFoe)
         .sort((a, b) => (b.pop?.civilians || 0) - (a.pop?.civilians || 0));
       for (const t of targets) if (!unleash(state, civ, id, t.id)) break;
     }

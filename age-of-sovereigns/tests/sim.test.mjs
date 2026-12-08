@@ -90,7 +90,7 @@ function checkInvariants(state, label) {
     if (undead !== want) errs.push(`${label}: ${c.short} reanimated ${undead} ≠ raised − crumbled − laid − slain ± ceded ${want}`);
     // soldiers in armies are exactly the realm's troops away
     const inArmies = state.armies.filter(a => a.civ === c.id).reduce((s, a) => s + a.men, 0);
-    const clearing = state.operations.filter(o => o.civ === c.id && ['clear', 'prune', 'burn'].includes(o.type)).reduce((s, o) => s + o.people, 0);
+    const clearing = state.operations.filter(o => o.civ === c.id && (['clear', 'prune', 'burn'].includes(o.type) || (o.type === 'reck' && o.people))).reduce((s, o) => s + o.people, 0); // reck: soldiers sent against a world crisis's omen site
     const crews = (state.fleets || []).filter(f => f.civ === c.id).reduce((s, f) => s + f.crew, 0);
     if (inArmies + clearing + crews !== c.troopsAway) errs.push(`${label}: ${c.short} troops away ${c.troopsAway} ≠ armies ${inArmies} + expeditions ${clearing} + crews ${crews}`);
   }
@@ -1330,7 +1330,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
   const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
-  techs >= 40 && techs <= 85 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches and interdisciplinary study)`) : fail(`${techs} techs`);
+  techs >= 90 && techs <= 110 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue)`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
   trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
   const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
@@ -5799,7 +5799,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 10 && all.every(S => TECHS[S.tech]) ? pass('ten spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 12 && all.every(S => TECHS[S.tech]) ? pass('twelve spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -5951,7 +5951,7 @@ console.log('Legendary projects and doom weapons (ASP-3): works the whole world 
   // finish it, and use it in war
   delete pd.inspect;
   for (let i = 0; i < 80 && LG.projectOf(state, A.id); i++) LG.monthlyWorks(state);
-  LG.weaponsOf(state, A).includes('storm_engine') ? pass('the Storm Engine is finished') : fail(`doom done ${JSON.stringify(LG.projectOf(state, A.id))}`);
+  LG.weaponsOf(state, A).includes('storm_engine') && /one doom weapon to a realm/.test(LG.whyNotBegin(state, A, 'sun_lance', cap.id) || '') ? pass('the Storm Engine is finished; one doom weapon to a realm') : fail(`doom done ${JSON.stringify(LG.projectOf(state, A.id))}`);
   const target = state.provinces.find(p => p.owner === B.id && p.settlement && p.pop.civilians > 2000);
   LG.whyNotUnleash(state, A, 'storm_engine', target.id) === 'Your realm does not know that land' || /at war/.test(LG.whyNotUnleash(state, A, 'storm_engine', target.id) || '') ? pass('a doom weapon is used only in war, on known land') : fail(`unleash peace ${LG.whyNotUnleash(state, A, 'storm_engine', target.id)}`);
   A.knowledge[target.id] = 2;
@@ -5961,7 +5961,7 @@ console.log('Legendary projects and doom weapons (ASP-3): works the whole world 
   const ur = LG.unleash(state, A, 'storm_engine', target.id);
   !ur && host.men === men0 - Math.round(men0 * 0.2) && target.pop.civilians === pop0 - Math.round(pop0 * 0.05) && target.settlement.buildings.length === Math.max(0, b0 - 1)
     ? pass(`the Storm Engine: ${men0 - host.men} soldiers and ${(pop0 - target.pop.civilians).toLocaleString('en')} people die, a building falls`) : fail(`strike ${ur} ${host.men} ${target.pop.civilians}`);
-  /gathers its strength/.test(LG.whyNotUnleash(state, A, 'storm_engine', target.id) || '') ? pass('then it must gather its strength for two years') : fail('cd');
+  /gathers its strength/.test(LG.whyNotUnleash(state, A, 'storm_engine', target.id) || '') ? pass('then it must gather its strength for three years') : fail('cd');
   opinionFactors(state, C, A).some(([l, v]) => l === 'Unleashed a doom weapon' && v <= -30) ? pass('every court remembers its use') : fail('used opinion');
   // a ward halves a strike
   LG.holderOf(state, 'storm_engine').cd = 0;
@@ -5988,7 +5988,7 @@ console.log('Minor peoples (ASP-4): free cities, holds, hordes and companies bet
   const [A, B] = state.civs;
   const ms = state.minors;
   const dist = (from, to) => { const d = new Map([[from, 0]]), q = [from]; for (let i = 0; i < q.length; i++) for (const n of state.provinces[q[i]].neighbors) if (!d.has(n)) { d.set(n, d.get(q[i]) + 1); q.push(n); } return d.get(to); };
-  Object.keys(MINOR_KINDS).length === 7 && ms.length >= 5 && ms.every(m => state.provinces[m.prov].owner === null && state.provinces[m.prov].minor === m.id && state.civs.every(c => dist(c.capital, m.prov) >= MINOR.minFromCapital))
+  Object.keys(MINOR_KINDS).length === 7 && ms.length >= 3 && ms.every(m => state.provinces[m.prov].owner === null && state.provinces[m.prov].minor === m.id && state.civs.every(c => dist(c.capital, m.prov) >= MINOR.minFromCapital))
     ? pass(`${ms.length} free peoples placed in unclaimed land, away from the capitals: ${ms.map(m => m.name).join(', ')}`) : fail('placement');
   const m = ms[0], mp = state.provinces[m.prov];
   A.knowledge[m.prov] = 2;
@@ -6050,12 +6050,14 @@ console.log('Minor peoples (ASP-4): free cities, holds, hordes and companies bet
   const sp = state.provinces[spot]; const keepOwner = sp.owner; sp.owner = null; sp.minor = horde.id; horde.prov = spot;
   for (const b of town.settlement.buildings) if (b.type === 'walls') b.type = 'farm';
   const gold0 = A.stock.gold = 5000;
-  for (let i = 0; i < 60; i++) MN.monthlyMinors(state);
+  const ch0 = MINOR.raid.chance; MINOR.raid.chance = 0.5; // a busy season, for the test
+  for (let i = 0; i < 24; i++) { state.day += 30; MN.monthlyMinors(state); }
   const lost = gold0 - A.stock.gold;
-  lost > 0 ? pass(`raiders strike the towns of courts that have not won them over (${lost} gold carried off in five years)`) : fail('raid');
+  lost > 0 ? pass(`raiders strike the towns of courts that have not won them over (${lost} gold carried off in a busy two years)`) : fail('raid');
   horde.inf[A.id] = 60; A.stock.gold = 5000; horde.patron = null;
   const r0 = (A.ledger.flows.gold.raids || 0);
-  for (let i = 0; i < 24; i++) { horde.inf[A.id] = 60; MN.monthlyMinors(state); }
+  for (let i = 0; i < 24; i++) { horde.inf[A.id] = 60; state.day += 30; MN.monthlyMinors(state); }
+  MINOR.raid.chance = ch0;
   (A.ledger.flows.gold.raids || 0) === r0 ? pass('their friends are spared') : fail('raid friends');
   sp.minor = null; sp.owner = keepOwner;
   const s2 = deserialize(serialize(state)).state;
@@ -6070,6 +6072,85 @@ console.log('Minor peoples (ASP-4): free cities, holds, hordes and companies bet
   const favour = w.minors.reduce((s, x) => s + Object.values(x.inf).reduce((a, b) => a + b, 0), 0);
   const taken = n0 - w.minors.length;
   errs.length === 0 && (favour > 0 || taken > 0) ? pass(`rival courts court the free peoples (in ten years: ${w.minors.filter(x => x.patron != null).length} have a patron, ${taken} joined a realm)`) : fail(`ai minors ${errs[0]} ${favour}`);
+}
+
+console.log('The technology catalogue (ASP-5): milestones, previews, the study ahead and the wish list');
+{
+  const CT = await import('../src/sim/catalogue.js');
+  const MG = await import('../src/sim/magic.js');
+  const { whyNotUnit } = await import('../src/sim/units.js');
+  const { debtCap } = await import('../src/sim/credit.js');
+  const { lifespan, succeed } = await import('../src/sim/government.js');
+  const { drawOffers } = await import('../src/sim/sim.js');
+  const { FIELDS } = await import('../src/sim/data.js');
+  const ms = CT.milestones();
+  ms.length >= 12 && FIELDS.every(f => ms.some(id => TECHS[id].field === f))
+    ? pass(`${Object.keys(TECHS).length} techniques, ${ms.length} of them milestones across all four fields: ${ms.map(id => TECHS[id].label).join(', ')}`) : fail(`milestones ${ms}`);
+  // unlock previews
+  /Musketeers/.test(CT.unlocksText('gunpowder')) && /Rail transport/.test(CT.unlocksText('steam_power')) && /Summon the Host/.test(CT.unlocksText('planar_summoning')) && /Aqueduct/.test(CT.unlocksText('masonry'))
+    ? pass(`unlock previews: Masonry — ${CT.unlocksText('masonry')}`) : fail(`previews ${CT.unlocksText('gunpowder')}`);
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  // the study ahead: visible techniques, hidden branches stay hidden
+  const ahead = FIELDS.flatMap(f => CT.futureTechs(A, f));
+  ahead.includes('printing_press') && !ahead.includes('reanimation') && !ahead.includes('clockwork') && CT.hiddenCount(A) > 0 && ahead.every(id => CT.missingFor(A, id).length)
+    ? pass(`the study ahead: ${ahead.length} techniques in view with what each still needs; ${CT.hiddenCount(A)} stay hidden until their branch is found`) : fail(`ahead ${ahead.length}`);
+  // the wish list
+  const w1 = applyCommand(state, { type: 'wish', civ: A.id, tech: 'printing_press' });
+  w1.ok && A.wish.includes('printing_press') ? pass('a technique pinned to the wish list') : fail(`wish ${JSON.stringify(w1)}`);
+  CT.whyNotWish(A, 'reanimation') && CT.whyNotWish(A, Object.keys(A.known)[0]) ? pass('hidden or known techniques cannot be wished for') : fail('wish guards');
+  A.wish.push('gunpowder', 'steam_power');
+  /At most 3/.test(CT.whyNotWish(A, 'aeronautics') || '') ? pass('at most three wishes') : fail('wish cap');
+  A.wish = ['printing_press'];
+  delete A.known.water_mills; delete A.known.public_archives;
+  A.known.public_archives = 1;
+  const r = A.research.engineering; r.offers = []; r.active = null; r.shelved = [];
+  drawOffers(state, A, 'engineering');
+  r.offers.includes('water_mills') ? pass('the scholars offer the next step on the road to a wish first (Water mills, for the Printing press)') : fail(`road ${r.offers}`);
+  A.known.water_mills = 1; A.known.printing_press = 1;
+  CT.monthlyCatalogue(state);
+  !A.wish.length && A.miles.includes('printing_press') && state.chronicle.some(e => /reaches a milestone: Printing press/.test(e.text))
+    ? pass('a wish granted leaves the list, and the milestone is news the world hears') : fail(`granted ${A.wish} ${A.miles}`);
+  // milestone capabilities
+  whyNotUnit(state, B, 'musketeers') && (B.known.gunpowder = 1, !whyNotUnit(state, B, 'musketeers')) ? pass('Gunpowder: musketeers without manufactories') : fail('gunpowder');
+  A.lastMonth = { ...(A.lastMonth || {}), tax: 100 };
+  const cap0 = debtCap(A); A.known.central_banking = 1;
+  debtCap(A) === Math.round(cap0 * 1.5) ? pass(`Central banking: the realm may owe half again as much (${cap0} → ${debtCap(A)} gold)`) : fail(`bank ${cap0} ${debtCap(A)}`);
+  const l0 = lifespan(B); B.known.mastery_of_mortality = 1;
+  Math.abs(lifespan(B) - l0 * 4 / 3) < 1e-9 ? pass('Mastery of mortality: rulers live a third longer') : fail('mortality');
+  {
+    const GOV_CRISIS = (await import('../src/sim/data.js')).GOV.crisisLegit;
+    const s1 = newGame(42, { established: true }).state, s2 = newGame(42, { established: true }).state;
+    for (const s of [s1, s2]) s.civs[0].legitimacy = GOV_CRISIS - 1;
+    s2.civs[0].known.constitutional_government = 1;
+    succeed(s1, s1.civs[0], 'test'); succeed(s2, s2.civs[0], 'test');
+    s2.civs[0].legitimacy > s1.civs[0].legitimacy ? pass(`Constitutional government: a weak claim brings no succession crisis (legitimacy ${Math.round(s1.civs[0].legitimacy)} → ${Math.round(s2.civs[0].legitimacy)})`) : fail(`constitution ${s1.civs[0].legitimacy} ${s2.civs[0].legitimacy}`);
+  }
+  // spells of the late arts
+  A.stock.mana = 2000; A.known.planar_summoning = 1; A.known.reality_weaving = 1; A.known.arcane_theory = 1; A.known.spatial_manipulation = 1;
+  const army = muster(state, A, { men: 500, dead: 0, guns: 0 });
+  army.morale = 40; army.exp = 10;
+  const sh = MG.castSpell(state, A, 'summon_host', { army: army.id });
+  !sh && army.morale === 100 && army.exp === 35 ? pass('Summon the Host: morale restored and 25 experience') : fail(`host ${sh} ${army.morale} ${army.exp}`);
+  const town = settledProvinces(state, A)[0];
+  (A.mods ||= []).push({ key: 'b_farm', amt: -40, until: state.day + 180, prov: town.id, src: 'a blight' });
+  const wv = MG.castSpell(state, A, 'weave_land', { prov: town.id });
+  !wv && A.mods.some(m => m.prov === town.id && m.amt === 25) && !A.mods.some(m => m.prov === town.id && m.amt < 0) && MG.whyNotCast(state, A, 'weave_land', { prov: town.id })
+    ? pass('Weave the Land: richer fields for good, the curse undone, once per town') : fail(`weave ${wv}`);
+  const t1 = settledProvinces(state, A).find(p => p.id !== army.prov);
+  MG.castSpell(state, A, 'arcane_gateway', { army: army.id, to: t1.id });
+  A.spellCd.arcane_gateway - state.day === MG.SPELLS.arcane_gateway.cd / 2 ? pass('Spatial manipulation: the Gateway recharges in half the time') : fail(`gate cd ${A.spellCd.arcane_gateway - state.day}`);
+  // aeronautics charts the unknown
+  const known0 = Object.values(B.knowledge).filter(v => v > 0).length;
+  B.known.aeronautics = 1;
+  state.day = Math.ceil(state.day / 90) * 90;
+  CT.monthlyCatalogue(state);
+  Object.values(B.knowledge).filter(v => v > 0).length > known0 ? pass(`Aeronautics: airships chart land beyond the maps (${known0} → ${Object.values(B.knowledge).filter(v => v > 0).length} provinces known)`) : fail('aero');
+  // rival courts aspire
+  state.day = 365 * 16; state.day -= state.day % 360;
+  for (const c of state.civs) if (c.ai) c.wish = [];
+  CT.monthlyCatalogue(state);
+  state.civs.filter(c => c.ai && c.wish?.length && CT.isMilestone(c.wish[0])).length >= 3 ? pass(`rival courts set their hearts on milestones: ${state.civs.filter(c => c.ai && c.wish?.length).map(c => `${c.short} → ${TECHS[c.wish[0]].label}`).join(', ')}`) : fail('ai wish');
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

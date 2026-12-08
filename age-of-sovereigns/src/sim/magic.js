@@ -44,6 +44,11 @@ export const SPELLS = {
     text: 'Fire from the sky on an enemy army at war, on or next to your land or an army of yours: an eighth of its soldiers fall and its morale breaks.' },
   blight: { label: 'Blight', school: 'Necromancy', icon: '⚘', tech: 'death_lore', mana: 100, essence: 10, cd: 120, target: 'enemy_town',
     text: 'Curse an enemy town at war: its farms yield 40% less for half a year.' },
+  // ASP-5: the late arts
+  summon_host: { label: 'Summon the Host', school: 'Conjuration', icon: '⚝', tech: 'planar_summoning', mana: 160, cd: 180, target: 'own_army',
+    text: 'Spirits called from beyond the Veil ride with an army: its morale is restored in full and it gains 25 experience.' },
+  weave_land: { label: 'Weave the Land', school: 'Transmutation', icon: '✺', tech: 'reality_weaving', mana: 250, cd: 720, target: 'own_town',
+    text: 'Reweave a town\'s land at its roots: its farms yield 25% more for good, and curses laid on its fields are undone.' },
 };
 export const SPELL_ORDER = Object.keys(SPELLS);
 export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, raiseShare: 0.25, raiseDays: 120, fireShare: 0.125, fireMorale: 20 };
@@ -104,6 +109,8 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (id === 'blight' && warded(state, p.id)) return `${p.name} is warded: the curse is turned aside`;
   if (id === 'veil_of_shadows' && veiled(state, a)) return 'The army is already veiled';
   if (id === 'greater_ward' && warded(state, p.id)) return 'The town is already warded';
+  if (id === 'weave_land' && (civ.mods || []).some(m => m.prov === p.id && m.src === S.label)) return `${p.name} is already rewoven`;
+  if (id === 'summon_host' && (a.morale ?? 100) >= 100 && (a.exp || 0) >= 100) return 'The army needs no spirits';
   return null;
 }
 
@@ -114,7 +121,7 @@ export function castSpell(state, civ, id, t = {}) {
   const S = SPELLS[id];
   post(civ, 'mana', -S.mana, 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
-  (civ.spellCd ||= {})[id] = state.day + S.cd;
+  (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
   civ.stats ||= {}; civ.stats.spells = (civ.stats.spells || 0) + 1;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   let what = '';
@@ -165,6 +172,15 @@ export function castSpell(state, civ, id, t = {}) {
       (foe.mods ||= []).push({ key: 'b_farm', amt: -40, until: state.day + 180, prov: p.id, src: `${civ.short}'s blight` });
       log(state, foe.id, `A blight from ${civ.short} withers the fields of ${p.name}.`, true);
       what = `the fields of ${foe.short}'s ${p.name} wither`; break;
+    }
+    case 'summon_host':
+      a.morale = 100; a.exp = Math.min(100, (a.exp || 0) + 25);
+      what = `spirits from beyond the Veil ride with the ${a.name}`; break;
+    case 'weave_land': {
+      (civ.mods ||= []).push({ key: 'b_farm', amt: 25, until: state.day + 365 * 1000, prov: p.id, src: S.label });
+      let undone = 0;
+      for (const c of state.civs) if (c.mods) { const n = c.mods.length; c.mods = c.mods.filter(m => !(m.prov === p.id && m.key === 'b_farm' && m.amt < 0)); undone += n - c.mods.length; }
+      what = `the land of ${p.name} is rewoven${undone ? ' and the curses on its fields come undone' : ''}`; break;
     }
     default: break;
   }

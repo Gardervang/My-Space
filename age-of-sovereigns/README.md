@@ -1996,7 +1996,7 @@ Some works take years, and the whole world watches them. Open **Great works** (E
 
 **Doom weapons** are a different matter.
 
-| Doom weapon | Arts | Strike (on a province of a realm at war with you; 2-year recharge) |
+| Doom weapon | Arts | Strike (on a province of a realm at war with you; 3-year recharge; one doom weapon to a realm) |
 |---|---|---|
 | The Storm Engine | Stormcalling + Enchanted machinery | 250 mana: a fifth of the soldiers there fall; the town loses a twentieth of its people and a building |
 | The Sun Lance | Elemental binding + Arcane theory | 300 mana: walls and two buildings destroyed, a twelfth of the people and a third of the soldiers burn |
@@ -2017,7 +2017,7 @@ Rival courts raise works of their own, answer the courts' demands by weighing th
 
 ## Free peoples (ASP-4)
 
-Between the realms live peoples who answer to no crown. A new world places about one and a half per realm, at least three provinces from any capital, in land that suits them. Older saves gain them on loading. Each people lives in one unclaimed province that no court may claim while they live there. Their badge on the map takes their patron's colour, and they are listed in **Free peoples** (Diplomacy window, key **F**). Right-click their land for what you can do.
+Between the realms live peoples who answer to no crown. A new world places about one for every twenty provinces (at most one and a half per realm), at least three provinces from any capital, in land that suits them. Older saves gain them on loading. Each people lives in one unclaimed province that no court may claim while they live there. Their badge on the map takes their patron's colour, and they are listed in **Free peoples** (Diplomacy window, key **F**). Right-click their land for what you can do.
 
 | People | Where | Their patron gains |
 |---|---|---|
@@ -2042,6 +2042,34 @@ Between the realms live peoples who answer to no crown. A new world places about
 **Subduing them.** An army of yours beside them or among them that outnumbers their fighters by a fifth can **subdue** them. It loses a third of their fighters' number in soldiers, a fifth of the people die, and the rest join you. Every court that was their friend (20+ favour) remembers it, at −15 opinion fading over ten years.
 
 **Rival courts** court the peoples near them, answer their requests when they have goods to spare, hire mercenaries at war, and take them in when they can.
+
+## The technology catalogue (ASP-5)
+
+Knowledge now reaches well past the medieval: 24 new techniques carry the four fields into printing, banking, international law, steam, rail, flight, gunpowder and the late arts of the Supernatural. Fourteen of them are **milestones** (★): techniques that change how the realm is played, not only how much it yields.
+
+| Milestone | What changes |
+|---|---|
+| Printing press | +1.5 research a field, and knowledge crosses borders a quarter faster both to and from you |
+| Central banking | Loans 0.2% a month cheaper; the realm may owe 36 months of taxes, not 24 |
+| International law | Two more treaties, +5 opinion; sanctions against you last a third less |
+| Constitutional government | No succession crisis from a weak claim; +10 legitimacy, +3 happiness |
+| Epidemiology | +3% growth; plague (a Plague Spire's breath included) kills half as many |
+| Gunpowder | Sieges 40% faster, +6% combat, +10% garrisons; Musketeers without manufactories |
+| Steam power / Rail transport | Manufactories, mines and collieries yield more; armies march 25% faster by rail |
+| Aeronautics | Surveys 40% faster; every season airships chart land beyond your maps |
+| Ritual architecture | Great works rise a third faster |
+| Spatial manipulation | Armies march 20% faster; the Arcane Gateway recharges in half the time |
+| Planar summoning | The spell **Summon the Host**: an army's morale restored and +25 experience |
+| Mastery of mortality | Rulers live a third longer |
+| Reality weaving | The spell **Weave the Land**: a town's farms +25% for good, curses on its fields undone |
+
+The Council of Knowledge also shows:
+
+- **Unlock previews.** Each offer and project lists what it opens: buildings, methods, formations, spells, wonders and doom weapons, and the study it leads on to.
+- **The study ahead.** Each field has a fold-out list of the techniques your scholars can see but not yet study, with what each still needs. Hidden branches stay hidden; only their number is shown.
+- **The research wish list.** Pin up to three techniques with ☆. When a field draws its next offer, a wish, or the next step on the road to one, is offered first. A wish leaves the list once learned.
+
+Reaching a milestone is public news. Rival courts set their own hearts on a milestone that suits their path, and their scholars pursue the road to it.
 
 ## An inked map
 

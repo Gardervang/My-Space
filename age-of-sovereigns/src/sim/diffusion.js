@@ -69,6 +69,7 @@ export function foreignCostMult(state, civ, id) {
 
 function gain(state, civ, id, pts, source) {
   if (!absorbable(civ, id)) return;
+  pts *= (civ.known.printing_press ? 1.25 : 1) * (state.civs[source]?.known?.printing_press ? 1.25 : 1); // ASP-5: movable type, both ways
   const d = (civ.diffusion ||= {});
   const cur = d[id] || { pts: 0, from: {} };
   cur.pts = Math.round((cur.pts + pts) * 100) / 100;

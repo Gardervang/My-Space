@@ -1071,3 +1071,15 @@ h3 .badge.role-lifeline,h3 .badge.role-gateway{background:#b5532f;color:#fff}
 .minor__fav span b{position:relative;font-family:var(--body);font-weight:600;margin-right:6px}
 .minor__fav span.me b{color:var(--paper)}
 .minor__acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-left:30px}
+/* ASP-5: the technology catalogue */
+.badge.mile{font-family:var(--display);font-size:10px;letter-spacing:.1em;text-transform:uppercase;background:#6a3fa0;color:#fff;padding:1px 5px;border-radius:2px;margin-left:6px}
+.opens,.opt .opens{display:block;color:var(--brass);font-style:italic}
+.wish .wishrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:3px 0}
+.wish .wishrow span{flex:1}
+details.ahead{margin:6px 0 2px}
+details.ahead summary{cursor:pointer;color:var(--brass)}
+.ahead-list{list-style:none;margin:4px 0;padding:0}
+.ahead-list li{padding:4px 0;border-top:1px dotted rgba(127,127,127,.3)}
+.ahead-list li.mile b{color:#8f63c4}
+.wpin{font-size:11px;padding:0 4px;border:1px solid rgba(127,127,127,.4);border-radius:2px;white-space:nowrap}
+.wpin.on{color:var(--ink);background:var(--brass);border-color:var(--brass)}

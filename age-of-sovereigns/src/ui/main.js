@@ -53,6 +53,7 @@ import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, mus
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor, warScore, exhaustionStage, demandAllowance, opponentLeader } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
+import { wishBlock, aheadBlock, opensLine, milestoneBadge, milestoneSummary } from './catalogue_ui.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
@@ -1608,6 +1609,7 @@ function knowledgePanel() {
   const m = me();
   let h = '<h2>Council of Knowledge</h2><p class="small muted">Four fields, four ways of understanding the world: Society, Natural Philosophy, Engineering and the Supernatural. One project and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. The strongest techniques draw on knowledge from other fields. Age I has no reliable magic: the Supernatural means folklore and documented anomalies.</p>';
   h += scholarBlock(m);
+  h += milestoneSummary(state, m) + wishBlock(state, m); // ASP-5
   for (const f of FIELDS) {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 6;
@@ -1616,7 +1618,7 @@ function knowledgePanel() {
     if (r.active) {
       const t = TECHS[r.active];
       const cost = r.cost || techCost(r.active);
-      h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>`;
+      h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${milestoneBadge(r.active)}${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>${opensLine(r.active)}`;
       for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (${d.route === 'diffusion' ? 'foreign route' : 'discovered'}) can start when this field is free.</p>`;
     } else if (discs.length) {
       h += discs.map(d => {
@@ -1638,6 +1640,7 @@ function knowledgePanel() {
     if (coming.length) h += `<p class="small muted">Reaching you from abroad: ${coming.map(c => `${esc(TECHS[c.id].label)} ${Math.floor(c.pts)}/${DIFFUSION.threshold} (${c.from.map(x => esc(state.civs[x].short)).join(', ')})`).join(' · ')}</p>`;
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
     if (known.length) h += `<p class="small muted">Known: ${known.map(id => rarityName(TECHS[id].label, techRarity(id))).join(', ')}</p>`;
+    h += aheadBlock(state, m, f); // ASP-5: future browsing and the wish list
     h += '</div>';
   }
   {
@@ -1684,7 +1687,7 @@ function scholarBlock(m) {
 
 function techOffer(f, id, rate) {
   const T = TECHS[id], r = techRarity(id), why = offerReason(state, me(), id);
-  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
+  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${milestoneBadge(id)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${opensLine(id)}${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
 const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title' };
@@ -2260,6 +2263,7 @@ function handle(a, arg) {
     case 'unleashWork': closeTop(); setTool({ kind: 'doom', work: arg.work }); break;
     case 'courtMinor': case 'minorQuest': case 'hireMinor': case 'integrateMinor': case 'subdueMinor': // ASP-4
       if (cmd({ type: a, minor: arg.minor })) { panelDirty = alertsDirty = hudDirty = true; map.dirtyBase = true; } break;
+    case 'wish': if (cmd({ type: 'wish', tech: arg.tech })) { panelDirty = true; } break; // ASP-5
     case 'storyAside': if (cmd({ type: 'setAsideStory', on: arg.on })) { panelDirty = alertsDirty = true; } break;
     case 'chooseEvent':
       if (cmd({ type: 'chooseEvent', id: arg.id, option: arg.option })) { decisionOpen = null; hudDirty = panelDirty = inspDirty = alertsDirty = true; renderEvent(); }
