@@ -60,7 +60,8 @@ function keepArmy(state, civ) {
     act(state, civ, { type: 'disbandArmy', army: main.id }, `Stand down the ${main.name}: the soldiers are needed against the raiders at home.`);
     return;
   }
-  const men = Math.max(0, civ.troops - keep);
+  const broke = !wars.length && (civ.arrears || 0) > 0; // in peace, an unpaid army is not made larger
+  const men = broke ? 0 : Math.max(0, civ.troops - keep);
   const units = men > 0 ? aiAffordable(civ, aiComposition(state, civ, men, wars.length > 0), guns ? gunCost(guns) : {}) : undefined;
   if (!main) {
     if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns, units }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);

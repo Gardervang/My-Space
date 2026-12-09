@@ -26,7 +26,7 @@ import { whyNotLaw, permits } from './paths.js';
 import { stageOf, envOf, methodEnvOk } from './env.js';
 import { planWar, fleetOrders } from './ai_war.js';
 import { planOps } from './ai_ops.js';
-import { warsOf } from './war.js';
+import { warsOf, whyNotDisband } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
 import { aiCrisis } from './crisis.js';
 import { aiVigil, aiWorldCrisis, crisisTechs, worldCrisis } from './reckoning.js';
@@ -408,8 +408,14 @@ function planForces(state, civ, on) {
   if (!on('recruitment')) return;
   if (civ.troops + civ.troopsAway < want && civ.stock.equipment > 60 && spare(MILITARY.recruitCost) && !whyNotRecruit(state, civ))
     act(state, civ, { type: 'recruit' }, `Recruit ${MILITARY.recruitBatch}: army below ${Math.round(want)}.`);
-  else if (!atWarNow && !worst && civ.arrears > 0 && civ.troops + civ.troopsAway > budget + MILITARY.recruitBatch && civ.troops >= MILITARY.recruitBatch)
-    act(state, civ, { type: 'disband', n: MILITARY.recruitBatch }, `Send ${MILITARY.recruitBatch} soldiers home: the treasury cannot pay them (affordable about ${Math.round(budget)}).`);
+  else if (!atWarNow && !worst && civ.arrears > 0 && civ.troops + civ.troopsAway > budget + MILITARY.recruitBatch) {
+    if (civ.troops >= MILITARY.recruitBatch)
+      act(state, civ, { type: 'disband', n: MILITARY.recruitBatch }, `Send ${MILITARY.recruitBatch} soldiers home: the treasury cannot pay them (affordable about ${Math.round(budget)}).`);
+    else { // the soldiers are all in the field: bring the army home to be paid off
+      const a = state.armies.find(x => x.civ === civ.id && x.men >= MILITARY.recruitBatch && !whyNotDisband(state, civ, x));
+      if (a) act(state, civ, { type: 'disbandArmy', army: a.id }, `Stand down the ${a.name}: the treasury cannot keep it in the field (affordable about ${Math.round(budget)}).`);
+    }
+  }
 
 }
 // solvency: sell surplus when gold is low
