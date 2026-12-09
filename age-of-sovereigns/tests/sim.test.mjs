@@ -6508,6 +6508,30 @@ console.log('Religion and culture (ASP-8): faiths and ways of life carried by pe
   }
 }
 
+console.log('The living map (ASP-9): what a realm has become, drawn from its state');
+{
+  const LV = await import('../src/ui/living.js');
+  const MG = await import('../src/sim/magic.js');
+  const { state } = newGame(42, { established: true });
+  const me = state.civs[0], cap = state.provinces[me.capital];
+  const l0 = LV.townLook(state, cap);
+  cap.settlement.buildings.push({ type: 'walls', level: 1 }, { type: 'factory', level: 1 }, { type: 'library', level: 1 });
+  const l1 = LV.townLook(state, cap);
+  !l0.walls && l1.walls && l1.industry === 1 && l1.learned ? pass('a town shows what it has built: walls, chimneys for its factories, a dome for its library') : fail(`look ${JSON.stringify(l1)}`);
+  me.path = 'deathly'; const r1 = LV.roofOf(LV.townLook(state, cap)); me.path = 'conventional';
+  r1 !== LV.roofOf(LV.townLook(state, cap)) ? pass('the roofs take the colour of the realm\'s path') : fail('roofs');
+  const mk = (mix) => LV.bannerMark({ mix })?.label;
+  mk({ lancers: 800, pikemen: 200 }) === 'Horse' && mk({ pikemen: 600, archers: 400 }) === 'Bows' && mk({ pikemen: 900, archers: 100 }) === 'Foot' && mk({ bound_dead: 500 }) === 'The dead'
+    ? pass(`a banner carries the mark of what the army mostly is (${mk({ lancers: 800, pikemen: 200 })}, ${mk({ pikemen: 600, archers: 400 })}, ${mk({ pikemen: 900, archers: 100 })}, ${mk({ bound_dead: 500 })})`) : fail(`marks ${mk({ lancers: 800 })} ${mk({ pikemen: 600, archers: 400 })} ${mk({ bound_dead: 500 })}`);
+  // a spell leaves its mark for a few weeks, and the list does not grow without end
+  for (const c of state.civs) { c.known.stormcalling = true; c.stock.mana = 5000; }
+  const land = state.provinces.find(p => p.owner === me.id);
+  const r = MG.castSpell(state, me, 'summon_rain', { prov: land.id });
+  !r && state.fx?.some(f => f.spell === 'summon_rain' && f.prov === land.id) ? pass('a cast spell leaves a mark on the map where it fell') : fail(`fx ${r} ${JSON.stringify(state.fx)}`);
+  state.day += 100; me.spellCd = {}; MG.castSpell(state, me, 'summon_rain', { prov: land.id });
+  state.fx.length === 1 ? pass('old marks fade from the record (only the last two months are kept)') : fail(`fx ${state.fx.length}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

@@ -124,6 +124,8 @@ export function castSpell(state, civ, id, t = {}) {
   const S = SPELLS[id];
   post(civ, 'mana', -manaCost(state, civ, id), 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
+  state.fx = (state.fx || []).filter(f => state.day - f.day < 60); // ASP-9: the marks a spell leaves on the map
+  state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
   civ.stats ||= {}; civ.stats.spells = (civ.stats.spells || 0) + 1;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;

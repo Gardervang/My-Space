@@ -2179,6 +2179,54 @@ The AI establishes the faith most of its realm holds, accepts large minorities, 
 
 **On the map.** The **Faith** and **Culture** map modes colour each town by its majority, with stripes where a second faith or culture holds a quarter. The province panel lists both.
 
+## The living map (ASP-9)
+
+The map shows what a realm has become, drawn from state the simulation already keeps.
+
+**Towns.** As villages grow into great cities, more houses crowd in and a hall rises at the centre. Buildings show too:
+- **Walls:** a ring with towers and a south gate, or a stone circle around the marker when zoomed out.
+- **Temple:** a spire.
+- **Library or academy:** a dome.
+- **Factories and collieries:** chimneys and drifting smoke, with a plume over the town from afar.
+- **Grove:** a sacred tree.
+- **Ossuary:** a tomb.
+- **Crystal works:** a glowing crystal.
+
+Roofs take the colours of the realm's path: grey slate for the dead, moss for the Verdant, soot for industry.
+
+**The land.** On the political map, industrial soot, the deathly blight and Verdant overgrowth tint surveyed land in proportion to their strength.
+
+**Movement.**
+- **Caravans:** carts in both partners' colours travel the open way between capitals joined by a trade agreement.
+- **Travellers and refugees:** figures walk their journeys from town to town; refugees are marked in red.
+
+**Magic.**
+- **Ward:** a ring of runes turns over a warded town.
+- **Rain:** falls over a province called to rain.
+- **Spell effects on towns:** green motes rise from a renewed town, a gold halo hangs over a blessed one, and a miasma settles on a blighted one.
+- **Lingering marks:** for six weeks after a spell, flames flicker where a firestorm fell, a gate shimmers at both ends of an Arcane Gateway, wisps rise where the dead were raised, and stars circle a summoned host.
+
+**Great works.**
+- **Under construction:** scaffolding beside the town grows with the work's progress, with a crane whose rope swings.
+- **Finished wonders:** a golden tower stands beside the town.
+- **Doom weapons:** a dark spire with a pulsing red aura.
+
+**Armies.** A banner carries the mark of what the army mostly is:
+
+| Mark | Army |
+|---|---|
+| ♞ | Horse |
+| ➶ | Bows |
+| ⚙ | Siege train |
+| ☠ | The dead |
+| ✦ | Battle mages |
+| ✚ | Holy warriors |
+| ❦ | Grove-kin |
+| ⚒ | Constructs |
+| ⇮ | Air |
+
+A mostly-foot army shows its second arm when that arm is a third of it. Close in, a regiment's title is written under its banner.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

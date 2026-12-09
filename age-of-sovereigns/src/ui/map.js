@@ -3,6 +3,7 @@ const fmtK = (n) => n >= 10000 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1
 // Map renderer: a muted political atlas (ch. 26). The province raster is painted once
 // per change into an offscreen canvas; icons, labels and counters are drawn crisply on top.
 
+import { drawLiving, townLook, roofOf, drawTownExtras, drawTownWalls, drawPlume, bannerMark } from './living.js';
 import { THREATS, INFLUENCES, INFLUENCE_ORDER, STAGES, INFRA, GREAT_WORKS, MINOR_KINDS } from '../sim/data.js';
 import { minorTip } from './minors_ui.js';
 const MINOR_GLYPHS = Object.values(MINOR_KINDS).map(k => k.icon);
@@ -409,6 +410,11 @@ export class MapView {
         return { c, owner };
       }
       if (owner) c = mix(c, hexRgb(owner.color), p.settlement ? 0.14 : 0.06);
+      if (k === 2 && p.env) { // ASP-9: soot, the dead land and the green tide show on the political map too
+        if (p.env.industrial >= 10) c = mix(c, [64, 60, 58], Math.min(0.35, p.env.industrial / 260));
+        if (p.env.deathly >= 10) c = mix(c, [92, 78, 108], Math.min(0.4, p.env.deathly / 230));
+        if (p.env.verdant >= 10) c = mix(c, [58, 118, 48], Math.min(0.35, p.env.verdant / 260));
+      }
       if (k === 1) c = mix(c, FOG, 0.3);
       return { c, frontier: p.owner !== null && !p.settlement, owner, occ: p.occupier != null ? hexRgb(st.civs[p.occupier].color) : null };
     });
@@ -765,7 +771,7 @@ export class MapView {
     }
 
     // the towns themselves: inked clusters of houses in their clearings, once you are close enough to see them
-    if (z >= 1.15 && this.relief) this.drawHouses(ctx, X, Y, s, Math.min(1, (z - 1.15) / 0.35));
+    if (z >= 1.15 && this.relief) this.drawHouses(ctx, X, Y, s, Math.min(1, (z - 1.15) / 0.35), now);
     // province names, settlements, markers (decluttered by zoom)
     for (const p of st.provinces) {
       const k = me.knowledge[p.id];
@@ -785,7 +791,10 @@ export class MapView {
           ctx.beginPath(); ctx.moveTo(x, y - ls * 0.5); ctx.lineTo(bx, by); ctx.stroke();
           this.drawBoat(ctx, bx, by, ls * 0.75, owner ? owner.color : '#999');
         }
-        this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap, z >= 1.5 && !!this.relief);
+        const look = townLook(st, p), housed = z >= 1.5 && !!this.relief;
+        if (!housed && look.walls) { ctx.beginPath(); ctx.arc(x, y - ls * 0.75, ls * (0.95 + p.settlement.tier * 0.12), 0, Math.PI * 2); ctx.strokeStyle = 'rgba(20,20,14,.85)'; ctx.lineWidth = 3.4; ctx.stroke(); ctx.strokeStyle = '#cdbf96'; ctx.lineWidth = 1.8; ctx.stroke(); }
+        this.drawSettlement(ctx, x, y - ls * 0.9, p.settlement.tier, owner ? owner.color : '#999', s, isCap, housed);
+        if (!housed) drawPlume(ctx, x, y - ls * 0.9, ls * 0.6, look, now);
         this.hits.push({ kind: 'settlement', id: p.id, x, y: y - ls * 0.9, w: ls * 2.4, h: ls * 2 });
       }
       // the realm's home garrison stands beside its capital
@@ -934,6 +943,7 @@ export class MapView {
       const p = st.provinces[op.prov];
       this.drawShield(ctx, X(this.ax(p)) - ls * 1.8, Y(this.ay(p)) - ls * 0.9, ls, me.color, '⚑');
     }
+    drawLiving(this, ctx, X, Y, s, z, ls, now); // ASP-9: caravans, travellers, magic, wonders
     this.drawReach(ctx, X, Y, ls);
     this.drawArmies(ctx, X, Y, ls);
     this.drawFleets(ctx, X, Y, ls, now);
@@ -1152,7 +1162,8 @@ export class MapView {
         }
         const hov = this.hoverObj && this.hoverObj.kind === 'army' && this.hoverObj.id === a.id;
         if (afloat) this.drawBoat(ctx, x, y + ls * 1.05, ls * 1.5, st.civs[a.civ].color);
-        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0, a.civ !== me.id && atWar(st, a.civ, me.id), a.civ === me.id);
+        const box = this.drawBanner(ctx, x, y, ls * (hov ? 1.08 : 1), st.civs[a.civ].color, a.men + a.dead, a.id === this.selArmy || (this.selArmy != null && !!this.selArmies?.has(a.id)) || this.isSel('army', a.id), a.dead > a.men, a.guns > 0, a.civ !== me.id && atWar(st, a.civ, me.id), a.civ === me.id, bannerMark(a)?.glyph);
+        if (a.title && (a.civ === me.id || hov) && this.view.scale / (this.minScale / 0.8) >= 1.3) { ctx.font = `italic 600 ${Math.round(ls * 0.62)}px Spectral, serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(12,11,9,.85)'; ctx.strokeText(a.title, x, y + box.h / 2 + 2); ctx.fillStyle = '#f0e2b8'; ctx.fillText(a.title, x, y + box.h / 2 + 2); }
         this.hits.push({ kind: 'army', id: a.id, x, y, w: Math.max(box.w + 8, 34), h: Math.max(box.h + 6, 24) });
         // UX-01: a standing order shows on the banner; for the selected army, the area it answers for
         if (a.civ === me.id && a.stance) {
@@ -1230,7 +1241,7 @@ export class MapView {
     }
   }
 
-  drawBanner(ctx, x, y, size, color, n, sel, dead, guns, hostile = false, own = false) {
+  drawBanner(ctx, x, y, size, color, n, sel, dead, guns, hostile = false, own = false, mark = null) {
     const text = n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n);
     ctx.save();
     ctx.font = `700 ${size * 0.8}px "Space Mono", monospace`;
@@ -1244,6 +1255,7 @@ export class MapView {
     ctx.save(); cloth(); ctx.clip(); ctx.fillStyle = color; ctx.fillRect(-w / 2, -h / 2, band, h);
     ctx.strokeStyle = 'rgba(28,28,22,.18)'; ctx.lineWidth = 1; for (let k = -w; k < w + h; k += 4) { ctx.beginPath(); ctx.moveTo(-w / 2 + band + k, h / 2); ctx.lineTo(-w / 2 + band + k + h, -h / 2); ctx.stroke(); }
     ctx.restore();
+    if (mark) { ctx.save(); ctx.font = `700 ${size * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(255,248,226,.95)'; ctx.fillText(mark, -w / 2 + band / 2, 0.5); ctx.restore(); } // ASP-9
     cloth(); ctx.lineJoin = 'round'; ctx.lineWidth = sel ? 2.6 : 1.3; ctx.strokeStyle = sel ? '#f0d78c' : '#1c1c16'; ctx.stroke();
     if (sel) { cloth(); ctx.lineWidth = 1; ctx.strokeStyle = '#1c1c16'; ctx.stroke(); }
     // the pole
@@ -1327,7 +1339,7 @@ export class MapView {
 
   // Houses for every known town, laid out once per town and size: a deterministic scatter in its clearing,
   // larger towns denser and with a hall at the middle. Drawn as small inked gables, as on the old maps.
-  drawHouses(ctx, X, Y, s, alpha) {
+  drawHouses(ctx, X, Y, s, alpha, now = 0) {
     const st = this.state, me = st.civs[st.playerCiv];
     const cache = this._houses || (this._houses = new Map());
     const cw = this.canvas.clientWidth || this.canvas.width, ch = this.canvas.clientHeight || this.canvas.height;
@@ -1356,18 +1368,21 @@ export class MapView {
       }
       const owner = p.owner !== null ? st.civs[p.owner] : null;
       const roof = owner ? owner.color : '#6a6150';
+      const look = townLook(st, p), plain = roofOf(look); // ASP-9: what the town has become
+      if (look.walls) drawTownWalls(ctx, cx, cy, K, tier, owner?.capital === p.id);
       for (const hh of hs.list) {
         const x = cx + (hh.x - t.x) * K, y = cy + (hh.y - t.y) * K, u = hh.s * K * 1.3, w = u * hh.w;
         // walls, then a gabled roof; the hall gets a tower
         ctx.fillStyle = '#e2d4a6'; ctx.strokeStyle = '#1c1c16'; ctx.lineWidth = Math.max(0.7, u * 0.14);
         ctx.beginPath(); ctx.rect(x - w / 2, y - u * 0.55, w, u * 0.55); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.moveTo(x - w / 2 - u * 0.12, y - u * 0.5); ctx.lineTo(x - w / 2 + u * 0.25, y - u * 1.05); ctx.lineTo(x + w / 2 - u * 0.25, y - u * 1.05); ctx.lineTo(x + w / 2 + u * 0.12, y - u * 0.5); ctx.closePath();
-        ctx.fillStyle = hh.hall ? roof : '#3a3428'; ctx.fill(); ctx.stroke();
+        ctx.fillStyle = hh.hall ? roof : plain; ctx.fill(); ctx.stroke();
         if (hh.hall) {
           ctx.fillStyle = '#e2d4a6'; ctx.beginPath(); ctx.rect(x - u * 0.22, y - u * 1.75, u * 0.44, u * 0.75); ctx.fill(); ctx.stroke();
           ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(x - u * 0.3, y - u * 1.72); ctx.lineTo(x, y - u * 2.15); ctx.lineTo(x + u * 0.3, y - u * 1.72); ctx.closePath(); ctx.fill(); ctx.stroke();
         } else if (u > 4) { ctx.fillStyle = '#1c1c16'; ctx.fillRect(x - u * 0.08, y - u * 0.32, u * 0.16, u * 0.32); }
       }
+      drawTownExtras(ctx, cx, cy, K, tier, look, now);
     }
     ctx.restore();
   }
