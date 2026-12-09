@@ -6575,6 +6575,46 @@ console.log('Ruler ambitions (ASP-10): each reign an aim, each ruler a name in h
   s3.civs.every((c, i) => JSON.stringify(c.reignAim) === JSON.stringify(s2.civs[i].reignAim)) ? pass('aims and deeds survive a save') : fail('save');
 }
 
+console.log('Hybrid techniques (ASP-11): where two fields meet');
+{
+  const HY = await import('../src/sim/hybrids.js');
+  const { TECHS: T } = await import('../src/sim/data.js');
+  const ids = HY.hybridIds();
+  ids.length >= 12 && ids.every(id => T[id].hybrid.length === 2 && T[id].hybrid.every(r => T[r]) && T[id].discovered) ? pass(`${ids.length} hybrid techniques, each joining two real fields (${ids.slice(0, 3).map(id => T[id].label).join(', ')}...)`) : fail('hybrid table');
+  const { state } = newGame(42, { established: true });
+  const me = state.civs[state.playerCiv];
+  for (const id of ids) delete me.known[id];
+  me.discoveries = (me.discoveries || []).filter(d => d.route !== 'hybrid');
+  const [a, b] = T.living_fields.hybrid;
+  delete me.known[b]; me.known[a] = true;
+  HY.monthlyHybrids(state);
+  !me.discoveries.some(d => d.tech === 'living_fields') && !HY.hybridHints(me).some(h => h.id === 'living_fields' && h.state !== 'glimpsed') ? pass('one parent alone does not open the hybrid') : fail('one parent');
+  me.known[b] = true; HY.monthlyHybrids(state);
+  const d = me.discoveries.find(x => x.tech === 'living_fields');
+  d?.route === 'hybrid' && HY.hybridHints(me).find(h => h.id === 'living_fields').state === 'open' ? pass(`knowing ${T[a].label} and ${T[b].label} opens ${T.living_fields.label} as a discovery`) : fail(`discovery ${JSON.stringify(d)}`);
+  HY.monthlyHybrids(state);
+  me.discoveries.filter(x => x.tech === 'living_fields').length === 1 ? pass('the opening is offered once') : fail('duplicate');
+  const f = T.living_fields.field; me.research[f].active = null;
+  const r = applyCommand(state, { civ: me.id, type: 'researchDiscovery', tech: 'living_fields' });
+  r.ok && me.research[f].active === 'living_fields' ? pass('the hybrid is studied like any discovery') : fail(`study ${r.reason}`);
+  me.research[f].active = null;
+  state.hybridFirst = {}; me.known.living_fields = true; HY.monthlyHybrids(state);
+  state.hybridFirst.living_fields === me.id && me.annals?.some(e => e.kind === 'invention') ? pass('the first realm to master it is remembered in the chronicle') : fail(`first ${JSON.stringify(state.hybridFirst)}`);
+  const other = state.civs.find(c => c.id !== me.id); other.known.living_fields = true; HY.monthlyHybrids(state);
+  state.hybridFirst.living_fields === me.id ? pass('a later master does not take the honour') : fail('first stolen');
+  delete other.known.living_fields;
+  const u0 = bonus(me, 'unity');
+  me.known.miraculous_healing = me.known.intelligence_web = true; HY.monthlyHybrids(state);
+  me.hb?.unity > 0 && bonus(me, 'unity') > u0 && me.manyArts != null && me.annals.some(e => e.title === 'A Realm of Many Arts') ? pass(`three hybrids make a realm of many arts: +${me.hb.unity} Unity a month`) : fail(`many arts ${JSON.stringify(me.hb)} ${u0} ${bonus(me, 'unity')} ${me.manyArts} ${me.annals.map(e => e.title).slice(-4)}`);
+  const s2 = deserialize(serialize(state)).state;
+  JSON.stringify(s2.hybridFirst) === JSON.stringify(state.hybridFirst) && s2.civs[me.id].manyArts === me.manyArts ? pass('hybrid honours survive a save') : fail('save');
+  // AI courts find and master hybrids over a long game
+  const { state: s3 } = newGame(7, { established: true }); for (const c of s3.civs) c.ai = true;
+  advanceDays(s3, 365 * 40);
+  const got = Object.keys(s3.hybridFirst || {});
+  got.length >= 3 && !s3.violations.length ? pass(`in forty AI years ${got.length} hybrids were first mastered: ${got.slice(0, 4).map(id => T[id].label).join(', ')}`) : fail(`ai hybrids ${got} ${s3.violations[0]}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

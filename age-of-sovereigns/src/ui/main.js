@@ -54,7 +54,7 @@ import { uui } from './unions_ui.js'; // ASP-7
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor, warScore, exhaustionStage, demandAllowance, opponentLeader } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
-import { wishBlock, aheadBlock, opensLine, milestoneBadge, milestoneSummary } from './catalogue_ui.js';
+import { wishBlock, aheadBlock, opensLine, milestoneBadge, milestoneSummary, hybridBlock } from './catalogue_ui.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock, reignAlert } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
@@ -1613,7 +1613,7 @@ function knowledgePanel() {
   const m = me();
   let h = '<h2>Council of Knowledge</h2><p class="small muted">Four fields, four ways of understanding the world: Society, Natural Philosophy, Engineering and the Supernatural. One project and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. The strongest techniques draw on knowledge from other fields. Age I has no reliable magic: the Supernatural means folklore and documented anomalies.</p>';
   h += scholarBlock(m);
-  h += milestoneSummary(state, m) + wishBlock(state, m); // ASP-5
+  h += milestoneSummary(state, m) + wishBlock(state, m) + hybridBlock(state, m); // ASP-5, ASP-11
   for (const f of FIELDS) {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 6;
@@ -1628,7 +1628,7 @@ function knowledgePanel() {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
         const pre = discoveryPrereq(m, d);
-        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
+        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'hybrid' ? 'Where two arts meet' : d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
@@ -1694,7 +1694,7 @@ function techOffer(f, id, rate) {
   return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${milestoneBadge(id)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${opensLine(id)}${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
-const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title', deed: 'Deed' };
+const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title', deed: 'Deed', invention: 'Invention' };
 function chroniclePanel() {
   const m = me();
   const entries = state.chronicle.filter(e => e.civ === m.id || e.pub || e.civ === null).slice(-120).reverse();

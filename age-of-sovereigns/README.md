@@ -2244,6 +2244,29 @@ After an aim is fulfilled or failed, the ruler sets another four years later.
 
 **Past reigns** lists each ruler with their epithet, the aims they took up and how each ended: the realm's history told as chapters.
 
+## Hybrid techniques (ASP-11)
+
+Twelve techniques sit where two fields meet. A realm that knows both parents sees the connection, and the hybrid appears among its discoveries ("Where two arts meet"). It is studied like any other discovery and is never offered in the ordinary way, so it rewards an unusual mix of learning.
+
+| Hybrid | Parents |
+|---|---|
+| Living fields | Crop rotation + Grove rites |
+| Miraculous healing | Field surgery + Liturgy of the answered prayer |
+| The seeing web | Civil service + Crystal lore |
+| Homunculi | Comparative anatomy + Magical metallurgy |
+| Celestial rites | Astronomy + Leyline theory |
+| Antimagic plate | Plate armour + Warding circles |
+| Bone engines | Clockwork + Reanimation |
+| Soul furnaces | Manufactories + Soul binding |
+| Enchanted warships | Advanced shipbuilding + Stormcalling |
+| Dragon forges | Blast furnaces + Dragon husbandry |
+| Arcane artillery | Gunpowder + Elemental binding |
+| Waygates | Mechanical principles + Spatial manipulation |
+
+- **First in the world.** The first realm to master a hybrid is named in its chronicle, and every other court hears of it.
+- **A realm of many arts.** Three hybrids or more give +0.5 Unity a month for the third and each one after it, and a chronicle entry.
+- **Seeing what is near.** The Knowledge window's "Where the arts meet" lists hybrids mastered, hybrids open to study, and hybrids glimpsed (one parent known, the other in sight), with the realm that mastered each first.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

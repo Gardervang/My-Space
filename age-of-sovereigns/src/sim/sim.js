@@ -67,6 +67,7 @@ import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldC
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
+import { monthlyHybrids } from './hybrids.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
@@ -1975,6 +1976,7 @@ function monthly(state) {
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4
   monthlyCatalogue(state); // ASP-5: wishes granted, airships charting
+  monthlyHybrids(state); // ASP-11: where two fields meet, an insight
   if (Math.floor(state.day / 30) % 12 === 6) for (const c of state.civs) if (c.ai) aiPatterns(state, c, state.armies.some(a => a.dead > 0 && atWar(state, a.civ, c.id))); // ASP-6
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision

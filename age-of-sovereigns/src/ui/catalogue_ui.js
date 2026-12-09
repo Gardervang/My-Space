@@ -2,6 +2,7 @@
 // the realm can see ahead in each field (hidden branches stay hidden), the research wish list,
 // and the milestones that change how the realm is played.
 import { TECHS, LABEL } from '../sim/data.js';
+import { hybridHints, hybridIds, HYBRID } from '../sim/hybrids.js';
 import { unlocksText, futureTechs, missingFor, whyNotWish, hiddenCount, isMilestone, milestones, CATALOGUE } from '../sim/catalogue.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,4 +52,20 @@ export function milestoneSummary(state, m) {
   const all = milestones(), got = all.filter(id => m.known[id]);
   const hid = hiddenCount(m);
   return `<p class="small muted">Milestones reached: ${got.length}/${all.length}${got.length ? ` (${got.map(id => esc(TECHS[id].label)).join(', ')})` : ''}. ${hid ? `${hid} techniques are still hidden from your scholars.` : 'Nothing remains hidden.'}</p>`;
+}
+
+// ASP-11: where the arts meet. Hybrids the realm has mastered, can study now, or glimpses with one
+// parent known (named only once both are).
+export function hybridBlock(state, m) {
+  const H = hybridHints(m);
+  if (!H.length) return '';
+  const first = state.hybridFirst || {};
+  const row = (x) => {
+    const T = TECHS[x.id], a = TECHS[x.a].label, b = TECHS[x.b].label;
+    if (x.state === 'known') return `<li><b class="up">✓ ${esc(T.label)}</b> <span class="small muted">${esc(a)} + ${esc(b)}${first[x.id] === m.id ? ' · first in the world' : ''}</span><br><span class="small">${esc(T.effect)}</span></li>`;
+    if (x.state === 'open') return `<li><b>${esc(T.label)}</b> <span class="small muted">${esc(a)} + ${esc(b)} · ${T.cost} work in ${esc(LABEL[T.field] || T.field)}: among your discoveries</span><br><span class="small">${esc(T.effect)}</span></li>`;
+    return `<li><b>?</b> <span class="small muted">${esc(m.known[x.a] ? a : b)} + <b>${esc(TECHS[x.need].label)}</b> (not yet known): something lies where these meet</span></li>`;
+  };
+  const n = H.filter(x => x.state === 'known').length;
+  return `<details class="ahead hybrids"${H.some(x => x.state === 'open') ? ' open' : ''}><summary class="small">Where the arts meet: ${n} of ${hybridIds().length} hybrid techniques mastered${n >= HYBRID.manyArts ? ' · a realm of many arts' : ` · ${HYBRID.manyArts} make a realm of many arts (+Unity)`}</summary><ul class="ahead-list">${H.sort((x, y) => ['known', 'open', 'glimpsed'].indexOf(x.state) - ['known', 'open', 'glimpsed'].indexOf(y.state)).map(row).join('')}</ul></details>`;
 }

@@ -574,6 +574,23 @@ Object.assign(TECHS, {
   mastery_of_mortality: { field: 'supernatural', cost: 1200, label: 'Mastery of mortality', reqAny: [['soul_binding'], ['biomancy'], ['consecration']], path: 'magical', milestone: true, bonus: { growth: 2, legit: 5 }, effect: 'Life prolonged by art: rulers live a third longer, +2% population growth, +5 legitimacy.' },
   reality_weaving:   { field: 'supernatural', cost: 1440, label: 'Reality weaving', req: ['spatial_manipulation', 'elemental_binding'], path: 'magical', milestone: true, effect: 'The world\'s weave unpicked and rewoven: the spell Weave the Land makes a town\'s fields richer for good and undoes curses laid on it.' },
 });
+// ASP-11: hybrid techniques, where two fields meet. None is offered in the ordinary way: a realm that
+// knows both parents sees the connection (hybrids.js) and may study it as a discovery. They reward
+// unusual realms: the forge-lord who also binds the elements, the druid-king who rotates crops.
+Object.assign(TECHS, {
+  living_fields:      { field: 'nature', cost: 240, label: 'Living fields', hybrid: ['crop_rotation', 'grove_rites'], discovered: true, bonus: { b_farm: 15, growth: 2 }, effect: 'Agriculture meets druidism: fields that tend themselves. Farms +15%, growth +2%.' },
+  miraculous_healing: { field: 'nature', cost: 480, label: 'Miraculous healing', hybrid: ['field_surgery', 'liturgy'], discovered: true, bonus: { happiness: 2, growth: 3, recruitExp: 5 }, effect: 'Medicine meets divine magic: surgeons who pray, and are answered. +2 happiness, +3% growth, recruits +5 experience (the wounded return).' },
+  intelligence_web:   { field: 'society', cost: 480, label: 'The seeing web', hybrid: ['civil_service', 'crystal_lore'], discovered: true, bonus: { opsDc: -1, survey: -20 }, effect: 'Government meets divination: clerks who read crystals. Your operations are easier (−1 DC) and surveys take 20% less time.' },
+  homunculi:          { field: 'nature', cost: 900, label: 'Homunculi', hybrid: ['comparative_anatomy', 'magical_metallurgy'], discovered: true, bonus: { b_workshop: 15, research: 0.5 }, effect: 'Biology meets transmutation: small made servants. Workshops +15%, +0.5 research.' },
+  celestial_rites:    { field: 'supernatural', cost: 480, label: 'Celestial rites', hybrid: ['astronomy', 'leyline_theory'], discovered: true, bonus: { unity: 1, research: 0.5 }, effect: 'Astronomy meets the leylines: rites timed to the stars. +1 Unity a month, +0.5 research.' },
+  antimagic_plate:    { field: 'engineering', cost: 1000, label: 'Antimagic plate', hybrid: ['plate_armour', 'warding_circles'], discovered: true, bonus: { combat: 4, defence: 10 }, effect: 'Metallurgy meets abjuration: armour warded against spells. +4% combat, garrisons +10%.' },
+  bone_engines:       { field: 'engineering', cost: 700, label: 'Bone engines', hybrid: ['clockwork', 'reanimation'], discovered: true, bonus: { upkeep: -8, b_mine: 15 }, effect: 'Clockwork meets necromancy: machines with dead hands. Military upkeep −8%, mines +15%.' },
+  soul_furnaces:      { field: 'engineering', cost: 1400, label: 'Soul furnaces', hybrid: ['manufactories', 'soul_binding'], discovered: true, bonus: { b_factory: 30, b_workshop: 10, happiness: -1 }, effect: 'Engineering meets necromancy: furnaces fed with bound souls. Factories +30%, workshops +10%; the people shudder (−1 happiness).' },
+  enchanted_hulls:    { field: 'engineering', cost: 1000, label: 'Enchanted warships', hybrid: ['advanced_shipbuilding', 'stormcalling'], discovered: true, bonus: { portGold: 2, combat: 2 }, effect: 'Naval engineering meets elemental magic: ships with a wind of their own. Each port +2 gold, +2% combat.' },
+  dragon_forges:      { field: 'engineering', cost: 1000, label: 'Dragon forges', hybrid: ['blast_furnace', 'dragon_husbandry'], discovered: true, bonus: { b_smithy: 30 }, effect: 'Metallurgy meets dragon-lore: forges lit by dragonfire. Smithies +30%.' },
+  arcane_artillery:   { field: 'engineering', cost: 1500, label: 'Arcane artillery', hybrid: ['gunpowder', 'elemental_binding'], discovered: true, bonus: { siege: 25, combat: 3 }, effect: 'Engineering meets evocation: guns that fire bound lightning. Sieges +25%, +3% combat.' },
+  waygates:           { field: 'engineering', cost: 1500, label: 'Waygates', hybrid: ['mechanical_principles', 'spatial_manipulation'], discovered: true, bonus: { march: -15 }, effect: 'Engineering meets conjuration: gates built to stand. Armies march 15% faster.' },
+});
 // the existing magical lines belong to their branches
 for (const id of ['death_lore', 'reanimation', 'soul_binding']) TECHS[id].branch = 'deathly';
 for (const id of ['grove_rites', 'heartwood_pact']) TECHS[id].branch = 'verdant';
