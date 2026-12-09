@@ -631,7 +631,7 @@ export function aiWorldCrisis(state, civ) {
   // the nearest source first
   const dist = (id) => Math.min(...settledProvinces(state, civ).map(p => Math.hypot(p.cx - state.provinces[id].cx, p.cy - state.provinces[id].cy)));
   const srcs = [...c.sources].sort((a, b) => dist(a.prov) - dist(b.prov) || a.prov - b.prov);
-  if (srcs.length && civ.stock.gold >= 90 && civ.unity >= 300 && go('rite', srcs[0].prov)) return;
+  if (srcs.length && civ.stock.gold >= WORLD_CRISIS.rite.cost.gold + 10 && civ.unity >= WORLD_CRISIS.rite.cost.unity + 50 && go('rite', srcs[0].prov)) return; // the rite's own price, and a little over
   const spare = civ.troops - 200;
   if (c.kind === 'reclaimed') { const mine = c.taint.find(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement); if (mine != null && spare >= WORLD_CRISIS.prune.min && go('prune', mine, Math.min(spare, 1200))) return; }
   if (srcs.length && spare >= WORLD_CRISIS.assault.min && !state.operations.some(o => o.civ === civ.id && o.type === 'reck' && o.action === 'assault')) go('assault', srcs[0].prov, Math.min(spare, 3000));
