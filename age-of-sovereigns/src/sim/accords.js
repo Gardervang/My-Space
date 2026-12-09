@@ -190,7 +190,7 @@ function pay(state, from, to, gold) {
 }
 
 // an exact report, as the inspectors write it (the same snapshot a spy would steal)
-var snapshot = null; // var: set by ops.js during a circular import
+var snapshot; // var, no initializer: set by ops.js during a circular import, which may run before this module body
 export function setSnapshot(fn) { snapshot = fn; }
 function inspect(state, c) {
   const host = state.civs[c.by];
@@ -272,7 +272,7 @@ export function monthlyAccords(state) {
     if (broke) breachAccord(state, x, broke[0], broke[1]);
   }
 }
-var teachHook = null; // var: set by diffusion.js during a circular import
+var teachHook; // var, no initializer: set by diffusion.js during a circular import, which may run before this module body
 export function setTeachHook(fn) { teachHook = fn; }
 
 // water.js: how much of a province's fields' and workshops' draw it must leave in the river
