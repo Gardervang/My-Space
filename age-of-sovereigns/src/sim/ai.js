@@ -13,7 +13,7 @@ import {
   tick, applyCommand, settledProvinces, whyNotBuild, whyNotClaim, whyNotSettle,
   whyNotUpgrade, whyNotTradition, whyNotRecruit, whyNotClear, whyNotTrade, threatOdds, netFlow,
   workers, jobs, slotsUsed, slotCap, countType, whyNotMethod, marketRoom, charterSlots, has, findPath, threatStrength,
-  whyNotCompanyExpedition, discoveryPrereq, ownedProvinces, housingCap,
+  whyNotCompanyExpedition, discoveryPrereq, ownedProvinces, housingCap, staffing,
 } from './sim.js';
 import { companiesOf, readyMembers } from './ops.js';
 import { TIERS } from './data.js';
@@ -300,12 +300,12 @@ function planRealm(state, civ, on, lm) {
   // --- an army without arms: the forges want iron, and an empty armoury is filled from the market
   const eqNeed = lm.eqNeed || 0;
   if (on('trade') && eqNeed > 0 && civ.stock.equipment < eqNeed * 3) {
-    if (civ.stock.iron < 30 && civ.stock.gold > 80) {
-      const qty = Math.min(marketRoom(civ, 'iron'), 30, Math.floor((civ.stock.gold - 60) / 3.5));
+    if (civ.stock.iron < 30 && civ.stock.gold > 120) {
+      const qty = Math.min(marketRoom(civ, 'iron'), 30, Math.floor((civ.stock.gold - 100) / 3.5));
       if (qty > 0 && !whyNotTrade(state, civ, 'iron', qty)) act(state, civ, { type: 'trade', good: 'iron', qty }, `Import ${qty} iron: the armoury is running low.`);
     }
-    if (civ.stock.equipment < eqNeed && (civ.readiness ?? 1) < 0.6 && civ.stock.gold > 100) {
-      const qty = Math.min(marketRoom(civ, 'equipment'), Math.ceil(eqNeed), Math.floor((civ.stock.gold - 80) / 8));
+    if (civ.stock.equipment < eqNeed && civ.stock.iron < 10 && (civ.readiness ?? 1) < 0.6 && civ.stock.gold > 200) {
+      const qty = Math.min(marketRoom(civ, 'equipment'), Math.ceil(eqNeed / 2), Math.floor((civ.stock.gold - 150) / 8));
       if (qty > 0 && !whyNotTrade(state, civ, 'equipment', qty)) act(state, civ, { type: 'trade', good: 'equipment', qty }, `Buy ${qty} equipment: the soldiers stand without arms.`);
     }
   }
@@ -335,6 +335,7 @@ function planRealm(state, civ, on, lm) {
   if (mand) for (const [t, w] of Object.entries(MANDATE.focus[mand.focus]?.weight || {})) if (need[t] > 0) need[t] *= w;
   if (on('construction')) makeRoomForPath(state, civ, need);
   if (on('relief')) relieveFamine(state, civ, lm, act);
+  if (civ.ai && on('construction')) freeHands(state, civ, lm, act); // fields past need leave the forges empty
   if (civ.ai && on('construction')) makeRoomForMine(state, civ, lm, act); // a ruler's own buildings are not pulled down for them: the council warns instead
   // hands: the town's own idle workers, plus idle workers elsewhere in the realm who will move
   // in for the work (people follow work) as far as the town can house them
@@ -672,6 +673,21 @@ function relieveFamine(state, civ, lm, act) {
       civ.famineFix = state.day;
       return;
     }
+  }
+}
+
+// Hands: the farms are staffed first, so a town with more fields than the realm needs can leave its
+// smithy or workshop without a soul. Once a year, while the stores hold a year of food and grow,
+// the first such town with two farms or more pulls one down.
+function freeHands(state, civ, lm, act) {
+  if (state.day - (civ.handsFix ?? -1e9) < 365) return;
+  if (civ.stock.food < lm.foodNeed * 12 || netFlow(civ, 'food') <= 0) return;
+  for (const p of settledProvinces(state, civ)) {
+    const st = staffing(p), bs = p.settlement.buildings;
+    const farms = bs.filter(b => b.type === 'farm');
+    if (farms.length < 2 || !bs.some(b => b.type !== 'farm' && (BUILDINGS[b.type].jobs || 0) > 0 && (st.get(b.id) ?? 0) < 0.5)) continue;
+    const b = farms.find(x => x.method === 'traditional') || farms[0];
+    if (act(state, civ, { type: 'demolish', prov: p.id, id: b.id }, `Pull down a farm in ${p.name}: the realm has food to spare and its works stand without hands.`)) { civ.handsFix = state.day; return; }
   }
 }
 

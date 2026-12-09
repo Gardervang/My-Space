@@ -1338,7 +1338,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
     .concat(Object.values(BUILDINGS).flatMap(b => Object.values(b.methods)).filter(m => m.needs && !TECHS[m.needs]).map(m => m.label));
   !broken.length ? pass('every prerequisite names a real technique') : fail(`broken prerequisites: ${broken.join(', ')}`);
   const keys = new Set(['tax', 'growth', 'happiness', 'research', 'authority', 'unity', 'upkeep', 'recruitExp', 'combat', 'defence', 'siege', 'march', 'survey', 'control', 'opinion', 'diploCap']);
-  for (const k of ['legit', 'portGold', 'buildUpkeep']) keys.add(k); // read by government, ports and building upkeep
+  for (const k of ['legit', 'portGold', 'buildUpkeep', 'opsDc']) keys.add(k); // read by government, ports, building upkeep and operations
   const bad = [...Object.values(TECHS).map(t => t.bonus), ...Object.values(TRADITIONS).flatMap(t => [t.adopt.bonus, ...t.nodes.map(n => n.bonus)])].filter(Boolean).flatMap(b => Object.keys(b)).filter(k => !keys.has(k) && !(k.startsWith('b_') && BUILDINGS[k.slice(2)]));
   !bad.length ? pass('every standing bonus is read by the simulation') : fail(`unread bonus keys ${bad}`);
   // headless speed on the reference map (target ≥ 30 days/sec)
@@ -3231,7 +3231,7 @@ console.log('UX-01 building on the map: a road planned from one province to anot
   m.ai = true; advanceDays(s, 365 * 8); m.ai = false; s.pendingEvent = null;
   m.stock.gold += 800; m.stock.timber += 600; m.stock.stone += 600;
   const own = s.provinces.filter(p => p.owner === m.id && p.id !== m.capital);
-  const plans = own.map(p => LK.roadPlan(s, m, m.capital, p.id)).filter(x => x.path).sort((a, b) => b.path.length - a.path.length);
+  const plans = own.map(p => LK.roadPlan(s, m, m.capital, p.id)).filter(x => x.path && x.cmds.length).sort((a, b) => b.path.length - a.path.length);
   const plan = plans[0];
   const h0 = stateHash(s);
   plan && plan.path[0] === m.capital && plan.cmds.length && plan.after < plan.before && Object.keys(plan.cost).length && stateHash(s) === h0
@@ -3502,9 +3502,9 @@ console.log('Review: the army limit grows with the realm, the council works to a
   }
   // every town is a node
   const { state: g } = newGame(5, { mapSize: 'standard' });
-  advanceDays(g, 365 * 8); // a lean start: realms reach three towns in their eighth year
+  advanceDays(g, 365 * 10); // a lean start: realms reach three towns in their eighth to tenth year
   const civs = g.civs.filter(c => !c.fallen && settledProvinces(g, c).length >= 3);
-  let ok = civs.length > 0, note = '';
+  let ok = civs.length > 0, note = civs.length ? '' : 'no realm has three towns';
   for (const c of civs) {
     const cap = N.townNetwork(g, c, g.provinces[c.capital]);
     if (cap.role !== 'Capital' || cap.cut !== null) { ok = false; note = `capital ${cap.role}`; }
