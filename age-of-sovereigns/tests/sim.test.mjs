@@ -6532,6 +6532,49 @@ console.log('The living map (ASP-9): what a realm has become, drawn from its sta
   state.fx.length === 1 ? pass('old marks fade from the record (only the last two months are kept)') : fail(`fx ${state.fx.length}`);
 }
 
+console.log('Ruler ambitions (ASP-10): each reign an aim, each ruler a name in history');
+{
+  const RG = await import('../src/sim/reigns.js');
+  const GV = await import('../src/sim/government.js');
+  const { state } = newGame(42, { established: true });
+  const me = state.civs[state.playerCiv];
+  RG.offerAims(state, me);
+  me.aimOffers.length === RG.REIGN.offers && me.aimOffers.every(g => RG.AIMS[g.kind]) ? pass(`a ruler is offered ${me.aimOffers.length} aims: ${me.aimOffers.map(g => RG.aimView(state, me, g).text).join('; ')}`) : fail(`offers ${JSON.stringify(me.aimOffers)}`);
+  // what the realm has lived through shapes the offers: a lost war offers revenge
+  const foe = state.civs.find(c => c.id !== me.id);
+  state.wars.push({ id: 999, att: [foe.id], def: [me.id], ended: state.day, loser: me.id, began: state.day - 300 });
+  RG.AIMS.revenge.fit(state, me) > 0 && RG.AIMS.revenge.make(state, me).foe === foe.id ? pass(`a humiliating defeat by ${foe.short} makes revenge an aim the court may take`) : fail('revenge fit');
+  // choosing; a treasury aim fulfilled
+  me.aimOffers = [{ kind: 'treasury', ...RG.AIMS.treasury.make(state, me) }]; me.aimOffered = state.day;
+  const r = applyCommand(state, { civ: me.id, type: 'reignAim', i: 0 });
+  const l0 = me.legitimacy = 50, a0 = me.authority = 100;
+  r.ok && me.reignAim?.kind === 'treasury' && !applyCommand(state, { civ: me.id, type: 'reignAim', i: 0 }).ok ? pass(`the court chooses its aim by command: ${RG.aimView(state, me).text}`) : fail(`choose ${r.reason}`);
+  me.stock.gold = me.reignAim.want + 10;
+  RG.monthlyReigns(state);
+  !me.reignAim && me.epithet === 'the Rich' && me.legitimacy === l0 + RG.REIGN.reward.legit && me.authority > a0 && me.deeds.at(-1).done && me.annals.some(e => e.kind === 'deed')
+    ? pass(`fulfilled: +${RG.REIGN.reward.legit} legitimacy, +${me.authority - a0} Authority, a deed in the chronicle, and the ruler is remembered as ${me.ruler} ${me.epithet}`) : fail(`fulfil ${me.epithet} ${me.legitimacy} ${JSON.stringify(me.deeds)}`);
+  // the epithet passes into the list of past rulers at the succession
+  const old = me.ruler; GV.succeed(state, me, 'death');
+  const last = me.rulers.at(-1);
+  last.name === old && last.epithet === 'the Rich' && !me.epithet && RG.rulerTitle(last) === `${old} the Rich` ? pass(`the next reign begins; the list of past rulers keeps "${RG.rulerTitle(last)}"`) : fail(`succession ${JSON.stringify(last)} ${me.epithet}`);
+  // the next ruler gets offers in time; a deadline missed costs legitimacy
+  state.day = me.aimNext + 1; RG.monthlyReigns(state);
+  me.aimOffers?.length ? pass('after a few years the next ruler is offered new aims') : fail(`next ${me.aimNext} ${state.day}`);
+  me.aimOffers = [{ kind: 'conquest', ...RG.AIMS.conquest.make(state, me) }]; RG.chooseAim(state, me, 0);
+  me.legitimacy = 50; state.day = me.reignAim.until; RG.monthlyReigns(state);
+  !me.reignAim && me.legitimacy === 50 - RG.REIGN.failLegit && me.deeds.at(-1).done === false ? pass(`an aim not met in time fails (−${RG.REIGN.failLegit} legitimacy) and is remembered as undone`) : fail(`failure ${me.legitimacy}`);
+  // a player who does not choose has the first aim taken for them; AI courts choose at once
+  RG.offerAims(state, me); me.aimOffered = state.day - RG.REIGN.chooseDays; const k = me.aimOffers[0].kind; RG.monthlyReigns(state);
+  me.reignAim?.kind === k ? pass('a court that leaves the choice a year takes the first aim') : fail('auto choose');
+  // AI over decades
+  const { state: s2 } = newGame(7, { established: true }); for (const c of s2.civs) c.ai = true;
+  advanceDays(s2, 365 * 40);
+  const deeds = s2.civs.flatMap(c => c.deeds || []), done = deeds.filter(d => d.done);
+  done.length >= 1 && !s2.violations.length ? pass(`in forty AI years ${deeds.length} aims ended, ${done.length} fulfilled: ${s2.civs.flatMap(c => (c.rulers || []).filter(r => r.epithet).map(r => RG.rulerTitle(r))).concat(s2.civs.filter(c => c.epithet).map(c => `${c.ruler} ${c.epithet}`)).slice(0, 5).join(', ')}`) : fail(`ai ${deeds.length} ${done.length} ${s2.violations[0]}`);
+  const s3 = deserialize(serialize(s2)).state;
+  s3.civs.every((c, i) => JSON.stringify(c.reignAim) === JSON.stringify(s2.civs[i].reignAim)) ? pass('aims and deeds survive a save') : fail('save');
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

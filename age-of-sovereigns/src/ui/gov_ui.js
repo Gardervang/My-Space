@@ -4,6 +4,7 @@ import { AUTHORITIES, CIVICS, GOV, TECHS, RULER_CLASS, INSTITUTIONS, INST, PILLA
 import { institutionsOf, instWeight, whyNotInstitution, postHolder, postPower } from '../sim/institutions.js';
 import { authorityOf, civicsOf, civicSlots, whyNotCivic, whyNotReform, rulerAge, lifespan, govCostText, rulerClassOf } from '../sim/government.js';
 import { formatDate } from '../sim/sim.js';
+import { REIGN, AIMS, aimOf, aimView, rulerTitle } from '../sim/reigns.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -36,14 +37,15 @@ export function governmentBlock(state, m) {
   const age = rulerAge(state, m);
   let h = `<h3>Government</h3><div class="card"><div class="row"><b>${esc(A.label)}</b><span class="small muted">${esc(effectText(A.bonus))}</span></div>
     <p class="small">${esc(A.desc)}</p>
-    <dl class="kv"><dt>Ruler</dt><dd>${esc(m.ruler || 'unnamed')}${age != null ? `, aged ${age}` : ''}${m.reign ? ` · since ${formatDate(m.reign.since)}` : ''}</dd>
+    <dl class="kv"><dt>Ruler</dt><dd>${esc(m.ruler || 'unnamed')}${m.epithet ? ` <b>${esc(m.epithet)}</b>` : ''}${age != null ? `, aged ${age}` : ''}${m.reign ? ` · since ${formatDate(m.reign.since)}` : ''}</dd>
     <dt>Class</dt><dd>${(() => { const R = RULER_CLASS[rulerClassOf(m)]; return `${esc(R.label)} <span class="muted">· ${esc(effectText(R.bonus))}</span>`; })()}</dd>
     ${m.reign?.termEnd != null ? `<dt>Term ends</dt><dd>${formatDate(m.reign.termEnd)}</dd>` : ''}
 </dl>
     <p class="small muted">${esc(RULER_CLASS[rulerClassOf(m)].desc)} An heir may be of any class your realm has opened.</p>
     <p class="small"><b>Succession:</b> ${esc(SUCC[A.succession])}</p>
     ${lifespan(m) !== 1 ? `<p class="small muted">Your people ${lifespan(m) > 1 ? 'live long' : 'live hard and short'}: rulers age ${lifespan(m) > 1 ? 'more slowly' : 'faster'}.</p>` : ''}
-    ${(m.rulers || []).length ? `<details class="small"><summary>Past rulers (${m.rulers.length})</summary><ul class="chron">${m.rulers.slice().reverse().map(r => `<li><span class="d">${formatDate(r.to)}</span>${esc(r.name)}${r.cls && RULER_CLASS[r.cls] ? ` (${esc(RULER_CLASS[r.cls].label.toLowerCase())})` : ''}: ${r.why === 'term' ? 'term ended' : 'died'}</li>`).join('')}</ul></details>` : ''}
+    ${reignBlock(state, m)}
+    ${(m.rulers || []).length ? `<details class="small"><summary>Past reigns (${m.rulers.length})</summary><ul class="chron">${m.rulers.slice().reverse().map(r => { const d = (m.deeds || []).filter(x => x.ruler === r.name && x.day <= r.to + 1 && x.day >= r.from); return `<li><span class="d">${formatDate(r.from)}–${formatDate(r.to)}</span><b>${esc(rulerTitle(r))}</b>${r.cls && RULER_CLASS[r.cls] ? ` (${esc(RULER_CLASS[r.cls].label.toLowerCase())})` : ''}: ${r.why === 'term' ? 'term ended' : 'died'}${d.map(x => `<br><span class="${x.done ? 'up' : 'muted'}">${x.done ? '✓' : '✗'} ${esc(x.label)}: ${esc(x.text)}${x.done ? '' : x.died ? ' (unfinished at the end of the reign)' : ' (failed)'}</span>`).join('')}</li>`; }).join('')}</ul></details>` : ''}
   </div>`;
   // reform
   h += `<div class="row"><button class="linkbtn" ${act('govSet', { reform: !govDraft.reform })}>${govDraft.reform ? 'Hide reforms' : 'Reform the government…'}</button></div>`;
@@ -133,4 +135,26 @@ export function postsBlock(state, m) {
     h += '</div>';
   }
   return h;
+}
+
+// ASP-10: the aim of the reign: the choice, or the aim pursued and how near it is
+export function reignBlock(state, m) {
+  const g = aimOf(m);
+  if (g) {
+    const v = aimView(state, m);
+    const left = Math.max(0, Math.ceil((v.until - state.day) / 365));
+    return `<div class="aim"><p class="small"><b>Aim of the reign: ${esc(v.label)}.</b> ${esc(v.text)}. <span class="muted">${left} year${left === 1 ? '' : 's'} left; fulfilled: +${REIGN.reward.legit} legitimacy, +${REIGN.reward.authority} Authority and the name ${esc(m.ruler)} ${esc(v.epithet)}.</span></p>`
+      + `<div class="bar"><i style="width:${Math.round(v.share * 100)}%"></i></div><p class="small muted">${typeof v.have === 'number' ? `${v.have.toLocaleString('en')} of ${v.need.toLocaleString('en')}` : ''}</p></div>`;
+  }
+  if (m.aimOffers?.length) {
+    const left = Math.max(0, Math.ceil((REIGN.chooseDays - (state.day - m.aimOffered)) / 30));
+    return `<div class="aim"><p class="small"><b>${esc(m.ruler)} must choose the aim of the reign.</b> <span class="muted">Within ${left} month${left === 1 ? '' : 's'}, or the first is taken. Failing costs ${REIGN.failLegit} legitimacy; every aim ends with the reign.</span></p>`
+      + m.aimOffers.map((x, i) => { const v = aimView(state, m, x); return `<button class="opt" ${act('reignAim', { i })}><b>${esc(v.label)}</b><span>${esc(v.text)} · ${AIMS[x.kind].years} years · ${esc(v.epithet)}</span></button>`; }).join('') + '</div>';
+  }
+  return '';
+}
+export function reignAlert(state) {
+  const m = state.civs[state.playerCiv];
+  if (!m.aimOffers?.length || m.reignAim) return null;
+  return { i: '♛', t: `${m.ruler} must choose an aim for the reign`, d: m.aimOffers.map(x => AIMS[x.kind].label).join(' · '), a: 'screen', arg: { id: 'realm' }, tone: 'good' };
 }

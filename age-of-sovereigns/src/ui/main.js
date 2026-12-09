@@ -55,7 +55,7 @@ import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmP
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
 import { wishBlock, aheadBlock, opensLine, milestoneBadge, milestoneSummary } from './catalogue_ui.js';
-import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock } from './gov_ui.js';
+import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock, reignAlert } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
 import { councilAdvice } from '../sim/council.js';
@@ -1122,6 +1122,7 @@ function renderAlerts() {
   if (sa) A.unshift(sa);
   const wa = worksAlert(state); if (wa) A.push(wa); // ASP-3: the great work in hand
   const ma = minorsAlert(state); if (ma) A.push(ma); // ASP-4: a free people asks for help
+  const ra = reignAlert(state); if (ra) A.push(ra); // ASP-10: the ruler's aim waits to be chosen
   for (const pe of m.pending || []) {
     const v = decisionView(state, pe);
     if (v) A.push({ i: '❖', t: `Decide: ${v.title.replace(/^\S+ /, '')}${pe.prov != null ? ' · ' + state.provinces[pe.prov].name : ''}`, a: 'openEvent', arg: { id: pe.id }, tone: v.kind === 'threat' ? 'bad' : 'good' });
@@ -1693,7 +1694,7 @@ function techOffer(f, id, rate) {
   return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${milestoneBadge(id)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${opensLine(id)}${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
-const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title' };
+const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title', deed: 'Deed' };
 function chroniclePanel() {
   const m = me();
   const entries = state.chronicle.filter(e => e.civ === m.id || e.pub || e.civ === null).slice(-120).reverse();

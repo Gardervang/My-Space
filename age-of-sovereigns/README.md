@@ -2227,6 +2227,23 @@ Roofs take the colours of the realm's path: grey slate for the dead, moss for th
 
 A mostly-foot army shows its second arm when that arm is a third of it. Close in, a regiment's title is written under its banner.
 
+## Ruler ambitions (ASP-10)
+
+Each ruler brings a personal aim for the reign. Three are offered, drawn from three sources:
+- **Who the ruler is.** A mage leans to libraries and secrets, a warrior to conquest, a priest to one faith, a bard to friends abroad, a ranger to the edges of the map.
+- **What the realm has lived through.** A war lost in the last twenty years offers **revenge** on the victor. A province lost and held by another offers its **restoration**. A holy city in unbelieving hands offers a **crusade**.
+- **What it can reach.** A technique within reach, a great work, a teeming realm, a full treasury, the long peace, or mastery of the art.
+
+The court chooses within a year, or the first aim is taken; AI courts choose at once. Choose in the Government window's Realm tab; the outliner reminds you while the choice waits.
+
+Each aim has a measure and a deadline, and every aim ends with the reign.
+- **Fulfilled:** +12 legitimacy, +50 Authority, a deed in the chronicle, and an epithet the ruler keeps. Examples: Aldis the Scholar, Korrin the Great, Osric the Navigator, Elsbeth the Just.
+- **Failed:** −5 legitimacy, and the aim is remembered as undone.
+
+After an aim is fulfilled or failed, the ruler sets another four years later.
+
+**Past reigns** lists each ruler with their epithet, the aims they took up and how each ended: the realm's history told as chapters.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

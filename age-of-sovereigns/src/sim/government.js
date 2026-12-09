@@ -3,6 +3,7 @@
 // mechanics through the standing-bonus keys (bonus.js). Rulers age and die; what follows depends on
 // the authority. Every cost goes through the ledger; every choice is validated here for player and
 // AI alike.
+import { onReignEnd } from './reigns.js';
 import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS, ORIGINS, CAPS } from './data.js';
 import { warsOf } from './war.js';
 import { openClasses } from './sites.js';
@@ -140,6 +141,7 @@ export function succeed(state, civ, why) {
   const old = civ.ruler, legit0 = civ.legitimacy;
   (civ.rulers ||= []).push({ name: old || 'the founder', cls: civ.rulerClass || 'warrior', from: civ.reign?.since ?? 0, to: state.day, why });
   if (civ.rulers.length > 30) civ.rulers.shift();
+  onReignEnd(state, civ); // ASP-10: the reign's aim ends with it; its epithet stays with the ruler
   const A = AUTHORITIES[authorityOf(civ)];
   const calm = hasCivic(civ, 'ancestral_traditions') || !!civ.known?.constitutional_government; // ASP-5: power written down
   let note;

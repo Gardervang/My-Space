@@ -68,7 +68,7 @@ export const TENETS = {
 };
 export const TRAITS = {
   seafaring:  { label: 'Seafaring', bonus: { portGold: 1 }, text: 'A people of harbours: each port +1 gold.', when: (state, civ) => state.provinces.filter(p => p.owner === civ.id && p.settlement && (p.seas || []).length).length >= 2 },
-  martial:    { label: 'Martial', bonus: { combat: 3 }, text: 'Songs of old wars: +3% combat.', when: (state, civ) => state.wars.filter(w => w.ended && w.loser != null && w.loser !== civ.id && (w.att.includes(civ.id) || w.def.includes(civ.id))).length >= 2 },
+  martial:    { label: 'Martial', bonus: { combat: 3 }, text: 'Songs of old wars: +3% combat.', when: (state, civ) => state.wars.filter(w => w.ended != null && w.loser != null && w.loser !== civ.id && (w.att.includes(civ.id) || w.def.includes(civ.id))).length >= 2 },
   monumental: { label: 'Monumental', bonus: { b_temple: 10 }, text: 'Builders of great things: temples +10%.', when: (state, civ) => (civ.works || []).length >= 1 || state.provinces.filter(p => p.owner === civ.id && p.settlement?.buildings.some(b => b.type === 'temple')).length >= 3 },
   learned:    { label: 'Learned', bonus: { research: 0.5 }, text: 'Books in every house: +0.5 research.', when: (state, civ) => state.provinces.filter(p => p.owner === civ.id && p.settlement?.buildings.some(b => b.type === 'library' || b.type === 'academy')).length >= 2 },
   mercantile: { label: 'Mercantile', bonus: { tax: 3 }, text: 'Born to bargain: +3% taxes.', when: (state, civ) => state.treaties.filter(t => t.kind === 'trade' && (t.a === civ.id || t.b === civ.id)).length >= 2 },

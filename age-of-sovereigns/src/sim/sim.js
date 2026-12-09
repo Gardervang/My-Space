@@ -67,6 +67,7 @@ import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldC
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
+import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
@@ -1037,6 +1038,11 @@ export function applyCommand(state, cmd) {
       uniteCrowns(state, civ, x);
       break;
     }
+    case 'reignAim': { // ASP-10: the ruler chooses the aim of the reign
+      why = whyNotAim(state, civ, cmd.i); if (why) break;
+      chooseAim(state, civ, cmd.i);
+      break;
+    }
     case 'faith': { // ASP-8: the court's choices in matters of faith and culture
       const a = cmd.action;
       if (a === 'adopt') { why = whyNotAdopt(state, civ, cmd.faith); if (!why) adoptFaith(state, civ, cmd.faith); }
@@ -1975,6 +1981,7 @@ function monthly(state) {
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);
+  monthlyReigns(state); // ASP-10: the aims of rulers, fulfilled or failed
   monthlyPolitics(state);
   monthlyInstitutions(state);
   monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));
