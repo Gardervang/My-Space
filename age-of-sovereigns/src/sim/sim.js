@@ -68,6 +68,7 @@ import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, is
 import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
+import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
@@ -828,6 +829,7 @@ export function moodParts(state, civ, p, ff = p.fed ?? 1, cg = civ.lastMonth?.cg
     ['occupied', 'Occupation', p.occupier != null ? -10 : 0],
     ['faith', 'Faith', faithMood(state, civ, p)],
     ['culture', 'Culture', cultureMood(state, civ, p)],
+    ['region', 'Distance and regional rule', regionMood(state, civ, p)],
     ['realm', 'Traditions, laws and edicts', modSum(civ, 'happiness', p.id)],
   ];
   let happy = 0;
@@ -1037,6 +1039,10 @@ export function applyCommand(state, cmd) {
       const x = (state.accords || []).find(a => a.id === cmd.id);
       why = whyNotUnite(state, civ, x); if (why) break;
       uniteCrowns(state, civ, x);
+      break;
+    }
+    case 'region': { // ASP-12: regional capitals, governors, autonomy, risings
+      why = regionCommand(state, civ, cmd);
       break;
     }
     case 'reignAim': { // ASP-10: the ruler chooses the aim of the reign
@@ -1944,7 +1950,7 @@ function monthly(state) {
   for (const p of state.provinces) {
     if (p.owner === null || p.settlement) continue;
     const civ = state.civs[p.owner];
-    let target = (isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45) + bonus(civ, 'control') + INFRA.control[bestLink(state, p.id)];
+    let target = (isConnected(state, civ, p) ? (has(civ, 'road_building') ? 80 : 70) : 45) + bonus(civ, 'control') + INFRA.control[bestLink(state, p.id)] + regionControl(state, civ, p); // ASP-12: distance and regional rule
     if (p.threat) target -= 30;
     if (isOvergrown(state, p)) target -= CRISIS.control;
     const d = Math.max(-FRONTIER.maxControlStep, Math.min(FRONTIER.maxControlStep, target - p.control));
@@ -1984,6 +1990,7 @@ function monthly(state) {
   monthlyAmbitions(state);
   monthlyGovernment(state);
   monthlyReigns(state); // ASP-10: the aims of rulers, fulfilled or failed
+  monthlyRegions(state); // ASP-12: regions, governors and autonomy
   monthlyPolitics(state);
   monthlyInstitutions(state);
   monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));
@@ -2122,7 +2129,7 @@ function settleCiv(state, civ) {
   let tax = 0, kept = 0;
   for (const p of provs) if (p.occupier == null) {
     const taxMult = Math.max(0, 1 + modSum(civ, 'tax', p.id) / 100);
-    const due = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * taxMult;
+    const due = p.pop.civilians * ECON.taxPerCivilian * productivity(p) * taxMult * Math.max(0, 1 + regionTax(state, civ, p.id) / 100); // ASP-12: what a region keeps
     // NOD-01: households earn their wages and pay the tax out of their own purse
     const t = householdsPayTax(civ, p, due, taxMult, fulfilAt(p));
     tax += t;

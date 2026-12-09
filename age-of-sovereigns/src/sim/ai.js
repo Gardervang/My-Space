@@ -43,6 +43,7 @@ import { aiOrder, counterPriority } from './order.js';
 import { aiUnions } from './unions.js';
 import { aiMatch } from './dynasty.js';
 import { aiFaith } from './faith.js';
+import { aiRegions } from './regions.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
@@ -201,6 +202,7 @@ export function planCiv(state, civ) {
   aiUnions(state, civ, act, accordHooks); // ASP-7: federations, vassals, leagues
   aiMatch(state, civ, act, accordHooks); // ASP-7: a royal match abroad
   aiFaith(state, civ, act, accordHooks); // ASP-8: faith policy, accepted cultures, reformations
+  if (civ.ai) aiRegions(state, civ, act); // ASP-12: regional capitals and governors
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);
@@ -292,6 +294,19 @@ function planRealm(state, civ, on, lm) {
     if (civ.stock[g] < 60 && netFlow(civ, g) <= 0 && civ.stock.gold > 220) {
       const qty = Math.min(marketRoom(civ, g), 40);
       if (qty > 0 && !whyNotTrade(state, civ, g, qty)) act(state, civ, { type: 'trade', good: g, qty }, `Import ${qty} ${g}: stock is low and not growing.`);
+    }
+  }
+
+  // --- an army without arms: the forges want iron, and an empty armoury is filled from the market
+  const eqNeed = lm.eqNeed || 0;
+  if (on('trade') && eqNeed > 0 && civ.stock.equipment < eqNeed * 3) {
+    if (civ.stock.iron < 30 && civ.stock.gold > 80) {
+      const qty = Math.min(marketRoom(civ, 'iron'), 30, Math.floor((civ.stock.gold - 60) / 3.5));
+      if (qty > 0 && !whyNotTrade(state, civ, 'iron', qty)) act(state, civ, { type: 'trade', good: 'iron', qty }, `Import ${qty} iron: the armoury is running low.`);
+    }
+    if (civ.stock.equipment < eqNeed && (civ.readiness ?? 1) < 0.6 && civ.stock.gold > 100) {
+      const qty = Math.min(marketRoom(civ, 'equipment'), Math.ceil(eqNeed), Math.floor((civ.stock.gold - 80) / 8));
+      if (qty > 0 && !whyNotTrade(state, civ, 'equipment', qty)) act(state, civ, { type: 'trade', good: 'equipment', qty }, `Buy ${qty} equipment: the soldiers stand without arms.`);
     }
   }
 

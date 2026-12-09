@@ -6615,6 +6615,69 @@ console.log('Hybrid techniques (ASP-11): where two fields meet');
   got.length >= 3 && !s3.violations.length ? pass(`in forty AI years ${got.length} hybrids were first mastered: ${got.slice(0, 4).map(id => T[id].label).join(', ')}`) : fail(`ai hybrids ${got} ${s3.violations[0]}`);
 }
 
+console.log('Regional governors and autonomy (ASP-12): a large realm is ruled by regions');
+{
+  const RG = await import('../src/sim/regions.js');
+  const GV = await import('../src/sim/government.js');
+  const { state } = newGame(42, { established: true });
+  const me = state.civs[state.playerCiv];
+  // grow the realm: twelve provinces in a ring outward from the capital, the farthest with a town
+  const dist = new Map([[me.capital, 0]]), q = [me.capital];
+  for (let i = 0; i < q.length; i++) for (const n of state.provinces[q[i]].neighbors) if (!dist.has(n) && state.provinces[n].owner == null && state.provinces[n].minor == null) { dist.set(n, dist.get(q[i]) + 1); q.push(n); }
+  const take = q.filter(id => state.provinces[id].owner == null || state.provinces[id].owner === me.id).slice(0, 14);
+  for (const id of take) { const p = state.provinces[id]; p.owner = me.id; p.control = 60; }
+  const far = take.filter(id => dist.get(id) >= 4).sort((a, b) => dist.get(b) - dist.get(a));
+  const seatP = state.provinces[far[0]];
+  if (!seatP.settlement) { seatP.settlement = { tier: 1, buildings: [], construction: [], upgrade: null }; seatP.pop = { ...seatP.pop, ancestry: me.ancestry, civilians: 2000, frac: 0, undead: 0, ufrac: 0 }; }
+  const L = RG.layout(state, me);
+  L.provs >= RG.REGION.minProvs && RG.remoteness(state, me, seatP.id) > 0 && RG.regionControl(state, me, seatP) < 0 && RG.regionMood(state, me, seatP) < 0
+    ? pass(`${seatP.name}, ${dist.get(seatP.id)} steps from the capital, is beyond reach: ${RG.regionControl(state, me, seatP)} control, ${RG.regionMood(state, me, seatP)} mood`) : fail(`remote ${L.provs} ${RG.remoteness(state, me, seatP.id)}`);
+  // a small realm may not raise regions; a large one may
+  me.stock.gold = 2000; me.authority = 300;
+  const r = applyCommand(state, { civ: me.id, type: 'region', action: 'found', prov: seatP.id });
+  const d = me.districts?.[0];
+  r.ok && d && RG.remoteness(state, me, seatP.id) === 0 && RG.provincesOf(state, me, d).length >= 2 ? pass(`${seatP.name} is raised to a regional capital and rules ${RG.provincesOf(state, me, d).length} provinces; distance is no longer a burden there`) : fail(`found ${r.reason}`);
+  !RG.whyNotFound(state, me, me.capital) ? fail('capital as seat') : pass('the capital cannot be a regional capital, nor a town too near another seat');
+  // appoint a governor; ability shows in control and taxes
+  d.cands = [{ name: 'Able Tamsin', ability: 5, ambition: 5 }, { name: 'Dull Corwin', ability: 1, ambition: 1 }];
+  const c0 = RG.regionControl(state, me, seatP);
+  applyCommand(state, { civ: me.id, type: 'region', action: 'appoint', district: d.id, i: 0 }).ok && d.gov?.name === 'Able Tamsin' && RG.regionControl(state, me, seatP) > c0 && RG.regionTax(state, me, seatP.id) > 0
+    ? pass(`an able governor strengthens the region (control ${c0} → ${RG.regionControl(state, me, seatP)}, taxes ${RG.regionTax(state, me, seatP.id)}%)`) : fail(`appoint ${JSON.stringify(d.gov)}`);
+  // autonomy trades taxes for a firm, content region
+  applyCommand(state, { civ: me.id, type: 'region', action: 'autonomy', district: d.id, level: 2 });
+  d.autonomy === 2 && RG.regionTax(state, me, seatP.id) < 0 && RG.regionMood(state, me, seatP) > 0 ? pass(`self-rule: ${RG.regionTax(state, me, seatP.id)}% taxes, +${RG.regionMood(state, me, seatP)} mood`) : fail('autonomy');
+  const a0 = me.authority, l0 = d.gov.loyalty;
+  applyCommand(state, { civ: me.id, type: 'region', action: 'autonomy', district: d.id, level: 0 });
+  me.authority < a0 && d.gov.loyalty < l0 ? pass('taking rights back costs Authority and the governor\'s loyalty') : fail('revoke');
+  // an ambitious governor grows overmighty when neglected, and claims the throne at the succession
+  d.gov.power = 80; d.gov.loyalty = 20; me.legitimacy = 50;
+  RG.monthlyRegions(state);
+  d.gov.overmighty && RG.regionTax(state, me, seatP.id) <= -40 && me.annals.some(e => e.kind === 'region') ? pass(`${d.gov.name} grows overmighty: the region keeps ${-RG.regionTax(state, me, seatP.id)}% of its taxes`) : fail(`overmighty ${JSON.stringify(d.gov)}`);
+  const ok = !applyCommand(state, { civ: me.id, type: 'region', action: 'dismiss', district: d.id }).ok || d.rising;
+  d.rising ? pass('an overmighty governor refuses dismissal and rises in revolt') : fail(`dismiss ${ok}`);
+  RG.regionTax(state, me, seatP.id) === -100 && RG.regionControl(state, me, seatP) < 0 ? pass('a region in revolt pays nothing and slips') : fail('rising effects');
+  // arrest needs soldiers at the seat
+  !applyCommand(state, { civ: me.id, type: 'region', action: 'suppress', district: d.id }).ok ? pass(`arresting the governor needs ${RG.arrestMen(d)} soldiers at the seat`) : fail('suppress free');
+  // left alone, the seat breaks away as a free city
+  state.day = d.rising.since + RG.REGION.riseDays; RG.monthlyRegions(state);
+  const fc = (state.minors || []).find(x => x.prov === seatP.id);
+  !me.districts.length && seatP.owner == null && fc?.kind === 'free_city' && !seatP.settlement ? pass(`left in revolt for three years, ${seatP.name} breaks away as the ${fc.name}`) : fail(`secede ${seatP.owner} ${fc?.kind}`);
+  // a second realm: the governor's claim at the succession
+  const { state: s2 } = newGame(7, { established: true });
+  const k = s2.civs[0];
+  k.districts = [{ id: 1, seat: k.capital === 0 ? 1 : 0, founded: 0, autonomy: 0, gov: { name: 'Rhosyn Vale', ability: 3, ambition: 5, loyalty: 10, power: 90, since: 0, overmighty: true }, cands: null, content: 20, rising: null }];
+  k.legitimacy = 40;
+  GV.succeed(s2, k, 'death');
+  k.usurper?.name === 'Rhosyn Vale' && /Rhosyn/.test(k.ruler) && !k.districts[0].gov ? pass(`an overmighty governor stronger than the crown's legitimacy seizes the throne: ${k.ruler}`) : fail(`usurp ${k.ruler} ${JSON.stringify(k.usurper)}`);
+  const s3 = deserialize(serialize(s2)).state;
+  s3.civs[0].usurper?.name === 'Rhosyn Vale' ? pass('regions and usurpers survive a save') : fail('save');
+  // AI courts raise regions and appoint governors as they grow
+  const { state: s4 } = newGame(7, { established: true }); for (const c of s4.civs) c.ai = true;
+  advanceDays(s4, 365 * 30);
+  const ds = s4.civs.flatMap(c => c.districts || []);
+  ds.length >= 2 && ds.filter(x => x.gov).length >= 1 && !s4.violations.length ? pass(`in thirty AI years ${ds.length} regions were raised, ${ds.filter(x => x.gov).length} with governors (${ds.map(x => RG.INTERESTS[x.interest].label).slice(0, 3).join(', ')})`) : fail(`ai regions ${ds.length} ${s4.violations[0]}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

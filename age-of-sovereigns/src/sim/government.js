@@ -4,6 +4,7 @@
 // the authority. Every cost goes through the ledger; every choice is validated here for player and
 // AI alike.
 import { onReignEnd } from './reigns.js';
+import { claimThrone } from './regions.js';
 import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS, ORIGINS, CAPS } from './data.js';
 import { warsOf } from './war.js';
 import { openClasses } from './sites.js';
@@ -198,6 +199,7 @@ export function succeed(state, civ, why) {
   startReign(state, civ, ageFor(state, civ));
   note += onSuccession(state, civ, why); // GOV-01: the heir, the regency, the claimants, the clans' choice
   note += afterSuccession(state, civ); // ASP-7: a junior crown follows its head; a crown in crisis, and the claimants abroad
+  note += claimThrone(state, civ); // ASP-12: an overmighty governor may take the crown from the heir
   // LEG-01: a succession that costs 10+ legitimacy is a crisis the chronicle remembers
   if (legit0 - civ.legitimacy >= 10) chronicle(state, civ, 'succession', `The Succession Crisis of ${civ.ruler}`, `${note} ${civ.ruler} succeeds ${old || 'the founder'} (legitimacy ${Math.round(legit0)} → ${Math.round(civ.legitimacy)}).`, {});
   return note;

@@ -2267,6 +2267,37 @@ Twelve techniques sit where two fields meet. A realm that knows both parents see
 - **A realm of many arts.** Three hybrids or more give +0.5 Unity a month for the third and each one after it, and a chronicle entry.
 - **Seeing what is near.** The Knowledge window's "Where the arts meet" lists hybrids mastered, hybrids open to study, and hybrids glimpsed (one parent known, the other in sight), with the realm that mastered each first.
 
+## Regional governors and autonomy (ASP-12)
+
+A large realm cannot be ruled from one hall. Each province is ruled from its nearest seat: the capital, or a regional capital. Distance is counted in steps through the realm's own land. Beyond 2 steps, every further step costs −8 control (up to −32) and −2 mood for its towns (up to −6). An exclave counts as far away.
+
+- **Regional capitals.** A realm of 8+ provinces may raise one regional capital per 6 provinces, for 150 gold and 40 Authority. The seat must be a town at least 3 steps from the capital and from every other seat. It then rules the provinces nearer to it than to any other seat. Regions are in the Government window's **Regions** tab (Z).
+- **Governors.** Each region may have a governor, chosen from three candidates for 40 gold and 10 Authority.
+  - Ability (1–5) raises or lowers control and taxes around an average of 2.5.
+  - Ambition (1–5) makes the governor's power grow and loyalty thin.
+  - A governor is paid 2 gold a month plus 1 per point of ability. Unpaid, loyalty slips.
+- **Autonomy.** The crown sets each region's autonomy:
+
+  | Level | Taxes | Control | Mood |
+  |---|---|---|---|
+  | Direct rule | 0 | 0 | 0 |
+  | Chartered | −15% | +10 | +2 |
+  | Self-rule | −35% | +20 | +4 |
+
+  Higher autonomy also makes the region more content, and the governor's power grows faster. Taking rights back costs 25 Authority and 20 loyalty.
+- **What a region wants.** A region's interest comes from what it is, and whether it is met moves its contentment, which feeds the governor's loyalty:
+  - a land of another faith wants tolerance;
+  - a border march wants protection: an army of the crown within it, or five years of peace;
+  - a port wants peace;
+  - farmland wants a light hand.
+- **Ambitious governors.**
+  - **Overmighty.** A governor with 60+ power and loyalty under 35 withholds half the region's taxes. When the ruler dies, the governor claims the throne, and takes it if that power exceeds the realm's legitimacy. The chronicle remembers the usurpation.
+  - **Dismissal.** An overmighty governor refuses dismissal.
+  - **Revolt.** Under 15 loyalty the governor rises in revolt: the region pays nothing and slips from the crown's hold. The crown may concede self-rule (gold and −5 legitimacy), or bring 30 soldiers per point of power to the seat and arrest the governor.
+  - **Secession.** A revolt left for three years ends in secession. The seat becomes a free city, which the realm can win back by favour or by force (see Minor peoples).
+- **Honour at court.** Honouring a governor once a year (gold) buys +15 loyalty.
+- **AI courts.** AI courts raise regions where their land is most remote, appoint able governors, honour wavering ones, grant autonomy to discontented regions, and arrest or concede when a governor rises.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.
