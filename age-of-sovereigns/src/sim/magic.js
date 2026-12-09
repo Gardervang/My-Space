@@ -23,6 +23,8 @@ import { atWar, inBattle, killFrom } from './war.js';
 import { rand } from './rng.js';
 import { basins } from './water.js';
 
+import { manaFactor } from './unions.js';
+
 export const SPELLS = {
   verdant_renewal: { label: 'Verdant Renewal', school: 'Druidism', icon: '❦', tech: 'grove_rites', mana: 60, cd: 60, target: 'own_town',
     text: 'Restore fertility and quicken the fields of one of your towns: its farms yield 30% more for a year.' },
@@ -81,7 +83,8 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (!civ.known[S.tech]) return 'Your realm does not know the art';
   const cd = (civ.spellCd || {})[id];
   if (cd != null && cd > state.day) return `The casters are spent: again in ${cd - state.day} days`;
-  if (civ.stock.mana < S.mana) return `Needs ${S.mana} mana crystals`;
+  const mana = manaCost(state, civ, id);
+  if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   switch (S.target) {
@@ -119,7 +122,7 @@ export function castSpell(state, civ, id, t = {}) {
   const why = whyNotCast(state, civ, id, t);
   if (why) return why;
   const S = SPELLS[id];
-  post(civ, 'mana', -S.mana, 'spells');
+  post(civ, 'mana', -manaCost(state, civ, id), 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
   civ.stats ||= {}; civ.stats.spells = (civ.stats.spells || 0) + 1;
@@ -210,4 +213,6 @@ export function aiMagic(state) {
 }
 
 // The spell's line in the interface: label, cost and what it does.
+// ASP-7: an arcane concord shares the burden of the rites
+export const manaCost = (state, civ, id) => Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1));
 export function costText(id) { const S = SPELLS[id]; return `${S.mana} mana${S.essence ? ` + ${S.essence} essence` : ''}`; }

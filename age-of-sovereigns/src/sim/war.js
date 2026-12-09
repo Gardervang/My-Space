@@ -10,6 +10,8 @@
 // blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
 // separate and affects willingness to negotiate and happiness, never score.
 
+import { claimOn, personalUnion } from './dynasty.js';
+import { unionForbidsWar, vassalCallers, noteUnionWar, overlordUnion, makeUnion, UNION } from './unions.js';
 import { accordHas, accordDefenders } from './accords.js';
 import { situationJoiners } from './situations.js';
 import { transferGranary } from './supply.js';
@@ -364,6 +366,7 @@ export function whyNotDeclare(state, civ, targetId, objective) {
   if (tr) return `Truce until ${formatDate(tr)}`;
   if (hasTreaty(state, 'alliance', civ.id, targetId)) return 'You are allies: end the alliance first';
   if (covenantForbids(state, civ.id, targetId)) return 'You stand together in the Covenant: the end of the world comes first';
+  const uw = unionForbidsWar(state, civ.id, targetId); if (uw) return uw; // ASP-7
   if (civ.authority < WAR.declareAuthority) return `Needs ${WAR.declareAuthority} Authority`;
   const p = state.provinces[objective];
   if (!p || p.owner !== targetId) return 'The objective must be their province';
@@ -404,6 +407,12 @@ export function declareWar(state, civ, targetId, objective) {
     war.def.push(id);
     log(state, id, `${state.civs[id].short} keeps its word and joins ${target.short} against ${civ.short}.`, true);
   }
+  // ASP-7: vassals march in their overlord's war
+  for (const id of vassalCallers(state, civ.id)) {
+    if (war.def.includes(id) || war.att.includes(id) || state.civs[id].fallen) continue;
+    war.att.push(id);
+    log(state, id, `${state.civs[id].short} answers its overlord's call and marches against ${target.short}.`, true);
+  }
   for (const id of sj.att) {
     if (war.def.includes(id) || war.att.includes(id) || state.civs[id].fallen || hasTreaty(state, 'alliance', id, targetId) || truceUntil(state, id, targetId)) continue;
     war.att.push(id);
@@ -422,6 +431,7 @@ export function declareWar(state, civ, targetId, objective) {
     war.name = `The ${['', 'Second ', 'Third ', 'Fourth ', 'Fifth '][n] ?? `${n + 1}th `}War of ${R.name.replace(/^The /, 'the ')}`;
   }
   state.wars.push(war);
+  noteUnionWar(state, war); // ASP-7: a head that defends its subordinates, or drags them into its wars
   log(state, civ.id, `${civ.short} declares war on ${target.short}, claiming ${state.provinces[objective].name}${war.name ? `: ${war.name} begins` : ''}.`, true);
   return war;
 }
@@ -975,7 +985,12 @@ export function demandCost(state, terms, war = null) {
   let c = 0;
   for (const pid of terms.cede || []) c += provinceCost(state, state.provinces[pid], war);
   if (terms.gold) c += Math.min(WAR.cost.goldCap, Math.ceil(terms.gold / WAR.cost.goldPer));
+  if (terms.vassal && terms.from != null) c += vassalCost(state, state.civs[terms.from]); // ASP-7
   return c;
+}
+// ASP-7: a beaten realm may be made a vassal kingdom: priced at the half of its settled land
+export function vassalCost(state, civ) {
+  return Math.max(20, Math.round(settledProvinces(state, civ).reduce((s, p) => s + provinceCost(state, p), 0) * 0.5));
 }
 export const leaders = (war) => [war.att[0], war.def[0]];
 export function opponentLeader(war, civId) { return sideOf(war, civId) === 'att' ? war.def[0] : war.att[0]; }
@@ -1014,6 +1029,11 @@ export function bestDemand(state, war, takerId) {
     const t = { from: giver, cede: [...cede, pid], gold: 0 };
     if (demandCost(state, t, war) <= al.total && !whyNotPeace(state, state.civs[takerId], war, t)) cede.push(pid);
   }
+  // ASP-7: a small realm that would lose little land is asked for fealty instead
+  if (cede.length <= 1 && settledProvinces(state, state.civs[giver]).length <= 3) {
+    const t = { from: giver, cede: [], gold: 0, vassal: true };
+    if (demandCost(state, t, war) <= al.total && !whyNotPeace(state, state.civs[takerId], war, t) && peaceUtility(state, war, takerId, giver, t).accept) return { terms: t, cost: demandCost(state, t, war), allowance: al.total };
+  }
   for (let n = cede.length; n >= 1; n--) {
     const t = { from: giver, cede: cede.slice(0, n), gold: 0 };
     if (peaceUtility(state, war, takerId, giver, t).accept) return { terms: t, cost: demandCost(state, t, war), allowance: al.total };
@@ -1029,7 +1049,12 @@ export function whyNotPeace(state, civ, war, terms) {
   const cede = terms.cede || [], gold = terms.gold | 0;
   if (from === null) { if (cede.length || gold) return 'White peace has no terms'; return null; }
   if (from !== civ.id && from !== rec) return 'Terms must come from one of the two leaders';
-  if (!cede.length && !gold) return 'Name a province or reparations, or propose white peace';
+  if (!cede.length && !gold && !terms.vassal) return 'Name a province or reparations, or propose white peace';
+  if (terms.vassal) {
+    const taker = state.civs[from === civ.id ? rec : civ.id];
+    if (overlordUnion(state, from)) return `${state.civs[from].short} already answers to another court`;
+    if (overlordUnion(state, taker.id)) return `${taker.short} answers to another court and cannot take vassals`;
+  }
   const giver = state.civs[from];
   if (gold < 0 || gold > giver.stock.gold) return `${giver.short} cannot pay ${gold} gold`;
   const ok = cedable(state, war, from).map(p => p.id);
@@ -1108,10 +1133,12 @@ export function makePeace(state, war, terms, how) {
   const names = [];
   for (const pid of terms.cede || []) { transferProvince(state, state.provinces[pid], taker.id); names.push(state.provinces[pid].name); }
   if (giver && terms.gold) { post(giver, 'gold', -terms.gold, 'reparations'); post(taker, 'gold', terms.gold, 'reparations'); }
+  if (giver && terms.vassal) names.push('fealty'); // ASP-7
   war.ended = state.day;
   noteWarEnd(state, war); // ASP-6: veterans of the war
   war.loser = giver ? giver.id : null; // LEG-01: each side's chronicle reads victory or defeat
-  war.result = giver ? `${giver.short} ${names.length ? `ceded ${names.join(', ')}` : ''}${names.length && terms.gold ? ' and ' : ''}${terms.gold ? `paid ${terms.gold} gold` : ''} to ${taker.short}` : 'White peace';
+  const land = names.filter(x => x !== 'fealty');
+  war.result = giver ? `${giver.short} ${land.length ? `ceded ${land.join(', ')}` : ''}${land.length && terms.gold ? ' and ' : ''}${terms.gold ? `paid ${terms.gold} gold` : ''}${terms.vassal ? `${land.length || terms.gold ? ' and ' : ''}swore fealty` : ''} to ${taker.short}` : 'White peace';
   war.final = warScore(state, war);
   for (const a of war.att) for (const d of war.def) state.truces.push({ a, b: d, until: state.day + WAR.truceDays });
   // occupation is released; sieges and battles between the sides end
@@ -1128,6 +1155,10 @@ export function makePeace(state, war, terms, how) {
     } else if (state.provinces[a.prov].owner === null) continue;
     const path = armyPath(state, civ, a.prov, civ.capital, true);
     if (path && path.length > 1) { a.path = path.slice(1); a.daysLeft = stepDays(state, a, a.path[0]); a.homeward = true; }
+  }
+  if (giver && terms.vassal) { // ASP-7: after the truces, so the union stands; a claimant takes the crown itself
+    if (claimOn(state, taker, giver.id)) personalUnion(state, taker, giver, UNION.loyaltyWar + 10);
+    else makeUnion(state, 'vassal', [taker.id, giver.id], taker.id, UNION.loyaltyWar);
   }
   const text = `Peace ${how}: ${war.result}. A truce holds for ${Math.round(WAR.truceDays / 365)} years.`;
   for (const id of [...war.att, ...war.def]) log(state, id, text, id === war.att[0]);

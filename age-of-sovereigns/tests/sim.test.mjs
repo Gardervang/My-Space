@@ -6266,6 +6266,152 @@ console.log('Military identity (ASP-6): forty archetypes and regiments of renown
   }
 }
 
+console.log('Political unions (ASP-7): vassals, federations, marriages and personal unions');
+{
+  const UN = await import('../src/sim/unions.js');
+  const DY = await import('../src/sim/dynasty.js');
+  const W = await import('../src/sim/war.js');
+  const AC = await import('../src/sim/accords.js');
+  const DP = await import('../src/sim/diplo.js');
+  const MG = await import('../src/sim/magic.js');
+  const forms = UN.FORM_ORDER;
+  forms.length === 10 && ['alliance', 'trade_league', 'protectorate', 'tributary', 'vassal', 'federation', 'communion', 'concord', 'confederation', 'personal'].every(k => UN.FORMS[k])
+    ? pass(`ten forms of union on the accord system: ${forms.map(k => UN.FORMS[k].label).join(', ')}`) : fail(`forms ${forms}`);
+  const fresh = () => { const { state } = newGame(42, { established: true }); for (const c of state.civs) { c.stock.gold += 2000; c.authority = 400; c.ai = true; } return state; };
+  // every form builds valid clauses
+  {
+    const state = fresh(); const [A, B, C] = state.civs;
+    const bad = forms.filter(f => { const ps = UN.FORMS[f].min >= 3 ? [A.id, B.id, C.id] : [A.id, B.id]; return UN.formClauses(state, f, ps, UN.FORMS[f].head ? A.id : null).some(c => AC.whyNotClause(state, ps, c)); });
+    !bad.length ? pass('each form is a bundle of clauses that the accord rules accept') : fail(`clauses ${bad}`);
+    AC.whyNotAccord(state, A, { with: [B.id], clauses: [{ type: 'fealty', by: B.id, to: A.id }] }) ? pass('union-only clauses cannot be slipped into a plain accord') : fail('free fealty');
+  }
+  // a vassal kingdom
+  {
+    const state = fresh(); const [A, B, C] = state.civs;
+    const x = UN.makeUnion(state, 'vassal', [A.id, B.id], A.id);
+    B.lastLedger = { flows: { gold: { taxes: 50 } } };
+    const g0 = A.stock.gold; UN.monthlyUnions(state, DP.accordHooks);
+    A.stock.gold - g0 > 9.9 && x.paid > 9.9 ? pass(`the vassal pays its levy: ${x.paid} gold of 50 in taxes (standard, 20%)`) : fail(`levy ${A.stock.gold - g0}`);
+    const obj = state.provinces.find(p => p.owner === C.id);
+    /vassal/.test(W.whyNotDeclare(state, B, C.id, obj.id) || '') ? pass('a vassal declares no war of its own') : fail(`vassal war ${W.whyNotDeclare(state, B, C.id, obj.id)}`);
+    /vassal/.test(DP.whyNotTreaty(state, B, { to: C.id, kind: 'nap' }) || '') ? pass('a vassal makes no treaties of its own') : fail('vassal treaty');
+    const war = W.declareWar(state, A, C.id, obj.id);
+    war.att.includes(B.id) && x.dragged === 1 ? pass('the overlord\'s war calls its vassal to arms (and wears its loyalty down)') : fail(`call ${war.att}`);
+    state.wars = []; state.truces = [];
+    const war2 = W.declareWar(state, C, A.id, state.provinces.find(p => p.owner === A.id).id);
+    war2.def.includes(B.id) ? pass('an attack on the overlord brings in its vassal') : fail(`def ${war2.def}`);
+    state.wars = []; state.truces = [];
+    const war3 = W.declareWar(state, C, B.id, state.provinces.find(p => p.owner === B.id).id);
+    war3.def.includes(A.id) && x.kept === 1 ? pass('an attack on the vassal brings in its overlord, who keeps its word') : fail(`guard ${war3.def}`);
+    state.wars = []; state.truces = [];
+    // levies and loyalty
+    const lv = (k) => { x.levy = k; return UN.loyaltyView(state, x, B.id, DP.accordHooks).v; };
+    lv('light') > lv('heavy') ? pass(`a lighter levy, a more loyal vassal (target ${lv('light')} light vs ${lv('heavy')} heavy)`) : fail('levy loyalty');
+    x.levy = 'standard';
+    // a vassal grown strong and resentful renounces its fealty
+    x.loyalty[B.id] = 5; x.dragged = 10; B.troops += 50000;
+    UN.monthlyUnions(state, DP.accordHooks);
+    !(state.accords || []).includes(x) && (B.breaches || 0) >= 1 ? pass('a resentful vassal grown strong renounces its fealty (a breach every court sees)') : fail(`secede ${x.loyalty[B.id]}`);
+  }
+  // federation, league, communion, concord
+  {
+    const state = fresh(); const [A, B, C, D] = state.civs;
+    const f = UN.makeUnion(state, 'federation', [A.id, B.id, C.id], null);
+    const before = f.council.president;
+    bonus(A, 'defence') >= 10 && bonus(A, 'tax') >= 6 ? pass(`a federation: common defence (+${bonus(A, 'defence')}% defence) and preferential trade (+${bonus(A, 'tax')}% taxes, two partners)`) : fail(`fed ${bonus(A, 'defence')} ${bonus(A, 'tax')}`);
+    A.ai = false; A.fedVote = 'joint_academy'; B.fedVote = 'joint_academy';
+    state.day = f.council.next; UN.monthlyUnions(state, DP.accordHooks);
+    f.council.president !== before && f.council.votes.length === 3 ? pass(`the federal council votes each year (${f.council.votes.map(([id, k]) => `${state.civs[id].short}: ${UN.POLICIES[k].label}`).join(', ')}) → ${UN.POLICIES[f.council.policy].label}; the presidency passes to ${state.civs[f.council.president].short}`) : fail('council');
+    const war = W.declareWar(state, D, B.id, state.provinces.find(p => p.owner === B.id).id);
+    war.def.includes(A.id) && war.def.includes(C.id) ? pass('an attack on one federate is an attack on all') : fail(`fed def ${war.def}`);
+    state.wars = []; state.truces = [];
+    UN.leaveUnion(state, C, f, 'it chose to leave');
+    f.parties.length === 2 && (state.accords || []).includes(f) ? pass('a member may leave; the federation stands') : fail('leave');
+    A.laws.reanimation = 'permitted'; A.path = 'deathly';
+    /devout|piety/.test(UN.whyNotUnion(state, A, { form: 'communion', with: [B.id] }) || '') ? pass(`a communion asks for devout courts: ${UN.whyNotUnion(state, A, { form: 'communion', with: [B.id] })}`) : fail('communion gate');
+    for (const c of [B, D]) for (const t of Object.keys(TECHS)) if (TECHS[t].branch === 'arcane' || /ley|ward|spell|elemental/.test(t)) c.known[t] = 1;
+    const k = MG.spellsKnown(B)[0];
+    if (k && MG.spellsKnown(D).length) {
+      const m0 = MG.manaCost(state, B, k);
+      UN.makeUnion(state, 'concord', [B.id, D.id], null);
+      MG.manaCost(state, B, k) < m0 ? pass(`an arcane concord: ${MG.SPELLS[k].label} costs ${MG.manaCost(state, B, k)} mana, not ${m0}`) : fail('concord mana');
+    } else fail('no spells for the concord test');
+  }
+  // vassalage as a peace term
+  {
+    const state = fresh(); const [A, B] = state.civs;
+    const war = W.declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id).id);
+    const t = { from: B.id, cede: [], gold: 0, vassal: true };
+    W.demandCost(state, t, war) === W.vassalCost(state, B) && W.vassalCost(state, B) >= 20 ? pass(`fealty can be demanded in a peace, priced at half the realm's settled land (${W.vassalCost(state, B)})`) : fail('vassal cost');
+    W.makePeace(state, war, t, 'imposed');
+    UN.isVassal(state, B.id) && /swore fealty/.test(war.result) ? pass(`${war.result}`) : fail(`peace vassal ${war.result}`);
+  }
+  // royal marriages, claims and personal unions
+  {
+    DY.canBear('human', 'elf') && !DY.canBear('dwarf', 'centaur') ? pass('peoples whose blood can mix have heirs together; others adopt a ward of the other house') : fail('biology');
+    const state = fresh(); const [A, B, C] = state.civs;
+    for (const c of [A, B]) { c.authorityType = 'hereditary_monarchy'; }
+    A.ancestry = 'human'; B.ancestry = 'elf';
+    DY.onBetrothal(state, A, B);
+    (state.accords || []).some(x => x.marriage && AC.accordHas(state, 'protect', A.id, B.id)) ? pass('a betrothal abroad is a marriage alliance: both houses defend each other') : fail('marriage alliance');
+    const note = DY.onWedding(state, A, B.id);
+    DY.claimOn(state, A, B.id)?.kind === 'blood' && /blood/.test(note) ? pass(`the heir is crowned:${note}`) : fail('claim');
+    C.ancestry = 'centaur'; A.ancestry = 'dwarf';
+    DY.onWedding(state, A, C.id);
+    DY.claimOn(state, A, C.id)?.kind === 'adopted' && DY.claimOn(state, A, C.id).strength === DY.DYN.adopted ? pass('a dwarven monarch wed into a centaur house adopts a ward: a designated claim at half weight') : fail('adopted');
+    A.ancestry = 'human';
+    const chance = DY.DYN.unionChance; DY.DYN.unionChance = 1;
+    B.legitimacy = 20; A.troops += 20000;
+    const pn = DY.afterSuccession(state, B);
+    DY.DYN.unionChance = chance;
+    const pu = UN.unionsOf(state, B.id).find(x => x.form === 'personal');
+    pu && pu.head === A.id && B.ruler === A.ruler ? pass(`a crown in crisis:${pn}`) : fail(`personal ${pn}`);
+    /crown/.test(W.whyNotDeclare(state, B, C.id, state.provinces.find(p => p.owner === C.id).id) || '') ? pass('the junior crown makes no war of its own') : fail('junior war');
+    B.legitimacy = 60; DY.afterSuccession(state, B);
+    B.ruler === A.ruler ? pass('when the junior realm\'s crown passes, it passes to the head\'s monarch') : fail('junior ruler');
+    /25 years/.test(DY.whyNotUnite(state, A, pu) || '') ? pass(`the crowns cannot be united at once: ${DY.whyNotUnite(state, A, pu)}`) : fail('unite gate');
+    state.day += 26 * 365; pu.loyalty[B.id] = 80; A.authority = 200;
+    !DY.whyNotUnite(state, A, pu) ? (DY.uniteCrowns(state, A, pu), pass(`after 26 loyal years: ${pu.name}`)) : fail(`unite ${DY.whyNotUnite(state, A, pu)}`);
+    const s2 = deserialize(serialize(state)).state;
+    UN.unionsOf(s2, B.id).some(x => x.form === 'personal' && x.united) && DY.claimOn(s2, A, C.id) ? pass('unions and claims survive a save and load') : fail('save unions');
+  }
+  // international summits
+  {
+    const SM = await import('../src/sim/summits.js');
+    const state = fresh(); const [A, B, C, D] = state.civs;
+    B.laws.reanimation = 'permitted'; B.path = 'deathly';
+    const mk = () => ({ id: state.nextId++, kind: 'dead', key: `dead:${B.id}:${state.nextId}`, subject: B.id, started: state.day, ended: null, outcome: null, tension: 75,
+      parties: { [A.id]: { stance: 'demands', why: 'test' }, [B.id]: { stance: 'claims', why: 'test' }, [C.id]: { stance: 'contain', why: 'test' }, [D.id]: { stance: 'neutral', why: 'test' } },
+      coalition: [], log: [], data: {}, quiet: 0, demand: null, lastDemand: -9999, refused: [], title: `The Question of the Raised Dead in ${B.short}` });
+    const s = mk(); (state.situations ||= []).push(s);
+    state.day = Math.ceil(state.day / 360) * 360 + 60; // a month when congresses convene
+    SM.monthlySummits(state, DP.accordHooks);
+    const m = SM.openSummits(state)[0];
+    m && m.host !== B.id && m.resolutions.length === 3 && s.tension < 75 ? pass(`${m.title}, convened by ${state.civs[m.host].short} over ${s.title}: ${m.resolutions.map(r => `“${r.text}”`).join('; ')}`) : fail(`summit ${JSON.stringify(m)}`);
+    const v = m.resolutions.find(r => r.k === 'remedy').votes;
+    v[B.id] === 'no' && v[A.id] === 'yes' && v[C.id] === 'yes' ? pass(`each court votes from where it stands (${Object.entries(v).map(([id, x]) => `${state.civs[id].short} ${x}`).join(', ')})`) : fail(`votes ${JSON.stringify(v)}`);
+    A.ai = false; delete m.resolutions[2].votes[A.id];
+    !SM.whyNotVote(state, A, m, 'coalition') && (SM.castVote(state, A, m, 'coalition', 'yes'), m.resolutions[2].votes[A.id] === 'yes') ? pass('a player casts their own vote in the congress') : fail('player vote');
+    A.ai = true; m.resolutions[2].votes[C.id] = 'yes'; m.resolutions[2].votes[D.id] = 'yes';
+    state.day = m.closes; SM.monthlySummits(state, DP.accordHooks);
+    m.closed && m.resolutions.every(r => r.result) ? pass(`the congress closes: ${m.resolutions.map(r => `${r.k} ${r.result} ${r.tally.yes}–${r.tally.no}`).join(', ')}`) : fail('close');
+    const rem = m.resolutions.find(r => r.k === 'remedy');
+    rem.result === 'carried' && (s.ended || (s.refused || []).length) ? pass(`a carried resolution reaches the subject: ${s.ended ? 'it complies, and the situation is settled by accord' : 'it defies the congress, and tension rises'}`) : fail(`remedy ${rem.result}`);
+    const co = m.resolutions.find(r => r.k === 'coalition');
+    co.result === 'carried' && (s.ended || ([A.id, C.id].every(id => s.coalition.includes(id)) && !s.coalition.includes(D.id))) ? pass(`a carried coalition is formed by the accusers who voted for it (${s.coalition.map(id => state.civs[id].short).join(', ')}), without its price in Authority`) : fail(`coalition ${co.result} ${s.coalition}`);
+    for (let i = 0; i < 3; i++) { const s2 = mk(); state.situations.push(s2); const m2 = SM.convene(state, s2, DP.accordHooks); state.day = m2.closes; SM.monthlySummits(state, DP.accordHooks); }
+    state.congress ? pass(`after ${SM.SUMMIT.worldAfter} congresses a standing World Congress is founded at ${state.congress.seat}; it meets from tension ${SM.SUMMIT.congressTension}`) : fail('world congress');
+  }
+  // the AI forms unions on its own
+  {
+    const { state } = newGame(3, { allAI: true });
+    advanceDays(state, 365 * 40);
+    const us = (state.accords || []).filter(x => x.form || x.marriage);
+    const kinds = [...new Set(us.map(x => x.form ? UN.FORMS[x.form].label : 'Marriage alliance'))];
+    kinds.length >= 2 ? pass(`in forty AI-run years: ${us.map(x => AC.accordName(state, x)).join('; ')}`) : fail(`AI unions ${kinds}`);
+  }
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

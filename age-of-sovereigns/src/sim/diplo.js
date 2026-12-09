@@ -6,6 +6,7 @@
 
 import { bonus } from './bonus.js';
 import { marriageOpinion } from './politics.js';
+import { unionForbidsTreaty } from './unions.js';
 import { ambitionOpinion } from './ambition.js';
 import { DIPLO, MARKET, WAR, GOODS, OPS, DORMANT_GOODS, GIFT } from './data.js';
 import { log, post, settledProvinces, netFlow, formatDate } from './sim.js';
@@ -178,6 +179,7 @@ export function whyNotTreaty(state, civ, o) {
   if (!other || other === civ) return 'No such realm';
   if (!T) return 'Unknown agreement';
   if (atWar(state, civ.id, other.id)) return 'You are at war';
+  const vw = unionForbidsTreaty(state, civ.id, other.id) || unionForbidsTreaty(state, other.id, civ.id); if (vw) return vw; // ASP-7
   if (o.kind !== 'trade' && hasTreaty(state, o.kind, civ.id, other.id)) return `Already have a ${T.label.toLowerCase()}`;
   if (diploUsed(state, civ) >= diploCapacity(state, civ)) return `Diplomatic capacity full (${diploCapacity(state, civ)}: grow towns to add envoys)`;
   if (o.kind === 'alliance' && truceUntil(state, civ.id, other.id)) return 'Too soon after your war';

@@ -38,6 +38,6 @@ function table(civ) {
   cache.set(civ, { sig, t });
   return t;
 }
-export function bonus(civ, key) { return civ ? (table(civ)[key] || 0) : 0; }
+export function bonus(civ, key) { return civ ? (table(civ)[key] || 0) + (civ.ub?.[key] || 0) : 0; } // ASP-7: union bonuses (unions.js)
 // a multiplier for percentage keys (e.g. upkeep −20 → 0.8), never below 0.25
 export function pct(civ, key) { return Math.max(0.25, 1 + bonus(civ, key) / 100); }

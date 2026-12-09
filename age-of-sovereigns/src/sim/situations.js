@@ -463,7 +463,7 @@ export function situationOpinion(state, civ, other) {
 }
 
 // ------------------------------------------------------------------ AI
-function aiConsents(state, s, what) {
+export function aiConsents(state, s, what) {
   const K = KINDS[s.kind];
   const bal = balance(state, s);
   const ratio = bal.against / Math.max(1, bal.subject);

@@ -19,6 +19,7 @@ import { DIPLO, MARKET, GOODS, TECHS, BRANCHES, WAR } from './data.js';
 import { log, post, settledProvinces } from './sim.js';
 import { permits } from './paths.js';
 import { atWar, transferProvince, realmPower, bordering } from './war.js';
+import { unionClauseUtility, unionForbidsTreaty } from './unions.js';
 
 export const ACCORD = {
   years: 10,
@@ -43,6 +44,14 @@ export const CLAUSES = {
   forbid:      { label: 'Restriction', desc: 'A court binds itself not to raise the dead, or not to study a forbidden branch.' },
   inspections: { label: 'International inspections', desc: 'Inspectors receive an exact report on the inspected court every year.' },
   cede:        { label: 'Transfer of territory', desc: 'A province changes hands when the accord is signed.' },
+  // ASP-7: clauses that only unions carry (unions.js)
+  fealty:      { label: 'Fealty', union: true, desc: 'The vassal pays a levy on its taxes, marches in its overlord\'s wars and makes no treaties of its own.' },
+  ward:        { label: 'Under protection', union: true, desc: 'The ward makes no war without its protector\'s leave.' },
+  crown:       { label: 'One crown', union: true, desc: 'The junior realm shares its monarch with the head of the union.' },
+  imperial:    { label: 'Imperial authority', union: true, desc: 'The member acknowledges the emperor.' },
+  trade_pref:  { label: 'Preferential trade', mutual: true, union: true, desc: 'Members\' merchants trade on better terms (+3% taxes for each other member, at most +12%).' },
+  communion:   { label: 'Shared faith', mutual: true, union: true, desc: 'The courts worship together: +3 happiness, +5 legitimacy.' },
+  concord:     { label: 'Arcane concord', mutual: true, union: true, desc: 'Spells cost a fifth less mana; scholars of the arts are shared.' },
 };
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
@@ -70,6 +79,7 @@ export function accordDefenders(state, targetId, attackerId) {
     for (const c of x.clauses) {
       if (c.type === 'protect') for (const p of x.parties) if (p !== targetId && p !== attackerId) out.push(p);
       if (c.type === 'guarantee' && toList(c.to).includes(targetId) && c.by !== attackerId) out.push(c.by);
+      if (c.type === 'fealty' && c.to === targetId && c.by !== attackerId) out.push(c.by); // ASP-7: vassals defend their overlord
     }
   }
   return [...new Set(out)];
@@ -82,7 +92,11 @@ export function clauseText(state, c, parties) {
   switch (c.type) {
     case 'guarantee': return `${n(c.by)} guarantees ${toList(c.to).map(n).join(', ')}`;
     case 'goods': return `${n(c.by)} sends ${c.qty.toLocaleString('en')} ${c.good} a month to ${n(c.to)}${c.price ? ` at ${c.price} gold each` : ', given'}`;
-    case 'payment': return `${n(c.by)} pays ${n(c.to)} ${c.gold} gold${c.once ? ' once' : ' a year'}`;
+    case 'payment': return `${n(c.by)} pays ${n(c.to)} ${c.gold} gold${c.once ? ' once' : ' a year'}${c.tribute ? ' in tribute' : ''}`;
+    case 'fealty': return `${n(c.by)} owes fealty to ${n(c.to)}`;
+    case 'ward': return `${n(c.by)} makes no war without ${n(c.to)}'s leave`;
+    case 'imperial': return `${n(c.by)} acknowledges ${n(c.to)} as emperor`;
+    case 'crown': return `${n(c.by)} shares its monarch with ${n(c.to)}`;
     case 'teach': return `${n(c.by)} sends masters of ${TECHS[c.tech]?.label || c.tech} to ${n(c.to)}`;
     case 'water_share': return `${n(c.by)} leaves water in the river for ${n(c.to)} in drought`;
     case 'forbid': return `${n(c.by)} ${c.what === 'dead' ? 'raises no dead' : `studies no ${BRANCHES[c.what]?.label || c.what}`}`;
@@ -137,6 +151,8 @@ export function whyNotAccord(state, civ, o) {
   if (new Set(parties).size !== parties.length) return 'A court cannot sign with itself';
   if (parties.some((a, i) => parties.some((b, j) => j > i && atWar(state, a, b)) )) return 'You are at war';
   if (!o.clauses?.length) return 'Add at least one clause';
+  if (o.clauses.some(c => CLAUSES[c.type]?.union)) return 'Found a union for that (Diplomacy: unions)';
+  for (const id of parties) { const w = unionForbidsTreaty(state, id, parties.filter(p => p !== id)); if (w) return w; }
   if (o.clauses.length > ACCORD.maxClauses) return `At most ${ACCORD.maxClauses} clauses`;
   for (const c of o.clauses) { const w = whyNotClause(state, parties, c); if (w) return `${CLAUSES[c.type]?.label || c.type}: ${w}`; }
   const seen = new Set();
@@ -342,6 +358,9 @@ export function accordUtility(state, civ, other, clauses, hooks = {}) {
       case 'inspections':
         if (gives) add('Inspectors in our realm', hooks.hiding && hooks.hiding(state, other) ? -20 : -6);
         else add('We may inspect them', concernAbout(c.by) / 3 + 2);
+        break;
+      case 'fealty': case 'ward': case 'imperial': case 'crown': case 'trade_pref': case 'communion': case 'concord':
+        unionClauseUtility(state, civ, other, c, add, hooks);
         break;
       case 'cede': {
         const p = state.provinces[c.prov];

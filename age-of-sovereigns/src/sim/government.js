@@ -11,6 +11,7 @@ import { instBlocks } from './institutions.js';
 import { rand } from './rng.js';
 import { post, log, has, settledProvinces } from './sim.js';
 import { onSuccession, holdElection, ensurePolitics } from './politics.js';
+import { afterSuccession } from './dynasty.js';
 
 const YEAR = 365;
 export const authorityOf = (civ) => civ.authorityType && AUTHORITIES[civ.authorityType] ? civ.authorityType : 'hereditary_monarchy';
@@ -194,6 +195,7 @@ export function succeed(state, civ, why) {
   civ.rulerClass = successorClass(state, civ);
   startReign(state, civ, ageFor(state, civ));
   note += onSuccession(state, civ, why); // GOV-01: the heir, the regency, the claimants, the clans' choice
+  note += afterSuccession(state, civ); // ASP-7: a junior crown follows its head; a crown in crisis, and the claimants abroad
   // LEG-01: a succession that costs 10+ legitimacy is a crisis the chronicle remembers
   if (legit0 - civ.legitimacy >= 10) chronicle(state, civ, 'succession', `The Succession Crisis of ${civ.ruler}`, `${note} ${civ.ruler} succeeds ${old || 'the founder'} (legitimacy ${Math.round(legit0)} → ${Math.round(civ.legitimacy)}).`, {});
   return note;

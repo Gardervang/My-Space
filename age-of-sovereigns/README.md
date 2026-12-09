@@ -2105,6 +2105,39 @@ A regiment split from a named army keeps its honours. When a named regiment is d
 
 The designer shows offence, protection and mobility before you adopt a pattern, along with what it costs to raise and keep. Every regiment of that formation is then raised and fought in the pattern; in a straight fight, heavy spearmen lose about a sixth fewer men. Rival courts pick patterns each year to suit their path and their foes: blessed arms against the dead, wards against mages.
 
+## Unions, royal blood and congresses (ASP-7)
+
+Diplomacy is now a real alternative to conquest. Every form of political integration is a standing **union**: an accord of clauses, run on the same war rules, ledgers and breach rules as any treaty. A union lasts until it is ended or broken.
+
+| Union | Clauses | What it does |
+|---|---|---|
+| Defensive alliance | protection, non-aggression | Two to six equals defend each other |
+| Trade league | preferential trade, non-aggression | +3% taxes for each other member (at most +12%) |
+| Protectorate | guarantee, ward | The protector shields a small court (+3 legitimacy); the ward is calmer (+2 happiness) but makes no war without leave |
+| Tributary | tribute, non-aggression | About a tenth of the subordinate's taxes a year; it keeps its own government |
+| Vassal kingdom | fealty, guarantee | A levy on the vassal's taxes; its armies march in the overlord's wars, both attack and defence; no treaties of its own |
+| Federation | protection, non-aggression, passage, research, trade | Three to eight equals. A federal council votes each year on a common policy (common defence, open markets or a joint academy) under a rotating presidency |
+| Religious communion | shared faith, non-aggression, no raised dead | For devout courts: +3 happiness, +5 legitimacy |
+| Arcane concord | concord, research | For courts with spells: spells cost a fifth less mana |
+| Imperial confederation | imperial authority, protection | Members acknowledge an emperor (+Authority and legitimacy); members get +10% defence |
+| Personal union | one crown, protection | One monarch for two realms (see below) |
+
+Subordinate members (vassals, wards, tributaries, confederates, junior crowns) keep a **loyalty** toward the head. It drifts toward a target shown with its reasons: opinion, the balance of power, years in the union, the levy (light 10%, standard 20%, heavy 30%), whether the head defended them, and how often it dragged them into its own wars. A vassal whose loyalty falls below 20 renounces its fealty once it is at least 0.6× its overlord's strength; that is a breach every court sees. A vassal can join a union only alongside its overlord.
+
+Vassalage can also be a **peace term**. The beaten realm swears fealty, priced at half the value of its settled land. The AI asks it of small realms that would lose little else.
+
+**Royal marriages.** Betrothing the heir to a foreign court needs that court's consent (weighed like a treaty) and makes a 20-year **marriage alliance**. When the heir is crowned, the new monarch's children carry the blood of both houses: a **dynastic claim** on the other throne. Some peoples cannot have children together (humans, elves, orcs and halflings can; so can dwarves and gnomes, orcs and goblins, and humans, halflings and gnomes). For other pairs, the couple adopts a ward of the other house and designates it heir: a claim at half weight. Claims fade after 60 years.
+
+If the other crown passes in crisis (legitimacy below 40), a claimant at least 0.8× as strong may take it in a **personal union**: one monarch wears both crowns, and the junior realm keeps its land but follows the head in war and treaties. A claim can also be pressed in war: a fealty demand made by a claimant gives a personal union. After 25 loyal years (70+), the head may **unite the crowns** for 100 Authority, after which no succession can part them.
+
+**Congresses.** An international situation that reaches tension 60, with three or more courts involved, is brought before a congress. The weightiest court not under accusation convenes it in its capital, e.g. "The Congress of Brynheath". It votes for three months on up to three resolutions: the remedy, international inspections, and a defensive coalition. Each court votes from its stance and interests; the player votes in Diplomacy. A resolution carried by a majority of the votes cast takes effect through the situation itself:
+
+- The subject is called on to comply. A two-thirds majority weighs on its answer.
+- Inspectors are requested.
+- The coalition is formed without its usual cost in Authority.
+
+After three congresses, the courts found a standing **World Congress**, which convenes from tension 40.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

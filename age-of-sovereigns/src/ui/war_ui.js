@@ -17,7 +17,7 @@ import {
   whyNotPeace, peaceUtility, opponentLeader, whyNotDeclare, warObjectives, atWar, hasTreaty, truceUntil,
   armySupply, sustainedHere, battleAt, controller, garrison, inBattle, baseExp, realmPower, stepDays,
   attritionHere, isSeaLeg, musterCost, armyCap, armyCapParts, exhaustionStage, exhaustionGain, demandAllowance, bestDemand,
-  EXHAUSTION_STAGES,
+  EXHAUSTION_STAGES, vassalCost,
 } from '../sim/war.js';
 import { lineText } from '../sim/battle.js';
 import { assessment } from './battle_ui.js';
@@ -27,6 +27,8 @@ import { UNITS, UNIT_ORDER, whyNotUnit, mixText, syncMix, mixUpkeep } from '../s
 import { DISTINCTIONS, renownQ } from '../sim/renown.js';
 import { ARMOUR, ENCHANT, patternOf, patternStats, whyNotPattern, isPlain } from '../sim/patterns.js';
 import { hiddenTech } from '../sim/catalogue.js';
+import { unionOffers, unionsBlock, unionDesigner, dynastyBlock, summitsBlock } from './unions_ui.js';
+import { claimOn } from '../sim/dynasty.js';
 import {
   opinionFactors, opinionOf, trustOf, fearOf, diploCapacity, diploUsed, treatiesOf, partner, marketBoard, accordHooks,
   whyNotTreaty, treatyUtility, tradeRoute,
@@ -327,24 +329,25 @@ function warCard(state, m, w) {
 
 function peaceBuilder(state, m, w, opp) {
   const P = ui.peace, side = sideOf(w, m.id);
-  if (P.war !== w.id) { P.war = w.id; P.cede = []; P.gold = 0; P.mode = 'demand'; }
+  if (P.war !== w.id) { P.war = w.id; P.cede = []; P.gold = 0; P.mode = 'demand'; P.vassal = false; }
   const giver = P.mode === 'demand' ? opp : m;
   const pool = P.mode === 'demand' ? cedable(state, w, opp.id) : settledProvinces(state, m).concat(state.provinces.filter(p => p.owner === m.id && !p.settlement)).filter(p => p.id !== m.capital);
   P.cede = P.cede.filter(id => pool.some(p => p.id === id));
-  const terms = { from: giver.id, cede: P.cede, gold: P.gold | 0 };
+  const terms = { from: giver.id, cede: P.cede, gold: P.gold | 0, ...(P.vassal && P.mode === 'demand' ? { vassal: true } : {}) };
   const al = demandAllowance(state, w, m.id);
   let h = `<h4>Negotiate</h4>`;
   h += `<div class="allow"><div><span class="muted">You may demand</span> <b>${al.total}</b> <span class="muted">= war score ${Math.max(0, al.score)}${al.tired ? ` + ${al.tired} for ${esc(opp.short)}'s exhaustion` : ''}${al.score < 0 && al.tired ? ` − ${-al.score} behind` : ''}</span></div>`
     + `<div class="small muted">${al.border ? `${esc(opp.short)} is ${al.stage.name.toLowerCase()}: you may also claim unoccupied land on your border, at ×${WAR.exhaustion.unheld} the price.` : al.exhaustion >= WAR.exhaustion.tiredFrom ? `${esc(opp.short)} is tired of war: each point of exhaustion above ${WAR.exhaustion.tiredFrom} adds ½ to your demands. At ${WAR.exhaustion.borderAt} you may claim border land they still hold.` : `Wear ${esc(opp.short)} down: from ${WAR.exhaustion.tiredFrom} exhaustion they concede more than the score, from ${WAR.exhaustion.borderAt} border land they still hold.`}</div>`;
   const best = bestDemand(state, w, m.id);
-  h += best ? `<div class="row"><span class="small"><b class="up">They would accept now:</b> ${best.terms.cede.map(id => esc(state.provinces[id].name)).join(', ')} <span class="muted">(${best.cost} of ${al.total})</span></span><button class="btn solid" ${act('peace', { war: w.id, ...best.terms })}>Demand this</button></div></div>`
+  h += best ? `<div class="row"><span class="small"><b class="up">They would accept now:</b> ${[...best.terms.cede.map(id => esc(state.provinces[id].name)), ...(best.terms.vassal ? ['fealty: a vassal kingdom'] : [])].join(', ')} <span class="muted">(${best.cost} of ${al.total})</span></span><button class="btn solid" ${act('peace', { war: w.id, ...best.terms })}>Demand this</button></div></div>`
     : `<div class="small muted">No land they would yield yet: hold the objective, occupy their towns, or wear them down.</div></div>`;
   h += `<div class="row"><button class="btn ${P.mode === 'demand' ? 'solid' : ''}" ${act('peaceMode', { mode: 'demand' })}>Demand</button><button class="btn ${P.mode === 'offer' ? 'solid' : ''}" ${act('peaceMode', { mode: 'offer' })}>Offer concessions</button></div>`;
   if (P.mode === 'demand') h += `<p class="small muted">You may demand land your side holds (or the objective once the allowance covers it)${al.border ? ', and their border land' : ''}. Province ${WAR.cost.frontier}–${WAR.cost.base + WAR.cost.perTier * 3}, ${WAR.cost.goldPer} gold = 1.</p>`;
   else h += '<p class="small muted">Give up land or gold to end a war you cannot win. Your capital cannot be ceded.</p>';
   h += `<div class="chips">${pool.length ? pool.map(p => `<button class="chip pick ${P.cede.includes(p.id) ? 'on' : ''}" ${act('peaceToggle', { prov: p.id })}>${esc(p.name)}${P.mode === 'demand' && p.id !== w.goal.prov && !(p.occupier != null && w[side].includes(p.occupier)) ? ' (border)' : ''} · ${demandCost(state, { cede: [p.id] }, w)}</button>`).join('') : '<span class="small muted">No province can be named yet.</span>'}</div>
+    ${P.mode === 'demand' ? `<div class="row"><button class="chip pick ${P.vassal ? 'on' : ''}" ${act('peaceVassal')} data-tip="${esc(`<b>Fealty</b><p class='small'>${esc(opp.short)} becomes your vassal kingdom: a levy on its taxes, its armies in your wars, no foreign policy of its own${claimOn(state, m, opp.id) ? '. You hold a claim on its throne: it enters a personal union under your crown instead' : ''}.</p>`)}">Fealty${claimOn(state, m, opp.id) ? ' (personal union: your claim)' : ''} · ${vassalCost(state, opp)}</button></div>` : ''}
     <div class="row"><label class="small">Gold <input id="peace-gold" type="number" min="0" step="50" value="${P.gold | 0}" data-draft="peace"></label><span class="small muted">cost of terms ${demandCost(state, terms, w)}${P.mode === 'demand' ? ` of ${al.total}` : ''}</span></div>`;
-  const hasTerms = P.cede.length || P.gold > 0;
+  const hasTerms = P.cede.length || P.gold > 0 || terms.vassal;
   const why = hasTerms ? whyNotPeace(state, m, w, terms) : null;
   const pending = state.offers.some(o => o.kind === 'peace' && o.war === w.id && o.from === m.id);
   if (hasTerms) {
@@ -385,7 +388,10 @@ export function diploPanel(state) {
       <div class="row"><button class="btn solid" ${act('answer', { id: o.id, accept: true })}>Lend</button><button class="btn" ${act('answer', { id: o.id, accept: false })}>Decline</button></div></div>`;
   }
   h += situationOffers(state, m);
+  h += unionOffers(state, m); // ASP-7
+  h += summitsBlock(state, m);
   h += situationsBlock(state, m);
+  h += unionsBlock(state, m) + dynastyBlock(state, m);
   h += accordsBlock(state, m);
   h += ourInterests(state, m);
   h += `<h3>Your board</h3>${boardLine(marketBoard(state, m))}`;
@@ -428,6 +434,7 @@ export function diploPanel(state) {
     }
     h += '</div>';
   }
+  h += unionDesigner(state, m); // ASP-7
   h += accordDesigner(state, m);
   h += tradeBuilder(state, m);
   return h;
@@ -484,7 +491,7 @@ function situationsBlock(state, m) {
   return h + '</details>';
 }
 function accordsBlock(state, m) {
-  const list = accordsOf(state, m.id);
+  const list = accordsOf(state, m.id).filter(x => !x.form); // ASP-7: unions have their own block
   if (!list.length) return '';
   return `<h3>Accords</h3>${list.map(x => `<div class="card"><div class="row"><b>${esc(accordName(state, x))}</b><span class="small muted">${x.end ? `until ${formatDate(x.end)}` : ''}</span><button class="btn" ${act('endAccord', { id: x.id })} data-tip="${esc("<p class='small'>Withdrawing before its term costs trust with every other party (−10).</p>")}">End</button></div>
     <ul class="plain">${x.clauses.map(c => `<li class="small">• ${esc(clauseText(state, c, x.parties))}${CLAUSES[c.type]?.mutual ? ` <span class="muted">(${x.parties.map(id => esc(state.civs[id].short)).join(', ')})</span>` : ''}</li>`).join('')}</ul></div>`).join('')}`;
@@ -571,7 +578,7 @@ function accordDesigner(state, m) {
   }
   const dw = draft ? whyNotClause(state, parties, draft) : 'Choose a clause';
   const full = A.clauses.length >= ACCORD.maxClauses;
-  h += `<div class="row"><label class="small">Add ${sel('add', Object.entries(CLAUSES).map(([k, c]) => [k, c.label]), A.add)}</label>${fields}
+  h += `<div class="row"><label class="small">Add ${sel('add', Object.entries(CLAUSES).filter(([, c]) => !c.union).map(([k, c]) => [k, c.label]), A.add)}</label>${fields}
     <button class="btn" ${act('accordAdd')} ${dw || full ? 'disabled' : ''} data-tip="${esc(`<b>${esc(T.label)}</b><p class='small'>${esc(T.desc)}</p>${dw ? `<p class='small'>${esc(dw)}</p>` : ''}`)}">Add</button></div>`;
   if (!A.clauses.length) return h;
   // what each court would say

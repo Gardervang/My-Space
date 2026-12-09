@@ -40,6 +40,8 @@ import { chronicle } from './legacy.js';
 import { makeLocalRng, hashString } from './rng.js';
 import { post, log, settledProvinces } from './sim.js';
 import { openClasses } from './sites.js';
+import { whyNotMatch, onBetrothal, onWedding } from './dynasty.js';
+import { accordHooks } from './diplo.js';
 
 const YEAR = 365, MONTH = 30;
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -415,7 +417,7 @@ export function whyNotPolitics(state, civ, cmd) {
       const o = state.civs[cmd.target];
       if (!o || o.id === civ.id || o.fallen) return 'Choose a house or a foreign court';
       if (warsOf(state, civ.id).some(w => w.att.includes(o.id) || w.def.includes(o.id))) return 'Not while at war with them';
-      return null;
+      return whyNotMatch(state, civ, o, accordHooks); // ASP-7: the other court must accept the match
     }
     case 'winover': {
       if (k !== 'senate' || !b) return 'Choose a party';
@@ -521,7 +523,7 @@ export function doPolitics(state, civ, cmd) {
       break;
     case 'marry':
       if (b) { pol.heir.match = { bloc: b.id }; bump(b, POL.marry.loyalty); b.claim = (b.claim || 0) + 1; log(state, civ.id, `The heir ${pol.heir.name} is betrothed into ${b.name}: the house is honoured, and its blood now runs near the throne.`, true); }
-      else { pol.heir.match = { civ: cmd.target }; log(state, civ.id, `The heir ${pol.heir.name} is betrothed to the court of ${state.civs[cmd.target].short}.`, true); }
+      else { pol.heir.match = { civ: cmd.target }; log(state, civ.id, `The heir ${pol.heir.name} is betrothed to the court of ${state.civs[cmd.target].short}.`, true); onBetrothal(state, civ, state.civs[cmd.target]); }
       break;
     case 'winover': {
       const cost = POL.winOver.base + POL.winOver.perSeat * b.seats;
@@ -794,6 +796,7 @@ export function onSuccession(state, civ, why) {
       const pick = heir.edu && EDUCATION[heir.edu].cls.find(k => open.includes(k));
       if (pick) { civ.rulerClass = pick; note = ` Schooled in ${EDUCATION[heir.edu].label.toLowerCase()}, the new monarch rules as ${/^[aeiou]/i.test(RULER_CLASS[pick].label) ? 'an' : 'a'} ${RULER_CLASS[pick].label.toLowerCase()}.`; }
       const age = Math.floor((state.day - heir.born) / YEAR);
+      if (heir.match?.civ != null) note += onWedding(state, civ, heir.match.civ); // ASP-7: the blood of both houses
       if (age < 16) { civ.legitimacy = Math.max(0, civ.legitimacy - 8); for (const b of pol.blocs) b.influence = Math.min(60, b.influence + 10); note += ` The heir is only ${age}: a regency council of the great houses rules.`; }
     }
     pol.heir = newHeir(state, civ);

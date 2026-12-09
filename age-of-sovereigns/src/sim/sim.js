@@ -44,7 +44,7 @@ import { syncMix } from './units.js';
 import { stanceOrders, whyNotStance, setStance, RISK } from './stances.js';
 import { whyNotBuildFleet, buildFleet, whyNotSail, sailFleet, whyNotDisbandFleet, disbandFleet, tickFleets, monthlyFleets } from './navy.js';
 import { monthlyOrder } from './order.js';
-import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord } from './accords.js';
+import { monthlyAccords, whyNotAccord, makeAccord, accordUtility, endAccord, breachAccord } from './accords.js';
 import { monthlyInfluence } from './influence.js';
 import { monthlySituations, whyNotInitiative, initiative, answerDemand, answerInspection } from './situations.js';
 import { monthlyDiplomacy, whyNotTreaty, treatyUtility, makeTreaty, cancelTreaty, accordHooks, diploUsed, diploCapacity, whyNotGift, sendGift } from './diplo.js';
@@ -65,6 +65,9 @@ import { initClosure, monthlyAmbitions, whyNotProclaim, proclaim, whyNotAnchor, 
 import { fightWyrm } from './creatures.js';
 import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldCrisis, whyNotReckon, startReckon, stepReckonOp, whyNotCovenant, joinCovenant, leaveCovenant } from './reckoning.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
+import { whyNotUnite, uniteCrowns } from './dynasty.js';
+import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
+import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
 import { castSpell, aiMagic } from './magic.js';
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
@@ -922,7 +925,7 @@ export function applyCommand(state, cmd) {
     }
     case 'peace': {
       const war = state.wars.find(w => w.id === cmd.war);
-      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0 };
+      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0, ...(cmd.vassal ? { vassal: true } : {}) };
       why = whyNotPeace(state, civ, war, terms); if (why) break;
       const rec = state.civs[opponentLeader(war, civ.id)];
       if (!rec.ai) {
@@ -986,7 +989,60 @@ export function applyCommand(state, cmd) {
     case 'endAccord': {
       const x = (state.accords || []).find(a => a.id === cmd.id && a.parties.includes(civ.id));
       if (!x) { why = 'No such accord'; break; }
+      if (x.form) { // ASP-7: leaving a union
+        if (x.form === 'vassal' && x.head !== civ.id) { why = 'A vassal cannot simply leave: its fealty must be renounced (it breaks the union)'; if (!cmd.renounce) break; why = null; breachAccord(state, x, civ.id, 'it renounced its fealty'); refreshBonuses(state); break; }
+        leaveUnion(state, civ, x, civ.id === x.head ? 'its head released the others' : 'it chose to leave');
+        break;
+      }
       endAccord(state, civ, x);
+      break;
+    }
+    case 'union': { // ASP-7: found a union with other courts
+      const o = { form: cmd.form, with: [].concat(cmd.with || []).map(Number), head: cmd.head ?? (FORMS[cmd.form]?.head ? civ.id : null) };
+      why = whyNotUnion(state, civ, o); if (why) break;
+      const parties = [civ.id, ...o.with];
+      const busy = parties.map(id => state.civs[id]).find(x => diploUsed(state, x) >= diploCapacity(state, x));
+      if (busy) { why = busy === civ ? `Diplomatic capacity full (${diploCapacity(state, civ)}: grow towns to add envoys)` : `${busy.short} has no envoys to spare`; break; }
+      const clauses = formClauses(state, o.form, parties, o.head);
+      const human = o.with.map(id => state.civs[id]).find(x => !x.ai);
+      if (human) {
+        if (state.offers.some(x => x.kind === 'union' && x.from === civ.id && x.to === human.id)) { why = 'An offer is already waiting for an answer'; break; }
+        state.offers.push({ id: state.nextId++, kind: 'union', from: civ.id, to: human.id, o, expires: state.day + 60 });
+        log(state, human.id, `${civ.short} proposes a ${FORMS[o.form].label.toLowerCase()}.`);
+        detail = { pending: true };
+        break;
+      }
+      const evs = o.with.map(id => accordUtility(state, civ, state.civs[id], clauses, accordHooks));
+      detail = evs[0];
+      const no = evs.findIndex(ev => !ev.accept);
+      if (no >= 0) { const ev = evs[no]; why = `${state.civs[o.with[no]].short} declines (${ev.u}): ` + ev.factors.slice().sort((a, b) => a[1] - b[1]).slice(0, 2).map(([l, v]) => `${l} ${v > 0 ? '+' : ''}${v}`).join(', '); break; }
+      makeUnion(state, o.form, parties, o.head);
+      break;
+    }
+    case 'levy': { // ASP-7: the overlord sets its vassal's levy
+      const x = (state.accords || []).find(a => a.id === cmd.id && a.form === 'vassal' && a.head === civ.id);
+      if (!x) { why = 'No such vassal'; break; }
+      if (!UNION.levies[cmd.levy]) { why = 'Choose a levy'; break; }
+      x.levy = cmd.levy;
+      log(state, civ.id, `The levy on ${state.civs[x.parties.find(p => p !== civ.id)].short} is set to ${cmd.levy} (${UNION.levies[cmd.levy] * 100}% of its taxes).`);
+      break;
+    }
+    case 'unite': { // ASP-7: unite the crowns of a personal union
+      const x = (state.accords || []).find(a => a.id === cmd.id);
+      why = whyNotUnite(state, civ, x); if (why) break;
+      uniteCrowns(state, civ, x);
+      break;
+    }
+    case 'vote': { // ASP-7: a vote in an international congress
+      const m = summitOf(state, cmd.id);
+      why = whyNotVote(state, civ, m, cmd.res); if (why) break;
+      castVote(state, civ, m, cmd.res, cmd.vote);
+      break;
+    }
+    case 'fedVote': { // ASP-7: the player's vote in the federal council
+      if (!POLICIES[cmd.policy]) { why = 'Choose a policy'; break; }
+      if (!unionsOf(state, civ.id).some(x => x.form === 'federation')) { why = 'You belong to no federation'; break; }
+      civ.fedVote = cmd.policy;
       break;
     }
     case 'cancelTreaty': {
@@ -1016,6 +1072,9 @@ export function applyCommand(state, cmd) {
       } else if (o.kind === 'accord') {
         why = whyNotAccord(state, from, o.o); if (why) { why = 'No longer valid: ' + why; break; }
         makeAccord(state, [from.id, ...[].concat(o.o.with)], o.o.clauses, { name: o.o.name || null });
+      } else if (o.kind === 'union') { // ASP-7
+        why = whyNotUnion(state, from, o.o); if (why) { why = 'No longer valid: ' + why; break; }
+        makeUnion(state, o.o.form, [from.id, ...o.o.with], o.o.head);
       } else if (o.kind === 'peace') {
         const war = state.wars.find(w => w.id === o.war);
         why = whyNotPeace(state, from, war, o.terms); if (why) { why = 'No longer valid: ' + why; break; }
@@ -1552,6 +1611,7 @@ export function termsText(state, terms) {
   const g = state.civs[terms.from];
   const parts = (terms.cede || []).map(pid => state.provinces[pid].name);
   if (terms.gold) parts.push(`${terms.gold} gold`);
+  if (terms.vassal) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}swears fealty`; // ASP-7
   return `${g.short} gives ${parts.join(', ')}`;
 }
 
@@ -1883,7 +1943,9 @@ function monthly(state) {
   monthlyDiplomacy(state);
   monthlyOrder(state); // ORD-01: what courts believe of each other, and what they want
   monthlyAccords(state); // ORD-01: clauses run on the ledger, the rivers and the war rules
+  monthlyUnions(state, accordHooks); // ASP-7: levies, loyalty, the federal council
   monthlySituations(state); // ORD-01: disputes that draw in several courts
+  monthlySummits(state, accordHooks); // ASP-7: congresses over tense situations
   monthlyInfluence(state); // ORD-01: who depends on whom, and the great powers
   monthlyDiffusion(state);
   monthlyOps(state);

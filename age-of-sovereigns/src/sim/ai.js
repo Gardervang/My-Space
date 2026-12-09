@@ -40,6 +40,9 @@ import { aiCommanders } from './command.js';
 import { linkOf, linkLevel, linkCost, whyNotBuildLink, promotionLink, linkUpkeep } from './links.js';
 import { lessonTechs, aiDoctrine } from './doctrine.js';
 import { aiOrder, counterPriority } from './order.js';
+import { aiUnions } from './unions.js';
+import { aiMatch } from './dynasty.js';
+import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
 export function advance(state) {
@@ -194,6 +197,8 @@ export function planCiv(state, civ) {
   aiPolitics(state, civ, act); // GOV-01
   aiOrder(state, civ, act); // ORD-01: answer what the court fears and wants abroad
   aiSituations(state, civ, act); // ORD-01: demands, coalitions, guarantees, inspections
+  aiUnions(state, civ, act, accordHooks); // ASP-7: federations, vassals, leagues
+  aiMatch(state, civ, act, accordHooks); // ASP-7: a royal match abroad
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);

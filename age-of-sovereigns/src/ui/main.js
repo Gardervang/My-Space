@@ -50,6 +50,7 @@ import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
 import { commanderOf } from '../sim/command.js';
 import { ui, warPanel, diploPanel, provinceWarBlock, foreignBlock, armyCard, musterBlock, musterOrder, draftClause } from './war_ui.js';
+import { uui } from './unions_ui.js'; // ASP-7
 import { warsOf, atWar, hasTreaty, armyPower, seaLinks, isPort, sailDays, realmPower, pathDays, inBattle, scoreFor, warScore, exhaustionStage, demandAllowance, opponentLeader } from '../sim/war.js';
 import { opsPanel, opsDraft, opsAlert } from './ops_ui.js';
 import { KIND_LABEL } from '../sim/victories.js';
@@ -1970,6 +1971,7 @@ function bindGlobal() {
     if (a === 'doctrine') { const f = s.dataset.field; cmd({ type: 'doctrine', [f]: f === 'target' ? s.value : +s.value }); panelDirty = true; return; }
     if (a === 'designDraft') { const f = s.dataset.field; ui.design = { ...(ui.design || {}), [f]: s.value }; if (f === 'k') { delete ui.design.armour; const pp = (me().patterns || {})[s.value] || {}; ui.design.armour = pp.armour || 'standard'; ui.design.ench = pp.ench || 'none'; } panelDirty = true; return; } // ASP-6
     if (a === 'armyPlan') { cmd({ type: 'plan', army: JSON.parse(s.dataset.arg).army, plan: s.value }); return; }
+    if (a === 'unionDraft') { uui.form = s.value; uui.with = []; panelDirty = true; return; } // ASP-7
     if (a === 'accordDraft') { // ORD-01 accord designer
       const f = s.dataset.field, P = ui.accord.p;
       if (f === 'add') ui.accord.add = s.value;
@@ -2323,11 +2325,20 @@ function handle(a, arg) {
       break;
     }
     case 'peaceMode': ui.peace.mode = arg.mode; ui.peace.cede = []; panelDirty = true; break;
+    case 'peaceVassal': ui.peace.vassal = !ui.peace.vassal; panelDirty = true; break; // ASP-7
     case 'peaceToggle': { const c = ui.peace.cede; const i = c.indexOf(arg.prov); i >= 0 ? c.splice(i, 1) : c.push(arg.prov); panelDirty = true; break; }
     case 'peace': {
       const gold = arg.from == null ? 0 : Math.max(0, parseInt($('#peace-gold')?.value, 10) || 0);
       const r = applyCommand(state, { civ: state.playerCiv, type: 'peace', war: arg.war, from: arg.from, cede: arg.cede, gold });
       if (!r.ok) toast(r.reason, true); else toast(r.detail?.pending ? 'Your envoy carries the offer.' : 'Peace is signed.');
+      panelDirty = hudDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
+      break;
+    }
+    case 'unionWith': { const w = uui.with; const i = w.indexOf(arg.id); i >= 0 ? w.splice(i, 1) : w.push(arg.id); panelDirty = true; break; } // ASP-7
+    case 'unionHead': uui.head = arg.id; panelDirty = true; break;
+    case 'unionPropose': {
+      const r = applyCommand(state, { civ: state.playerCiv, type: 'union', form: uui.form, with: [...uui.with], head: uui.head });
+      if (!r.ok) toast(r.reason, true); else { toast(r.detail?.pending ? 'Proposal sent.' : 'The union is founded.'); uui.with = []; }
       panelDirty = hudDirty = inspDirty = alertsDirty = true; map.dirtyBase = true;
       break;
     }
