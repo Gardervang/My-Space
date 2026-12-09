@@ -179,6 +179,7 @@ export function religiosity(civ) {
   if (ho && !ho.autonomy) r += Math.round(ho.influence / 2);
   if (civ.traditions?.devotion?.adopted) r += 15;
   if ((civ.ascensions || []).includes('divine')) r += 20;
+  if (civ.faithPolicy === 'zealous') r += 10; // ASP-8
   return r;
 }
 const KIN_FORMS = [['hereditary_monarchy', 'elective_monarchy'], ['merchant_republic', 'civic_republic', 'cartel'], ['tribal_confederation', 'warchief']];

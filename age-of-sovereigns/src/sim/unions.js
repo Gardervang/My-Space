@@ -127,6 +127,7 @@ export function whyNotUnion(state, civ, o) {
     if (lord && !parties.includes(lord.head)) return `${c.short} answers to ${state.civs[lord.head].short}: it joins no union without its overlord`;
     if (F.head && id !== head && overlordUnion(state, id)) return `${c.short} already answers to ${state.civs[overlordUnion(state, id).head].short}`;
     if (F.head && id === head && overlordUnion(state, id)) return `${c.short} answers to another court and cannot head a union`;
+    if (F.needs === 'devout' && c.faithPolicy === 'secular') return `${c.short} keeps a secular court: it joins no communion`; // ASP-8
     if (F.needs === 'devout' && !devout(c)) return `${c.short} is not devout enough for a communion (piety ${religiosity(c)} of 15; no court of the dead)`;
     if (F.needs === 'magic' && !magical(c)) return `${c.short} commands no spells`;
   }

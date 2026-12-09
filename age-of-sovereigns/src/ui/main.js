@@ -79,6 +79,7 @@ import { currentAim, panelOpen, PANEL_RULES } from '../sim/guide.js';
 import { storyPanel, storyAlert } from './origin_ui.js';
 import { worksPanel, worksAlert } from './legend_ui.js';
 import { minorsPanel, minorsAlert } from './minors_ui.js';
+import { faithPanel, faithLine } from './faith_ui.js';
 import { whyNotUnleash } from '../sim/legend.js';
 import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
@@ -137,6 +138,7 @@ const SCREENS = {
   battle: { label: 'Battle Inspector', tab: 'Battles', key: 'KeyB', fn: () => battleInspector(state) },
   world: { label: 'The Ages of the World', tab: 'Ages', key: 'KeyG', fn: () => worldPanel(state) },
   people: { label: 'Population', tab: 'People', key: 'KeyH', fn: () => populationPanel() },
+  faith: { label: 'Faith & culture', tab: 'Faith & culture', key: 'KeyX', fn: () => faithPanel(state) }, // ASP-8
   council: { label: 'Council advice', tab: 'Council', key: 'KeyU', fn: () => councilPanel() },
   admin: { label: 'Administration', tab: 'Administration', key: 'KeyJ', fn: () => adminPanel() },
 };
@@ -144,7 +146,7 @@ const SCREENS = {
 const WINDOWS = {
   government: { label: 'Government', tabs: ['council', 'realm', 'politics', 'admin'] },
   economy: { label: 'Economy', tabs: ['economy', 'works'] },
-  population: { label: 'Population', tabs: ['people'] },
+  population: { label: 'Population', tabs: ['people', 'faith'] },
   knowledge: { label: 'Knowledge', tabs: ['knowledge', 'spells'] },
   military: { label: 'Military', tabs: ['war', 'battle'] },
   diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'minors', 'order'] },
@@ -1285,7 +1287,7 @@ function settlementBlock(p) {
     <dt>Workers / jobs</dt><dd>${w.toLocaleString('en')} / ${j.toLocaleString('en')}${w > j ? ` · ${(w - j).toLocaleString('en')} idle` : ''}</dd>
     <dt>Happiness</dt><dd>${Math.round(p.happiness)}</dd>
     <dt>Stability</dt><dd>${Math.round(p.stability)} · output ×${productivity(p).toFixed(2)}</dd>
-    <dt>Building slots</dt><dd>${slotsUsed(p)} / ${tier.slots}</dd></dl>`;
+    <dt>Building slots</dt><dd>${slotsUsed(p)} / ${tier.slots}</dd></dl>${faithLine(state, p)}`;
   if (p.pop.civilians > K) h += '<p class="note bad">Overcrowded: growth stops, people leave and happiness falls. Upgrade the settlement for more housing.</p>';
   if (j > w) h += '<p class="note bad">Not enough workers to staff every building. Farms are staffed first; everything else runs at reduced output.</p>';
 
@@ -2185,12 +2187,18 @@ function ecoLegend() {
     : `<span class="eco-scale"></span><span class="muted">${L === 'food' ? '60% → fed' : 'unrest → stable'}</span>`;
   return `<span class="netl">${Object.entries(ECO_LAYERS).map(([k, [lab]]) => `<button data-eco="${k}" class="${k === L ? 'on' : ''}">${lab}</button>`).join('')}</span>${scale}<span class="muted">${esc(ECO_LAYERS[L][1])}</span>`;
 }
+// ASP-8: the faiths (or cultures) of the known world, largest first
+function faithLegend(mode) {
+  const book = mode === 'faith' ? state.faiths : state.cultures, me_ = me(), n = {};
+  for (const p of state.provinces) if ((me_.knowledge[p.id] || 0) >= 2 && p.pop && p[mode]) for (const [k, v] of Object.entries(p[mode])) n[k] = (n[k] || 0) + v * p.pop.civilians;
+  return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 7).map(([k]) => `<span><span class="swatch" style="background:rgb(${(book?.[k]?.color || [128, 128, 128]).join(',')})"></span>${esc(book?.[k]?.name || k)}</span>`).join('') + '<span class="muted">· stripes: a second faith holds a quarter</span>';
+}
 function setMode(mode) {
   map.mode = mode; map.dirtyBase = true;
   const lg = $('#legend');
-  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion' && mode !== 'network' && mode !== 'economy';
+  lg.hidden = mode !== 'environment' && mode !== 'diplomacy' && mode !== 'expansion' && mode !== 'network' && mode !== 'economy' && mode !== 'faith' && mode !== 'culture';
   document.body.classList.toggle('has-legend', !lg.hidden);
-  lg.innerHTML = mode === 'network' ? networkLegend() : mode === 'economy' ? ecoLegend()
+  lg.innerHTML = mode === 'network' ? networkLegend() : mode === 'economy' ? ecoLegend() : mode === 'faith' || mode === 'culture' ? faithLegend(mode)
     : mode === 'diplomacy'
     ? [['#4f8a48', 'Allied'], ['#4f6f98', 'Non-aggression pact'], ['#b89a52', 'Trade partner'], ['#a83a2e', 'At war'], ['#77736b', 'Truce']].map(([c, l]) => `<span><span class="swatch" style="background:${c}"></span>${l}</span>`).join('') + '<span class="muted">· stripes: occupied</span>'
     : mode === 'expansion'

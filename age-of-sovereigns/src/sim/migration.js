@@ -13,6 +13,7 @@ import { log, housingCap, workers, jobs, post } from './sim.js';
 import { connection, passState, hostileArmies } from './supply.js';
 import { atWar } from './war.js';
 import { immigrantKnowledge } from './diffusion.js';
+import { carried, arrive } from './faith.js';
 
 export const MIGRATION = {
   idleShare: 0.1,       // share of a town's idle workers (with their families) that go looking for work each month
@@ -137,7 +138,7 @@ function depart(state, civ, p, to, people, cost, kind, M, dest = null) {
   if (base) p.pop.base -= base;
   p.pop.civilians -= people;
   const days = Math.max(MIGRATION.minDays, Math.round(cost * MIGRATION.daysPerCost));
-  state.journeys.push({ id: state.nextId++, civ: civ.id, from: p.id, to, people, kind, ancestry: p.pop.ancestry, ...(base ? { base } : {}), ...(dest != null ? { dest } : {}), depart: state.day, arrive: state.day + days });
+  state.journeys.push({ id: state.nextId++, civ: civ.id, from: p.id, to, people, kind, ancestry: p.pop.ancestry, ...carried(p), ...(base ? { base } : {}), ...(dest != null ? { dest } : {}), depart: state.day, arrive: state.day + days });
   if (dest != null) { if (kind === 'refugee') M.fledAbroad = (M.fledAbroad || 0) + people; else M.emigrated = (M.emigrated || 0) + people; }
   const a = (M.byProv[p.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 });
   if (kind === 'refugee') { a.fled += people; M.fled += people; } else { a.out += people; M.moved += people; }
@@ -168,6 +169,7 @@ function arriveAbroad(state, civ, j, q, M, hostile, memo) {
   return false;
 }
 function settleAbroad(state, from, to, j, q, M) {
+  arrive(q, j);
   q.pop.civilians += j.people;
   if (j.base) q.pop.base = (q.pop.base || 0) + j.base;
   from.stats.popOut = (from.stats.popOut || 0) + j.people;
@@ -211,10 +213,11 @@ function arrivals(state, civ, M, hostile, memo) {
       if (best) { j.to = best[0]; j.arrive = Math.max(j.arrive, state.day + Math.max(MIGRATION.minDays, Math.round(best[1] * MIGRATION.daysPerCost))); j.rerouted = true; keep.push(j); continue; }
       // nowhere safe of their own: they stay with the town they reached, whoever holds it now
       const home = q.settlement && q.pop ? q : P.find(x => x.settlement && x.pop && x.owner != null);
-      if (home) { home.pop.civilians += j.people; if (j.base) home.pop.base = (home.pop.base || 0) + j.base; (M.byProv[home.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 }).sheltered += j.people; continue; }
+      if (home) { arrive(home, j); home.pop.civilians += j.people; if (j.base) home.pop.base = (home.pop.base || 0) + j.base; (M.byProv[home.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 }).sheltered += j.people; continue; }
       keep.push(j); continue;
     }
     if (j.arrive > state.day) { keep.push(j); continue; }
+    arrive(q, j); // ASP-8: they bring their faith and customs
     q.pop.civilians += j.people;
     if (j.base) q.pop.base = (q.pop.base || 0) + j.base;
     const b = (M.byProv[q.id] ||= { out: 0, in: 0, fled: 0, sheltered: 0 });

@@ -46,7 +46,7 @@ export function unionsBlock(state, m) {
       h += `<div class="row small" data-tip="${factorsTip(lv.factors)}"><span>${esc(state.civs[id].short)}'s loyalty</span> <b>${Math.round(x.loyalty[id])}</b> ${bar(x.loyalty[id] / 100)} <span class="muted">→ ${Math.round(lv.v)}${x.form === 'vassal' ? ` · below ${UNION.secede}, a strong vassal renounces its fealty` : ''}</span></div>`;
     }
     if (x.form === 'vassal' && x.head === m.id) {
-      h += `<div class="row"><span class="small muted">Levy (paid ${Math.round(x.paid || 0)} gold so far):</span>${Object.entries(UNION.levies).map(([k, v]) => `<button class="btn ${x.levy === k ? 'solid' : ''}" ${act('levy', { id: x.id, levy: k })} data-tip="${esc(`<p class='small'>${v * 100}% of the vassal's taxes; loyalty ${UNION.levyLoyalty[k] >= 0 ? '+' : ''}${UNION.levyLoyalty[k]}.</p>`)}">${k} ${v * 100}%</button>`).join('')}</div>`;
+      h += `<div class="row"><span class="small muted">Levy (paid ${Math.round(x.paid || 0)} gold so far):</span>${Object.entries(UNION.levies).map(([k, v]) => `<button class="btn ${x.levy === k ? 'solid' : ''}" ${act('vassalLevy', { id: x.id, levy: k })} data-tip="${esc(`<p class='small'>${v * 100}% of the vassal's taxes; loyalty ${UNION.levyLoyalty[k] >= 0 ? '+' : ''}${UNION.levyLoyalty[k]}.</p>`)}">${k} ${v * 100}%</button>`).join('')}</div>`;
     }
     if (x.form === 'federation' && x.council) {
       const c = x.council;

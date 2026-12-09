@@ -4,6 +4,7 @@
 // scored as a visible-factor utility; it is accepted at 0 or more. Trade contracts move
 // real goods for real gold each month and are cut by war or a blocked route.
 
+import { faithOpinion } from './faith.js';
 import { bonus } from './bonus.js';
 import { marriageOpinion } from './politics.js';
 import { unionForbidsTreaty } from './unions.js';
@@ -76,6 +77,7 @@ export function opinionFactors(state, civ, other) {
   const wed = marriageOpinion(state, civ, other); if (wed) f.push(['Royal marriage', wed]); // GOV-01
   const gv = giftOpinion(state, civ, other); if (gv) f.push(['Gifts', gv]); // UX-03
   f.push(...compatibility(state, civ, other));
+  f.push(...faithOpinion(state, civ, other)); // ASP-8: shared faith, heresy, holy sites
   const t = trustOf(civ, b);
   if (t) f.push(['Trust', Math.round(t / 2)]);
   if (other.breaches) f.push(['Broke its word', -10 * Math.min(3, other.breaches)]);

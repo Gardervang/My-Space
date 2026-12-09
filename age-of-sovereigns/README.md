@@ -2138,6 +2138,47 @@ If the other crown passes in crisis (legitimacy below 40), a claimant at least 0
 
 After three congresses, the courts found a standing **World Congress**, which convenes from tension 40.
 
+## Faith and culture (ASP-8)
+
+Faiths and cultures are carried by people, not by realms. Every town holds a mix of both, as shares that add up to one.
+
+**Founding.** Each realm founds a faith that suits its people: a pantheon, an ancestor cult, a grove faith, war gods, a deep mother, a sky father, or the Pale Choir of the dead. Each realm also founds a culture of its own. The capital is the faith's holy site.
+
+**Spread.** Faiths and cultures move four ways:
+- **Conversion.** The established faith gains on the others in the realm's towns. A temple doubles the pace and a loyal holy order adds half again.
+- **Neighbours.** Beliefs and customs cross the borders from the towns next door.
+- **Migrants.** Journeys carry their town's faith and culture to wherever they settle.
+- **Assimilation.** A town's culture drifts toward its realm's. Libraries and academies speed this, and so do people of the realm's own ancestry. Culture is not species: a human town in a dwarven realm takes on dwarvish ways while its people stay human.
+
+**Religious policy.** Set in the Faith & culture tab (X, Population window). It can change at most once in five years.
+
+| Policy | Conversion | Effects |
+|---|---|---|
+| Secular | none | Minorities at ease; the faith's tenets give nothing; +0.5 research, −5 legitimacy |
+| Tolerant | slow | Little friction |
+| Established | steady | Minorities −6 happiness, believers +1, +3 legitimacy |
+| Zealous | fast | Minorities −14 happiness, believers +3, +5 legitimacy, +0.5 Unity, more piety |
+
+**Tenets and traits.** A faith's tenets are real bonuses: charity, pilgrimage, ancestors, sacred craft, stewardship, holy war, mysteries, scripture, asceticism and commerce. Every twenty years a culture gains a trait from its realm's history: seafaring, martial, monumental, learned, mercantile, pastoral, pious or arcane.
+
+**Unease.** Towns with cultures the court has not accepted are unhappy. Accepting a culture costs 50 Authority, and a court may accept at most two. To establish another faith, at least 40% of the realm must hold it; it costs 100 Authority and 10 legitimacy.
+
+**Between courts.**
+- Courts of one faith think better of each other (+10). Unbelievers are judged by policy, down to −12 under zeal.
+- A heresy, meaning a faith reformed from one's own, is worse.
+- A court whose holy site is held by an unbeliever bears a grievance (−20).
+- Pilgrims bring gold to whoever holds a holy site, on the ledger.
+- A realm's faith and culture spreading abroad become religious and cultural influence.
+- A secular court joins no religious communion.
+
+**Reformations and prophets.**
+- After thirty years a court may break with a faith headed by another court. The reformation founds a new church that keeps one tenet and finds another, and half the faithful follow.
+- In unhappy towns, prophets arise and found new faiths.
+
+The AI establishes the faith most of its realm holds, accepts large minorities, breaks with the faith of an enemy head, and sets its policy by its path and the realm's faiths.
+
+**On the map.** The **Faith** and **Culture** map modes colour each town by its majority, with stripes where a second faith or culture holds a quarter. The province panel lists both.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.

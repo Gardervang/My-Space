@@ -66,6 +66,7 @@ import { fightWyrm } from './creatures.js';
 import { placeReckoning, monthlyReckoning, whyNotVigil, keepVigil, monthlyWorldCrisis, whyNotReckon, startReckon, stepReckonOp, whyNotCovenant, joinCovenant, leaveCovenant } from './reckoning.js';
 import { placeCrisis, monthlyCrisis, whyNotCrisis, startCrisis, stepCrisisOp, isOvergrown, CRISIS } from './crisis.js';
 import { whyNotUnite, uniteCrowns } from './dynasty.js';
+import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
@@ -268,6 +269,7 @@ export function newGame(seed, opts = {}) {
   if (opts.minors !== false) placeMinors(state); // ASP-4: the free peoples between the realms
   guaranteeNearCapitals(state);
   initLinks(state);
+  ensureFaith(state); // ASP-8: every realm founds a faith and a culture
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
@@ -822,6 +824,8 @@ export function moodParts(state, civ, p, ff = p.fed ?? 1, cg = civ.lastMonth?.cg
     ['comfort', 'Comfort', p.hh?.comfort > 0 ? MONEY.comfortHappiness : 0],
     ['war', 'War weariness', -Math.min(12, (civ.exhaustion || 0) / 8)],
     ['occupied', 'Occupation', p.occupier != null ? -10 : 0],
+    ['faith', 'Faith', faithMood(state, civ, p)],
+    ['culture', 'Culture', cultureMood(state, civ, p)],
     ['realm', 'Traditions, laws and edicts', modSum(civ, 'happiness', p.id)],
   ];
   let happy = 0;
@@ -1019,7 +1023,7 @@ export function applyCommand(state, cmd) {
       makeUnion(state, o.form, parties, o.head);
       break;
     }
-    case 'levy': { // ASP-7: the overlord sets its vassal's levy
+    case 'vassalLevy': { // ASP-7: the overlord sets its vassal's levy
       const x = (state.accords || []).find(a => a.id === cmd.id && a.form === 'vassal' && a.head === civ.id);
       if (!x) { why = 'No such vassal'; break; }
       if (!UNION.levies[cmd.levy]) { why = 'Choose a levy'; break; }
@@ -1031,6 +1035,16 @@ export function applyCommand(state, cmd) {
       const x = (state.accords || []).find(a => a.id === cmd.id);
       why = whyNotUnite(state, civ, x); if (why) break;
       uniteCrowns(state, civ, x);
+      break;
+    }
+    case 'faith': { // ASP-8: the court's choices in matters of faith and culture
+      const a = cmd.action;
+      if (a === 'adopt') { why = whyNotAdopt(state, civ, cmd.faith); if (!why) adoptFaith(state, civ, cmd.faith); }
+      else if (a === 'policy') { why = whyNotPolicy(state, civ, cmd.policy); if (!why) setPolicy(state, civ, cmd.policy); }
+      else if (a === 'accept') { why = whyNotAccept(state, civ, cmd.culture); if (!why) acceptCulture(state, civ, cmd.culture); }
+      else if (a === 'release') { if (!(civ.accepted || []).includes(cmd.culture)) why = 'Not an accepted culture'; else releaseCulture(state, civ, cmd.culture); }
+      else if (a === 'reform') { why = whyNotReformation(state, civ); if (!why) reformation(state, civ); }
+      else why = 'Unknown action';
       break;
     }
     case 'vote': { // ASP-7: a vote in an international congress
@@ -1946,6 +1960,7 @@ function monthly(state) {
   monthlyUnions(state, accordHooks); // ASP-7: levies, loyalty, the federal council
   monthlySituations(state); // ORD-01: disputes that draw in several courts
   monthlySummits(state, accordHooks); // ASP-7: congresses over tense situations
+  monthlyFaith(state); // ASP-8: conversion, assimilation, pilgrims, prophets, cultural traits
   monthlyInfluence(state); // ORD-01: who depends on whom, and the great powers
   monthlyDiffusion(state);
   monthlyOps(state);

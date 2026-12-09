@@ -392,6 +392,15 @@ export class MapView {
         if (k === 1) col = mix(col, FOG, 0.35);
         return { c: col, owner };
       }
+      if (this.mode === 'faith' || this.mode === 'culture') {
+        // ASP-8: the faith (or culture) most of a town holds; stripes where a second holds a quarter
+        const ground = mix(c, [44, 42, 38], 0.62), mixd = this.mode === 'faith' ? p.faith : p.culture;
+        const book = this.mode === 'faith' ? st.faiths : st.cultures;
+        if (k < 2 || !mixd) return { c: k === 1 ? mix(ground, FOG, 0.4) : ground, owner };
+        const top = Object.entries(mixd).sort((a, b) => b[1] - a[1]);
+        const tint = (id, v) => mix(ground, book?.[id]?.color || [128, 128, 128], Math.min(0.85, 0.35 + v * 0.5));
+        return { c: tint(top[0][0], top[0][1]), c2: top[1] && top[1][1] >= 0.25 ? tint(top[1][0], top[1][1]) : null, owner };
+      }
       if (this.mode === 'network') {
         // UX-01: the networks are drawn over a quiet ground, your land a little lighter
         const ground = mix(c, [42, 40, 36], 0.62);

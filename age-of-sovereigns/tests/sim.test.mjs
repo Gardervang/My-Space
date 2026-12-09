@@ -6307,6 +6307,8 @@ console.log('Political unions (ASP-7): vassals, federations, marriages and perso
     // levies and loyalty
     const lv = (k) => { x.levy = k; return UN.loyaltyView(state, x, B.id, DP.accordHooks).v; };
     lv('light') > lv('heavy') ? pass(`a lighter levy, a more loyal vassal (target ${lv('light')} light vs ${lv('heavy')} heavy)`) : fail('levy loyalty');
+    const rl = applyCommand(state, { civ: A.id, type: 'vassalLevy', id: x.id, levy: 'heavy' });
+    rl.ok && x.levy === 'heavy' && !applyCommand(state, { civ: B.id, type: 'vassalLevy', id: x.id, levy: 'light' }).ok ? pass('the overlord sets the levy by command (its own command, apart from the emergency levy); the vassal cannot') : fail(`vassalLevy ${rl.reason}`);
     x.levy = 'standard';
     // a vassal grown strong and resentful renounces its fealty
     x.loyalty[B.id] = 5; x.dragged = 10; B.troops += 50000;
@@ -6409,6 +6411,100 @@ console.log('Political unions (ASP-7): vassals, federations, marriages and perso
     const us = (state.accords || []).filter(x => x.form || x.marriage);
     const kinds = [...new Set(us.map(x => x.form ? UN.FORMS[x.form].label : 'Marriage alliance'))];
     kinds.length >= 2 ? pass(`in forty AI-run years: ${us.map(x => AC.accordName(state, x)).join('; ')}`) : fail(`AI unions ${kinds}`);
+  }
+}
+
+console.log('Religion and culture (ASP-8): faiths and ways of life carried by people');
+{
+  const FA = await import('../src/sim/faith.js');
+  const DP = await import('../src/sim/diplo.js');
+  const IN = await import('../src/sim/influence.js');
+  const UN = await import('../src/sim/unions.js');
+  const fresh = () => { const { state } = newGame(42, { established: true }); for (const c of state.civs) { c.stock.gold += 2000; c.authority = 400; } return state; };
+  {
+    const state = fresh(); const [A, B] = state.civs;
+    const faiths = new Set(state.civs.map(c => c.faith)), cultures = new Set(state.civs.map(c => c.culture));
+    faiths.size === state.civs.length && cultures.size === state.civs.length && state.civs.every(c => state.faiths[c.faith].holy === c.capital)
+      ? pass(`every realm founds a faith and a culture, its capital the holy site: ${state.civs.slice(0, 3).map(c => `${c.short}: ${state.faiths[c.faith].name}, ${state.cultures[c.culture].name}`).join('; ')}`) : fail('founding');
+    const towns = state.provinces.filter(p => p.owner === A.id && p.settlement);
+    towns.every(p => p.faith[A.faith] === 1 && p.culture[A.culture] === 1) ? pass('settled towns begin wholly of their realm\'s faith and culture') : fail('town mixes');
+    // conversion: a foreign town converts to the established faith, faster with a zealous policy
+    const t = towns[0];
+    const conv = (pol) => { t.faith = { [B.faith]: 1 }; A.faithPolicy = pol; for (let i = 0; i < 24; i++) FA.monthlyFaith(state); return t.faith[A.faith] || 0; };
+    const ztol = conv('tolerant'), zz = conv('zealous'), zs = conv('secular');
+    zz > ztol && ztol > zs ? pass(`the established faith gains on the others: ${Math.round(ztol * 100)}% after two years under tolerance, ${Math.round(zz * 100)}% under zeal, ${Math.round(zs * 100)}% (neighbours only) under a secular court`) : fail(`conversion ${ztol} ${zz} ${zs}`);
+    // minorities and unaccepted cultures are unhappy, more so under zeal
+    t.faith = { [A.faith]: 0.5, [B.faith]: 0.5 }; t.culture = { [A.culture]: 0.6, [B.culture]: 0.4 };
+    A.faithPolicy = 'tolerant'; const mt = FA.faithMood(state, A, t); A.faithPolicy = 'zealous'; const mz = FA.faithMood(state, A, t);
+    mz < mt ? pass(`a half-converted town under zeal is unhappier (${mz}) than under tolerance (${mt})`) : fail(`mood ${mt} ${mz}`);
+    const cm = FA.cultureMood(state, A, t);
+    A.stock.gold += 0; A.authority = 400; state.civs[A.id].accepted = [];
+    // accepting a culture needs it to live in the realm
+    const before = FA.realmFaiths(state, A).culture[B.culture] || 0;
+    for (const p of towns) p.culture = { [A.culture]: 0.8, [B.culture]: 0.2 };
+    const r = applyCommand(state, { civ: A.id, type: 'faith', action: 'accept', culture: B.culture });
+    r.ok && A.accepted.includes(B.culture) && FA.cultureMood(state, A, t) === 0 && cm < 0
+      ? pass(`accepting the ${state.cultures[B.culture].name} ends their unease (${cm} → 0 happiness; ${Math.round(before * 100)}% → 20% of the realm)`) : fail(`accept ${r.reason} ${cm}`);
+    // establishing another faith needs a share of the people
+    for (const p of towns) p.faith = { [A.faith]: 0.3, [B.faith]: 0.7 };
+    const why = FA.whyNotAdopt(state, A, state.civs[2].faith);
+    const r2 = applyCommand(state, { civ: A.id, type: 'faith', action: 'adopt', faith: B.faith });
+    why && r2.ok && A.faith === B.faith ? pass(`a court can establish the faith its people hold (and not one they do not: "${why}")`) : fail(`adopt ${why} ${r2.reason}`);
+    // shared faith and holy sites move opinion
+    const f1 = FA.faithOpinion(state, A, B);
+    f1.some(([l, v]) => /Shares our faith/.test(l) && v > 0) ? pass(`courts of one faith think better of each other (${f1.map(([l, v]) => `${l} ${v}`).join('; ')})`) : fail(`opinion ${JSON.stringify(f1)}`);
+    DP.opinionFactors(state, A, B).some(([l]) => /Shares our faith/.test(l)) ? pass('faith is one of the reasons courts give for their opinion') : fail('opinionFactors');
+    // A, now of B's faith, would be a heretic were it to reform; under a young faith it cannot
+    /young/.test(FA.whyNotReform(state, A) || '') ? pass('a young faith cannot yet be broken with') : fail(`reform young ${FA.whyNotReform(state, A)}`);
+    state.day += 365 * 31;
+    const old = A.faith, r3 = applyCommand(state, { civ: A.id, type: 'faith', action: 'reform' });
+    const nf = state.faiths[A.faith];
+    r3.ok && nf.parent === old && nf.founder === A.id && FA.faithOpinion(state, B, A).some(([l]) => /heresy/.test(l))
+      ? pass(`a reformation founds ${nf.name} (${nf.tenets.join(', ')}); the old church calls it a heresy`) : fail(`reform ${r3.reason}`);
+    // policy changes are rare
+    const r4 = applyCommand(state, { civ: A.id, type: 'faith', action: 'policy', policy: 'tolerant' });
+    const r5 = applyCommand(state, { civ: A.id, type: 'faith', action: 'policy', policy: 'established' });
+    r4.ok && !r5.ok ? pass(`religious policy changes at most once in five years ("${r5.reason}")`) : fail(`policy ${r4.reason} ${r5.reason}`);
+  }
+  // tenets and traits are bonuses
+  {
+    const state = fresh(); const A = state.civs[0];
+    FA.refreshFaithBonuses(state);
+    const F = state.faiths[A.faith], keys = F.tenets.flatMap(t => Object.keys(FA.TENETS[t].bonus));
+    keys.every(k => bonus(A, k) >= (A.rb[k] || 0) && A.rb[k]) ? pass(`a faith's tenets are real bonuses: ${F.tenets.map(t => FA.TENETS[t].text).join(' ')}`) : fail(`tenets ${JSON.stringify(A.rb)}`);
+    A.faithPolicy = 'secular'; FA.refreshFaithBonuses(state);
+    F.tenets.every(t => Object.keys(FA.TENETS[t].bonus).every(k => !(A.rb[k] > 0) || k === 'research')) && A.rb.research >= 0.5 ? pass('a secular court gives up the tenets for scholarship') : fail(`secular ${JSON.stringify(A.rb)}`);
+    const C = state.cultures[A.culture]; C.traits = ['martial']; FA.refreshFaithBonuses(state);
+    A.rb.combat >= 3 ? pass('a culture\'s traits are bonuses too (martial: +3% combat)') : fail(`trait ${JSON.stringify(A.rb)}`);
+  }
+  // pilgrims, migrants, influence, communion
+  {
+    const state = fresh(); const [A, B] = state.civs;
+    const holy = state.provinces[state.faiths[B.faith].holy];
+    for (const p of state.provinces.filter(q => q.owner === A.id && q.settlement)) p.faith = { [B.faith]: 1 };
+    const g0 = B.stock.gold; FA.monthlyFaith(state);
+    B.stock.gold > g0 && B.ledger.flows.gold.pilgrims > 0 ? pass(`pilgrims bring the holder of ${holy.name} ${B.pilgrimGold} gold a month, on the ledger`) : fail(`pilgrims ${B.stock.gold - g0}`);
+    const q = state.provinces.find(p => p.owner === A.id && p.settlement); q.faith = { [A.faith]: 1 }; q.culture = { [A.culture]: 1 };
+    FA.arrive(q, { people: q.pop.civilians / 4, faith: B.faith, culture: B.culture });
+    q.faith[B.faith] > 0.15 && q.culture[B.culture] > 0.15 ? pass(`migrants bring their faith and customs (${Math.round(q.faith[B.faith] * 100)}% of the town after a large arrival)`) : fail(`arrive ${JSON.stringify(q.faith)}`);
+    for (const p of state.provinces.filter(x => x.owner === B.id && x.settlement)) { p.faith = { [A.faith]: 0.6, [B.faith]: 0.4 }; p.culture = { [A.culture]: 0.5, [B.culture]: 0.5 }; }
+    A.knowledge[B.capital] = 2;
+    const m = IN.measure(state, A, B);
+    const rel = (m.kinds.religious?.[1] || []).find(([w]) => /faith it heads/.test(w)), cul = (m.kinds.cultural?.[1] || []).find(([w]) => / way/.test(w));
+    rel && cul ? pass(`influence follows the people: "${rel[0]}" (+${rel[1]} religious), "${cul[0]}" (+${cul[1]} cultural)`) : fail(`influence ${JSON.stringify(m.kinds)}`);
+    A.faithPolicy = 'secular';
+    /secular/.test(UN.whyNotUnion(state, A, { form: 'communion', with: [B.id] }) || '') ? pass('a secular court joins no religious communion') : fail(`communion ${UN.whyNotUnion(state, A, { form: 'communion', with: [B.id] })}`);
+  }
+  // save and AI
+  {
+    const { state } = newGame(42, { established: true }); for (const c of state.civs) c.ai = true;
+    advanceDays(state, 365 * 30);
+    const s2 = deserialize(serialize(state)).state;
+    s2.faiths && Object.keys(s2.faiths).length === Object.keys(state.faiths).length && s2.provinces.every((p, i) => JSON.stringify(p.faith) === JSON.stringify(state.provinces[i].faith))
+      ? pass(`faiths, cultures and every town's mix survive a save (${Object.keys(state.faiths).length} faiths after 30 years)`) : fail('save');
+    const mixed = state.provinces.filter(p => p.faith && Object.keys(p.faith).length > 1).length;
+    const pols = state.civs.map(c => c.faithPolicy);
+    mixed > 0 && !state.violations.length ? pass(`after 30 AI years ${mixed} towns hold more than one faith; policies ${pols.join(', ')}; the ledger balances`) : fail(`ai ${mixed} ${state.violations.slice(0, 2)}`);
   }
 }
 

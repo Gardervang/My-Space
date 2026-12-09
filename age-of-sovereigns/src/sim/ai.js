@@ -42,6 +42,7 @@ import { lessonTechs, aiDoctrine } from './doctrine.js';
 import { aiOrder, counterPriority } from './order.js';
 import { aiUnions } from './unions.js';
 import { aiMatch } from './dynasty.js';
+import { aiFaith } from './faith.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
@@ -199,6 +200,7 @@ export function planCiv(state, civ) {
   aiSituations(state, civ, act); // ORD-01: demands, coalitions, guarantees, inspections
   aiUnions(state, civ, act, accordHooks); // ASP-7: federations, vassals, leagues
   aiMatch(state, civ, act, accordHooks); // ASP-7: a royal match abroad
+  aiFaith(state, civ, act, accordHooks); // ASP-8: faith policy, accepted cultures, reformations
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);

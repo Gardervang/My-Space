@@ -11,7 +11,7 @@
 // realm swear fealty to a claimant gives a personal union instead.
 import { GOV } from './data.js';
 import { rand } from './rng.js';
-import { log } from './sim.js';
+import { log, post } from './sim.js';
 import { realmPower, atWar } from './war.js';
 import { makeAccord, accordUtility } from './accords.js';
 import { makeUnion, overlordUnion, unionsOf, refreshBonuses } from './unions.js';
@@ -110,7 +110,7 @@ export function whyNotUnite(state, civ, x) {
   return null;
 }
 export function uniteCrowns(state, civ, x) {
-  civ.authority -= DYN.uniteAuthority;
+  post(civ, 'authority', -DYN.uniteAuthority, 'unions');
   x.united = true;
   x.name = `The United Crowns of ${civ.short} and ${state.civs[x.parties.find(p => p !== civ.id)].short}`;
   for (const id of x.parties) log(state, id, `${x.name}: the two realms are one crown for ever. No succession can part them.`, true);

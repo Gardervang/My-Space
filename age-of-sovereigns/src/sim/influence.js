@@ -94,6 +94,14 @@ export function measure(state, A, B) {
     const nodes = (c) => Object.values(c.traditions || {}).reduce((s, t) => s + (t.adopted ? 1 : 0) + (t.nodes?.length || 0), 0);
     const d = nodes(A) - nodes(B);
     if (d > 0) add('cultural', Math.min(25, d * 4), `richer traditions (${nodes(A)} to ${nodes(B)})`);
+    // ASP-8: A's way of life in B's towns
+    const cu = mixShare(state, B, 'culture', (k) => k === A.culture && k !== B.culture);
+    if (cu > 0.02) add('cultural', Math.min(30, cu * 60), `${Math.round(cu * 100)}% of ${B.short} live in the ${state.cultures?.[A.culture]?.name || ''} way`);
+  }
+  // ASP-8: B's people follow a faith A heads
+  if (A.faithPolicy !== 'secular') {
+    const fs = mixShare(state, B, 'faith', (k) => state.faiths?.[k]?.founder === A.id);
+    if (fs > 0.02) add('religious', Math.min(40, fs * 50), `${Math.round(fs * 100)}% of ${B.short} follow the faith it heads`);
   }
   // religious
   const rA = religiosity(A), rB = religiosity(B);
@@ -179,4 +187,14 @@ export function influenceOpinion(state, civ, other) {
   if (d < INFLUENCE.opinionAt) return [];
   const k = topKind(state, other, civ);
   return [[`We depend on them (${KINDS6[k]?.label.toLowerCase() || 'in many ways'})`, Math.min(12, Math.round(d / 6))]];
+}
+
+// ASP-8: the share of a realm's people whose faith or culture passes a test
+function mixShare(state, B, key, test) {
+  let t = 0, pop = 0;
+  for (const p of state.provinces) if (p.owner === B.id && p.pop && p[key]) {
+    const n = p.pop.civilians || 0; pop += n;
+    for (const [k, v] of Object.entries(p[key])) if (test(k)) t += v * n;
+  }
+  return pop ? t / pop : 0;
 }
