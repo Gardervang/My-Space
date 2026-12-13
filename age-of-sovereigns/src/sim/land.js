@@ -20,7 +20,7 @@
 // Everything is generated from the seed and the province data alone, so older saves gain the same
 // land when they are loaded.
 
-import { ANCESTRIES, TECHS } from './data.js';
+import { ANCESTRIES, CAPS, TECHS } from './data.js';
 import { post, log, has, missingText, settledProvinces } from './sim.js';
 
 // ------------------------------------------------------------------ catalogue
@@ -486,7 +486,7 @@ export function surveyLand(state, civ, p, found) {
     found.push(H.label.toLowerCase());
     const st = state.prehistory;
     if (k === 'metropolis' && st) log(state, civ.id, `Under ${p.name} lie the streets of ${st.empire}, the empire before the Sundering. ${st.lore.slice(1).join(' ')}`);
-    if (H.reward) for (const [res, amt] of Object.entries(H.reward)) post(civ, res, amt, 'land');
+    if (H.reward) for (const [res, amt] of Object.entries(H.reward)) post(civ, res, CAPS[res] != null ? Math.max(0, Math.min(amt, CAPS[res] - civ[res])) : amt, 'land'); // pools stop at their cap
   }
 }
 
