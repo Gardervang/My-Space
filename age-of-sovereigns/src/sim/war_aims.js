@@ -19,6 +19,7 @@
 // who made war and came home without it loses legitimacy.
 
 import { log, post, settledProvinces } from './sim.js';
+import { CAPS } from './data.js';
 import { makeAccord } from './accords.js';
 import { permits } from './paths.js';
 import { overlordUnion } from './unions.js';
@@ -125,7 +126,7 @@ export function settleAim(state, war, terms) {
   war.aimMet = aimMet(war, terms);
   if (war.aimMet) {
     att.legitimacy = Math.min(100, att.legitimacy + AIM.met.legitimacy);
-    post(att, 'unity', AIM.met.unity, 'war aim');
+    post(att, 'unity', Math.max(0, Math.min(AIM.met.unity, CAPS.unity - att.unity)), 'war aim');
     log(state, att.id, `${att.short} has what it went to war for: ${aimText(state, war).replace(/^to /, '')}.`, true);
   } else {
     att.legitimacy = Math.max(0, att.legitimacy + AIM.failed.legitimacy);
