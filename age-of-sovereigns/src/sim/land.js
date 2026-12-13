@@ -150,7 +150,7 @@ export const HISTORY = {
 
 // Settlement designation: steers what the council and the AI build here; it changes no output.
 export const DESIGNATIONS = {
-  agrarian: { label: 'Breadbasket', builds: ['farm', 'granary', 'well'] },
+  agrarian: { label: 'Breadbasket', builds: ['farm'] },
   pastoral: { label: 'Herding land', builds: ['stud', 'farm'] },
   timber:   { label: 'Timber land',  builds: ['forest', 'workshop'] },
   mining:   { label: 'Mining district', builds: ['mine', 'quarry', 'colliery', 'crystal', 'smithy'] },

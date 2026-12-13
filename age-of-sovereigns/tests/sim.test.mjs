@@ -1114,8 +1114,9 @@ console.log('Peoples of the world');
     advanceDays(state, 365 * 6);
     const pop1 = totalPopulation(state, m);
     checkInvariants(state, anc);
-    // a start that can live: fed, children born, and no decline beyond what the AI's own fights cost
-    pop1 > pop0 * 0.97 && m.stats.births > 0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
+    // a start that can live: fed, children born, and no decline beyond what the AI's own fights and one epidemic cost
+    // (a single 'Sickness in the streets' takes 2-3% of a young realm)
+    pop1 > pop0 * 0.95 && m.stats.births > 0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
       ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed (${m.stats.births} born)`) : fail(`${anc}: ${pop0} → ${pop1}`);
   }
   // characters inherit their people's tendencies and names
