@@ -2,7 +2,7 @@
 // The simulation records ids (see sim/events.js); this file turns them into a scene and words.
 import { AGES } from '../sim/ages.js';
 import { DANGERS } from '../sim/reckoning.js';
-import { TECHS, THREATS, ANCESTRIES, RARITY, techRarity, TERRAIN } from '../sim/data.js';
+import { TECHS, THREATS, ANCESTRIES, TERRAIN } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { VARIANTS } from '../sim/sites.js';
 import { treatyDesc, termsLine } from './war_ui.js';
@@ -20,13 +20,9 @@ const FIELD_FLAVOUR = {
   supernatural: ['Your scholars sat up through many nights with candles and old books.', 'What was rumour in the taverns is now written down, argued and understood.'],
 };
 
-export function rarityTag(r) {
-  const R = RARITY[r] || RARITY.common;
-  return `<span class="rar rar--${r}" style="--rar:${R.color}">${R.label}</span>`;
-}
-export function rarityName(text, r) {
-  const R = RARITY[r] || RARITY.common;
-  return `<span class="rarname" style="color:${R.color}">${esc(text)}</span>`;
+// What a find is worth, in words a steward would use (no loot-game rarity labels on the events)
+export function worthOf(value) {
+  return value >= 300 ? 'A king\u2019s ransom' : value >= 150 ? 'A rich prize' : value >= 70 ? 'A fine piece' : value >= 30 ? 'A modest find' : 'A trinket';
 }
 
 const DIV_PHRASE = {
@@ -41,7 +37,7 @@ function armsLine(civ) {
   return a.division === 'plain' ? `${what} on their own colours` : `${what} on their own colours, ${DIV_PHRASE[a.division]} ${TINCT_NAME[a.tincture]}`;
 }
 
-// → { kind, title, eyebrow, html, rarity, art: {...}, buttons: [{ label, act, arg, primary }] } or null when stale.
+// → { kind, title, eyebrow, html, great, art: {...}, buttons: [{ label, act, arg, primary }] } or null when stale.
 export function eventView(state, ev) {
   const m = state.civs[state.playerCiv];
   const P = (id) => state.provinces[id];
@@ -121,10 +117,9 @@ export function eventView(state, ev) {
     case 'tech': {
       const t = TECHS[ev.tech];
       if (!t) return null;
-      const r = techRarity(ev.tech);
-      return { ...base, rarity: r, art: { ...base.art, rarityColor: RARITY[r].color },
+      return { ...base,
         eyebrow: `${when} · ${t.field[0].toUpperCase() + t.field.slice(1)}`, title: `Mastered: ${t.label}`,
-        html: `<p>${rarityTag(r)}</p><p>${esc(pick(ev.id, FIELD_FLAVOUR[t.field] || FIELD_FLAVOUR.society))}</p><p class="effect">${esc(t.effect)}</p>`,
+        html: `<p>${esc(pick(ev.id, FIELD_FLAVOUR[t.field] || FIELD_FLAVOUR.society))}</p><p class="effect">${esc(t.effect)}</p>`,
         buttons: [go('Choose the next study', { screen: 'knowledge' }), ok('Excellent')] };
     }
     case 'find': {
@@ -132,18 +127,18 @@ export function eventView(state, ev) {
       if (!f) return null;
       const finder = state.characters.find(c => c.id === f.finder);
       const k = f.company != null ? state.companies.find(x => x.id === f.company) : null;
-      return { ...base, rarity: f.rarity, art: { ...base.art, rarityColor: RARITY[f.rarity].color },
-        eyebrow: `${when} · Treasure`, title: f.name,
-        html: `<p>${rarityTag(f.rarity)}</p><p>${finder ? `<b>${esc(finder.name)}</b>${k ? ` of ${esc(k.name)}` : ''}` : 'Your adventurers'} found it ${f.where ? esc(f.where) : `deep in the ruin at ${esc(P(f.origin).name)}`}${f.where ? '' : ', ' + pick(f.id, ['wrapped in rotten silk', 'under a fallen pillar', 'in a niche sealed with wax', 'in the hand of a long-dead guard', 'behind a false stone'])}.</p>
+      return { ...base, great: f.value >= 150,
+        eyebrow: `${when} · Treasure · ${worthOf(f.value)}`, title: f.name,
+        html: `<p>${finder ? `<b>${esc(finder.name)}</b>${k ? ` of ${esc(k.name)}` : ''}` : 'Your adventurers'} found it ${f.where ? esc(f.where) : `deep in the ruin at ${esc(P(f.origin).name)}`}${f.where ? '' : ', ' + pick(f.id, ['wrapped in rotten silk', 'under a fallen pillar', 'in a niche sealed with wax', 'in the hand of a long-dead guard', 'behind a false stone'])}.</p>
           <p>${esc(f.desc)} Merchants would pay <b>${f.value} gold</b> for it.</p>`,
         buttons: [{ label: `Sell it for ${f.value} gold`, act: 'evAck', arg: { id: ev.id, then: { sell: f.id } } }, ok('Keep it in the treasury')] };
     }
     case 'relic': {
       const i = state.items.find(x => x.id === ev.item);
       if (!i) return null;
-      return { ...base, rarity: 'legendary', art: { ...base.art, rarityColor: RARITY.legendary.color },
+      return { ...base, great: true,
         eyebrow: `${when} · Relic of the old world`, title: i.name,
-        html: `<p>${rarityTag('legendary')}</p><p>${esc(i.desc)}</p><p>It came ${i.where ? esc(i.where) : `out of the ruin at ${esc(P(i.origin).name)}`} and now rests in your treasury. Your scholars already argue about what it means, and about what it could teach you.</p>
+        html: `<p>${esc(i.desc)}</p><p>It came ${i.where ? esc(i.where) : `out of the ruin at ${esc(P(i.origin).name)}`} and now rests in your treasury. Your scholars already argue about what it means, and about what it could teach you.</p>
           <p class="muted">A new research opportunity is open. It stays open only while the relic is yours.</p>`,
         buttons: [go('Open Knowledge', { screen: 'knowledge' }), ok('Guard it well')] };
     }

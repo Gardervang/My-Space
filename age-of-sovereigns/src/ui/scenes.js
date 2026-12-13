@@ -55,7 +55,7 @@ export function paintEvent(canvas, kind, o = {}) {
       ctx.beginPath(); ctx.arc(px, py - s * 2.3, s * 0.35, 0, Math.PI * 2); ctx.fill();
     }
   };
-  const accent = o.rarityColor || o.color || '#d9b44a';
+  const accent = o.color || '#d9b44a';
 
   if (kind === 'contact' || kind === 'offer') {
     stars(40);

@@ -16,10 +16,10 @@ import { PRICES } from '../sim/prices.js';
 import { CREDIT, ABROAD, standingOf, rateOf, debtOf, debtCap, borrowRoom, whyNotBorrow, whyNotRepay, canLend, foreignRate, lenderAnswer, claimsOf } from '../sim/credit.js';
 import {
   GOODS, LABEL, FIELDS, TECHS, TRADITIONS, BUILDINGS, BUILDING_ORDER, TIERS, TERRAIN, ANCESTRIES,
-  THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY, RARITY, techRarity,
+  THREATS, SPEEDS, WAR, FRONTIER, MILITARY, CAPS, HERALDRY,
 } from '../sim/data.js';
 import { armsSVG, armsOf } from './heraldry.js';
-import { eventView, rarityTag, rarityName } from './events_ui.js';
+import { eventView, worthOf } from './events_ui.js';
 import { paintEvent } from './scenes.js';
 import {
   applyCommand, formatDate, settledProvinces, ownedProvinces, whyNotBuild, whyNotUpgrade,
@@ -1479,18 +1479,18 @@ function realmPanel() {
 
 function treasuryBlock(m) {
   const relics = state.items.filter(i => i.holder === m.id);
-  const finds = (state.finds || []).filter(f => f.holder === m.id).sort((a, b) => RARITY[b.rarity].tier - RARITY[a.rarity].tier);
+  const finds = (state.finds || []).filter(f => f.holder === m.id).sort((a, b) => b.value - a.value);
   if (!relics.length && !finds.length) return '<h3>Treasury</h3><p class="small muted">Empty. Companies bring treasure home from the ruins they explore.</p>';
   let h = '<h3>Treasury</h3><div class="loot">';
   for (const i of relics) {
     const k = relicOwner(state, i), why = k ? whyNotBuyRelic(state, m, i) : null;
-    h += `<div class="item rar-b" style="--rar:${RARITY.legendary.color}"><b>${rarityName(i.name, 'legendary')}</b>${rarityTag('legendary')}<p class="small">${esc(i.desc)}</p>`
+    h += `<div class="item item--relic"><b>${esc(i.name)}</b> <span class="chip">Relic</span><p class="small">${esc(i.desc)}</p>`
       + (k ? `<p class="small">Owned by <b>${esc(k.name)}</b>, who found it. The crown has the first right to buy; until then your scholars study it under licence, at a quarter more.</p><button class="btn" ${why ? 'disabled' : act('buyRelic', { item: i.id })}>Buy for ${relicPrice(i)} gold</button>${why ? `<div class="why">${esc(why)}</div>` : ''}`
         : `<p class="small muted">Relic ${i.where ? esc(i.where) : `from ${esc(state.provinces[i.origin].name)}`}, the crown's. Its knowledge stays open to you while you hold it.</p>`) + '</div>';
   }
   for (const f of finds) {
     const k = findOwner(state, f), crown = k ? Math.round(f.value * MORTAL.crownShare) : f.value;
-    h += `<div class="item rar-b" style="--rar:${RARITY[f.rarity].color}"><b>${rarityName(f.name, f.rarity)}</b>${rarityTag(f.rarity)}<p class="small">${esc(f.desc)} From ${esc(state.provinces[f.origin].name)}.${k ? ` Found by ${esc(k.name)}; they sell it within the year if you do not.` : ''}</p><button class="btn" ${act('sellFind', { id: f.id })}>Sell for ${f.value} gold${k ? ` (${crown} to the crown, ${f.value - crown} to the company)` : ''}</button></div>`;
+    h += `<div class="item"><b>${esc(f.name)}</b> <span class="small muted">${worthOf(f.value)}</span><p class="small">${esc(f.desc)} ${f.where ? 'Found ' + esc(f.where) : 'From ' + esc(state.provinces[f.origin].name)}.${k ? ` Found by ${esc(k.name)}; they sell it within the year if you do not.` : ''}</p><button class="btn" ${act('sellFind', { id: f.id })}>Sell for ${f.value} gold${k ? ` (${crown} to the crown, ${f.value - crown} to the company)` : ''}</button></div>`;
   }
   return h + '</div>';
 }
@@ -1672,13 +1672,13 @@ function knowledgePanel() {
     if (r.active) {
       const t = TECHS[r.active];
       const cost = r.cost || techCost(r.active);
-      h += `<p class="small">${rarityTag(techRarity(r.active))} <b>${rarityName(t.label, techRarity(r.active))}</b>${milestoneBadge(r.active)}${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>${opensLine(r.active)}`;
+      h += `<p class="small"><b>${esc(t.label)}</b>${milestoneBadge(r.active)}${t.discovered ? ' <span class="chip">discovered</span>' : ''}: ${Math.floor(r.progress)} / ${cost} work · about ${Math.ceil((cost - r.progress) / Math.max(1, rate))} months</p>${bar(r.progress / cost)}<p class="small muted">${esc(t.effect)}</p>${opensLine(r.active)}`;
       for (const d of discs) h += `<p class="small">Waiting: <b>${TECHS[d.tech].label}</b> (${d.route === 'diffusion' ? 'foreign route' : 'discovered'}) can start when this field is free.</p>`;
     } else if (discs.length) {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
         const pre = discoveryPrereq(m, d);
-        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'hybrid' ? 'Where two arts meet' : d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${Math.round(discoveryCost(d) * licenceFactor(state, m, d))} work${licenceFactor(state, m, d) > 1 ? ' (under licence: the relic is still its finders\')' : ''}${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) * licenceFactor(state, m, d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
+        return `<button class="opt offer disc" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${esc(TECHS[d.tech].label)}<span class="badge">${d.route === 'hybrid' ? 'Where two arts meet' : d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${Math.round(discoveryCost(d) * licenceFactor(state, m, d))} work${licenceFactor(state, m, d) > 1 ? ' (under licence: the relic is still its finders\')' : ''}${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) * licenceFactor(state, m, d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
@@ -1693,7 +1693,7 @@ function knowledgePanel() {
     const coming = diffusionView(state, m, f).slice(0, 3);
     if (coming.length) h += `<p class="small muted">Reaching you from abroad: ${coming.map(c => `${esc(TECHS[c.id].label)} ${Math.floor(c.pts)}/${DIFFUSION.threshold} (${c.from.map(x => esc(state.civs[x].short)).join(', ')})`).join(' · ')}</p>`;
     const known = Object.keys(m.known).filter(id => TECHS[id].field === f);
-    if (known.length) h += `<p class="small muted">Known: ${known.map(id => rarityName(TECHS[id].label, techRarity(id))).join(', ')}</p>`;
+    if (known.length) h += `<p class="small muted">Known: ${known.map(id => esc(TECHS[id].label)).join(', ')}</p>`;
     h += aheadBlock(state, m, f); // ASP-5: future browsing and the wish list
     h += '</div>';
   }
@@ -1740,8 +1740,8 @@ function scholarBlock(m) {
 }
 
 function techOffer(f, id, rate) {
-  const T = TECHS[id], r = techRarity(id), why = offerReason(state, me(), id);
-  return `<button class="opt offer rar-b" style="--rar:${RARITY[r].color}" ${act('research', { field: f, tech: id })}><b>${rarityName(T.label, r)}${rarityTag(r)}${milestoneBadge(id)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${opensLine(id)}${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
+  const T = TECHS[id], why = offerReason(state, me(), id);
+  return `<button class="opt offer" ${act('research', { field: f, tech: id })}><b>${esc(T.label)}${milestoneBadge(id)}${T.branch ? `<span class="badge">${esc(BRANCHES[T.branch].label)}</span>` : T.path ? `<span class="badge">${T.path === 'industrial' ? 'Industrial' : 'Magic'}</span>` : ''}</b><span>${studyCost(me(), id)} work${breadthMult(me(), id) > 1 ? ` (×${breadthMult(me(), id)}: your scholars also study ${branchesStudied(me()).filter(b => b !== T.branch).map(b => BRANCHES[b].label).join(', ')})` : ''} · ~${Math.ceil(studyCost(me(), id) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(T.effect)}</span>${opensLine(id)}${drawsOnFields(id).length ? `<span class="small muted">Interdisciplinary: draws on ${drawsOnFields(id).map(x => LABEL[x]).join(' and ')}</span>` : ''}${why ? `<span class="small muted">${esc(why)}</span>` : ''}</button>`;
 }
 
 const ANNAL_KIND = { foundation: 'Foundation', contact: 'Contact', vocation: 'Vocation', institution: 'Institution', autonomy: 'Defiance', war: 'War', succession: 'Succession', crisis: 'Crisis', age: 'Age', era: 'Era', pillar: 'Mastery', mastery: 'Title', deed: 'Deed', invention: 'Invention', region: 'Region' };
@@ -1897,8 +1897,7 @@ function renderEvent() {
   eventShown = ev.id;
   setSpeed(0);
   const left = inbox.length + (settings.pauseEvents ? pend.length : 0) - 1;
-  el.className = `event event--${ev.kind}${view.rarity ? ' event--' + view.rarity : ''}`;
-  el.style.setProperty('--rar', view.rarity ? RARITY[view.rarity].color : 'var(--brass)');
+  el.className = `event event--${ev.kind}${view.great ? ' event--great' : ''}`;
   $('#event-body').innerHTML = `<p class="eyebrow"><span>${esc(view.eyebrow)}</span>${left ? `<span>${left} more waiting</span>` : ''}</p>
     <h2 id="event-title">${esc(view.title)}</h2><div class="story">${view.html}</div>
     ${view.decision
