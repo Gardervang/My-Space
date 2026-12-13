@@ -541,7 +541,10 @@ function finishRemedy(state, p) {
   const lost = (R.loses || []).filter(f => L.features.includes(f));
   L.features = L.features.filter(f => !lost.includes(f));
   if (R.soil && L.soil !== 'sterile') L.soil = R.soil;
-  if (R.verdant && p.env) p.env.verdant = Math.max(0, (p.env.verdant || 0) + R.verdant);
+  if (R.verdant && p.env?.verdant) { // the green land recoils; spent influence leaves the map (env.js keeps only live intensities)
+    const v = Math.round((p.env.verdant + R.verdant) * 100) / 100;
+    if (v > 0) p.env.verdant = v; else { delete p.env.verdant; if (p.envStage) delete p.envStage.verdant; }
+  }
   L.cleared = [...(L.cleared || []), w.blocker];
   log(state, w.civ, `${R.label} at ${p.name} is done. ${R.text}${lost.length ? ` Lost: ${lost.map(f => FEATURES[f].label.toLowerCase()).join(', ')}.` : ''}`);
 }
