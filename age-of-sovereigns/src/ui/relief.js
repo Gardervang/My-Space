@@ -1,7 +1,11 @@
 // Relief for the map: elevation with hill shading, per-biome texture, coast points (where a
 // coastal town stands) and rivers. Pure presentation, computed once per world from its geometry.
 
-export const RES = 2; // the base painting is drawn at twice the province raster's resolution
+// the base painting's pixels per province raster unit: three on small and standard worlds (sharper
+// when zoomed), two on the largest, where a third would cost too much memory and time. Set per world
+// by resFor() before anything is built; every scale below is given in two-per-unit pixels and scaled.
+export let RES = 2;
+export function resFor(geo) { RES = geo.w * geo.h <= 600000 ? 3 : 2; return RES; }
 
 function hash2(x, y, s) {
   let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0;
@@ -23,6 +27,7 @@ export function fbm(x, y, s, oct = 4) {
 // Broad noise (features wider than a few pixels) is sampled on a coarse grid and interpolated:
 // the painting has millions of pixels, so this saves most of the work. Grids are in painting pixels.
 export function lowField(w, h, scale, seed, oct) {
+  scale *= RES / 2;
   const c = Math.max(2, Math.floor(scale / 4)), W = w * RES, H = h * RES;
   const gw = Math.ceil(W / c) + 2, gh = Math.ceil(H / c) + 2;
   const F = new Float32Array(gw * gh);
@@ -46,7 +51,7 @@ function rasterUp(w, h) {
 const BASE_H = { plains: 0.18, marsh: 0.08, forest: 0.28, hills: 0.5, mountains: 0.82, desert: 0.22, tundra: 0.2 };
 const ROUGH = { plains: 0.06, marsh: 0.03, forest: 0.1, hills: 0.28, mountains: 0.55, desert: 0.08, tundra: 0.05 };
 
-function blur(src, w, h, r) {
+export function blur(src, w, h, r) {
   const tmp = new Float32Array(src.length), out = new Float32Array(src.length);
   for (let y = 0; y < h; y++) {
     let acc = 0, n = 0;
@@ -85,7 +90,7 @@ export function buildRelief(geo, provinces) {
   for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
     const r = up(sr, X, Y);
     const rg = 1 - Math.abs(lo(RG, X, Y) * 2 - 1);
-    height[Y * W + X] = up(sh, X, Y) + r * (rg * rg * (0.25 + r * 1.3) + lo(RL, X, Y) * 0.5) + (r > 0.02 ? fbm(X / 9, Y / 9, 5, 2) * 0.012 : 0.006);
+    height[Y * W + X] = up(sh, X, Y) + r * (rg * rg * (0.25 + r * 1.3) + lo(RL, X, Y) * 0.5) + (r > 0.02 ? fbm(X / (4.5 * RES), Y / (4.5 * RES), 5, 2) * 0.012 : 0.006);
   }
   // hill shading: light from the north-west
   const shade = new Float32Array(W * H);
@@ -93,7 +98,7 @@ export function buildRelief(geo, provinces) {
     const i = Y * W + X;
     const hx = height[Y * W + Math.min(W - 1, X + 1)] - height[Y * W + Math.max(0, X - 1)];
     const hy = height[Math.min(H - 1, Y + 1) * W + X] - height[Math.max(0, Y - 1) * W + X];
-    shade[i] = Math.max(0.6, Math.min(1.4, 1 - (hx + hy) * 8));
+    shade[i] = Math.max(0.6, Math.min(1.4, 1 - (hx + hy) * 4 * RES));
   }
 
   // coast points: the shore cell of each sea-facing province nearest its centre

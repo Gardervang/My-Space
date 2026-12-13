@@ -1258,6 +1258,24 @@ Only consequential measures go to a vote: **declaring war, adopting a civic, cha
 
 AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. AI Assemblies repay debt when they can and borrow when the treasury is empty; AI Synods sit in council for the doctrine their strongest order wants. The other forms of rule (elective monarchy, military autocracy, warchief, cartel, hivemind) keep the older government for now.
 
+## A sharper map (MAP-HD)
+
+The map stays crisp when you zoom in.
+
+- **Woods and peaks at screen resolution.** Zoomed in, the trees, mountains, hills, reeds and dunes in view are redrawn as vector ink at your screen's full pixel density.
+  - The redraw starts once the view rests (~0.1 s) and is spread over frames, so it never stalls the game.
+  - Until it is ready, and beyond its panning margin, the world-wide ink layer is shown.
+- **A finer ground painting.** Small and standard worlds are painted at three pixels per map cell instead of two. The largest world stays at two for memory.
+  - Every texture scale was converted, so the look is the same, only sharper.
+  - Repaints are incremental: only provinces whose look changed, and their neighbours, are painted again. This is checked to give exactly the same pixels as a full repaint.
+  - A change on the map costs about 50 ms; a map-mode switch about 250 ms.
+- **No stair-steps.**
+  - Borders and coasts are cut through the middle of each cell step before they are rounded, so diagonals are straight.
+  - The boundaries between sea zones are smooth dotted lines.
+  - Coastal ripples and the shallows are drawn from a blended, smoothed sea distance.
+  - The shoreline ink is anti-aliased.
+- **Fields look like fields.** Farm plots have hedgerows and baulks between them, so close up they read as fields, not pixels.
+
 ## Natural coasts and climates (WGN-03, world generator 3)
 
 New worlds are made by a third generator. Worlds saved by an older generator keep their maps: a save records its `worldGen`, and the old shapes are rebuilt from it unchanged.

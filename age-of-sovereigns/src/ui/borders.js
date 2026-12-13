@@ -49,11 +49,23 @@ export function buildBorders(geo) {
       if (end0 || end1) lines.push(walk(i, !end0));
     }
     for (let i = 0; i < n; i++) if (!used[i]) lines.push(walk(i, false));
-    const smooth = lines.map(l => chaikin(simplify(l), 3));
+    const smooth = lines.map(l => chaikin(simplify(destair(l)), 2));
     const [a, b] = k.split(',').map(Number);
     out.set(k, { a, b, lines: smooth, path: null });
   }
   return out;
+}
+
+// MAP-HD: cut every stair-step through the middle of its unit edges, so a run of steps becomes a
+// straight diagonal before the rounding (else it keeps a ripple one cell wide); the ends stay put,
+// where the line meets the other borders at a junction
+function destair(pts) {
+  if (pts.length < 3) return pts;
+  const closed = pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
+  const mid = [];
+  for (let i = 0; i < pts.length - 1; i++) mid.push([(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2]);
+  if (closed) { mid.push(mid[0]); return mid; }
+  return [pts[0], ...mid, pts[pts.length - 1]];
 }
 
 // drop the middle points of straight runs, keep the corners
@@ -62,7 +74,7 @@ function simplify(pts) {
   const o = [pts[0]];
   for (let i = 1; i < pts.length - 1; i++) {
     const [ax, ay] = o[o.length - 1], [bx, by] = pts[i], [cx, cy] = pts[i + 1];
-    if ((bx - ax) * (cy - by) - (by - ay) * (cx - bx) !== 0) o.push(pts[i]);
+    if (Math.abs((bx - ax) * (cy - by) - (by - ay) * (cx - bx)) > 1e-9) o.push(pts[i]);
   }
   o.push(pts[pts.length - 1]);
   return o;

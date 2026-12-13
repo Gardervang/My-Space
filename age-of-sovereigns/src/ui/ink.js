@@ -181,9 +181,16 @@ export function buildInk(geo, provinces, relief, biome, pix) {
     else if (t === 'desert' && v < 0.5 && biome[p] !== 'oasis') stamps.push({ kind: 'dune', x: jx, y: jy, v, s: 1.6 + v * 1.5 });
   }
   stamps.sort((a, b) => a.y - b.y || a.x - b.x);
+  drawStamps(g, stamps, 0, stamps.length);
+  return { canvas: cv, count: stamps.length, stamps };
+}
+
+// Draw stamps [from, to) in ink canvas units (INK per raster unit); a caller may scale the context
+// to draw them sharper, at any resolution (MAP-HD: the zoomed-in view redraws them at screen pixels).
+export function drawStamps(g, stamps, from, to) {
   const K = INK;
-  for (const s of stamps) {
-    const x = s.x * K, y = s.y * K;
+  for (let i = from; i < to; i++) {
+    const s = stamps[i], x = s.x * K, y = s.y * K;
     if (s.kind === 'pine') pine(g, x, y, s.s * K * 1.25, s.v);
     else if (s.kind === 'broad') broadleaf(g, x, y, s.s * K * 0.55, s.v);
     else if (s.kind === 'reed') reeds(g, x, y, K * 0.9);
@@ -191,5 +198,4 @@ export function buildInk(geo, provinces, relief, biome, pix) {
     else if (s.kind === 'mound') mound(g, x, y, s.wd * K, s.v, s.tone);
     else if (s.kind === 'dune') dune(g, x, y, s.s * K);
   }
-  return { canvas: cv, count: stamps.length };
 }

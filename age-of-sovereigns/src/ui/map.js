@@ -13,12 +13,12 @@ import { housingCap, workers, jobs } from '../sim/sim.js';
 import { whyNotClaim, roundStrength } from '../sim/sim.js';
 import { atWar, hasTreaty, armyPower, battleAt, truceUntil, isSeaLeg, stepDays, attritionHere, armyReach, controller } from '../sim/war.js';
 import { drawArms, armsOf } from './heraldry.js';
-import { buildRelief, fbm, RES, lowField, sampler } from './relief.js';
+import { buildRelief, fbm, RES, resFor, lowField, sampler, blur } from './relief.js';
 import { seaHopDays, fleetReady, seaBattleAt, blockaded, inSeaBattle } from '../sim/navy.js';
 import { seaCharted } from '../sim/sim.js';
 import { anomaliesLeft } from '../sim/decisions.js';
 import { BIOMES, biomeOf } from './biome.js';
-import { buildInk } from './ink.js';
+import { buildInk, drawStamps, INK } from './ink.js';
 import { buildBorders, borderPath } from './borders.js';
 import { anchorAt } from '../sim/ambition.js';
 
@@ -87,7 +87,10 @@ export class MapView {
   // Once per world: relief, the natural colour of every pixel (texture and hill shading), the sea.
   prepare() {
     const { w, h, cells } = this.geo, provs = this.state.provinces;
+    resFor(this.geo);
+    this.base.width = w * RES; this.base.height = h * RES;
     const R = this.relief = buildRelief(this.geo, provs);
+    const q = RES / 2; // noise below is scaled in two-per-unit pixels, whatever the painting's resolution
     const { W, H, height, shade } = R;
     const ground = this.ground = new Uint8ClampedArray(W * H * 3);
     const field = this.field = new Int8Array(W * H);
@@ -101,7 +104,7 @@ export class MapView {
     const N = { wave: lowField(w, h, 18, 41, 3), wx: lowField(w, h, 30, 3, 2), wy: lowField(w, h, 30, 9, 2), meadow: lowField(w, h, 40, 29, 3),
       big: lowField(w, h, 22, 17, 2), dry: lowField(w, h, 14, 87, 2), hill: lowField(w, h, 10, 31, 3) };
     // a smoothed shoreline: each painted pixel is land or water by the blended raster plus a little noise
-    const pix = this.pix = new Int32Array(W * H), pz = this.pz = new Int16Array(W * H);
+    const pix = this.pix = new Int32Array(W * H), pz = this.pz = new Int16Array(W * H), LV = new Float32Array(W * H);
     for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
       const i = Y * W + X, gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx;
       const fx = (X + 0.5) / RES - 0.5, fy = (Y + 0.5) / RES - 0.5;
@@ -113,44 +116,70 @@ export class MapView {
         const wt = (k & 1 ? tx : 1 - tx) * (k & 2 ? ty : 1 - ty);
         if (cells[c] >= 0) { land += wt; if (wt > bl) { bl = wt; bw = c; } } else if (wt > bww) { bww = wt; bwat = c; }
       }
-      const isLand = land >= 1 ? true : land <= 0 ? false : land + (fbm(X / 5, Y / 5, 51, 2) - 0.5) * 0.5 > 0.5;
+      const lvv = land >= 1 ? 1 : land <= 0 ? 0 : land + (fbm(X / (5 * q), Y / (5 * q), 51, 2) - 0.5) * 0.35;
+      LV[i] = lvv;
+      const isLand = lvv > 0.5;
       if (isLand) { pix[i] = cells[gi] >= 0 ? cells[gi] : cells[bw]; pz[i] = -1; }
       else { pix[i] = -1; const wc = cells[gi] < 0 ? gi : bwat; pz[i] = sc && wc >= 0 ? sc[wc] : -1; }
     }
+    // each province's box in painting pixels, so a repaint can visit only the provinces that changed
+    const pbox = this.pbox = provs.map(() => null);
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const p = pix[Y * W + X]; if (p < 0) continue;
+      const b = pbox[p]; if (!b) pbox[p] = [X, Y, X, Y]; else { if (X < b[0]) b[0] = X; if (X > b[2]) b[2] = X; if (Y > b[3]) b[3] = Y; }
+    }
+    this._img = null; this._seaKey = null;
     const water = (X, Y) => X >= 0 && Y >= 0 && X < W && Y < H && pix[Y * W + X] < 0;
+    // distance out to sea, blended between raster cells (MAP-HD: no stepped squares in the shallows)
+    const sd0 = new Float32Array(w * h);
+    for (let c = 0; c < w * h; c++) sd0[c] = cells[c] >= 0 ? 0 : sd ? sd[c] : 20;
+    // the raster's step distance, rounded by two blurs so the ripples along the coast curve, not stair-step
+    const sdB = blur(blur(sd0, w, h, 2), w, h, 1);
+    const sdc = (c) => sdB[c];
+    const sdAt = (X, Y) => {
+      const fx = Math.min(w - 1.001, Math.max(0, (X + 0.5) / RES - 0.5)), fy = Math.min(h - 1.001, Math.max(0, (Y + 0.5) / RES - 0.5));
+      const x0 = fx | 0, y0 = fy | 0, tx = fx - x0, ty = fy - y0, c = y0 * w + x0;
+      return (sdc(c) * (1 - tx) + sdc(c + 1) * tx) * (1 - ty) + (sdc(c + w) * (1 - tx) + sdc(c + w + 1) * tx) * ty;
+    };
     for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
       const i = Y * W + X, o = i * 3, gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx;
       const p = pix[i];
       let c;
       if (p < 0) {
         // water: grey-blue shallows by the shore, slate further out, inked ripples along the coast
-        const dist = cells[gi] >= 0 ? 0 : sd ? sd[gi] : 20, lake = pz[i] < 0;
+        const dist = sdAt(X, Y), lake = pz[i] < 0;
         const t = Math.min(1, dist / (lake ? 8 : 26));
         c = lake ? mix([108, 124, 118], [78, 94, 94], t) : mix([92, 110, 106], [34, 46, 50], Math.pow(t, 0.75));
         const n = up(N.wave, X, Y);
         c = mix(c, [24, 32, 34], (n - 0.5) * 0.45 * t);
         if (dist >= 1 && dist <= 10) {
-          const wob = dist + (fbm(X / 9, Y / 9, 7, 2) - 0.5) * 2.2;
+          const wob = dist + (fbm(X / (9 * q), Y / (9 * q), 7, 2) - 0.5) * 2.2;
           const ring = Math.abs(wob % 3 - 1.5);
-          if (ring < 0.16) c = mix(c, [176, 186, 172], 0.3 * (1 - dist / 11));
-          else if (ring < 0.32) c = mix(c, [26, 30, 28], 0.12 * (1 - dist / 11));
+          // soft-edged ripples (MAP-HD: no stepped one-pixel rings when zoomed in)
+          const lit = Math.max(0, Math.min(1, (0.2 - ring) / 0.08)), dark = Math.max(0, Math.min(1, (0.36 - ring) / 0.08)) - lit;
+          if (lit > 0) c = mix(c, [176, 186, 172], 0.3 * lit * (1 - dist / 11));
+          if (dark > 0) c = mix(c, [26, 30, 28], 0.12 * dark * (1 - dist / 11));
         }
         if (dist <= 1) c = mix(c, [150, 162, 146], 0.3);
+        const wa = Math.max(0, 1 - (0.5 - LV[i]) / (0.12 / q)); // the shore's ink, feathered into the water
+        if (wa > 0) c = mix(c, INKRGB, wa * 0.45);
       } else {
         const t = provs[p].terrain, hh = height[i];
         let sh = shade[i];
         if (t === 'hills' || t === 'mountains') sh = Math.max(0.45, Math.min(1.5, 1 + (sh - 1) * 1.5));
         c = TERRAIN_TONE[t].slice();
-        const meadow = up(N.meadow, X, Y), grass = fbm(X / 2.5, Y / 2.5, 61, 1);
+        const meadow = up(N.meadow, X, Y), grass = fbm(X / (2.5 * q), Y / (2.5 * q), 61, 1);
         if (t === 'forest') {
-          const can = fbm(X / 3.2, Y / 3.2, 13, 2);
+          const can = fbm(X / (3.2 * q), Y / (3.2 * q), 13, 2);
           c = mix(c, can > 0.5 ? [84, 92, 60] : [40, 48, 34], Math.abs(can - 0.5) * 2);
         } else if (t === 'plains') {
-          const wx = X + (up(N.wx, X, Y) - 0.5) * 30, wy = Y + (up(N.wy, X, Y) - 0.5) * 30;
+          const wx = X / q + (up(N.wx, X, Y) - 0.5) * 30, wy = Y / q + (up(N.wy, X, Y) - 0.5) * 30;
           const fx = Math.floor(wx / 15), fy = Math.floor(wy / 11);
           const r = ((fx * 73856093) ^ (fy * 19349663)) >>> 0;
           const v = (r % 1000) / 1000;
-          field[i] = Math.round((v - 0.5) * 120);
+          // MAP-HD: hedgerows and baulks between the plots, so close up they read as fields, not pixels
+          const ex = wx / 15 - fx, ey = wy / 11 - fy, hedge = Math.min(ex, 1 - ex) * 15 < 0.55 || Math.min(ey, 1 - ey) * 11 < 0.5;
+          field[i] = hedge ? -64 : Math.round((v - 0.5) * 120 + (fbm(X / (1.6 * q), Y / (1.6 * q), 67, 1) - 0.5) * 30);
           c = mix(c, meadow > 0.5 ? [168, 160, 106] : [96, 106, 66], Math.min(1, Math.abs(meadow - 0.5) * 2.2));
           const dr = up(N.dry, X, Y);
           if (dr > 0.55) c = mix(c, CREAM, Math.min(0.6, (dr - 0.55) * 2.4)); // bare earth and worn ground
@@ -160,22 +189,22 @@ export class MapView {
           c = mix(c, g > 0.5 ? [130, 126, 84] : [86, 84, 58], Math.abs(g - 0.5) * 1.4);
           c = mix(c, [58, 66, 40], (grass - 0.5) * 0.3);
         } else if (t === 'mountains') {
-          const rock = fbm(X / 6, Y / 6, 37, 3);
+          const rock = fbm(X / (6 * q), Y / (6 * q), 37, 3);
           c = mix(c, rock > 0.45 ? [150, 140, 108] : [62, 60, 50], Math.min(1, Math.abs(rock - 0.45) * 1.6));
           const b = biome[p], line = b === 'snowpeaks' ? 1.08 : b === 'redrock' ? 9 : 1.3;
           const snow = Math.max(0, Math.min(1, (hh - line) * 6 + (rock - 0.5) * 1.5));
           if (b === 'redrock') c = mix(c, rock > 0.5 ? [150, 96, 66] : [90, 64, 50], Math.abs(rock - 0.5) * 1.4);
           c = mix(c, [232, 226, 210], snow * 0.8);
         } else if (t === 'desert') {
-          const dn = fbm(X / 7, Y / 3.5, 91, 2), st = fbm(X / 4, Y / 4, 93, 2);
+          const dn = fbm(X / (7 * q), Y / (3.5 * q), 91, 2), st = fbm(X / (4 * q), Y / (4 * q), 93, 2);
           c = mix(c, dn > 0.5 ? [222, 200, 146] : [164, 138, 94], Math.abs(dn - 0.5) * 1.4);
           if (biome[p] === 'stony') c = mix(c, [128, 112, 90], Math.max(0, st - 0.45) * 0.9);
-          if (biome[p] === 'oasis') { const pool = fbm(X / 4, Y / 4, 95, 2); if (pool > 0.56) c = mix(c, [84, 104, 64], Math.min(0.8, (pool - 0.56) * 6)); }
+          if (biome[p] === 'oasis') { const pool = fbm(X / (4 * q), Y / (4 * q), 95, 2); if (pool > 0.56) c = mix(c, [84, 104, 64], Math.min(0.8, (pool - 0.56) * 6)); }
         } else if (t === 'tundra') {
-          const sn = fbm(X / 4, Y / 4, 97, 3);
+          const sn = fbm(X / (4 * q), Y / (4 * q), 97, 3);
           c = mix(c, [228, 228, 220], Math.max(0, Math.min(0.85, (sn - (biome[p] === 'frost' ? 0.35 : 0.55)) * 3)));
         } else if (t === 'marsh') {
-          const pool = fbm(X / 5, Y / 5, 43, 3), reed = fbm(X / 2.2, Y / 2.2, 47, 1);
+          const pool = fbm(X / (5 * q), Y / (5 * q), 43, 3), reed = fbm(X / (2.2 * q), Y / (2.2 * q), 47, 1);
           c = mix(c, [86, 96, 62], (reed - 0.5) * 0.8);
           if (pool > 0.6) c = mix(c, [92, 108, 104], Math.min(1, (pool - 0.6) * 9));
         }
@@ -184,7 +213,7 @@ export class MapView {
         c = [c[0] * bt[0], c[1] * bt[1], c[2] * bt[2]];
         const b = biome[p];
         if (b === 'tundra' || b === 'heath' || b === 'bog') {
-          const fr = fbm(X / 3, Y / 3, 83, 1);
+          const fr = fbm(X / (3 * q), Y / (3 * q), 83, 1);
           if (fr > 0.62) c = mix(c, b === 'heath' ? [132, 96, 112] : [206, 206, 196], Math.min(0.5, (fr - 0.62) * 3));
         } else if (b === 'steppe' || b === 'dryhills') {
           const dr = up(N.dry, X, Y);
@@ -192,8 +221,10 @@ export class MapView {
         }
         c = [c[0] * sh, c[1] * sh, c[2] * sh];
         // an inked shoreline, then a strip of sand (or shingle under the heights)
+        // the shore's ink, anti-aliased along the blended land value (MAP-HD), over a thin dark rim
         const near1 = water(X - 1, Y) || water(X + 1, Y) || water(X, Y - 1) || water(X, Y + 1);
-        if (near1) c = mix(c, INKRGB, 0.72);
+        const inkA = Math.max(0, 1 - (LV[i] - 0.5) / (0.16 / q));
+        if (inkA > 0 || near1) c = mix(c, INKRGB, Math.max(inkA * 0.7, near1 ? 0.35 : 0));
         else if (water(X - 2, Y) || water(X + 2, Y) || water(X, Y - 2) || water(X, Y + 2) || water(X - 3, Y) || water(X, Y - 3)) {
           c = mix(c, t === 'mountains' || t === 'hills' ? [132, 126, 104] : [200, 182, 128], 0.6);
         }
@@ -201,8 +232,12 @@ export class MapView {
       ground[o] = c[0]; ground[o + 1] = c[1]; ground[o + 2] = c[2];
     }
     // the inked land: woods, peaks, hills, reeds and dunes, drawn once per world
-    this.ink = typeof document !== 'undefined' ? buildInk(this.geo, provs, R, biome, pix).canvas : null;
+    const inked = typeof document !== 'undefined' ? buildInk(this.geo, provs, R, biome, pix) : null;
+    this.ink = inked ? inked.canvas : null; this.inkStamps = inked ? inked.stamps : null;
+    this._hi = this._hiJob = null;
     this.borders = buildBorders(this.geo);
+    // MAP-HD: the boundaries between sea zones, as smooth lines too (drawn dashed where both are charted)
+    this.seaBorders = sc ? [...buildBorders({ w, h, cells: sc }).values()].filter(e => e.a >= 0 && e.b >= 0) : [];
     this.overlay = this.overlay || document.createElement('canvas');
     this.overlay.width = W; this.overlay.height = H;
   }
@@ -462,9 +497,13 @@ export class MapView {
     }
     rctx.putImageData(rimg, 0, 0);
     const W = w * RES, H = h * RES, G = this.ground, F = this.field;
-    const img = ctx.createImageData(W, H), d = img.data;
     // the overlay above the inked land: fog, realm borders and ribbons, occupation, a light realm wash
-    const oc = this.overlay.getContext('2d'), oimg = oc.createImageData(W, H), od = oimg.data;
+    const oc = this.overlay.getContext('2d');
+    // MAP-HD: the painting is kept between repaints; only provinces whose look changed (and their
+    // neighbours, whose fog edges and borders follow them) are painted again
+    let full = !this._img || this._img.width !== W || this._img.height !== H;
+    if (full) { this._img = ctx.createImageData(W, H); this._oimg = oc.createImageData(W, H); this._pkey = []; }
+    const img = this._img, d = img.data, oimg = this._oimg, od = oimg.data;
     const colorOf = st.civs.map(c => hexRgb(c.color));
     // the cleared, trodden ground around each town you know
     const clearing = st.provinces.map(p => p.settlement && known(p.id) ? { ...(this.relief ? this.relief.townPt[p.id] : { x: p.lx, y: p.ly }), r: 2.6 + p.settlement.tier * 1.3 } : null);
@@ -477,61 +516,137 @@ export class MapView {
       return (U[i0] * (1 - tx) + U[i0 + 1] * tx) * (1 - ty) + (U[i0 + w] * (1 - tx) + U[i0 + w + 1] * tx) * ty;
     };
     const cut = (u) => Math.max(0, Math.min(1, (u - 0.3) / 0.4));
-    let or = 0, og = 0, ob = 0, oa = 0;
-    const over = (col, a) => { const na = a + oa * (1 - a); if (na <= 0) return; or = (col[0] * a + or * oa * (1 - a)) / na; og = (col[1] * a + og * oa * (1 - a)) / na; ob = (col[2] * a + ob * oa * (1 - a)) / na; oa = na; };
-    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
-      const gx = (X / RES) | 0, gy = (Y / RES) | 0, gi = gy * w + gx, i = Y * W + X, o = i * 4, go = i * 3;
-      const p = this.pix[i];
-      let c;
-      or = og = ob = oa = 0;
-      if (p < 0) {
-        c = [G[go], G[go + 1], G[go + 2]];
-        const z = this.pz[i];
-        if (z >= 0) {
-          if (!charted[z]) c = mix(c, [12, 14, 14], 0.42);
-          else {
-            const sx = X % RES, sy = Y % RES;
-            const nb = sx === 0 && gx > 0 && cells[gi - 1] < 0 ? sc[gi - 1] : sy === 0 && gy > 0 && cells[gi - w] < 0 ? sc[gi - w] : z;
-            if (nb >= 0 && nb !== z && ((X + Y) >> 1) % 3) c = mix(c, [176, 190, 180], 0.3);
-          }
-        }
-      } else if (!known(p)) {
-        // the unknown: dark, ink-hatched; land you could explore next is a little lighter
-        const cl = this.cloud[gi] / 255;
-        c = explorable[p] ? [46, 44, 36] : FOG;
-        c = mix(c, [86, 78, 58], Math.max(0, cl - 0.42) * (explorable[p] ? 1.3 : 0.9));
-        if (((X - Y + 8000) % 9) < 1) c = mix(c, [96, 86, 62], explorable[p] ? 0.45 : 0.22);
-        if (border[gi] && cells[gi] === p) c = mix(c, [10, 10, 8], 0.3);
-        over(c, cut(sampleU(Uu, X, Y)));
-      } else {
-        const pc = provColor[p], r = ratio[p];
-        c = [G[go] * r[0], G[go + 1] * r[1], G[go + 2] * r[2]];
-        if (F[i]) { const f = F[i] * fieldAmt[p]; c = [c[0] + f * 0.45, c[1] + f * 0.38, c[2] + f * 0.18]; }
-        const cr = clearing[p];
-        if (cr) {
-          const dx = X / RES - cr.x, dy = Y / RES - cr.y, d2 = dx * dx + dy * dy;
-          if (d2 < cr.r * cr.r * 1.6) {
-            const edge = cr.r * cr.r * (0.75 + fbm(X / 4, Y / 4, 131, 2) * 0.7);
-            if (d2 < edge) c = mix(c, CREAM, 0.72);
-            else if (d2 < edge * 1.25) c = mix(c, INKRGB, 0.25);
-          }
-        }
-        if (pc.c2 && ((X + Y) % 18 < 7)) c = mix(c, pc.c2, 0.75);
-        const own = political && pc.owner ? colorOf[pc.owner.id] : null;
-        if (own) over(own, st.provinces[p].settlement ? 0.13 : 0.06);
-        if (pc.frontier && ((X + Y) % 16 < 2)) over(colorOf[pc.owner.id], 0.28);
-        if (pc.occ && ((X - Y + 2000) % 14 < 5)) over(pc.occ, 0.8);
-        if (fogN[gi]) {
-          over(FOG, 0.18 + this.cloud[gi] / 255 * 0.45);
-          const a = cut(sampleU(Uk, X, Y)); if (a > 0) over(explorable[cells[gi]] ? [46, 44, 36] : FOG, a);
-        }
-      }
-      d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
-      od[o] = or; od[o + 1] = og; od[o + 2] = ob; od[o + 3] = oa * 255;
+    // per pixel, with plain numbers (no arrays): this loop runs over millions of pixels on every repaint
+    let or = 0, og = 0, ob = 0, oa = 0, cr = 0, cg = 0, cb = 0;
+    const over = (col, a) => { const na = a + oa * (1 - a); if (na <= 0) return; const k = oa * (1 - a); or = (col[0] * a + or * k) / na; og = (col[1] * a + og * k) / na; ob = (col[2] * a + ob * k) / na; oa = na; };
+    const tow = (col, t) => { cr += (col[0] - cr) * t; cg += (col[1] - cg) * t; cb += (col[2] - cb) * t; };
+    const DARK = [12, 14, 14], EXPL = [46, 44, 36], MIST = [86, 78, 58], HATCH = [96, 86, 62], NIGHT = [10, 10, 8];
+    const fogC = explorable.map(e => e ? EXPL : FOG);
+    const PIX = this.pix, PZ = this.pz, CLOUD = this.cloud;
+    // the common case (known land: its own hue, fields, a light realm wash) is painted on a fast path
+    const nP = st.provinces.length, KN = new Uint8Array(nP), SIMPLE = new Uint8Array(nP), WASH = new Float32Array(nP);
+    const WR = new Float32Array(nP), WG = new Float32Array(nP), WB = new Float32Array(nP), RR = new Float32Array(nP), RG = new Float32Array(nP), RB = new Float32Array(nP), FA = new Float32Array(nP);
+    for (let q = 0; q < nP; q++) {
+      KN[q] = known(q) ? 1 : 0; const pc = provColor[q], r = ratio[q];
+      if (!KN[q]) continue;
+      RR[q] = r[0]; RG[q] = r[1]; RB[q] = r[2]; FA[q] = fieldAmt[q];
+      const own = political && pc.owner ? colorOf[pc.owner.id] : null;
+      if (own) { WASH[q] = st.provinces[q].settlement ? 0.13 : 0.06; WR[q] = own[0]; WG[q] = own[1]; WB[q] = own[2]; }
+      SIMPLE[q] = !clearing[q] && !pc.c2 && !pc.frontier && !pc.occ ? 1 : 0;
     }
-    oc.putImageData(oimg, 0, 0);
-    ctx.putImageData(img, 0, 0);
+    const paint = (X, Y, p) => {
+        const gy = (Y / RES) | 0, gx = (X / RES) | 0, gi = gy * w + gx, i = Y * W + X, o = i * 4, go = i * 3;
+        if (p >= 0 && SIMPLE[p] && !fogN[gi]) {
+          let r = G[go] * RR[p], g = G[go + 1] * RG[p], b = G[go + 2] * RB[p];
+          const fv = F[i]; if (fv) { const f = fv * FA[p]; r += f * 0.45; g += f * 0.38; b += f * 0.18; }
+          d[o] = r; d[o + 1] = g; d[o + 2] = b; d[o + 3] = 255;
+          const a = WASH[p];
+          if (a) { od[o] = WR[p]; od[o + 1] = WG[p]; od[o + 2] = WB[p]; od[o + 3] = a * 255; } else od[o] = od[o + 1] = od[o + 2] = od[o + 3] = 0;
+          return;
+        }
+        or = og = ob = oa = 0;
+        if (p < 0) {
+          cr = G[go]; cg = G[go + 1]; cb = G[go + 2];
+          const z = PZ[i];
+          if (z >= 0) {
+            if (!charted[z]) tow(DARK, 0.42);
+          }
+        } else if (!known(p)) {
+          // the unknown: dark, ink-hatched; land you could explore next is a little lighter
+          const cl = CLOUD[gi] / 255, ex = explorable[p], fc = fogC[p];
+          cr = fc[0]; cg = fc[1]; cb = fc[2];
+          tow(MIST, Math.max(0, cl - 0.42) * (ex ? 1.3 : 0.9));
+          if ((((X - Y) * 2 / RES + 8000) % 9) < 1) tow(HATCH, ex ? 0.45 : 0.22);
+          if (border[gi] && cells[gi] === p) tow(NIGHT, 0.3);
+          over([cr, cg, cb], cut(sampleU(Uu, X, Y)));
+        } else {
+          const pc = provColor[p], r = ratio[p];
+          cr = G[go] * r[0]; cg = G[go + 1] * r[1]; cb = G[go + 2] * r[2];
+          if (F[i]) { const f = F[i] * fieldAmt[p]; cr += f * 0.45; cg += f * 0.38; cb += f * 0.18; }
+          const cl = clearing[p];
+          if (cl) {
+            const dx = X / RES - cl.x, dy = Y / RES - cl.y, d2 = dx * dx + dy * dy;
+            if (d2 < cl.r * cl.r * 1.6) {
+              const edge = cl.r * cl.r * (0.75 + fbm(X * 2 / RES / 4, Y * 2 / RES / 4, 131, 2) * 0.7);
+              if (d2 < edge) tow(CREAM, 0.72);
+              else if (d2 < edge * 1.25) tow(INKRGB, 0.25);
+            }
+          }
+          if (pc.c2 && (((X + Y) * 2 / RES) % 18 < 7)) tow(pc.c2, 0.75);
+          const own = political && pc.owner ? colorOf[pc.owner.id] : null;
+          if (own) over(own, st.provinces[p].settlement ? 0.13 : 0.06);
+          if (pc.frontier && (((X + Y) * 2 / RES) % 16 < 2)) over(colorOf[pc.owner.id], 0.28);
+          if (pc.occ && (((X - Y) * 2 / RES + 2000) % 14 < 5)) over(pc.occ, 0.8);
+          if (fogN[gi]) {
+            over(FOG, 0.18 + CLOUD[gi] / 255 * 0.45);
+            const a = cut(sampleU(Uk, X, Y)); if (a > 0) over(explorable[cells[gi]] ? EXPL : FOG, a);
+          }
+        }
+        d[o] = cr; d[o + 1] = cg; d[o + 2] = cb; d[o + 3] = 255;
+        od[o] = or; od[o + 1] = og; od[o + 2] = ob; od[o + 3] = oa * 255;
+    };
+    // what each province looks like, in short: a repaint is needed where this changed
+    const keyOf = (p) => { const pc = provColor[p], cl = clearing[p];
+      return `${pc.c}|${pc.c2 || ''}|${pc.fog ? 1 : 0}|${pc.frontier ? 1 : 0}|${pc.occ || ''}|${pc.owner ? pc.owner.id : ''}|${explorable[p] ? 1 : 0}|${fieldAmt[p]}|${cl ? cl.r : 0}`; };
+    const seaKey = `${this.mode}|${charted.join(',')}`;
+    if (seaKey !== this._seaKey) { full = true; this._seaKey = seaKey; }
+    const keys = st.provinces.map(q => keyOf(q.id));
+    let rect = null;
+    if (full) {
+      for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) paint(X, Y, PIX[Y * W + X]);
+      rect = [0, 0, W, H];
+    } else {
+      const dirty = new Uint8Array(keys.length);
+      keys.forEach((k, p) => { if (k !== this._pkey[p]) { dirty[p] = 1; for (const n of st.provinces[p].neighbors) dirty[n] = 1; for (const n of st.provinces[p].borders || []) dirty[n] = 1; } });
+      let x0 = W, y0 = H, x1 = -1, y1 = -1;
+      dirty.forEach((on, p) => {
+        if (!on) return;
+        const b = this.pbox[p]; if (!b) return;
+        for (let Y = b[1]; Y <= b[3]; Y++) for (let X = b[0]; X <= b[2]; X++) if (PIX[Y * W + X] === p) paint(X, Y, p);
+        x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+      });
+      if (x1 >= 0) rect = [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
+    }
+    this._pkey = keys;
+    if (rect) { oc.putImageData(oimg, 0, 0, ...rect); ctx.putImageData(img, 0, 0, ...rect); }
     this.dirtyBase = false;
+  }
+
+  // MAP-HD: zoomed in, the woods and peaks in view are drawn again as sharp vectors at screen pixels.
+  // The redraw starts once the view has rested a moment and is spread over frames (a few ms each), so
+  // it never stalls the game; until it is ready (and beyond its margin) the world-wide ink is shown.
+  inkDetail(s, ox, oy, dpr) {
+    const cw = this.canvas.width, ch = this.canvas.height;
+    if (!this.inkStamps || s * dpr < INK * 1.4 || !cw || !ch) { this._hiJob = null; return null; }
+    // a margin round the view for panning, kept within what every browser allows a canvas (~16M pixels)
+    const mg = (cw * 1.5) * (ch * 1.5) <= 16e6 ? 0.25 : (cw * 1.2) * (ch * 1.2) <= 16e6 ? 0.1 : -1;
+    if (mg < 0) { this._hiJob = null; return null; }
+    const mW = Math.round(cw * mg), mH = Math.round(ch * mg), now = performance.now();
+    const covers = (r) => r && r.s === s && r.dpr === dpr && r.cw === cw && r.ch === ch && Math.abs((ox - r.ox) * dpr) <= r.mW && Math.abs((oy - r.oy) * dpr) <= r.mH;
+    // a view that has rested ~120 ms and is not covered starts a redraw
+    const v = this._still;
+    if (!v || v.s !== s || v.ox !== ox || v.oy !== oy || v.dpr !== dpr) this._still = { s, ox, oy, dpr, t: now };
+    else if (!covers(this._hi) && now - v.t > 120 && !(this._hiJob && this._hiJob.s === s && this._hiJob.ox === ox && this._hiJob.oy === oy)) {
+      const x0 = (-mW / dpr - ox) / s - 30, x1 = ((cw + mW) / dpr - ox) / s + 30, y0 = (-mH / dpr - oy) / s - 30, y1 = ((ch + mH) / dpr - oy) / s + 30;
+      const list = this.inkStamps.filter(t => t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1);
+      const canvas = document.createElement('canvas');
+      canvas.width = cw + 2 * mW; canvas.height = ch + 2 * mH;
+      const g = canvas.getContext('2d'), f = s * dpr / INK;
+      g.setTransform(f, 0, 0, f, ox * dpr + mW, oy * dpr + mH);
+      this._hiJob = { s, ox, oy, dpr, cw, ch, mW, mH, canvas, g, list, next: 0 };
+    }
+    // a slice of the redraw each frame
+    const job = this._hiJob;
+    if (job) {
+      if (job.s !== s || job.dpr !== dpr || job.cw !== cw || job.ch !== ch) this._hiJob = null;
+      else {
+        const t0 = performance.now();
+        while (job.next < job.list.length && performance.now() - t0 < 6) { const n = Math.min(job.list.length, job.next + 60); drawStamps(job.g, job.list, job.next, n); job.next = n; }
+        if (job.next >= job.list.length) { job.g = null; this._hi = job; this._hiJob = null; }
+      }
+    }
+    const r = this._hi;
+    return covers(r) ? { canvas: r.canvas, dx: Math.round((ox - r.ox) * dpr) - r.mW, dy: Math.round((oy - r.oy) * dpr) - r.mH } : null;
   }
 
   draw(now = 0) {
@@ -550,7 +665,9 @@ export class MapView {
     if (this.ink) {
       const quiet = ['economy', 'environment', 'diplomacy', 'network'].includes(this.mode);
       ctx.save(); ctx.globalAlpha = quiet ? 0.35 : 1;
-      ctx.drawImage(this.ink, ox, oy, this.geo.w * s, this.geo.h * s);
+      const hi = this.inkDetail(s, ox, oy, dpr);
+      if (hi) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(hi.canvas, hi.dx, hi.dy); }
+      else ctx.drawImage(this.ink, ox, oy, this.geo.w * s, this.geo.h * s);
       ctx.restore();
     }
     if (this.ribbon) ctx.drawImage(this.ribbon, ox, oy, this.geo.w * s, this.geo.h * s);
@@ -579,6 +696,12 @@ export class MapView {
       for (const e of coast) ctx.stroke(borderPath(e));
       ctx.strokeStyle = 'rgba(16,16,12,.6)'; ctx.lineWidth = Math.max(1, s * 0.22) * px;
       for (const e of fogEdge) ctx.stroke(borderPath(e));
+      // the bounds of the sea zones you have charted, dotted on the water
+      if (this.seaBorders && this.seaBorders.length) {
+        ctx.save(); ctx.strokeStyle = 'rgba(184,196,184,.4)'; ctx.lineWidth = Math.max(0.8, s * 0.12) * px; ctx.setLineDash([Math.max(1.2, s * 0.35) * px, Math.max(2, s * 0.6) * px]);
+        for (const e of this.seaBorders) if (seaCharted(st, me, e.a) && seaCharted(st, me, e.b)) ctx.stroke(borderPath(e));
+        ctx.restore();
+      }
       ctx.strokeStyle = 'rgba(22,22,16,.95)'; ctx.lineWidth = Math.max(1.6, s * 0.5) * px;
       for (const e of realm) ctx.stroke(borderPath(e));
       ctx.strokeStyle = 'rgba(240,228,192,.35)'; ctx.lineWidth = Math.max(0.5, s * 0.12) * px;
