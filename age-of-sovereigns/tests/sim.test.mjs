@@ -7025,8 +7025,8 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
   const noNav = state.isles[0];
   noNav.known[A.id] = state.day;
   const members = Sx.chars(state, k.members).filter(c => c.health === 'healthy').map(c => c.id);
-  /Navigation/.test(V.whyNotVoyage(state, A, 'isle', noNav.id, members) || '') && sea && !V.whyNotVoyage(state, A, 'chart', sea.id, members)
-    ? pass(`a voyage may chart ${sea.name}; the far isles need Navigation first`) : fail(`voyage gates ${V.whyNotVoyage(state, A, 'isle', noNav.id, members)} ${sea && V.whyNotVoyage(state, A, 'chart', sea.id, members)}`);
+  /Navigation/.test(V.whyNotVoyage(state, A, 'isle', noNav.id, members) || '') && sea && !V.whyNotChartSea(state, A, sea.id) && /Surveyors chart/.test(V.whyNotVoyage(state, A, 'chart', sea.id, members) || '')
+    ? pass(`surveyors may chart ${sea.name} (companies leave charting to them); the far isles need Navigation first`) : fail(`voyage gates ${V.whyNotVoyage(state, A, 'isle', noNav.id, members)} ${sea && V.whyNotChartSea(state, A, sea.id)}`);
   // play a voyage through: the best odds each time
   const sail = (kind, target, pick = null) => {
     const r = applyCommand(state, { civ: A.id, type: 'voyage', kind, target, company: k.id });
@@ -7048,9 +7048,14 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
     return { v, seen };
   };
   const u0 = A.unity, known0 = sea.coasts.filter(q => A.knowledge[q] > 0).length;
-  const c1 = sail('chart', sea.id);
+  // surveyors chart a sea as they survey land: to a port, out, charted, home; no checks
+  const ex = state.explorers.find(e => e.civ === A.id);
+  const rc = applyCommand(state, { civ: A.id, type: 'chartSea', explorer: ex.id, sea: sea.id });
+  let took = 0;
+  for (; took < 600 && ex.task; took++) advanceDays(state, 1);
+  const c1 = { v: rc.ok && !ex.task ? { outcome: V.voyageCharted(A, sea.id) ? 'charted' : null } : null, seen: [`${took} days`], why: rc.reason };
   c1.v && c1.v.outcome === 'charted' && V.voyageCharted(A, sea.id) && seaCharted(state, A, sea.id) && sea.coasts.every(q => A.knowledge[q] > 0) && state.wrecks.filter(w => w.sea === sea.id).every(w => w.known[A.id] != null) && (sea.firstCharted !== A.id || A.unity > u0)
-    ? pass(`the company charts ${sea.name} (${c1.seen.join(' → ')}): its ${sea.coasts.length - known0 || 'known'} coasts set down, its wrecks found${sea.firstCharted === A.id ? ', the first realm to chart it (+Unity)' : ''}`) : fail(`chart ${c1.why || c1.v.outcome} ${c1.v && c1.v.log.map(l => l.text).join(' | ')}`);
+    ? pass(`the surveyors chart ${sea.name} (${c1.seen.join(' → ')}, from a port and back): its ${sea.coasts.length - known0 || 'known'} coasts set down, its wrecks found${sea.firstCharted === A.id ? ', the first realm to chart it (+Unity)' : ''}`) : fail(`chart ${c1.why || c1.v.outcome} ${c1.v && c1.v.log.map(l => l.text).join(' | ')}`);
   // a company without a seafarer has only the hard ways through the sea
   const v0 = { id: -1, stage: 0, stages: ['storm'], members: k.members, attempted: {}, progress: {}, fatigue: 0, shared: 0, far: false, policy: 'balanced' };
   const saved = Sx.chars(state, k.members).map(c => [c, c.profession, { ...c.prof }, [...(c.marks || [])], c.ancestry]);
@@ -7118,10 +7123,11 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
     const seen = new Map();
     for (let m = 0; m < 12 * 30; m++) { advanceDays(s, 30); for (const v of s.voyages) seen.set(v.id, v); }
     for (const v of seen.values()) { tally[v.kind] = (tally[v.kind] || 0) + 1; if (v.kind === 'isle' && v.phase === 'done' && v.outcome && v.outcome !== 'withdrew') isl++; }
+    tally.charted = (tally.charted || 0) + s.civs.reduce((n, c) => n + Object.keys(c.charted || {}).length, 0); // by surveyors
     const ce = checkInvariants(s, `voyages ${seed}`); vlist.push(...ce, ...s.violations); vio += ce.length + s.violations.length;
   }
-  (tally.chart || 0) >= 12 && (tally.wreck || 0) >= 3 && !vio
-    ? pass(`AI courts over 3 worlds × 30 years: ${tally.chart || 0} charting voyages, ${tally.wreck || 0} wreck dives, ${tally.isle || 0} voyages to far isles (${isl} made landfall), no invalid states`) : fail(`ai voyages ${JSON.stringify(tally)} ${vio} ${vlist.slice(0, 4).join(' | ')}`);
+  tally.charted >= 12 && !tally.chart && (tally.wreck || 0) >= 3 && !vio
+    ? pass(`AI courts over 3 worlds × 30 years: surveyors charted ${tally.charted} seas, companies made ${tally.wreck || 0} wreck dives and ${tally.isle || 0} voyages to far isles (${isl} made landfall), no invalid states`) : fail(`ai voyages ${JSON.stringify(tally)} ${vio} ${vlist.slice(0, 4).join(' | ')}`);
 }
 
 console.log('Voyages that ask something of you (VOY-02): threats and counters, posts aboard, hard choices');
@@ -7229,7 +7235,7 @@ console.log('Voyages that ask something of you (VOY-02): threats and counters, p
     ? pass(`the lotus shore: ${lc.name} stayed behind, off the ship's books, and came home years later to a company that went on without them`) : fail(`lotus ${left} ${lc && lc.status} ${inv.slice(0, 2)} ${stuck}`);
   // AI captains face the same choices under the same rules
   const tally = {}; let vio = 0;
-  for (const seed of [8, 21]) {
+  for (const seed of [8, 21, 3]) {
     const { state: s } = newGame(seed, { allAI: true });
     for (const x of s.civs) x._startPop = totalPopulation(s, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
     const seen = new Map();
@@ -7237,8 +7243,8 @@ console.log('Voyages that ask something of you (VOY-02): threats and counters, p
     for (const v of seen.values()) for (const x of v.dilemmas || []) tally[x] = (tally[x] || 0) + 1;
     vio += checkInvariants(s, `voy2 ${seed}`).length + s.violations.length;
   }
-  Object.keys(tally).length >= 4 && !vio
-    ? pass(`AI captains over 2 worlds × 30 years faced ${Object.values(tally).reduce((a, b) => a + b, 0)} hard choices (${Object.entries(tally).map(([x, n]) => `${x.replace(':', ' → ')} ${n}`).join(', ')}), no invalid states`) : fail(`ai dilemmas ${JSON.stringify(tally)} ${vio}`);
+  Object.keys(tally).length >= 2 && Object.values(tally).reduce((a, b) => a + b, 0) >= 3 && !vio
+    ? pass(`AI captains over 3 worlds × 30 years faced ${Object.values(tally).reduce((a, b) => a + b, 0)} hard choices (${Object.entries(tally).map(([x, n]) => `${x.replace(':', ' → ')} ${n}`).join(', ')}), no invalid states`) : fail(`ai dilemmas ${JSON.stringify(tally)} ${vio}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

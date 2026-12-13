@@ -13,6 +13,7 @@ import {
   realmPower, hasTreaty, inBattle,
 } from '../sim/war.js';
 import { whyNotAssault, whyNotQueue, orderEnd, threatOdds, threatStrength, whyNotExplore, whyNotSettle, whyNotClaim, whyNotRecruit } from '../sim/sim.js';
+import { whyNotChartSea, voyageCharted } from '../sim/voyages.js';
 import { supplyOf } from '../sim/attrition.js';
 import { whyNotSail, fleetPath, fleetPathDays } from '../sim/navy.js';
 import { THREATS, TERRAIN, WAR, GIFT } from '../sim/data.js';
@@ -194,7 +195,16 @@ function fleetActions(state, civ, f, t) {
 }
 
 // ------------------------------------------------------------------ surveyors, companies, nothing
+// Surveyors chart a sea as they survey land: from a port, without risk.
+function chartActions(state, civ, sid, ex) {
+  const z = state.seas[sid];
+  if (!z) return [];
+  if (voyageCharted(civ, sid)) return [{ key: 'chart', label: `Chart ${z.name}`, ok: false, why: 'Already charted by your surveyors' }];
+  const why = !ex ? 'You have no surveyors' : ex.task ? `${ex.name} are busy` : whyNotChartSea(state, civ, sid);
+  return [{ key: 'chart', label: `Send surveyors to chart ${z.name}`, icon: '⌖', ok: !why, why, cmds: why ? [] : [{ type: 'chartSea', explorer: ex.id, sea: sid }] }];
+}
 function explorerActions(state, civ, ex, t) {
+  if (t.kind === 'sea') return chartActions(state, civ, t.id, ex);
   const pid = targetProvince(state, t);
   if (pid == null) return [{ key: 'survey', label: 'Survey', ok: false, why: 'Surveyors work on land' }];
   const p = state.provinces[pid];
@@ -222,6 +232,7 @@ function idleActions(state, civ, t) {
     if (a) { const sp = spellActs(state, civ, t); if (sp.length) return [{ key: 'inspect', label: `Inspect the ${a.name}`, icon: '⌕', ok: true, open: { inspect: { kind: 'army', id: a.id } } }, ...sp]; }
   }
   if (t.kind === 'garrison' && t.id === civ.id) return garrisonMenu(state, civ);
+  if (t.kind === 'sea') { const exs = state.explorers.filter(e => e.civ === civ.id); return chartActions(state, civ, t.id, exs.find(e => !e.task) || exs[0] || null); }
   const pid = targetProvince(state, t);
   if (pid == null) return [];
   const p = state.provinces[pid], k = civ.knowledge[pid] || 0;

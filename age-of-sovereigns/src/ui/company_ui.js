@@ -26,7 +26,7 @@ const costLine = (cost) => Object.entries(cost).map(([k, v]) => `${v} ${k === 'c
 const BAND = { None: 0, Poor: 1, Fair: 2, Good: 3, Strong: 4, Exceptional: 5 };
 
 // UI drafts (not saved)
-export const cui = { member: null, exp: { company: null, policy: 'balanced', site: null }, voy: { company: null, kind: 'chart', target: null, policy: 'balanced', open: false, roles: {} }, form: [], formOpen: false };
+export const cui = { member: null, exp: { company: null, policy: 'balanced', site: null }, voy: { company: null, kind: 'wreck', target: null, policy: 'balanced', open: false, roles: {} }, form: [], formOpen: false };
 
 export function healthLabel(c) {
   return { healthy: 'healthy', injured: `injured (${c.healDays} days)`, grave: `gravely injured (${c.healDays} days)`, dead: 'dead' }[c.health];
@@ -245,7 +245,7 @@ export function siteKnowledge(state, m, p) {
 }
 
 // ------------------------------------------------------------------ VOY-01: voyages
-const VOY_KINDS = { chart: 'Chart new water', wreck: 'Dive a wreck', isle: 'Sail for a far isle' };
+const VOY_KINDS = { wreck: 'Dive a wreck', isle: 'Sail for a far isle' }; // charting the seas is the surveyors' work
 function voyTargets(state, m) {
   return {
     chart: chartTargets(state, m).map(z => ({ id: z.id, label: `${z.name}${z.ocean ? ' (the open ocean beyond)' : ''}${z.firstCharted == null ? ' · uncharted by anyone' : ''}` })),
@@ -261,7 +261,7 @@ export function voyageForm(state, m, k) {
   const sea = groupCaps(members.map(id => state.characters.find(c => c.id === id)))[ 'seafaring' ];
   let h = `<div class="seg">${Object.entries(VOY_KINDS).map(([id, label]) => `<button class="${D.kind === id ? 'on' : ''}" ${act('voySet', { kind: id, target: null })}>${label}<small>${T[id].length} known</small></button>`).join('')}</div>`;
   if (!T[D.kind].length) {
-    h += `<p class="small muted">${D.kind === 'chart' ? 'Every sea your ships can reach is charted, or you hold no port.' : D.kind === 'wreck' ? 'You know of no wreck to dive. Charting a sea finds its wrecks; sea battles leave new ones.' : 'You know of no far isle. Chart an open-ocean sea, or find a chart in an old wreck.'}</p>`;
+    h += `<p class="small muted">${D.kind === 'wreck' ? 'You know of no wreck to dive. Your surveyors find a sea\'s wrecks when they chart it (select a sea); sea battles leave new ones.' : 'You know of no far isle. Have your surveyors chart an open-ocean sea, or find a chart in an old wreck.'}</p>`;
     return h;
   }
   h += `<div class="row"><label class="small muted" for="voy-target">Bound for</label><select id="voy-target" data-act="voyDraft" data-field="target">${T[D.kind].map(t => `<option value="${t.id}" ${t.id === D.target ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></div>`;
@@ -315,8 +315,8 @@ export function seaBlock(state, m) {
   const charted = state.seas.filter(z => voyageCharted(m, z.id));
   const wrecks = (state.wrecks || []).filter(w => w.known[m.id] != null);
   const isles = (state.isles || []).filter(i => i.known[m.id] != null);
-  if (!charted.length && !wrecks.length && !isles.length) return '<h3>The sea</h3><p class="small muted">No voyage of yours has sailed yet. A company sent to sea charts new water (its far coasts, its wrecks, and beyond the open ocean the far isles), dives wrecks and makes landfall on far isles. A voyage sails from one of your harbour towns.</p>';
-  let h = `<h3>The sea</h3>${seaGrudge(state, m) ? `<p class="small down">The deep remembers your boast: far voyages meet a beast, and it fights harder (${Math.ceil((m.seaGrudge - state.day) / 365)} more years).</p>` : ''}<p class="small">Charted by your voyages: ${charted.length ? charted.map(z => esc(z.name) + (z.firstCharted === m.id ? ' ★' : '')).join(', ') : 'none yet'}</p>`;
+  if (!charted.length && !wrecks.length && !isles.length) return '<h3>The sea</h3><p class="small muted">Your surveyors chart the seas as they survey land: select a sea and send them. A chart shows its far coasts, its wrecks and, beyond the open ocean, the far isles. Then a company can go to sea from one of your harbour towns to dive the wrecks and make landfall on the isles.</p>';
+  let h = `<h3>The sea</h3><p class="small muted">Surveyors chart the seas (select a sea and send them); companies dive the wrecks and sail for the far isles.</p>${seaGrudge(state, m) ? `<p class="small down">The deep remembers your boast: far voyages meet a beast, and it fights harder (${Math.ceil((m.seaGrudge - state.day) / 365)} more years).</p>` : ''}<p class="small">Charted: ${charted.length ? charted.map(z => esc(z.name) + (z.firstCharted === m.id ? ' ★' : '')).join(', ') : 'none yet'}</p>`;
   if (wrecks.length) h += `<p class="small"><span class="muted">Wrecks</span> ${wrecks.map(w => `${esc(w.name)} (${esc(state.seas[w.sea].name)}${w.salvaged != null ? `, picked clean${w.salvaged === m.id ? ' by you' : ''}` : ''})`).join(' · ')}</p>`;
   if (isles.length) h += `<p class="small"><span class="muted">Far isles</span> ${isles.map(i => `${esc(i.name)}, ${esc(ISLES[i.kind].label.toLowerCase())}${i.post && i.post.civ === m.id && i.post.until > state.day ? ` · your trading post (${VOY.post.gold} gold a month, ${Math.ceil((i.post.until - state.day) / 365)} years left)` : i.post && i.post.until > state.day ? ` · ${esc(state.civs[i.post.civ].short)}'s trading post` : ''}${i.done ? ' · done' : ''}`).join(' · ')}${m.known.navigation ? '' : ' <span class="down">(the open ocean needs Navigation)</span>'}</p>`;
   return h;

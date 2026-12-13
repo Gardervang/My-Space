@@ -325,7 +325,8 @@ export function voyageCost(n, policy) {
 }
 
 export function whyNotVoyage(state, civ, kind, target, memberIds, policy = 'balanced') {
-  if (!['chart', 'wreck', 'isle'].includes(kind)) return 'No such voyage';
+  if (kind === 'chart') return 'Surveyors chart the seas: send them from the sea\'s panel'; // in-flight charting voyages from older saves still finish
+  if (!['wreck', 'isle'].includes(kind)) return 'No such voyage';
   if (!homeSeas(state, civ).some(s => portsOn(state, civ, s).length)) return 'You hold no port: a voyage sails from a harbour town of yours';
   if (kind === 'chart') {
     if (!state.seas[target]) return 'No such sea';
@@ -491,7 +492,7 @@ export const DILEMMAS = {
     ],
   },
 };
-const DILEMMA_ODDS = { near: 0.25, far: 0.5 };
+const DILEMMA_ODDS = { near: 0.35, far: 0.6 };
 
 function partyFit(state, v) { return chars(state, v.members).filter(c => c && (c.health === 'healthy' || c.health === 'injured')); }
 const companyOf = (state, v) => (v.company != null ? state.companies.find(x => x.id === v.company) : null);
@@ -809,6 +810,17 @@ function turnHome(state, v, why) {
 // ------------------------------------------------------------------ what a voyage brings home
 function chartSea(state, v) {
   const civ = state.civs[v.civ], s = state.seas[v.target];
+  const { parts, first } = chartSeaFor(state, civ, s.id);
+  vlog(state, v, `${s.name} is charted: ${parts.join('; ')}.`);
+  log(state, civ.id, `${civ.short}'s ${companyName(state, v)} charted ${s.name}${first ? ', the first to do so' : ''}: ${parts.join('; ')}.`, first);
+  for (const m of chars(state, v.members)) { grantXp(m, 150, `chart:${civ.id}:${s.id}`); if (m.health !== 'dead') m.deeds.push(`Charted ${s.name}`); }
+  v.outcome = 'charted';
+  if (first) v.boastOf = 'chart';
+}
+// What charting a sea gives the realm, whoever charts it: its far coasts, its wrecks, and beyond
+// the open ocean its far isles.
+export function chartSeaFor(state, civ, sid) {
+  const s = state.seas[sid];
   civ.charted ||= {};
   civ.charted[s.id] = state.day;
   let coasts = 0;
@@ -818,14 +830,43 @@ function chartSea(state, v) {
   const isles = s.ocean ? (state.isles || []).filter(i => i.sea === s.id && i.known[civ.id] == null) : [];
   for (const i of isles) i.known[civ.id] = state.day;
   const first = s.firstCharted == null;
-  if (first) { s.firstCharted = civ.id; v.boastOf = 'chart'; post(civ, 'unity', Math.max(0, Math.min(VOY.firstChartUnity, POOL_CAPS.unity - civ.unity)), 'voyages'); }
+  if (first) { s.firstCharted = civ.id; post(civ, 'unity', Math.max(0, Math.min(VOY.firstChartUnity, POOL_CAPS.unity - civ.unity)), 'voyages'); }
   const parts = [coasts ? `${coasts} new coast${coasts === 1 ? '' : 's'} set down` : 'its shores sounded and set down'];
   if (wrecks.length) parts.push(`${wrecks.length} wreck${wrecks.length > 1 ? 's' : ''} sighted`);
   if (isles.length) parts.push(`beyond it, ${isles.map(i => i.name).join(' and ')}`);
-  vlog(state, v, `${s.name} is charted: ${parts.join('; ')}.`);
-  log(state, civ.id, `${civ.short}'s ${companyName(state, v)} charted ${s.name}${first ? ', the first to do so' : ''}: ${parts.join('; ')}.`, first);
-  for (const m of chars(state, v.members)) { grantXp(m, 150, `chart:${civ.id}:${s.id}`); if (m.health !== 'dead') m.deeds.push(`Charted ${s.name}`); }
-  v.outcome = 'charted';
+  return { parts, first };
+}
+
+// ------------------------------------------------------------------ surveyors chart the seas
+// Charting water works like surveying land: send the surveyors, and some weeks later the chart
+// is drawn. They walk to the realm's best port, sail the charted route out, sound and set down the
+// sea's coasts, and sail back. No checks and no choices: the sea's adventures are for companies.
+export const CHART = { oceanFactor: 1.5 };
+export function whyNotChartSea(state, civ, sid) {
+  const s = state.seas && state.seas[sid];
+  if (!s) return 'No such sea';
+  if (voyageCharted(civ, sid)) return 'Your charts already show these waters';
+  if (!homeSeas(state, civ).some(z => portsOn(state, civ, z).length)) return 'You hold no port: surveyors take ship at a harbour town of yours';
+  if (!seaRoute(state, civ, sid, { goalUncharted: true })) return s.ocean && !knowsNavigation(civ) ? 'The open ocean needs Navigation' : 'No charted way leads there from your ports: chart the seas between first';
+  if (state.explorers.some(e => e.civ === civ.id && e.task && e.task.type === 'chart' && e.task.sea === sid)) return 'Surveyors are already charting it';
+  return null;
+}
+// days on the water: out, charting, and back to port
+export function chartSeaDays(state, civ, sid, base) {
+  const r = seaRoute(state, civ, sid, { goalUncharted: true });
+  if (!r) return null;
+  return { port: r.port, sea: Math.round(2 * r.days + base * (state.seas[sid].ocean ? CHART.oceanFactor : 1)) };
+}
+export function surveyorsChart(state, civ, sid, who) {
+  const { parts, first } = chartSeaFor(state, civ, sid);
+  const s = state.seas[sid];
+  log(state, civ.id, `${who} charted ${s.name}${first ? ', the first to do so' : ''}: ${parts.join('; ')}.`, first);
+}
+// what a group of surveyors is doing, in words
+export function explorerDoing(state, ex) {
+  if (!ex.task) return `Waiting in ${state.provinces[ex.prov].name}`;
+  if (ex.task.type === 'chart') return ex.task.surveying ? `Charting ${state.seas[ex.task.sea].name}` : `Bound for ${state.provinces[ex.task.target].name} to take ship for ${state.seas[ex.task.sea].name}`;
+  return ex.task.surveying ? `Surveying ${state.provinces[ex.prov].name}` : `Travelling to ${state.provinces[ex.task.target].name}`;
 }
 
 function companyName(state, v) {
@@ -1006,7 +1047,6 @@ export function aiVoyageChoice(state, civ) {
     const i = isleTargets(state, civ).find(x => !(x.visits[civ.id] && state.day - x.visits[civ.id] < 365 * 3));
     if (i) return { kind: 'isle', target: i.id };
   }
-  const seas = chartTargets(state, civ).sort((a, b) => (b.ocean ? 1 : 0) - (a.ocean ? 1 : 0) || a.id - b.id);
-  return seas.length ? { kind: 'chart', target: seas[0].id } : null;
+  return null;
 }
 

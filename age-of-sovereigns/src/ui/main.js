@@ -63,7 +63,7 @@ import { recruitCost, recruitDays, moodParts, expeditionMembers } from '../sim/s
 import { councilAdvice } from '../sim/council.js';
 import { DOMAINS, MANDATE } from '../sim/data.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel, voyageDecisionHtml } from './company_ui.js';
-import { voyNode, resolveRoles } from '../sim/voyages.js';
+import { voyNode, resolveRoles, whyNotChartSea, chartSeaDays, explorerDoing, chartTargets, voyageCharted } from '../sim/voyages.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
 import { prepareGeo, storeGeo } from './prebuild.js';
@@ -653,7 +653,7 @@ function cardModel() {
   if (sel.kind === 'explorer') {
     const ex = state.explorers.find(x => x.id === sel.id); if (!ex) return null;
     const near = ex.civ === m.id ? state.provinces.filter(p => m.knowledge[p.id] < 2 && !whyNotExplore(state, m, p.id)).map(p => { const path = findPath(state, ex.prov, p.id); return { p, d: path ? routeDays(state, path) : Infinity }; }).filter(x => x.d < Infinity).sort((a, b) => a.d - b.d)[0] : null;
-    return { color: state.civs[ex.civ].color, glyph: '✦', title: ex.name, sub: ex.task ? (ex.task.surveying ? `Surveying ${state.provinces[ex.prov].name}` : `Travelling to ${state.provinces[ex.task.target].name}`) : `Waiting in ${state.provinces[ex.prov].name}`,
+    return { color: state.civs[ex.civ].color, glyph: '✦', title: ex.name, sub: explorerDoing(state, ex),
       stats: [stat('State', ex.task ? 'Busy' : m.delegate?.exploration && ex.civ === m.id ? 'Surveying on' : 'Idle', '', ex.task ? '' : 'good'), ex.task?.surveying ? stat('Days left', ex.daysLeft) : null, stat('Survey takes', `${surveyDays(m)} d`, 'Days spent on the ground in each province')].filter(Boolean),
       actions: ex.civ === m.id ? [near ? cact(`Survey ${m.knowledge[near.p.id] ? near.p.name : 'the nearest unknown'}`, 'explore', { explorer: ex.id, target: near.p.id }, { title: `${near.d + surveyDays(m)} days` }) : null, cact(m.delegate?.exploration ? 'Stop surveying on their own' : 'Keep surveying', 'delegate', { domain: 'exploration', on: !m.delegate?.exploration }, { title: m.delegate?.exploration ? 'You will send the surveyors yourself' : 'The surveyors go on to the nearest land not yet surveyed, again and again (Government → Administration: Surveyors)' }), cact(`${RC} land to survey`, null, {}, { hint: true }), cact('Details', 'details')].filter(Boolean) : [] };
   }
@@ -673,7 +673,7 @@ function cardModel() {
   if (sel.kind === 'sea') {
     const sea = state.seas[sel.id]; const ch = seaCharted(state, m, sel.id);
     return { color: '#1f3a44', glyph: '≈', title: ch ? sea.name : 'Uncharted waters', sub: ch ? 'Sea' : 'Beyond the maps',
-      stats: [stat('Fishing', '◆'.repeat(sea.fish) + '◇'.repeat(3 - sea.fish)), stat('Ships here', (state.fleets || []).filter(f => f.sea === sel.id && (f.civ === m.id || ch)).length)], actions: [cact('Details', 'details')] };
+      stats: [stat('Fishing', '◆'.repeat(sea.fish) + '◇'.repeat(3 - sea.fish)), stat('Ships here', (state.fleets || []).filter(f => f.sea === sel.id && (f.civ === m.id || ch)).length)], actions: [chartAct(sel.id), cact('Details', 'details')].filter(Boolean) };
   }
   if (sel.kind === 'prov') return provCardModel(state.provinces[sel.id]);
   return null;
@@ -992,8 +992,8 @@ function surveyCta(p) {
   if (whyNotExplore(state, m, p.id)) return '';
   const b = bestExplorer(p.id);
   if (!b) return '';
-  if (b.ex.task && b.ex.task.target === p.id) return `<p class="small muted">${esc(b.ex.name)} ${b.ex.task.surveying ? `are surveying here: ${days(b.ex.daysLeft)} left` : 'are on their way here'}.</p>`;
-  const busy = b.ex.task ? ` (now ${b.ex.task.surveying ? 'surveying' : 'bound for'} ${esc(state.provinces[b.ex.task.target].name)})` : '';
+  if (b.ex.task && b.ex.task.type !== 'chart' && b.ex.task.target === p.id) return `<p class="small muted">${esc(b.ex.name)} ${b.ex.task.surveying ? `are surveying here: ${days(b.ex.daysLeft)} left` : 'are on their way here'}.</p>`;
+  const busy = b.ex.task ? ` (now ${esc(explorerDoing(state, b.ex).toLowerCase())})` : '';
   return `<button class="btn ${b.idle ? 'solid' : ''}" ${act('explore', { explorer: b.ex.id, target: p.id })}>${deep ? 'Deep survey' : more ? 'Explore further' : 'Survey'} with ${esc(b.ex.name)}${busy} · ${b.d + surveyDays(m)} days</button>`;
 }
 
@@ -1042,13 +1042,38 @@ function armyInspector(id) {
 
 // The soldiers kept at home: shown on the map as a banner over the capital.
 // A sea zone: its coasts, its neighbours and the lanes your armies can sail from your ports.
+// Charting a sea is a survey of the water: the surveyors take ship at a port, chart it and come back.
+function chartExplorer() { const exs = state.explorers.filter(e => e.civ === me().id); return exs.find(e => !e.task) || exs[0] || null; }
+function chartWhy(sid) {
+  const m = me(), ex = chartExplorer();
+  if (voyageCharted(m, sid)) return null;
+  return !ex ? 'You have no surveyors' : whyNotChartSea(state, m, sid) || (ex.task ? `${ex.name} are busy: ${explorerDoing(state, ex).toLowerCase()}` : null);
+}
+function chartDaysFor(sid, ex) {
+  const m = me(), c = chartSeaDays(state, m, sid, surveyDays(m));
+  if (!c || !ex) return null;
+  const path = findPath(state, ex.prov, c.port);
+  return path ? routeDays(state, path) + c.sea : null;
+}
+function chartCta(sid) {
+  const m = me();
+  if (voyageCharted(m, sid)) return '<p class="small muted">Your surveyors have charted these waters.</p>';
+  const ex = chartExplorer(), why = chartWhy(sid), d = why ? null : chartDaysFor(sid, ex);
+  return `<h3>Chart these waters</h3><p class="small muted">Surveyors take ship at your port, sound and set down the sea's coasts (and beyond the open ocean, its far isles and wrecks), and sail home. No risk, only time.</p>
+    <div class="cta"><button class="btn solid" ${act('chartSea', { explorer: ex ? ex.id : null, sea: sid })} ${why ? 'disabled' : ''}>Chart ${esc(state.seas[sid].name)}${d ? ` · about ${d} days` : ''}</button></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
+}
+function chartAct(sid) {
+  if (voyageCharted(me(), sid)) return null;
+  const ex = chartExplorer(), why = chartWhy(sid);
+  return cact('Chart these waters', 'chartSea', { explorer: ex ? ex.id : null, sea: sid }, { why });
+}
 function seaInspector(sid) {
   const m = me(), sea = state.seas && state.seas[sid];
   if (!sea) return null;
   const charted = seaCharted(state, m, sid);
   const chips = `<span class="chip">Sea</span>${charted ? '<span class="chip">Charted</span>' : '<span class="chip warn">Uncharted</span>'}`;
   const html = () => {
-    if (!charted) return `<p class="small">Grey water beyond the maps. Survey a province on its shore, or hold one, and your pilots will chart these waters.</p>`;
+    if (!charted) return `<p class="small">Grey water beyond the maps. Send your surveyors to chart it from a port, or survey a province on its shore.</p>${chartCta(sid)}`;
     const known = sea.coasts.filter(c => m.knowledge[c] > 0).map(c => state.provinces[c]);
     const ports = known.filter(p => isPort(state, m, p));
     let h = `<p class="small">${known.length} of its coasts are known to you. Armies can cross it between any two of its shores: they embark at a port you hold (one of your settlements on this sea) and land on any coast.</p>`;
@@ -1066,7 +1091,7 @@ function seaInspector(sid) {
     const nb = sea.neighbors.filter(z => seaCharted(state, m, z)).map(z => state.seas[z].name);
     if (nb.length) h += `<p class="small muted">Opens onto ${esc(nb.join(', '))}.</p>`;
     h += `<p class="small muted">Fishing grounds: ${'◆'.repeat(sea.fish)}${'◇'.repeat(3 - sea.fish)}</p>`;
-    return h;
+    return h + chartCta(sid);
   };
   return { title: charted ? sea.name : 'Uncharted waters', glyph: '≈', color: '#1f3a44', chips, tabs: [{ id: 'overview', label: 'Overview', html }] };
 }
@@ -1094,7 +1119,7 @@ function explorerInspector(id) {
   const ex = state.explorers.find(x => x.id === id);
   if (!ex) return null;
   const m = me();
-  const status = ex.task ? (ex.task.surveying ? `Surveying ${esc(state.provinces[ex.prov].name)}: ${days(ex.daysLeft)} left.` : `Travelling to ${esc(state.provinces[ex.task.target].name)}.`) : `Waiting in ${esc(state.provinces[ex.prov].name)} for orders.`;
+  const status = `${esc(explorerDoing(state, ex))}${ex.task && ex.task.surveying ? `: ${days(ex.daysLeft)} left` : ex.task ? '' : ' for orders'}.`;
   const html = () => {
     let h = `<p class="small">${status}</p><p class="small muted">Surveyors reveal a province's resources, threats and ruins, and the land around it. ${RC} any province on the map to send them, or pick one of the nearest:</p>`;
     // nearest unknown or unsurveyed land they could go to
@@ -1102,6 +1127,9 @@ function explorerInspector(id) {
       .map(p => { const path = findPath(state, ex.prov, p.id); return { p, d: path ? routeDays(state, path) : Infinity }; })
       .filter(x => x.d < Infinity).sort((a, b) => a.d - b.d).slice(0, 5);
     h += cands.length ? `<div class="cta">${cands.map(({ p, d }) => `<button class="btn" ${act('explore', { explorer: ex.id, target: p.id })}>${m.knowledge[p.id] ? esc(p.name) : 'Unknown land'} · ${d + surveyDays(m)} days</button>`).join('')}</div>` : '<p class="small muted">All the land you can reach is surveyed.</p>';
+    // the water: seas they could chart from a port
+    const seas = chartTargets(state, m).filter(z => !whyNotChartSea(state, m, z.id)).map(z => ({ z, d: chartDaysFor(z.id, ex) })).filter(x => x.d != null).sort((a, b) => a.d - b.d).slice(0, 4);
+    if (seas.length) h += `<p class="small muted">Or take ship and chart a sea:</p><div class="cta">${seas.map(({ z, d }) => `<button class="btn" ${act('chartSea', { explorer: ex.id, sea: z.id })} ${ex.task ? 'disabled' : ''}>${esc(z.name)}${z.ocean ? ' (open ocean)' : ''} · ${d} days</button>`).join('')}</div>`;
     return h;
   };
   return { title: ex.name, glyph: '✦', color: state.civs[ex.civ].color, chips: ownerChip(state.civs[ex.civ]) + `<span class="chip">${ex.task ? 'Busy' : 'Idle'}</span>`, tabs: [{ id: 'overview', label: 'Overview', html: ex.civ === m.id ? html : () => `<p class="small">${esc(state.civs[ex.civ].name)}'s surveyors.</p>` }] };
@@ -2624,7 +2652,7 @@ function olRows(m) {
     const d = exp ? (exp.phase === 'site' ? `Exploring ${state.provinces[exp.site].name}${exp.decision ? ' · awaiting orders' : ''}` : exp.phase === 'home' ? `Coming home${pct}` : `To ${state.provinces[exp.site].name}${pct}`) : c.assignment ? (c.assignment.kind === 'guard' ? 'Standing guard' : 'On an operation') : 'Available';
     adv.push({ k: 'company:' + c.id, name: c.name, d, v: '', size: (c.members || []).length, tone: d === 'Available' ? 'idle' : '' });
   }
-  for (const ex of state.explorers.filter(e => e.civ === m.id)) adv.push({ k: 'explorer:' + ex.id, name: ex.name, d: ex.task ? `Surveying ${state.provinces[ex.task.target]?.name || ''}` : 'Awaiting orders', v: '', size: 0, tone: ex.task ? '' : 'idle' });
+  for (const ex of state.explorers.filter(e => e.civ === m.id)) adv.push({ k: 'explorer:' + ex.id, name: ex.name, d: ex.task ? explorerDoing(state, ex) : 'Awaiting orders', v: '', size: 0, tone: ex.task ? '' : 'idle' });
   sec.push({ id: 'adventurers', label: 'Adventurers & surveyors', rows: adv });
   const works = [];
   for (const p of settledProvinces(state, m)) {

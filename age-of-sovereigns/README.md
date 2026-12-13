@@ -2337,15 +2337,15 @@ Adventurers grow old. Each people has its own span (humans grow old at about 55 
 Companies go to sea. A voyage sails from one of the realm's harbour towns on a chartered ship (40 gold, plus the party's provisions), along a route of sea zones the realm has charted. It is an expedition like a ruin: a fixed series of obstacles, each an ordinary check with three or more ways through, gated by capabilities, and one way always open to anyone with nerve.
 
 - **Seafaring**, a thirteenth capability: rangers, rogues and shamans, the Wayfarer trait, and lizardfolk, who are born to the water. A seafarer aboard sails 15% faster, gives +1 to the party's other checks at sea, and opens the sea's better ways through.
-- **The sea's obstacles.** Near water: a storm, a calm, fog over the shoals, fever aboard, pirates. The open ocean: also a beast beneath the hull and drifting ice. One obstacle on a near voyage, two on the open ocean, drawn when the voyage sets out. Storm: ride it out (anyone), run before it (Seafaring) or rig storm canvas (Engineering). Pirates: outrun (Seafaring), parley (Diplomacy) or fight (anyone; it can kill).
-- **Chart new water.** Sail into a sea your voyages have not charted. Its far coasts become known (so surveyors can explore them and fleets can sail there), its wrecks are found, and an open-ocean sea shows the far isles that lie beyond it. The first realm to chart a sea gains 15 Unity.
+- **The sea's obstacles** (on wreck and isle voyages). Near water: a storm, a calm, fog over the shoals, fever aboard, pirates. The open ocean: also a beast beneath the hull and drifting ice. One obstacle on a near voyage, two on the open ocean, drawn when the voyage sets out. Storm: ride it out (anyone), run before it (Seafaring) or rig storm canvas (Engineering). Pirates: outrun (Seafaring), parley (Diplomacy) or fight (anyone; it can kill).
+- **Chart new water: the surveyors' work.** Charting a sea works like surveying land. Select a sea (or right-click it) and send the surveyors: they walk to the best port, sail the charted route out, chart the sea and sail back. There are no checks and no choices, only time: the route both ways plus a survey's days (half again on the open ocean). Its far coasts become known (so surveyors can explore them and fleets can sail there), its wrecks are found, and an open-ocean sea shows the far isles that lie beyond it. The first realm to chart a sea gains 15 Unity. Companies no longer chart; they go where a chart has shown the way.
 - **Dive a wreck.** Each world has a few ancient wrecks (rare or epic treasure; half carry a sealed chart to a far isle). A sea battle that sinks two or more ships leaves its hulls as a wreck both sides know of (12 gold of salvage a ship). Diving needs a diving bell (Engineering), bound air (Arcane), or lungs (anyone).
 - **Sail for a far isle** (needs Navigation). Past the edge of the map, 18 days out: make landfall (parley, scout by night, or land in force), then meet what the isle holds. A spice isle: found a trading post (6 gold a month to the crown for ten years, while no other realm holds it) or fill the hold. A drowned temple: take the Tide-Idol (a relic, the company's until the crown buys it, and Tide lore to research at half cost), copy its tide-tables, or leave an offering. Castaways: bring 240 of them home to the capital, or leave them well found (+5 legitimacy). A beast isle: gather its shed scales, or hunt it (or bind it asleep) for its hoard.
 - **Finds belong to the company** that made them, as in the ruins: sold, two thirds to its purse and a third to the crown.
 - **Ruins over the water.** A ruin no road reaches (on an island, or cut off) is now reached by ship from a port with a charted way to its shore, instead of by an impossible walk.
 - **The world.** The far isles (two to six, one of each kind before any repeats) and the ancient wrecks are placed from their own seed when the world is made, and for older saves, so nothing else in a world changes.
-- **AI.** Rival courts send one voyage at a time with a free company: a known wreck first, then a far isle once they know Navigation, otherwise new water. Over three worlds and thirty years: 68 charting voyages, 11 wreck dives and 4 landfalls on far isles, with no invalid states.
-- **Screens.** On the Companies screen (key C): *Send to sea* on a free company (chart, wreck or isle, a destination, a pace), voyages under way, and *The sea*: your charts (★ where you were first), known wrecks and far isles, and your trading posts. A voyage awaiting orders opens its pop-up and an alert, like a ruin.
+- **AI.** Rival surveyors take ship now and then (and always once the land in reach is surveyed) to chart a sea, the open ocean first. Rival courts send one voyage at a time with a free company: a known wreck first, then a far isle once they know Navigation. Over three worlds and thirty years: 146 seas charted by surveyors, 16 wreck dives and 7 landfalls on far isles, with no invalid states.
+- **Screens.** On the Companies screen (key C): *Send to sea* on a free company (a wreck or an isle, a destination, a pace), voyages under way, and *The sea*: your charts (★ where you were first), known wrecks and far isles, and your trading posts. A voyage awaiting orders opens its pop-up and an alert, like a ruin.
 
 ## Voyages that ask something of you (VOY-02)
 
@@ -2359,12 +2359,12 @@ Each sea has a character of its own: one danger a ship meets there, drawn from t
   - *Surgeon* (needs Medicine): +2 against fever, and once a voyage turns a grave wound into a light one.
 
   A post falls empty if its holder is gravely hurt or left behind.
-- **Hard choices.** A quarter of inner-sea voyages and half of far ones meet one, hidden until it comes:
+- **Hard choices.** About a third of inner-sea voyages and three in five far ones meet one, hidden until it comes:
   - *the singing rocks*: listen, and learn of a far isle or old wreck, sometimes coming away siren-touched (+1 Intelligence, −1 Wisdom checks); or bleed at the ropes. Or stop your ears and row.
   - *between the cliff and the whirlpool*: a certain loss, an even gamble, or, with a navigator, threading the narrows.
   - *the lotus shore*: rest and resupply, but a cheerful or curious member may stay behind and come home one to three years later.
   - *the sun's cattle*: offered when stores run low. Eating them curses the company at sea for three years.
-  - *a name across the water*: after a first charting or a slain beast. A boast brings Unity and legitimacy, but for ten years every far voyage meets a beast, which fights harder.
+  - *a name across the water*: after a slain beast. A boast brings Unity and legitimacy, but for ten years every far voyage meets a beast, which fights harder.
 
 AI captains use the same posts and make the same choices.
 

@@ -47,7 +47,7 @@ import { aiRegions } from './regions.js';
 import { rosterOf, aiMortal } from './mortal.js';
 import { missingCaps, capsOf } from './capabilities.js';
 import { aiLand, designationWeight } from './land.js';
-import { autoVoyage, aiVoyageChoice } from './voyages.js';
+import { autoVoyage, aiVoyageChoice, chartTargets, whyNotChartSea, seaRoute } from './voyages.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
@@ -284,6 +284,12 @@ function planRealm(state, civ, on, lm) {
     if (goal !== null && !state.explorers.some(e => e.civ === civ.id && e.task?.target === goal)
       && act(state, civ, { type: 'explore', explorer: ex.id, target: goal }, `Send ${ex.name} to survey ${state.provinces[goal].name}, as the old story asks.`)) continue;
     const target = nearestUnsurveyed(state, civ, ex.prov);
+    // now and then, or when the land is done, the surveyors take ship and chart a sea (the open ocean first)
+    if (target === null || rand(state, 'ai:chart:' + civ.id) < 0.3) {
+      const sea = chartTargets(state, civ).filter(z => !whyNotChartSea(state, civ, z.id))
+        .map(z => ({ z, d: seaRoute(state, civ, z.id, { goalUncharted: true }).days - (z.ocean ? 20 : 0) })).sort((a, b) => a.d - b.d || a.z.id - b.z.id)[0];
+      if (sea && act(state, civ, { type: 'chartSea', explorer: ex.id, sea: sea.z.id }, `Send ${ex.name} to chart ${sea.z.name}.`)) continue;
+    }
     if (target !== null) act(state, civ, { type: 'explore', explorer: ex.id, target }, `Send ${ex.name} to survey ${state.provinces[target].name}.`);
   }
 

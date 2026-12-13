@@ -69,7 +69,7 @@ import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
-import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall, whyNotRoles } from './voyages.js';
+import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall, whyNotRoles, whyNotChartSea, chartSeaDays, surveyorsChart, voyageCharted } from './voyages.js';
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -1254,6 +1254,19 @@ export function applyCommand(state, cmd) {
       if (!ex.path.length) ex.task.surveying = true;
       break;
     }
+    case 'chartSea': { // surveyors chart a sea, as they survey land
+      const ex = state.explorers.find(e => e.id === cmd.explorer && e.civ === civ.id);
+      if (!ex) { why = 'No such surveyors'; break; }
+      why = whyNotChartSea(state, civ, cmd.sea); if (why) break;
+      const plan = chartSeaDays(state, civ, cmd.sea, surveyDays(civ));
+      const path = findPath(state, ex.prov, plan.port);
+      if (!path) { why = 'No road leads to a port'; break; }
+      ex.path = path.slice(1); ex.task = { type: 'chart', sea: cmd.sea, target: plan.port };
+      ex.daysLeft = ex.path.length ? moveDays(state, ex.path[0], ex.prov) : plan.sea;
+      if (!ex.path.length) ex.task.surveying = true;
+      detail = { days: (ex.path.length ? routeDays(state, path) : 0) + plan.sea };
+      break;
+    }
     case 'claim': {
       why = whyNotClaim(state, civ, p); if (why) break;
       const cost = charterCost(state, civ);
@@ -1802,9 +1815,10 @@ export function tick(state) {
       ex.prov = ex.path.shift();
       discover(state, civ, ex.prov);
       if (ex.path.length) ex.daysLeft = moveDays(state, ex.path[0], ex.prov);
-      else { ex.task.surveying = true; ex.daysLeft = surveyDays(civ); }
+      else { ex.task.surveying = true; ex.daysLeft = ex.task.type === 'chart' ? (chartSeaDays(state, civ, ex.task.sea, surveyDays(civ))?.sea ?? surveyDays(civ)) : surveyDays(civ); }
     } else if (ex.task.surveying) {
-      completeSurvey(state, civ, state.provinces[ex.prov]);
+      if (ex.task.type === 'chart') { if (!voyageCharted(civ, ex.task.sea)) surveyorsChart(state, civ, ex.task.sea, ex.name); } // charted from the port, back in port
+      else completeSurvey(state, civ, state.provinces[ex.prov]);
       ex.task = null;
     }
   }
