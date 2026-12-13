@@ -1484,6 +1484,7 @@ console.log('Special operations of the vertical slice (OPS-01: sabotage, rescue,
   const { state } = newGame(6, { mapSize: 'small', noWar: true });
   const A = state.civs[state.playerCiv], B = state.civs.find(c => c !== A);
   const k = companiesOf(state, A.id)[0];
+  for (const c of state.characters.filter(x => x.civ === A.id)) { c.prof.rogue = Math.max(c.prof.rogue || 0, 4); c.prof.bard = Math.max(c.prof.bard || 0, 4); } // CAP-01: covert work needs Infiltration, secret talks Diplomacy
   for (const p of state.provinces) A.knowledge[p.id] = Math.max(1, A.knowledge[p.id]);
   A.stock.gold = 3000; A.stock.equipment = 300;
   /Diplomatic corps/.test(whyNotOp(state, A, { company: k.id, kind: 'parley', target: B.id, cover: 'covert', method: 'envoys' }) || '') ? pass('secret talks need a Diplomatic corps') : fail('parley without corps');
@@ -6888,6 +6889,50 @@ console.log('Mortal companies (GEN-01): ageing, mentors, traits, purses and reli
   const bought4 = s4.companies.flatMap(x => x.history).filter(h => /to the crown for/.test(h.text)).length;
   dead.length >= 5 && mentors.length + s4.characters.filter(x => x.status === 'retired' || (x.died && x.mentorOf != null)).length > 0 && !s4.violations.length && s4.companies.every(x => x.fallen || activeMembers(s4, x).length || MO.mentorsOf(s4, x).length || x.assignment)
     ? pass(`90 AI years: ${dead.length} adventurers died of old age, veterans retired to teach, ${bought4} relics bought from companies, no company vanished unrecorded`) : fail(`generations ${dead.length} ${mentors.length} ${s4.violations.slice(0, 3)}`);
+}
+
+console.log('Capabilities (CAP-01): what a company can do at all');
+{
+  const CP = await import('../src/sim/capabilities.js');
+  const { whyNotOp } = await import('../src/sim/ops.js');
+  const { state } = newGame(21, { established: true });
+  const civ = state.civs[0];
+  const mk = (prof, set = {}) => { const c = makeCharacter(state, civ.id, civ.ancestry, prof, 'capfix', 3); c.id = state.nextId++; c.prof = { [prof]: 8 }; c.marks = []; for (const a in c.attrs) c.attrs[a] = 11; Object.assign(c.attrs, set); state.characters.push(c); return c; };
+  const w = mk('warrior'), clever = mk('warrior', { int: 15 }), m = mk('mage'), r = mk('rogue');
+  Object.keys(CP.CAPS).length === 12 && CP.hasCap(w, 'combat') && !CP.hasCap(w, 'investigation') && CP.hasCap(clever, 'investigation') && !CP.hasCap(clever, 'arcane') && CP.hasCap(m, 'arcane')
+    ? pass('twelve capabilities: a clever warrior can investigate, but only a mage (or the like) detects magic') : fail(`caps ${CP.capsOf(w)} ${CP.capsOf(clever)} ${CP.capsOf(m)}`);
+  w.marks = ['arcane_sensitive']; const sens = CP.capSource(w, 'arcane'); w.marks = [];
+  w.prof.rogue = 4; const second = CP.capSource(w, 'infiltration'); delete w.prof.rogue;
+  sens === 'arcane-sensitive' && second === 'trained rogue' ? pass('capabilities also come from traits (arcane-sensitive) and a second calling trained to 4') : fail(`sources ${sens} ${second}`);
+  // ruins: a party of fighters finds better ways closed, never the site
+  const site = state.provinces.find(p => p.site);
+  site.site.route = {}; site.site.guardian = 'active';
+  civ.evidence[site.id] = {};
+  const exp = { id: 999, civ: civ.id, site: site.id, node: 'door', members: [w.id], attempted: {}, shared: 0, policy: 'balanced', fatigue: 0 };
+  const view = nodeView(state, exp), opt = (id) => view.options.find(o => o.ap.id === id);
+  /Needs Engineering/.test(opt('mechanism').why || '') && /Needs Infiltration/.test(opt('pick').why || '') && /Needs Investigation/.test(opt('translate').why || '') && !opt('force').why
+    ? pass(`a lone warrior at the sealed door: "${opt('mechanism').why}"; only force remains`) : fail(`door ${view.options.map(o => o.ap.id + ':' + o.why)}`);
+  !opt('force').warn ? pass('no one in the party senses the ward: forcing the door carries no warning') : fail('warned without arcane');
+  exp.members = [w.id, m.id, r.id];
+  const v2 = nodeView(state, exp), o2 = (id) => v2.options.find(o => o.ap.id === id);
+  !o2('mechanism').why && !o2('pick').why && o2('mechanism').actor !== w && /rouse the guardian/.test(o2('force').warn || '')
+    ? pass(`with a mage and a rogue the door opens many ways, and "${o2('force').warn}"`) : fail(`door2 ${v2.options.map(o => o.ap.id + ':' + o.why + ':' + o.warn)}`);
+  // every ruin node keeps a way open to anyone
+  const open = Object.entries(NODES).filter(([, n]) => n.approaches).every(([, n]) => n.approaches.some(ap => !ap.requires && !CP.approachCap(ap)));
+  open ? pass('every ruin node keeps at least one approach that needs no capability') : fail('a node is closed to fighters');
+  // operations: covert entry needs Infiltration; secret talks need Diplomacy
+  const k = { id: state.nextId++, civ: civ.id, name: 'Test', members: [w.id], history: [], assignment: null, funds: 0, mentors: [] };
+  state.companies.push(k); w.company = k.id; w.status = 'home'; w.health = 'healthy';
+  const B = state.civs[1];
+  for (const p of state.provinces) civ.knowledge[p.id] = Math.max(1, civ.knowledge[p.id]);
+  civ.stock.gold = 5000; civ.stock.equipment = 300;
+  const why = whyNotOp(state, civ, { company: k.id, kind: 'intel', target: B.id, cover: 'covert', method: 'watch' });
+  /Needs Infiltration/.test(why || '') ? pass(`a company of one warrior may not spy covertly: "${why}"`) : fail(`op ${why}`);
+  // AI courts hire for what they cannot yet do
+  const { state: s5 } = newGame(4, { allAI: true });
+  const gaps = (st) => st.civs.reduce((t, cv) => t + CP.missingCaps(st.characters.filter(c => c.civ === cv.id && c.health !== 'dead' && c.status !== 'retired')).length, 0) / st.civs.length;
+  const g0 = gaps(s5); advanceDays(s5, 365 * 15); const g1 = gaps(s5);
+  g1 < g0 ? pass(`AI realms hire to close their gaps: missing capabilities per realm ${g0.toFixed(1)} → ${g1.toFixed(1)} after 15 years`) : fail(`gaps ${g0} ${g1}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

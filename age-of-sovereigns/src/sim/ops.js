@@ -20,6 +20,7 @@ import { atWar, hasTreaty, armiesOf, realmPower } from './war.js';
 import { anchorAt, anchorMonthsOf, labelOf } from './ambition.js';
 import { BUILDINGS } from './data.js';
 import { markItems } from './mortal.js';
+import { opCaps, groupCaps, needText } from './capabilities.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const d20 = (state, stream) => 1 + Math.floor(rand(state, stream) * 20);
@@ -344,6 +345,9 @@ export function whyNotOp(state, civ, plan) {
   if (!ready.length) return 'No member is home and fit';
   const willing = willingMembers(state, civ, plan, k);
   if (!willing.length) { const ref = refusals(state, civ, plan, ready); return `${ref[0][0].name} refuses: ${ref[0][1]}`; }
+  // CAP-01: the operation needs capabilities among those who go
+  const g = groupCaps(willing), miss = opCaps(plan, TECHS[plan.tech]?.field).find(id => !g[id].length);
+  if (miss) return `${needText(miss)}: no one going has it`;
   return missingText(civ, opCost(state, k, plan.kind, willing.length));
 }
 

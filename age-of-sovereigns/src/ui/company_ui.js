@@ -11,6 +11,7 @@ import {
   expeditionCost, chars,
 } from '../sim/sites.js';
 import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
+import { CAPS, CAP_ORDER, groupCaps, capSource, whoCan, capsOf, missingCaps } from '../sim/capabilities.js';
 import { ageOf, ageLabel, lifespan, lifeFrac, MARKS, marksOf, mentorsOf, whyNotRetire, MORTAL, rosterOf } from '../sim/mortal.js';
 import {
   companiesOf, activeMembers, readyMembers, companyProfile, RATINGS, whyNotForm, companyOf, suspicionEstimate,
@@ -58,6 +59,9 @@ export function profileCard(state, k, opts = {}) {
     const sheet = members.find(c => c.id === cui.member);
     if (sheet) h += heroCard(state, sheet, { train: true, extra: memberActions(state, k, sheet) });
   }
+  // CAP-01: what the company can do at all, and who provides it
+  const G = groupCaps(members.filter(c => c.status !== 'prisoner'));
+  h += `<div class="caps" aria-label="Capabilities">${CAP_ORDER.map(id => `<span class="cap ${G[id].length ? 'on' : ''}" data-tip="${esc(`<b>${CAPS[id].label}</b><p class='small'>${CAPS[id].desc}</p><p class='small'>${G[id].length ? G[id].map(c => `${c.name} (${capSource(c, id)})`).join(', ') : `No one: ${whoCan(id)} would bring it. Without it, some ways are closed and some dangers unseen.`}</p>`)}">${esc(CAPS[id].label)}</span>`).join('')}</div>`;
   const mentors = mentorsOf(state, k);
   h += `<p class="small"><span class="muted">Purse</span> <b>${Math.floor(k.funds || 0)} gold</b> · ${members.length}/${OPS.maxMembers} members${members.length < OPS.maxMembers ? ' · <span class="muted">a place is open: hire below</span>' : ''}${mentors.length ? ` · <span class="muted">Mentors</span> ${mentors.map(m => `${esc(m.name)} (L${m.level}, ${ageOf(state, m)})`).join(', ')}` : ''}</p>`;
   if (opts.actions) h += opts.actions;
@@ -106,6 +110,7 @@ export function heroCard(state, c, opts = {}) {
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
     <div class="small"><span class="chip">${esc(PROFESSIONS[c.profession].label)}</span> <span class="muted" title="${esc(PROFESSIONS[c.profession].desc)}">Skills:</span> ${esc(profs)}</div>
     ${lifeLine(state, c)}
+    <div class="small"><span class="muted">Can:</span> ${capsOf(c).map(id => `<span class="cap on" title="${esc(`${CAPS[id].desc} (${capSource(c, id)})`)}">${esc(CAPS[id].label)}</span>`).join(' ') || '<span class="muted">nothing beyond nerve and muscle</span>'}</div>
     <div class="small">${traitChips(c)} <span class="muted">${marksOf(c).map(id => esc(MARKS[id].desc)).join(' ')}</span></div>
     <div class="small muted">${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
@@ -148,6 +153,16 @@ export function expeditionCard(state, e) {
     <p class="small"><b>${esc(where)}</b> · supplies ${e.supplies} days${hurt.length ? ` · <span class="down">${hurt.map(c => `${esc(c.name.split(' ')[0])} ${healthLabel(c)}`).join(', ')}</span>` : ''}</p>
     <div class="elog">${e.log.slice(-3).map(l => `<div>${esc(l.text)}</div>`).join('')}</div>
     <div class="row">${e.decision ? `<button class="btn solid" ${act('openDecision')}>Give orders</button>` : ''}${e.phase !== 'home' ? `<button class="btn" ${act('expRecall', { exp: e.id })}>Recall</button>` : ''}<button class="btn" ${act('goto', { prov: e.site })}>Show on map</button></div></div>`;
+}
+
+// CAP-01: what a candidate would bring that each company lacks
+function bringsLine(state, m, c) {
+  const can = capsOf(c);
+  const parts = companiesOf(state, m.id).filter(k => !k.fallen && activeMembers(state, k).length).map(k => {
+    const gap = missingCaps(activeMembers(state, k)).filter(id => can.includes(id));
+    return gap.length ? `${esc(k.name)}: ${gap.map(id => esc(CAPS[id].label)).join(', ')}` : null;
+  }).filter(Boolean);
+  return parts.length ? `<p class="small"><span class="muted">Would bring</span> ${parts.join(' · ')}</p>` : '';
 }
 
 export function companiesScreen(state) {
@@ -202,7 +217,7 @@ export function companiesScreen(state) {
       <p class="small"><b>Peoples:</b> ${peoples.map(a => esc(ANCESTRIES[a].plural)).join(', ')}${peoples.length < 2 ? ' <span class="muted">· Foreigners come once you hold a treaty with a realm of another people.</span>' : ''}</p>`;
   }
   const purses = companiesOf(state, m.id).filter(k => !k.fallen && activeMembers(state, k).length < OPS.maxMembers && (!k.assignment || k.assignment.kind === 'rest'));
-  h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button>${purses.map(k => `<button class="btn" ${act('hire', { index: i, company: k.id })} ${(k.funds || 0) < hireCost(c) ? `disabled title="${esc(`${k.name}'s purse holds ${Math.floor(k.funds || 0)} gold`)}"` : ''}>Hire into ${esc(k.name)} from its purse</button>`).join('')}${c.until ? `<span class="small muted">waits until ${formatDate(c.until)}</span>` : ''}</div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
+  h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button>${purses.map(k => `<button class="btn" ${act('hire', { index: i, company: k.id })} ${(k.funds || 0) < hireCost(c) ? `disabled title="${esc(`${k.name}'s purse holds ${Math.floor(k.funds || 0)} gold`)}"` : ''}>Hire into ${esc(k.name)} from its purse</button>`).join('')}${c.until ? `<span class="small muted">waits until ${formatDate(c.until)}</span>` : ''}</div>${bringsLine(state, m, c)}` })).join('') || '<p class="small muted">No candidates this year.</p>';
   const retired = state.characters.filter(c => c.civ === m.id && c.status === 'retired' && c.health !== 'dead');
   if (retired.length) h += `<p class="small"><span class="muted">Retired:</span> ${retired.map(c => `${esc(c.name)} (${ageOf(state, c)}${c.mentorOf != null ? `, teaching in ${esc(state.companies.find(k => k.id === c.mentorOf)?.name || '')}` : ''})`).join(', ')}</p>`;
   const fallen = state.characters.filter(c => c.civ === m.id && c.health === 'dead');

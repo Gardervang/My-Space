@@ -14,6 +14,7 @@ import { rand, makeLocalRng, hashString } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
 import { log, post, findPath, routeDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
+import { approachCap, hasCap, groupCaps, needText, CAPS } from './capabilities.js';
 import { initMortal, markItems, markAffinity, xpFactor, hireCostOf, recordDeath, payWages, keepHall, yearlyMortal, monthlyMortal, MARKS } from './mortal.js';
 
 // ------------------------------------------------------------------ professions
@@ -201,7 +202,7 @@ export const NODES = {
     title: 'The guardian',
     text: (v, ev, site) => `Before the sanctum stands ${VARIANTS[v].guardian}.${site.guardian === 'alerted' ? ' It is fully roused by the forced door.' : ''}`,
     approaches: [
-      { id: 'password', label: 'Speak the old command', tag: 'Social', attr: 'cha', prof: 'warlock', altProf: 'bard', dc: 12, days: 2, requires: 'password', fail: 'injury', next: 'sanctum', ok: 'The guardian hears the old words and goes still.', guardian: 'dormant' },
+      { id: 'password', label: 'Speak the old command', tag: 'Social', attr: 'cha', prof: 'warlock', altProf: 'bard', dc: 12, days: 2, requires: 'password', cap: null, fail: 'injury', next: 'sanctum', ok: 'The guardian hears the old words and goes still.', guardian: 'dormant' },
       { id: 'sneak', label: 'Slip past it', tag: 'Stealth', attr: 'dex', prof: 'rogue', altProf: 'monk', dc: 18, alertedDc: 24, days: 3, fail: 'injury', next: 'sanctum', ok: 'One by one, the party slips past while it watches the hall.' },
       { id: 'fight', label: 'Destroy the guardian', tag: 'Physical', attr: 'str', prof: 'warrior', altProf: 'paladin', dc: 18, alertedDc: 24, days: 4, coop: true, fail: 'injury', lethal: true, next: 'sanctum', ok: 'After a desperate fight, the guardian falls.', guardian: 'destroyed' },
     ],
@@ -239,7 +240,7 @@ Object.assign(NODES, {
     text: () => 'Iron-hard thorn has grown over the approach in a maze taller than a rider. The old road is lost in it.',
     approaches: [
       A('hack', 'Hack a way through', 'Physical', 'str', 'warrior', 'paladin', 12, 8, 'injury', 'door', 'Bloodied but through: a lane is cut to the ruin.', { coop: true }),
-      A('wood', 'Ask the wood to part', 'Supernatural', 'wis', 'druid', 'shaman', 12, 5, 'setback', 'door', 'The thorn draws back with a long creak, as if it had been waiting to be asked.'),
+      A('wood', 'Ask the wood to part', 'Supernatural', 'wis', 'druid', 'shaman', 12, 5, 'setback', 'door', 'The thorn draws back with a long creak, as if it had been waiting to be asked.', { cap: 'natural' }),
       A('gap', 'Find the deer paths', 'Survival', 'dex', 'ranger', 'rogue', 12, 6, 'setback', 'door', 'Low deer paths wind through the maze to the ruin\'s outer wall.'),
     ],
   },
@@ -314,7 +315,7 @@ Object.assign(NODES, {
     text: (v, ev) => `The lower vaults of ${VARIANTS[v].people} are flooded to the chest. ${ev.guardian_seen ? `Above the water stands ${VARIANTS[v].guardian}.` : 'Something moves above the water line.'}`,
     approaches: [
       A('swim', 'Swim the sunken passage', 'Physical', 'sta', 'warrior', 'monk', 18, 5, 'injury', 'sanctum', 'Through a sunken door, the party comes up inside the sanctum.'),
-      A('marks', 'Read the water-marks on the walls', 'Supernatural', 'wis', 'priest', 'druid', 18, 10, 'setback', 'hall', 'Prayers cut at the water line name the guardian, and the words that bind it.', { evidence: 'password', once: 'password' }),
+      A('marks', 'Read the water-marks on the walls', 'Supernatural', 'wis', 'priest', 'druid', 18, 10, 'setback', 'hall', 'Prayers cut at the water line name the guardian, and the words that bind it.', { cap: 'spiritual', evidence: 'password', once: 'password' }),
       ADVANCE,
     ],
   },
@@ -432,6 +433,8 @@ export function whyNotApproach(state, exp, actor, ap) {
   const ev = state.civs[exp.civ].evidence[exp.site] || {};
   if (!actor || actor.health === 'dead' || actor.health === 'grave') return 'Cannot act';
   if (ap.requires && !ev[ap.requires]) return 'You do not know the words';
+  const cap = approachCap(ap); // CAP-01: the act itself needs a capability
+  if (cap && !hasCap(actor, cap)) return `${actor.name.split(' ')[0]} lacks ${CAPS[cap].label}`;
   if (ap.once && ev[ap.once]) return 'Already done';
   if (ap.attr && exp.attempted[`${exp.node}:${ap.id}:${actor.id}`]) return `${actor.name.split(' ')[0]} failed badly at this; someone else must try`;
   return null;
@@ -460,12 +463,18 @@ export function nodeView(state, exp) {
     const dc = approachDc(p.site, ap);
     let why = null;
     if (ap.requires && !ev[ap.requires]) why = 'Requires knowledge you do not have';
-    else if (ap.attr && !actor) why = 'No one able to try this';
+    else if (ap.attr && !actor) {
+      const cap = approachCap(ap), party = chars(state, exp.members).filter(c => c && c.health !== 'dead' && c.health !== 'grave');
+      why = cap && !party.some(c => hasCap(c, cap)) ? needText(cap) : 'No one able to try this';
+    }
     const mod = actor ? checkModifier(state, exp, actor, ap) : 0;
     if (!why && ap.attr && passChance(mod, dc) === 0) why = 'No chance of success for anyone here';
     view.options.push({
       ap, dc, actor, why, mod,
       chance: ap.attr ? (actor ? passChance(mod, dc) : 0) : 1,
+      cap: approachCap(ap),
+      // CAP-01: only a party that can sense it is warned that this will rouse the guardian
+      warn: ap.alerts && (() => { const g = groupCaps(chars(state, exp.members)); return g.arcane.length || g.perception.length ? `${(g.arcane[0] || g.perception[0]).name.split(' ')[0]} warns that this will rouse the guardian` : null; })(),
       risk: !ap.attr ? 'None' : ap.lethal ? 'Injury; a disastrous failure can kill' : ap.fail === 'injury' ? 'Injury on a bad failure' : 'Lost time on failure',
     });
   }

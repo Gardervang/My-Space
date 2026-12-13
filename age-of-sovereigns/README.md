@@ -2298,6 +2298,14 @@ A large realm cannot be ruled from one hall. Each province is ruled from its nea
 - **Honour at court.** Honouring a governor once a year (gold) buys +15 loyalty.
 - **AI courts.** AI courts raise regions where their land is most remote, appoint able governors, honour wavering ones, grant autonomy to discontented regions, and arrest or concede when a governor rises.
 
+## Capabilities (CAP-01)
+
+One rule layer decides what a person, and so a company, can do at all. There are twelve capabilities: Combat, Endurance, Investigation, Arcane, Spiritual, Natural, Engineering, Infiltration, Diplomacy, Survival, Medicine and Perception. Each comes from a class (one's own, or a second calling trained to 4), a talent, a background trait, or, for the few that aptitude can supply, a high attribute — a clever warrior (INT 14) can investigate, but only a mage, warlock or the like (or the arcane-sensitive) detects magic.
+
+- **Ruins.** Mechanisms need Engineering, locks and traps Infiltration, inscriptions Investigation, talking a way past Diplomacy, and the old rites Natural or Spiritual. A missing capability closes the option instead of lowering the odds, and only a member who has it may attempt it. Every node keeps one way open to anyone (force, clear, advance, fight), so no company is shut out of a site, only out of its better ways in. A party without Arcane or Perception is not warned that forcing a door will rouse the guardian.
+- **Operations.** Covert entry and rescues need Infiltration, intelligence needs Investigation, sabotage Engineering, secret talks Diplomacy, and stealing knowledge the capability of its field (Engineering, Arcane, Natural or Investigation), among the members who go.
+- **Screens.** Each company shows its twelve capabilities, lit or dark, with who provides each; each adventurer lists what they can do; each hall candidate shows what they would bring to each company. AI courts hire for the capabilities they lack.
+
 ## Mortal companies (GEN-01)
 
 Adventurers grow old. Each people has its own span (humans grow old at about 55 and rarely pass 90; dwarves 170 and 260; elves 450 and 700; goblins 38 and 65), so an elf can serve through generations of human companions. Past old age, Strength, Dexterity and Stamina decline a little each year while Intelligence, Wisdom, Charisma and every skill remain. Each January the old may die in their beds — never in a ruin or a foreign cell — and at the greatest age death is certain. A death is noted in the company's history and roll, and the place stands open.

@@ -45,6 +45,7 @@ import { aiMatch } from './dynasty.js';
 import { aiFaith } from './faith.js';
 import { aiRegions } from './regions.js';
 import { rosterOf, aiMortal } from './mortal.js';
+import { missingCaps, capsOf } from './capabilities.js';
 import { aiLand, designationWeight } from './land.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
@@ -561,13 +562,14 @@ function planAdventurers(state, civ) {
   // GEN-01: a company with a full purse and an empty place hires for itself
   if (roster.length < 10 && civ.hall && civ.hall.length) {
     const k = companiesOf(state, civ.id).find(x => !x.fallen && activeMembers(state, x).length < OPS.maxMembers && (!x.assignment || x.assignment.kind === 'rest'));
-    const have = new Set(k ? activeMembers(state, k).map(c => c.profession) : []);
-    const idx = k ? civ.hall.findIndex(c => !have.has(c.profession) && hireCost(c) <= (k.funds || 0)) : -1;
+    const miss = k ? missingCaps(activeMembers(state, k)) : [];
+    const idx = k ? bestRecruit(civ.hall, miss, (c) => hireCost(c) <= (k.funds || 0)) : -1;
     if (idx >= 0) act(state, civ, { type: 'hire', index: idx, company: k.id }, `${k.name} hires ${civ.hall[idx].name} from its purse.`);
   }
   if (roster.length < 5 && civ.stock.gold > 180 && civ.hall && civ.hall.length) {
     const have = new Set(roster.map(c => c.profession));
-    const idx = civ.hall.findIndex(c => !have.has(c.profession));
+    const ci = bestRecruit(civ.hall, missingCaps(roster), () => true); // CAP-01: hire for what the realm cannot yet do
+    const idx = ci >= 0 ? ci : civ.hall.findIndex(c => !have.has(c.profession));
     if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 120) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
   }
   // one expedition at a time
@@ -580,6 +582,13 @@ function planAdventurers(state, civ) {
   const sites = knownSites(state, civ).filter(p => !whyNotCompanyExpedition(state, civ, p.id, k.id, 'balanced'))
     .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
   if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, company: k.id, policy: 'balanced' }, `Send ${k.name} to the ruin at ${sites[0].name}.`);
+}
+
+// The candidate who brings the most missing capabilities (−1 if none brings any).
+function bestRecruit(hall, miss, ok) {
+  let best = -1, score = 0;
+  hall.forEach((c, i) => { if (!ok(c)) return; const n = capsOf(c).filter(id => miss.includes(id)).length; if (n > score) { score = n; best = i; } });
+  return best;
 }
 
 // Spend talent and attribute points the way the AI would (also the player's auto-train option).

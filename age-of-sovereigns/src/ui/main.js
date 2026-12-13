@@ -1,3 +1,4 @@
+import { CAPS as CAPABILITY } from '../sim/capabilities.js';
 import { relicOwner, relicPrice, whyNotBuyRelic, findOwner, MORTAL, licenceFactor } from '../sim/mortal.js';
 import { cue } from './sound.js';
 import { rc, RC, TOUCH } from './input.js';
@@ -1827,7 +1828,7 @@ function renderDecision() {
     }
   } else {
     for (const o of view.options) {
-      h += `<div class="appr ${o.why ? 'off' : ''}"><div><b>${esc(o.ap.label)}</b><span class="tag">${esc(o.ap.tag)}</span></div>
+      h += `<div class="appr ${o.why ? 'off' : ''}"><div><b>${esc(o.ap.label)}</b><span class="tag">${esc(o.ap.tag)}</span>${o.cap ? `<span class="tag" title="${esc(CAPABILITY[o.cap].desc)}">needs ${esc(CAPABILITY[o.cap].label)}</span>` : ''}${o.warn ? `<div class="small down">${esc(o.warn)}</div>` : ''}</div>
         <div class="odds ${o.ap.attr ? oddsClass(o.chance) : 'hi'}">${o.ap.attr ? Math.round(o.chance * 100) + '%' : '—'}</div>
         <div class="meta">${o.ap.attr ? `${ATTR_LABEL[o.ap.attr]} + ${PROFESSIONS[o.ap.prof].label}${o.ap.altProf ? '/' + PROFESSIONS[o.ap.altProf].label : ''}${o.ap.tag === 'Mechanical' && o.ap.prof !== 'artificer' && o.ap.altProf !== 'artificer' ? '/Artificer' : ''} · DC ${o.dc}` : 'No check'} · ${days(o.ap.days)} · <span class="${o.ap.lethal ? 'lethal' : ''}">${esc(o.risk)}</span>${o.actor ? ` · <span class="who">led by ${esc(o.actor.name.split(' ')[0])}</span>` : ''}${o.why ? ` · <span class="why">${esc(o.why)}</span>` : ''}</div>
         <div class="meta"><button class="btn solid" ${act('expChoose', { exp: e.id, option: o.ap.id })} ${o.why || (o.ap.attr && o.chance === 0) ? 'disabled' : ''}>Attempt</button></div></div>`;

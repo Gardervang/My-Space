@@ -1096,3 +1096,7 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .life{display:flex;align-items:center;gap:6px;margin:2px 0}
 .lifebar{flex:0 0 80px;height:5px;border-radius:3px;background:var(--line,rgba(127,127,127,.25));overflow:hidden;display:inline-block}
 .lifebar i{display:block;height:100%;background:linear-gradient(90deg,var(--good,#6a9) 0%,var(--brass-hi,#c9a24a) 60%,var(--bad,#b55) 100%)}
+/* CAP-01: capability chips */
+.caps{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.cap{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line,rgba(127,127,127,.3));opacity:.45}
+.cap.on{opacity:1;border-color:var(--brass-hi,#c9a24a)}
