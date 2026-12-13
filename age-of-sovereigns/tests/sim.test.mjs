@@ -6678,6 +6678,107 @@ console.log('Regional governors and autonomy (ASP-12): a large realm is ruled by
   ds.length >= 2 && ds.filter(x => x.gov).length >= 1 && !s4.violations.length ? pass(`in thirty AI years ${ds.length} regions were raised, ${ds.filter(x => x.gov).length} with governors (${ds.map(x => RG.INTERESTS[x.interest].label).slice(0, 3).join(', ')})`) : fail(`ai regions ${ds.length} ${s4.violations[0]}`);
 }
 
+console.log('Living geography (LGS-01): families, regions, biomes, features, blockers and the old world');
+{
+  const LD = await import('../src/sim/land.js');
+  const { slotCap, migrate } = await import('../src/sim/sim.js');
+  const { state } = newGame(42, { established: true });
+  const me = state.civs[state.playerCiv], P = state.provinces;
+  Object.keys(LD.FAMILIES).length === 12 && Object.keys(LD.BIOMES).length >= 24 && Object.keys(LD.FEATURES).length + 6 >= 20 && Object.keys(LD.BLOCKERS).length >= 10 && Object.keys(LD.HISTORY).length >= 7
+    ? pass(`catalogue: 12 families, ${Object.keys(LD.BIOMES).length} biomes, ${Object.keys(LD.FEATURES).length} features (and 6 deposit kinds), ${Object.keys(LD.BLOCKERS).length} blockers, ${Object.keys(LD.HISTORY).length} traces of the old world`) : fail('catalogue');
+  P.every(p => p.land && LD.FAMILIES[p.land.family] && LD.BIOMES[p.land.biome] && LD.SOILS[p.land.soil]) ? pass('every province has a family, a biome and a soil') : fail('missing land');
+  // environmental regions: a partition into contiguous stretches of one family, each named once
+  const R = state.envRegions;
+  const covered = R.flatMap(r => r.provs).sort((a, b) => a - b);
+  const contiguous = R.every(r => { const seen = new Set([r.provs[0]]), q = [r.provs[0]]; for (let i = 0; i < q.length; i++) for (const n of P[q[i]].neighbors) if (r.provs.includes(n) && !seen.has(n)) { seen.add(n); q.push(n); } return seen.size === r.provs.length && r.provs.every(id => P[id].land.family === r.family); });
+  covered.length === P.length && covered.every((id, i) => id === i) && contiguous && new Set(R.map(r => r.name)).size === R.length
+    ? pass(`${R.length} environmental regions cover the world, each contiguous and of one family (${R.slice(0, 3).map(r => r.name).join(', ')}…)`) : fail('regions');
+  // rarity: 55 / 30 / 12 / 3
+  const tiers = [0, 0, 0, 0]; for (const p of P) tiers[p.land.tier]++;
+  const want = LD.RARITY_SHARE.map(x => Math.round(x * P.length));
+  tiers.every((n, i) => Math.abs(n - want[i]) <= 2) ? pass(`rarity ${tiers.join(' / ')} of ${P.length} (ordinary, distinctive, rare, exceptional)`) : fail(`rarity ${tiers} want ${want}`);
+  // the old world: one empire, a metropolis, a cataclysm that left sterile ground forever
+  const H = state.prehistory, scar = P[H.cataclysm];
+  H.empire && P[H.metropolis].land.history.includes('metropolis') && scar.land.family === 'dead' && LD.isSterile(scar) && slotCap(state, me, scar, 'farm') === 0 && P.some(p => p.land.history.includes('old_road') || p.land.history.includes('old_terraces'))
+    ? pass(`the empire of ${H.empire} ruled from ${P[H.metropolis].name} and ended at ${scar.name}, where nothing will grow`) : fail(`prehistory ${JSON.stringify(H)}`);
+  // a realm's own land is spared blockers and scars
+  P.filter(p => p.owner != null).every(p => !p.land.blockers.length && !p.land.history.length && !LD.isSterile(p) && p.land.soil !== 'thin') && slotCap(state, me, P[me.capital], 'farm') > 0
+    ? pass('the realms\' starting land carries no blockers or scars, and at least fair soil') : fail('start land');
+  // the same seed makes the same land; an older save reads it back from the seed
+  const again = newGame(42, { established: true }).state;
+  const sig = (s) => JSON.stringify(s.provinces.map(p => p.land)) + JSON.stringify(s.envRegions);
+  sig(again) === sig(state) ? pass('the land is deterministic from the seed') : fail('determinism');
+  const old = deserialize(serialize(again)).state;
+  delete old.envRegions; delete old.prehistory; for (const p of old.provinces) delete p.land;
+  migrate(old);
+  sig(old) === sig(state) ? pass('an older save gains the same land when loaded') : fail('migrate');
+
+  // capacity: soil sets the fields once; a sterile province holds none, with a reason
+  const cap = P[me.capital], L = cap.land;
+  const keep = JSON.stringify(L);
+  L.soil = 'fair'; L.features = []; L.blockers = []; L.history = [];
+  const f0 = slotCap(state, me, cap, 'farm');
+  L.soil = 'rich'; const f1 = slotCap(state, me, cap, 'farm');
+  L.soil = 'thin'; const f2 = slotCap(state, me, cap, 'farm');
+  L.soil = 'sterile'; const f3 = slotCap(state, me, cap, 'farm');
+  f1 === f0 + 1 && f2 === Math.max(0, f0 - 1) && f3 === 0 && /sterile/i.test(LD.landWhy(cap, 'farm')) ? pass(`soil sets the fields: rich ${f1}, fair ${f0}, thin ${f2}, sterile ${f3} ("${LD.landWhy(cap, 'farm')}")`) : fail(`soil ${f0} ${f1} ${f2} ${f3}`);
+  L.soil = 'fair';
+  // features open opportunities: alluvium a field, grazing a stud off the plains, an aquifer an aqueduct
+  L.features = ['alluvium']; const fa = slotCap(state, me, cap, 'farm');
+  L.features = ['caverns'];
+  fa === f0 + 1 && LD.landHab(cap, 'dwarf') - LD.landHab(cap, 'human') === 15 ? pass(`features: alluvium +1 field; great caverns house dwarves better (+${LD.landHab(cap, 'dwarf')} against +${LD.landHab(cap, 'human')})`) : fail('features');
+  // a blocker narrows the land; clearing it costs, takes time and takes something with it
+  L.features = ['ancient_wood']; L.blockers = ['dense_thicket'];
+  const ft = slotCap(state, me, cap, 'farm'), wood0 = slotCap(state, me, cap, 'forest');
+  me.stock.gold = 500; me.knowledge[cap.id] = 2;
+  const g0 = me.stock.gold;
+  const r = applyCommand(state, { civ: me.id, type: 'land', op: 'remedy', prov: cap.id, blocker: 'dense_thicket' });
+  r.ok && me.stock.gold === g0 - 60 && L.work?.days === 120 ? pass(`a dense thicket costs ${f0 - ft} fields; clearing it: 60 gold and 120 days`) : fail(`remedy ${r.reason} ${JSON.stringify(L.work)}`);
+  !applyCommand(state, { civ: me.id, type: 'land', op: 'remedy', prov: cap.id, blocker: 'dense_thicket' }).ok ? pass('one work at a time') : fail('double work');
+  for (let i = 0; i < 4; i++) LD.monthlyLand(state);
+  !L.blockers.length && !L.features.includes('ancient_wood') && slotCap(state, me, cap, 'farm') === f0 && slotCap(state, me, cap, 'forest') === wood0 - 1 && L.cleared?.includes('dense_thicket')
+    ? pass('cleared: the fields return, but the ancient woodland is gone for good') : fail(`cleared ${JSON.stringify(L)}`);
+  L.blockers = ['sterile_bedrock'];
+  /permanent/.test(applyCommand(state, { civ: me.id, type: 'land', op: 'remedy', prov: cap.id, blocker: 'sterile_bedrock' }).reason || '') && slotCap(state, me, cap, 'farm') === 0
+    ? pass('sterile bedrock is permanent: the land is survived, not restored') : fail('bedrock');
+  L.blockers = ['ancient_ward'];
+  slotCap(state, me, cap, 'quarry') === 0 && slotCap(state, me, cap, 'mine') === 0 && /Requires/.test(LD.whyNotRemedy(state, me, cap, 'ancient_ward') || '') === !me.known.systematic_inquiry
+    ? pass('an ancient ward forbids quarries and mines; unbinding it needs Systematic inquiry') : fail('ward');
+  // a levee ends the floods, and the silt with them
+  L.blockers = ['flood_prone']; L.features = ['alluvium']; L.work = null;
+  me.stock.stone = 200; applyCommand(state, { civ: me.id, type: 'land', op: 'remedy', prov: cap.id, blocker: 'flood_prone' });
+  for (let i = 0; i < 6; i++) LD.monthlyLand(state);
+  !L.blockers.length && !L.features.length ? pass('levees end the floods and the alluvium they brought: clearing is not always worth it') : fail(`levee ${JSON.stringify(L)}`);
+  // the place itself moves the townsfolk
+  L.blockers = ['haunted_ground']; L.features = ['sacred_spring'];
+  LD.landMood(cap) === 1 ? pass('haunted ground (-3) and a sacred spring (+4) both show in the town\'s mood') : fail(`mood ${LD.landMood(cap)}`);
+  // salt pans pay once a quarry works them
+  L.blockers = []; L.features = ['salt_pans'];
+  const q0 = me.stock.gold; LD.monthlyLand(state);
+  const quarry = cap.settlement.buildings.some(b => b.type === 'quarry');
+  me.stock.gold - q0 === (quarry ? 2 : 0) ? pass(`salt pans: ${quarry ? '2 gold a month from the working quarry' : 'nothing until a quarry works them'}`) : fail(`salt ${me.stock.gold - q0}`);
+  Object.assign(L, JSON.parse(keep));
+  // a survey reads the land and its past once
+  const bf = P.find(p => p.land.history.includes('battlefield'));
+  const i0 = me.stock.iron, found = [];
+  LD.surveyLand(state, me, bf, found);
+  me.stock.iron === i0 + 30 && found.some(t => /battlefield/.test(t)) ? pass(`surveying ${bf.name} finds a forgotten battlefield and salvages 30 metal`) : fail(`survey ${found}`);
+  // a calling steers construction; the land suggests one
+  const sug = LD.suggestDesignation(state, me, cap, (t) => slotCap(state, me, cap, t));
+  applyCommand(state, { civ: me.id, type: 'land', op: 'designate', prov: cap.id, value: 'mining' }).ok && LD.designationWeight(cap, 'mine') === 1 && LD.designationWeight(cap, 'farm') === 0
+    ? pass(`a town may be named to a calling (the land suggests ${LD.DESIGNATIONS[sug].label.toLowerCase()} here)`) : fail('designate');
+  const s2 = deserialize(serialize(state)).state;
+  s2.provinces[cap.id].land.designation === 'mining' && s2.envRegions.length === R.length ? pass('the land and its callings survive a save') : fail('save');
+  // AI courts read the land: every town gets a calling, and what they build follows it
+  const { state: s3 } = newGame(3, { allAI: true });
+  advanceDays(s3, 365 * 25);
+  const towns = s3.civs.flatMap(c => settledProvinces(s3, c));
+  const share = (d, types) => { const ts = towns.filter(p => p.land.designation === d); const all = ts.reduce((s, p) => s + p.settlement.buildings.length, 0); return all ? ts.reduce((s, p) => s + p.settlement.buildings.filter(b => types.includes(b.type)).length, 0) / all : null; };
+  const mineShare = share('mining', ['mine', 'quarry', 'smithy', 'colliery']), farmInMining = share('mining', ['farm']), farmShare = share('agrarian', ['farm']);
+  towns.length && towns.every(p => p.land.designation) && !s3.violations.length ? pass(`after 25 AI years all ${towns.length} towns have a calling`) : fail(`ai callings ${towns.filter(p => !p.land.designation).map(p => p.name)}`);
+  mineShare != null && farmShare != null && farmShare > farmInMining ? pass(`AI towns build to their land: breadbaskets ${Math.round(farmShare * 100)}% fields, mining towns ${Math.round(farmInMining * 100)}% fields and ${Math.round(mineShare * 100)}% pits, quarries and forges`) : fail(`shares ${mineShare} ${farmShare} ${farmInMining}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

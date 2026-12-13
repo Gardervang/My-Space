@@ -81,6 +81,8 @@ import { worksPanel, worksAlert } from './legend_ui.js';
 import { minorsPanel, minorsAlert } from './minors_ui.js';
 import { faithPanel, faithLine } from './faith_ui.js';
 import { regionsPanel, regionLine, regionAlerts } from './regions_ui.js';
+import { landOverview, landInspector, landChip, atlasPanel, atlasRows, atlasSort, atlas } from './land_ui.js';
+import { landHab } from '../sim/land.js';
 import { whyNotUnleash } from '../sim/legend.js';
 import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
@@ -143,10 +145,11 @@ const SCREENS = {
   council: { label: 'Council advice', tab: 'Council', key: 'KeyU', fn: () => councilPanel() },
   admin: { label: 'Administration', tab: 'Administration', key: 'KeyJ', fn: () => adminPanel() },
   regions: { label: 'Regions', tab: 'Regions', key: 'KeyZ', fn: () => regionsPanel(state) }, // ASP-12
+  atlas: { label: 'Province Atlas', tab: 'Atlas', key: 'KeyS', fn: () => atlasPanel(state) }, // LGS-01
 };
 // UX-02: eight windows, each a set of tabs over the screens above (one look, one way to move about)
 const WINDOWS = {
-  government: { label: 'Government', tabs: ['council', 'realm', 'regions', 'politics', 'admin'] },
+  government: { label: 'Government', tabs: ['council', 'realm', 'regions', 'atlas', 'politics', 'admin'] },
   economy: { label: 'Economy', tabs: ['economy', 'works'] },
   population: { label: 'Population', tabs: ['people', 'faith'] },
   knowledge: { label: 'Knowledge', tabs: ['knowledge', 'spells'] },
@@ -739,7 +742,7 @@ function provInspector(p) {
   if (k === 0) {
     return { title: 'Unknown land', glyph: '?', color: '#2a2925', chips: '<span class="chip">Unexplored</span>', tabs: [{ id: 'overview', label: 'Overview', html: () => unknownOverview(p) }] };
   }
-  const chips = `${owner ? ownerChip(owner) : '<span class="chip">Unclaimed</span>'}<span class="chip" title="${esc(TERRAIN[p.terrain].label)} terrain">${TERRAIN[p.terrain].label} · ${esc(biomeLabel(state, p, geo))}</span>${p.river ? '<span class="chip">River</span>' : ''}${p.coastal ? '<span class="chip">Coast</span>' : ''}${p.settlement ? `<span class="chip">${TIERS[p.settlement.tier].name}${owner && owner.capital === p.id ? ' · capital' : ''}</span>` : (owner ? '<span class="chip">Frontier</span>' : '')}${k === 1 ? '<span class="chip warn">Not surveyed</span>' : ''}${k === 2 && anomaliesLeft(m, p) ? `<span class="chip good" title="This land hides more: survey it again">✧ ${anomaliesLeft(m, p)} to explore</span>` : ''}${k === 2 && !anomaliesLeft(m, p) ? '<span class="chip">Fully explored</span>' : ''}`;
+  const chips = `${owner ? ownerChip(owner) : '<span class="chip">Unclaimed</span>'}<span class="chip" title="${esc(TERRAIN[p.terrain].label)} terrain">${TERRAIN[p.terrain].label} · ${esc(landChip(state, m, p) || biomeLabel(state, p, geo))}</span>${p.river ? '<span class="chip">River</span>' : ''}${p.coastal ? '<span class="chip">Coast</span>' : ''}${p.settlement ? `<span class="chip">${TIERS[p.settlement.tier].name}${owner && owner.capital === p.id ? ' · capital' : ''}</span>` : (owner ? '<span class="chip">Frontier</span>' : '')}${k === 1 ? '<span class="chip warn">Not surveyed</span>' : ''}${k === 2 && anomaliesLeft(m, p) ? `<span class="chip good" title="This land hides more: survey it again">✧ ${anomaliesLeft(m, p)} to explore</span>` : ''}${k === 2 && !anomaliesLeft(m, p) ? '<span class="chip">Fully explored</span>' : ''}`;
   const mil = state.armies.some(a => a.prov === p.id) || p.siege || p.occupier != null || (owner && owner !== m);
   const mine = p.owner === m.id && p.settlement;
   return {
@@ -749,7 +752,7 @@ function provInspector(p) {
     tabs: [
       { id: 'overview', label: 'Overview', html: () => provOverview(p) },
       mine && { id: 'settlement', label: 'Settlement', html: () => { const wr = waterReport(state, m, p), urgent = shortage(m, p.id) || wr?.short; return (urgent ? foodBlock(p) + waterBlock(p) + settlementBlock(p) : settlementBlock(p) + foodBlock(p) + waterBlock(p)) + connectionsBlock(p) + householdsBlock(p) + peopleBlock(p); }, dot: (freeSlots(p) > 0 && idleWorkers(p) >= 250) || !!shortage(m, p.id) || !!waterReport(state, m, p)?.short },
-      k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
+      k === 2 && { id: 'land', label: p.site ? 'Land & ruin' : 'Land', html: () => landInspector(state, m, p) + surveyBlock(p) + (p.threat ? threatBlock(p) : '') + (p.site ? siteBlock(p) : '') + roadsBlock(p) + landBlock(p) },
       mil && { id: 'military', label: 'Military', html: () => (provinceWarBlock(state, p) || '') + (owner && owner !== m ? foreignBlock(state, p) : '') || '<p class="small muted">No armies here.</p>', dot: !!(p.siege || state.battles.some(b => b.prov === p.id)) },
     ],
   };
@@ -934,7 +937,7 @@ function provOverview(p) {
   } else if (k === 1) {
     h += '<p class="small muted">You know its terrain, but not its resources, dangers or ruins. Survey it to find out.</p>';
   }
-  h += geographyBlock(p);
+  h += landOverview(state, m, p) + geographyBlock(p); // LGS-01: what the land is, then where it lies
 
   // what is happening here
   const notes = [];
@@ -1286,7 +1289,7 @@ function settlementBlock(p) {
   const st = staffing(p);
   let h = `<h3>${tier.name}</h3><dl class="kv">
     <dt>Residents</dt><dd>${p.pop.civilians.toLocaleString('en')} ${ANCESTRIES[p.pop.ancestry].plural.toLowerCase()}</dd>
-    <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p)}${envHabDelta(p) ? `, ${envHabDelta(p)} from the land` : ''})</dd>
+    <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p) + landHab(p, p.pop.ancestry)}${envHabDelta(p) ? `, ${envHabDelta(p)} from influences` : ''}${landHab(p, p.pop.ancestry) ? `, ${landHab(p, p.pop.ancestry) > 0 ? '+' : ''}${landHab(p, p.pop.ancestry)} from the place` : ''})</dd>
     ${p.pop.undead ? `<dt>Reanimated</dt><dd>${p.pop.undead.toLocaleString('en')} labourers (not citizens)</dd>` : ''}
     <dt>Workers / jobs</dt><dd>${w.toLocaleString('en')} / ${j.toLocaleString('en')}${w > j ? ` · ${(w - j).toLocaleString('en')} idle` : ''}</dd>
     <dt>Happiness</dt><dd>${Math.round(p.happiness)}</dd>
@@ -1735,9 +1738,9 @@ function landBlock(p) {
   const m = me();
   const f = envForecast(state, p);
   const kinds = INFLUENCE_ORDER.filter(k => envOf(p, k) > 0 || f[k]);
-  if (!kinds.length) return '<h3>Land</h3><p class="small muted">Ordinary land: no lasting influence.</p>';
+  if (!kinds.length) return '<h3>Influences</h3><p class="small muted">No lasting Verdant, Deathly or Industrial influence.</p>';
   const hyb = hybridName(p);
-  let h = `<h3>Land</h3>${hyb ? `<p class="small"><b>${esc(hyb)}</b>: two strong influences meet here.</p>` : ''}`;
+  let h = `<h3>Influences</h3>${hyb ? `<p class="small"><b>${esc(hyb)}</b>: two strong influences meet here.</p>` : ''}`;
   const srcs = envSources(state, p);
   for (const k of kinds) {
     const I = envOf(p, k), e = f[k];
@@ -1946,6 +1949,10 @@ function bindGlobal() {
     if (b.tagName === 'A') e.preventDefault();
     handle(b.dataset.act, JSON.parse(b.dataset.arg || '{}'));
   });
+  document.addEventListener('input', (e) => { // LGS-01: the atlas filters as you type, without redrawing the field
+    const q = e.target.closest?.('input[data-atlas]'); if (!q || !state) return;
+    atlas.q = q.value; const t = $('#atlas-rows'); if (t) t.innerHTML = atlasRows(state);
+  });
   document.addEventListener('change', (e) => {
     if (!state) return;
     const sh = e.target.closest('input[data-ships]');
@@ -1971,6 +1978,7 @@ function bindGlobal() {
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'armyCommander') { cmd({ type: 'command', army: JSON.parse(s.dataset.arg).army, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
     if (a === 'privateBuilding') { cmd({ type: 'setPrivateBuilding', value: s.value }); panelDirty = true; return; }
+    if (a === 'atlasFamily') { atlas.family = s.value; panelDirty = true; return; }
     if (a === 'mobility') { cmd({ type: 'setMobility', value: s.value }); panelDirty = true; return; }
     if (a === 'admission') { cmd({ type: 'setAdmission', value: s.value }); panelDirty = true; return; }
     if (a === 'direct') { if (s.value) cmd({ type: 'directResearch', field: s.dataset.field, tech: s.value }); panelDirty = true; return; }
@@ -2291,6 +2299,8 @@ function handle(a, arg) {
       lookAway = (me().pending || [])[0]?.id ?? null;
       select({ kind: 'prov', id: arg.prov }); map.centerOn(arg.prov); break;
     }
+    case 'land': cmd({ type: 'land', ...arg }); inspDirty = true; break; // LGS-01
+    case 'atlasSort': atlasSort(arg.sort); panelDirty = true; break;
     case 'goto': select({ kind: 'prov', id: arg.prov }, arg.tab || null); map.centerOn(arg.prov); break;
     case 'selExplorer': { const ex = state.explorers.find(x => x.id === arg.id); select({ kind: 'explorer', id: arg.id }); if (ex) map.centerOn(ex.prov); break; }
     case 'member': cui.member = cui.member === arg.id ? null : arg.id; panelDirty = inspDirty = true; break;

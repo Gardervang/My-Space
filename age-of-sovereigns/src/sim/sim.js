@@ -69,6 +69,7 @@ import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
+import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
@@ -273,6 +274,7 @@ export function newGame(seed, opts = {}) {
   guaranteeNearCapitals(state);
   initLinks(state);
   ensureFaith(state); // ASP-8: every realm founds a faith and a culture
+  initLand(state); // LGS-01: families, environmental regions, biomes, features, blockers and the old world
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
@@ -363,6 +365,7 @@ export function migrate(state) {
   if (!state.ageBegan) { const s = ageStarts(state); state.ageBegan = {}; for (let n = 1; n <= state.age; n++) state.ageBegan[n] = s[n - 1] * 365; }
   placeCrisis(state);
   placeReckoning(state); // older saves: the dangers and their omen sites
+  if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
   for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
     migrateFields(civ); // older saves: three research fields become four
     for (const f of FIELDS) if (!civ.research[f].offers.length && !civ.research[f].active) drawOffers(state, civ, f);
@@ -453,15 +456,16 @@ export function slotCap(state, civ, p, type) {
   const t = TERRAIN[p.terrain];
   const b = BUILDINGS[type];
   switch (type) {
-    case 'farm': return t.farm + (p.river ? 2 : 0) + (p.river && has(civ, 'irrigation') ? 1 : 0);
-    case 'forest': return t.forest;
-    case 'quarry': return t.quarry + (p.deposits.stone && civ.knowledge[p.id] === 2 ? 2 : 0) +
-      ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0);
-    case 'mine': return oreCap(civ, p, 'copper') + oreCap(civ, p, 'iron');
+    // LGS-01: the land's soil, biome, features and blockers widen or narrow the terrain's room
+    case 'farm': return Math.max(0, t.farm + (p.river ? 2 : 0) + (p.river && has(civ, 'irrigation') ? 1 : 0) + landCap(p, 'farm'));
+    case 'forest': return Math.max(0, t.forest + landCap(p, 'forest'));
+    case 'quarry': return Math.max(0, t.quarry + (p.deposits.stone && civ.knowledge[p.id] === 2 ? 2 : 0) +
+      ((p.terrain === 'hills' || p.terrain === 'mountains') && has(civ, 'masonry') ? 1 : 0) + landCap(p, 'quarry'));
+    case 'mine': return landCap(p, 'mine') < 0 ? 0 : oreCap(civ, p, 'copper') + oreCap(civ, p, 'iron');
     case 'colliery': return civ.knowledge[p.id] === 2 && has(civ, 'coal_prospecting') ? (p.deposits.coal || 0) : 0;
     case 'crystal': return civ.knowledge[p.id] === 2 && has(civ, 'crystal_lore') ? (p.deposits.mana || 0) : 0;
-    case 'stud': return p.terrain === 'plains' || p.terrain === 'hills' ? b.max : 0;
-    case 'aqueduct': return p.neighbors.some(n => state.provinces[n].river) ? b.max : 0;
+    case 'stud': return p.terrain === 'plains' || p.terrain === 'hills' || landGraze(p) ? b.max + landCap(p, 'stud') : 0;
+    case 'aqueduct': return p.neighbors.some(n => state.provinces[n].river) || landAqueduct(p) ? b.max : 0;
     case 'smithy': case 'workshop': return (b.max || 99) + (hasNode(civ, 'prosperity', 'guild_halls') ? 1 : 0);
     default: return b.max || 99;
   }
@@ -520,7 +524,7 @@ function localSum(p, key) {
 }
 export function housingCap(p) {
   if (!p.settlement || !p.pop) return 0;
-  const hab = Math.max(10, ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p));
+  const hab = Math.max(10, ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p) + landHab(p, p.pop.ancestry));
   return Math.round(TIERS[p.settlement.tier].housing * (0.5 + hab / 200));
 }
 // Reanimated labourers work but are not citizens: no food, no goods, no taxes.
@@ -597,10 +601,11 @@ export function whyNotBuild(state, civ, p, type, opts = null) {
   if (!def.free && slotsUsed(p) >= TIERS[p.settlement.tier].slots) return `All ${TIERS[p.settlement.tier].slots} building slots are used`;
   const cap = slotCap(state, civ, p, type);
   if (countType(p, type) >= cap) {
+    if (cap === 0 && landWhy(p, type)) return landWhy(p, type);
     if (type === 'mine' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known iron deposit' : 'Province not surveyed';
     if (type === 'colliery' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known coal seam' : 'Province not surveyed';
     if (type === 'crystal' && cap === 0) return civ.knowledge[p.id] === 2 ? 'No known crystal vein' : 'Province not surveyed';
-    if (type === 'stud' && cap === 0) return 'Horses need open grass: plains or hills';
+    if (type === 'stud' && cap === 0) return 'Horses need open grass: plains, hills or grazing land';
     if (type === 'aqueduct' && cap === 0) return 'No neighbouring river to draw from';
     if (cap === 0) return `${TERRAIN[p.terrain].label} has no room for this district`;
     return `Limit of ${cap} here`;
@@ -820,6 +825,7 @@ export function moodParts(state, civ, p, ff = p.fed ?? 1, cg = civ.lastMonth?.cg
     ['amenity', 'Amenities', localSum(p, 'amenity')],
     ['threat', 'Threat nearby', !warded && !p.settlement.buildings.some(b => b.type === 'watchtower') && p.neighbors.some(n => state.provinces[n].threat) ? -6 : 0],
     ['env', 'The land around', envHappiness(p)],
+    ['land', 'The place itself', landMood(p)],
     ['dead', 'The raised dead', reanimationHappiness(civ, p)],
     ['held', 'People held back', mg?.held ? -3 : 0],
     ['friction', 'Newcomers and old folk', mg?.friction ? -FOREIGN.frictionHappiness : 0],
@@ -1041,6 +1047,7 @@ export function applyCommand(state, cmd) {
       uniteCrowns(state, civ, x);
       break;
     }
+    case 'land': { const r = landCommand(state, civ, cmd); why = r.ok ? null : r.reason; break; } // LGS-01: clear a blocker, name a town's calling
     case 'region': { // ASP-12: regional capitals, governors, autonomy, risings
       why = regionCommand(state, civ, cmd);
       break;
@@ -1720,6 +1727,7 @@ function completeSurvey(state, civ, p) {
   if (p.deposits.coal && has(civ, 'coal_prospecting') && !(civ.coalSeen ||= {})[p.id]) { civ.coalSeen[p.id] = true; found.push(`a coal seam (${p.deposits.coal} pit${p.deposits.coal > 1 ? 's' : ''})`); }
   if (p.deposits.mana && has(civ, 'crystal_lore') && !(civ.manaSeen ||= {})[p.id]) { civ.manaSeen[p.id] = true; found.push(`a vein of leyline crystal (${p.deposits.mana} delving${p.deposits.mana > 1 ? 's' : ''})`); }
   if (first) evidenceFromSurvey(state, civ, p, found);
+  if (first) surveyLand(state, civ, p, found); // LGS-01: the survey reads the land's features, blockers and past
   if (p.threat && first) found.push(`a ${THREATS[p.threat.kind].label.toLowerCase()} (about ${roundStrength(p.threat.strength)} strong)`);
   if (p.ruin && first) {
     if (has(civ, 'systematic_inquiry')) { found.push(`an ancient site. ${VARIANTS[p.site.variant].hint}`); (civ.evidence[p.id] ||= {}).hint = true; }
@@ -1991,6 +1999,7 @@ function monthly(state) {
   monthlyGovernment(state);
   monthlyReigns(state); // ASP-10: the aims of rulers, fulfilled or failed
   monthlyRegions(state); // ASP-12: regions, governors and autonomy
+  monthlyLand(state); // LGS-01: work on the land, and what its features yield
   monthlyPolitics(state);
   monthlyInstitutions(state);
   monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));

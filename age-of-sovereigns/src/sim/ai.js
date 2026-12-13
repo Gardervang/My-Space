@@ -44,6 +44,7 @@ import { aiUnions } from './unions.js';
 import { aiMatch } from './dynasty.js';
 import { aiFaith } from './faith.js';
 import { aiRegions } from './regions.js';
+import { aiLand, designationWeight } from './land.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
@@ -203,6 +204,7 @@ export function planCiv(state, civ) {
   aiMatch(state, civ, act, accordHooks); // ASP-7: a royal match abroad
   aiFaith(state, civ, act, accordHooks); // ASP-8: faith policy, accepted cultures, reformations
   if (civ.ai) aiRegions(state, civ, act); // ASP-12: regional capitals and governors
+  if (civ.ai) aiLand(state, civ, act, (p, t) => slotCap(state, civ, p, t)); // LGS-01: towns' callings, clearing the land
 
   // --- adventurers: spend attribute points, hire, mount expeditions, study discoveries
   planAdventurers(state, civ);
@@ -364,7 +366,7 @@ function planRealm(state, civ, on, lm) {
     const options = Object.keys(BUILDINGS)
       .filter(t => (slotsUsed(p) < TIERS[p.settlement.tier].slots || BUILDINGS[t].free) && ((t === 'well' && thirsty) || idle >= BUILDINGS[t].jobs * (BUILDINGS[t].path ? 0.25 : BUILDINGS[t].special ? 0.6 : 0.9))) // staff what is built: an empty building only costs upkeep
       // (a path institution draws its hands from humbler work: staffing is shared, and it makes more with them)
-      .map(t => ({ t, score: (need[t] || 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) + localFood(civ, p, t) + localWater(p, t) }))
+      .map(t => ({ t, score: (need[t] || 0) * (1 + 0.5 * designationWeight(p, t)) + (need[t] > 0 ? 0.3 * designationWeight(p, t) : 0) + (p.id === civ.capital && (t === 'temple' || t === 'library') ? 0.2 : 0) + localFood(civ, p, t) + localWater(p, t) })) // LGS-01: a town's calling steers what it builds
       .filter(o => o.score > 0 && !whyNotBuild(state, civ, p, o.t) && spareBuild(BUILDINGS[o.t].cost))
       .sort((a, b) => b.score - a.score);
     if (options.length) {

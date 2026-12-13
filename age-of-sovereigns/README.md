@@ -2298,6 +2298,65 @@ A large realm cannot be ruled from one hall. Each province is ruled from its nea
 - **Honour at court.** Honouring a governor once a year (gold) buys +15 loyalty.
 - **AI courts.** AI courts raise regions where their land is most remote, appoint able governors, honour wavering ones, grant autonomy to discontented regions, and arrest or concede when a governor rises.
 
+## Living geography (LGS-01, prototype)
+
+Each province's land is described at three scales. The aim is that a place is worth understanding before it is worth taking.
+
+| Scale | What it is | Example |
+|---|---|---|
+| Environmental family | the climate a province shares with its neighbours (12 families) | Arid deserts |
+| Environmental region | a named, contiguous stretch of one family | The Southern Sand Sea |
+| Local biome | what the province is within its family (30 biomes) | Salt flats |
+
+**How the land is generated.** Continuous data comes first (elevation, warmth, rain, river and coast), then the family, then the biome. In geographic worlds rain and elevation are read as the province's rank among the world's land; classic worlds derive them from terrain and latitude.
+
+**The 12 families.** Temperate heartlands, boreal wilderness, polar and subpolar, dry temperate, great steppes, arid deserts, tropical seasonal, tropical rainforest, wetland complexes, mountain systems, volcanic land and ecological dead zones. Supernatural conditions (Verdant, Deathly and Industrial influence, anomalies, ruins) remain a separate layer, shown as *Influences* in the Land tab: a cursed rainforest is still a rainforest.
+
+**One lever per phenomenon.** Nothing is a percentage bonus, and nothing is counted twice.
+
+| Lever | What changes it |
+|---|---|
+| Capacity (fields, forest districts, quarries, mines, studs) | **Soil** alone sets the fields: rich +1, fair 0, thin −1, sterile none ever. The river keeps its own +2 and the biome never adds it again. Biomes add forest or quarry room; features and blockers add or remove one district of a kind. |
+| Access | Sterile ground holds no fields. An ancient ward or a sleeping giant forbids quarries and mines. Grazing land allows studs off the plains. An aquifer feeds an aqueduct without a river. |
+| Habitation | Per people: dwarves like caverns, elves old woods, lizardfolk fens and dunes, centaurs the steppe. It feeds housing. |
+| Mood | Healing herbs, hot springs, sacred springs and crossings lift a town; haunted ground and old battlefields weigh on it. |
+
+**Characteristics and rarity.** Exact quotas per world: 55% of provinces are ordinary, 30% distinctive, 12% rare, 3% exceptional.
+
+- **Features (15)** open opportunities: fertile alluvium, black earth, grazing grounds, game herds, fishing grounds, clay beds, marble, healing herbs, ancient woodland, salt pans, deep aquifer, hot springs, great caverns, gold-bearing gravels, sacred spring. The province's ore, stone, coal and crystal deposits are listed beside them.
+- **Blockers (10)** each have a different answer:
+
+  | Blocker | Answer |
+  |---|---|
+  | Dense thicket | Clear it: the ancient woodland and herbs go with it, and Verdant land recoils. |
+  | Dangerous wildlife | Hunt them out with soldiers: the game herds go too. |
+  | Shifting dunes | Bind them over a year. |
+  | Flood-prone ground | Raise levees: the floods stop, and so does the alluvium they brought. |
+  | Fever marsh | Drain it into rich fields: the marsh herbs are lost. |
+  | Haunted ground | Consecrate it (Unity). |
+  | Ancient ward | Unbind it (needs Systematic inquiry). |
+  | Sleeping giant | Wake it and drive it off (soldiers die). |
+  | Permafrost, sterile bedrock | Permanent: lived with, never removed. Hot springs ease permafrost. |
+
+  Clearing is not always right.
+- **The old world (7 traces).** Each world generates one simplified pre-history:
+  - an empire with a name;
+  - its ancient metropolis on good land by water, with imperial roads and terraces around it;
+  - the cataclysm that ended it, which leaves a dead zone with permanently sterile soil;
+  - two forgotten battlefields, the bones of a colossus and a sacred crossing.
+
+  Surveying them yields salvage (stone, metal, Unity) and the story, which the Atlas tells once the metropolis has been surveyed.
+
+**Progressive reveal.** Exploring shows a province's biome and region. A survey reads its soil, features, restrictions and past.
+
+**Callings.** A town may be named a breadbasket, herding land, timber land, mining district, craft town, holy place or bulwark. A calling changes no output; it steers what the council and the AI build there first. The Land tab suggests one from the land. AI courts name every town's calling from its land and clear blockers when they can afford to. A green court keeps its thickets.
+
+**Where to see it.**
+- **Land tab** of a surveyed province: environment, developable land, habitability for every people, features, restrictions with their answers, the old world, and the calling.
+- **Province Atlas** (S, Government window): every known province, searchable and sortable, with its region, biome, soil, fields, rarity and features.
+
+**Not yet built.** This is the prototype the brief asked for. Propagation between provinces (pollution downstream, drought, wildfire, desertification) and the full supernatural catalogue are still to come. Influence spread (ENV-01) and water (NOD-01) remain the systems that carry effects across borders.
+
 ## An inked map
 
 The map is redrawn as a hand-inked fantasy map: olive grassland with cream clearings and worn earth, dense stands of inked pines, tall two-toned mountains lit from the upper left, and grey-blue rivers between inked banks.
