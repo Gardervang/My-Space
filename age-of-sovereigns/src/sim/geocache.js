@@ -5,7 +5,8 @@
 
 const built = new Map(), geos = new Map();
 
-export const geoKey = (seed, dims, topology, attempt, gen = 2) => `${gen}|${seed}|${dims.w}x${dims.h}x${dims.provinces}|${topology}|${attempt}`;
+// gen: the world generator that made the world (geography.js WORLD_GEN)
+export const geoKey = (seed, dims, topology, attempt, gen = 3) => `${gen}|${seed}|${dims.w}x${dims.h}x${dims.provinces}|${topology}|${attempt}`;
 
 // a whole buildGeography result (success or failure) for one attempt
 export function putBuilt(key, result) { built.set(key, result); }

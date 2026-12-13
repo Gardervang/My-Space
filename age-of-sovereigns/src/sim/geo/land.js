@@ -38,6 +38,8 @@ const PLAN = {
   twin: ['barrier', 'rivervalley', 'barrier', 'peninsula', 'islands', 'basin', 'peninsula'],
   shattered: ['barrier', 'islands', 'peninsula', 'basin', 'rivervalley', 'islands'],
 };
+// WGN-03 (world gen 3): continents are never joined by a stamped land bridge
+const PLAN3 = { ...PLAN, continents: ['islands', 'barrier', 'peninsula', 'rivervalley', 'islands', 'basin', 'peninsula', 'barrier', 'inlandsea'] };
 const RANGE_NOUN = ['Mountains', 'Range', 'Spine', 'Teeth', 'Peaks', 'Wall', 'Heights'];
 const RANGE_ADJ = ['Iron', 'Grey', 'Thunder', 'Storm', 'Silver', 'Ashen', 'White', 'Red', 'Broken', 'Dragon'];
 
@@ -56,7 +58,7 @@ function spread(rng, k, u0, u1, v0, v1, r0, r1, A) {
 }
 
 // the large structure: a potential field whose upper part becomes land
-function basePotential(rng, topo, W, H, P) {
+function basePotential(rng, topo, W, H, P, gen = 2) {
   const A = W / H, N = W * H;
   const n1 = fbm(rng, 5, W, H), n2f = fbm(rng, 3, W, H), n3 = fbm(rng, 4, W, H, 6), qxf = fbm(rng, 3, W, H, 3), qyf = fbm(rng, 3, W, H, 3);
   const qx = gridField(qxf, W, H, 4), qy = gridField(qyf, W, H, 4), n2s = gridField(n2f, W, H, 3, 1.7);
@@ -75,7 +77,7 @@ function basePotential(rng, topo, W, H, P) {
   }
   const theta = rng() * Math.PI * 2, cx = Math.cos(theta), cy = Math.sin(theta);
   const warp = topo === 'archipelago' ? 0.34 : 0.24;
-  const V = new Float32Array(N);
+  const V = new Float32Array(N), chanM = new Float32Array(N); // chanM: how deep in the sea between two continents
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const u = x / W + (qx(x, y) - 0.5) * warp, v = y / H + (qy(x, y) - 0.5) * warp;
     let B;
@@ -86,21 +88,34 @@ function basePotential(rng, topo, W, H, P) {
       if (along > 0.08 && perp < 0.01) B -= 2.5;
     } else {
       B = -1; let d1 = 9, d2 = 9;
+      // WGN-03: the seas between continents are measured through a busier warp, so they wind
+      const cu = gen >= 3 ? u + 0.05 * (n1(x * 1.9 + 41, y * 1.9) - 0.5) + 0.025 * (n1(x * 4.4, y * 4.4 + 23) - 0.5) : u;
+      const cv = gen >= 3 ? v + 0.05 * (n1(x * 1.9, y * 1.9 + 37) - 0.5) + 0.025 * (n1(x * 4.4 + 19, y * 4.4) - 0.5) : v;
       for (const c of centers) {
         const ex = (u - c.u) * A, ey = v - c.v, dd = Math.sqrt(ex * ex + ey * ey);
         B = Math.max(B, 1 - dd / c.r);
-        if (dd < d1) { d2 = d1; d1 = dd; } else if (dd < d2) d2 = dd;
+        const fx = (cu - c.u) * A, fy = cv - c.v, df = gen >= 3 ? Math.sqrt(fx * fx + fy * fy) : dd;
+        if (df < d1) { d2 = d1; d1 = df; } else if (df < d2) d2 = df;
       }
-      if (chan) B -= chan * Math.max(0, 1 - (d2 - d1) / chanW);
+      if (chan) { const m = Math.max(0, 1 - (d2 - d1) / chanW); B -= (gen >= 3 ? 0.75 : chan) * m; chanM[y * W + x] = m; }
       if (topo === 'twin') B -= 1.4 * Math.max(0, 1 - Math.abs(u - 0.5) / 0.12);
     }
     let val = B + (n1s(x, y) - 0.5) * noiseW * 1.6 + (n2s(x, y) - 0.5) * 0.3;
     if (topo === 'shattered') { const r = Math.abs(n3(x, y) - 0.5); if (r < 0.028) val -= (0.028 - r) / 0.028 * 1.1; }
-    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
+    // WGN-03: finer grain, so coasts break into capes and bays instead of tracing smooth blobs
+    if (gen >= 3) val += 0.26 * (n1(x * 2.6 + 7, y * 2.6 + 3) - 0.5) + 0.12 * (n1(x * 6.2 + 1, y * 6.2 + 9) - 0.5);
+    const e = gen >= 3 ? warpedEdge(x, y, W, H, qxf, qyf) : Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
     if (e < 0.07) val -= (0.07 - e) * 12;
     V[y * W + x] = val;
   }
-  return { V, centers, n1, n3 };
+  return { V, centers, n1, n3, chanM, qxf, qyf };
+}
+// distance to the map's edge, measured through wandering coordinates, so that the sea the edge
+// keeps does not leave a coast ruled straight along it (WGN-03)
+function warpedEdge(x, y, W, H, qxf, qyf) {
+  const xw = x / W + (qxf(x * 2.3 + 31, y * 2.3) - 0.5) * 0.07 + (qxf(x * 7.1 + 3, y * 7.1) - 0.5) * 0.035;
+  const yw = y / H + (qyf(x * 2.3, y * 2.3 + 17) - 0.5) * 0.07 + (qyf(x * 7.1, y * 7.1 + 5) - 0.5) * 0.035;
+  return Math.min(xw, 1 - xw, yw, 1 - yw);
 }
 
 // ------------------------------------------------------------------ stamping tools
@@ -130,9 +145,9 @@ function walk(rng, x, y, a, step, maxLen, keep, wander = 0.25) {
 }
 
 // ------------------------------------------------------------------ the land
-export function makeLand(rng, topo, W, H, P, params = {}) {
+export function makeLand(rng, topo, W, H, P, params = {}, gen = 2) {
   const N = W * H;
-  const { V, centers, n1, n3 } = basePotential(rng, topo, W, H, P);
+  const { V, centers, n1, n3, chanM, qxf, qyf } = basePotential(rng, topo, W, H, P, gen);
   const landShare = params.land ?? TOPOLOGIES[topo].land;
   const sample = new Float32Array(Math.ceil(N / 5));
   for (let i = 0, k = 0; i < N; i += 5) sample[k++] = V[i];
@@ -182,13 +197,13 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     features.push({ kind: 'heartland', x: best.x, y: best.y, r: HR, pts: [{ x: best.x, y: best.y }] });
   }
   const nStamps = Math.max(2, Math.round((params.archetypes ?? (P >= 120 ? 7 : P >= 50 ? 5 : 3))));
-  const plan = params.plan || PLAN[topo];
+  const plan = params.plan || (gen >= 3 ? PLAN3 : PLAN)[topo];
   for (let i = 0; i < nStamps; i++) {
     const kind = plan[i % plan.length];
     if (kind === 'peninsula') {
       const p = pickCell(coastal); if (!p) continue;
       const a = outward(p.x, p.y), L = (0.12 + rng() * 0.08) * W;
-      const pts = walk(rng, p.x, p.y, a, W * 0.015, L, (x, y) => x > W * 0.06 && y > H * 0.06 && x < W * 0.94 && y < H * 0.94, 0.3);
+      const pts = walk(rng, p.x, p.y, a, W * 0.015, L, (x, y) => x > W * 0.06 && y > H * 0.06 && x < W * 0.94 && y < H * 0.94 && !(gen >= 3 && chanM[(y | 0) * W + (x | 0)] > 0.3), 0.3);
       if (pts.length < 4) continue;
       const neck = W * (0.014 + rng() * 0.006), body = W * (0.03 + rng() * 0.02);
       stampPath(V, W, H, pts, (t) => (t < 0.3 ? neck : body * (1 - 0.4 * (t - 0.3))), (v, d) => Math.max(v, thr + 0.55 * (1 - d) - 0.05));
@@ -270,13 +285,36 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
   }
   // the map's edge stays sea, whatever the stamps did
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const e = Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
-    if (e < 0.14) {
+    const e = gen >= 3 ? warpedEdge(x, y, W, H, qxf, qyf) : Math.min(x / W, 1 - x / W, y / H, 1 - y / H);
+    // WGN-03: the sea between continents stays sea: no heartland, peninsula or ridge fills it in
+    if (gen >= 3 && topo === 'continents') {
+      // read through wandering coordinates against a ragged threshold, so the far shores are not ruled straight
+      const sx = Math.max(0, Math.min(W - 1, Math.round(x + W * (0.045 * (n1(x * 2.1 + 5, y * 2.1) - 0.5) + 0.02 * (n1(x * 6.3 + 1, y * 6.3) - 0.5)))));
+      const sy = Math.max(0, Math.min(H - 1, Math.round(y + W * (0.045 * (n1(x * 2.1, y * 2.1 + 9) - 0.5) + 0.02 * (n1(x * 6.3, y * 6.3 + 4) - 0.5)))));
+      const m = chanM[sy * W + sx], cut = 0.3 + 0.3 * (n1(x * 4.7 + 13, y * 4.7) - 0.5);
+      // a soft fall first, so the shore follows the land's own grain; only deep water is ruled out outright
+      const s = Math.max(0, Math.min(1, (m - cut + 0.15) / 0.3));
+      V[y * W + x] -= 0.4 * s * s * (3 - 2 * s);
+      if (m > cut + 0.2) V[y * W + x] = Math.min(V[y * W + x], thr - 0.05 - 0.35 * (m - cut - 0.2) / (1 - cut));
+    }
+    if (gen >= 3 && e < 0.2) {
+      // WGN-03: the same soft fall towards the map's edge, so the far coasts are not ruled straight either
+      const lim = Math.max(0.025, Math.min(0.14, 0.02 + 0.45 * (n1(x * 2.7, y * 2.7) - 0.35)));
+      const s = Math.max(0, Math.min(1, (lim + 0.05 - e) / 0.08));
+      V[y * W + x] -= 0.5 * s * s * (3 - 2 * s);
+      if (e < lim - 0.02) V[y * W + x] = Math.min(V[y * W + x], thr - (lim - 0.02 - e) * 8);
+    } else if (e < 0.14) {
       const lim = Math.max(0.025, Math.min(0.14, 0.02 + 0.45 * (n1(x * 2.7, y * 2.7) - 0.35)));
       if (e < lim) V[y * W + x] = Math.min(V[y * W + x], thr - (lim - e) * 8);
     }
     // twin worlds stay far apart: no stamp may bridge the ocean between them
-    if (topo === 'twin' && Math.abs(x / W - 0.5) < 0.07) V[y * W + x] = Math.min(V[y * W + x], thr - 0.3);
+    if (topo === 'twin') {
+      // WGN-03: the ocean between them still runs through wandering coordinates, with a soft shelf first
+      const xw = gen >= 3 ? x / W + 0.05 * (n1(x * 1.7 + 3, y * 1.7 + 29) - 0.5) + 0.025 * (n1(x * 4.9 + 7, y * 4.9) - 0.5) : x / W;
+      const dm = Math.abs(xw - 0.5);
+      if (gen >= 3 && dm < 0.13) { const s = Math.min(1, (0.13 - dm) / 0.07); V[y * W + x] -= 0.35 * s * s * (3 - 2 * s); }
+      if (dm < 0.07) V[y * W + x] = Math.min(V[y * W + x], thr - 0.3);
+    }
     // the Sundering's rifts run through heartlands too (a heartland fills the land in, not the rifts)
     if (topo === 'shattered') {
       const r = Math.abs(n3(x, y) - 0.5);
@@ -379,5 +417,5 @@ export function makeLand(rng, topo, W, H, P, params = {}) {
     eMin: ls[0], eMax: ls[ls.length - 1],
   };
   T.peakT = T.mtT + 0.3 * (T.eMax - T.mtT);
-  return { land, lc, landArea, coastD, elev, upl, range, ranges, troughs, dryF, trough: tr, features, T, det, heart };
+  return { land, lc, landArea, coastD, elev, upl, range, ranges, troughs, dryF, trough: tr, features, T, det, heart, gen };
 }

@@ -111,7 +111,7 @@ function checkInvariants(state, label) {
   for (const [key, v] of Object.entries(state.suspicion)) if (!(v >= 0 && v <= 100)) errs.push(`${label}: suspicion ${key} = ${v}`);
   for (const k of state.companies) if ('ratings' in k) errs.push(`${label}: company ratings were stored`);
   // relics exist once, with a valid holder
-  const origins = state.items.map(i => i.origin);
+  const origins = state.items.map(i => i.where ? 'sea:' + i.where : i.origin); // a sea relic is known by where it came from, not the port it landed at
   if (new Set(origins).size !== origins.length) errs.push(`${label}: a relic was duplicated`);
   for (const i of state.items) if (!state.civs[i.holder]) errs.push(`${label}: relic with no holder`);
   return errs;
@@ -2045,18 +2045,29 @@ console.log('WGN-02 guided procedural geography: ranges and passes, movement apa
     const again = W.geographicGeo(3, 'standard', 'continents', a, undefined);
     v1.ok && again.cells.every((c, i) => c === v1.geo.cells[i]) && !again.walls ? pass(`a stage-one world (attempt ${a}) still rebuilds exactly from geography_v1`) : fail('stage-one world not rebuilt');
   }
+  // worlds made by the second generator keep their map: a gen-2 save rebuilds the gen-2 coasts (WGN-03)
+  {
+    const G2 = await import('../src/sim/geography.js'), C = await import('../src/sim/geocache.js');
+    let a = 0, r2 = null;
+    for (; a < 10 && !(r2 = G2.buildGeography(5, W.SIZES.standard, 'continents', a, {}, 2)).ok; a++);
+    C.clearGeoCache();
+    const again = W.geographicGeo(5, 'standard', 'continents', a, 2), now = W.geographicGeo(5, 'standard', 'continents', a, G2.WORLD_GEN);
+    C.clearGeoCache();
+    r2.ok && again.cells.every((c, i) => c === r2.geo.cells[i]) && now.cells.some((c, i) => c !== r2.geo.cells[i])
+      ? pass(`a second-generator world (attempt ${a}) still rebuilds exactly, while new worlds use generator ${G2.WORLD_GEN}`) : fail('gen-2 world not rebuilt');
+  }
   // the background workers' maps: built off the main thread, handed over, the same world
   {
-    const J = await import('../src/sim/geojob.js'), C = await import('../src/sim/geocache.js');
+    const J = await import('../src/sim/geojob.js'), C = await import('../src/sim/geocache.js'), GEN = (await import('../src/sim/geography.js')).WORLD_GEN;
     const fresh = W.generateWorld(7, null, 'small', 'archipelago');
     const outs = [];
-    for (let a = 0, ok = 0; ok < W.GEO_CANDIDATES && a < W.GEO_ATTEMPTS; a++) { const o = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: a, gen: 2 }); outs.push(o); if (o.valid) ok++; }
+    for (let a = 0, ok = 0; ok < W.GEO_CANDIDATES && a < W.GEO_ATTEMPTS; a++) { const o = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: a, gen: GEN }); outs.push(o); if (o.valid) ok++; }
     for (const o of structuredClone(outs)) C.putBuilt(o.key, o.result);
     const t0 = Date.now(), cached = W.generateWorld(7, null, 'small', 'archipelago'), dt = Date.now() - t0;
     C.clearGeoCache();
-    const g = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: fresh.attempt, gen: 2 });
+    const g = J.runGeoJob({ seed: 7, size: 'small', topology: 'archipelago', attempt: fresh.attempt, gen: GEN });
     C.putGeo(g.key, g.result.geo);
-    const back = W.geographicGeo(7, 'small', 'archipelago', fresh.attempt, 2);
+    const back = W.geographicGeo(7, 'small', 'archipelago', fresh.attempt, GEN);
     C.clearGeoCache();
     JSON.stringify(cached.provinces) === JSON.stringify(fresh.provinces) && cached.attempt === fresh.attempt && back.cells.every((c, i) => c === fresh.geo.cells[i])
       ? pass(`maps built by background workers give the very same world (${outs.length} attempts handed over; the main thread then takes ${dt} ms), and a stored map reloads it`)
@@ -2072,7 +2083,7 @@ console.log('WGN-02 guided procedural geography: ranges and passes, movement apa
     const { state: gs } = newGame(11, { topology: 'continents', mapSize: 'standard' });
     const back = deserialize(serialize(gs));
     const wp = gs.provinces.find(p => p.borders.some(n => !p.neighbors.includes(n)));
-    gs.worldGen === 2 && gs.strategy.crossings.length > 0 && gs.landmarks.length > 0 && stateHash(back.state) === stateHash(gs) && back.geo.walls
+    gs.worldGen >= 2 && gs.strategy.crossings.length > 0 && gs.landmarks.length > 0 && stateHash(back.state) === stateHash(gs) && back.geo.walls
       && (!wp || !gs.provinces[wp.id].neighbors.includes(wp.borders.find(n => !wp.neighbors.includes(n))))
       ? pass(`a new game keeps its key crossings (${gs.strategy.crossings.slice(0, 3).map(k => k.name).join(', ')}) and landmarks; the save restores them and the map`)
       : fail(`state ${gs.worldGen} ${stateHash(back.state) === stateHash(gs)}`);

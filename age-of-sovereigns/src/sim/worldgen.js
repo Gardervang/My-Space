@@ -413,10 +413,10 @@ function generateGeographic(seed, ancestries, size, topology, fixed, params = {}
 // (worlds from before WGN-02 have no worldGen and are rebuilt by the stage-one generator)
 export function geographicGeo(seed, size, topology, attempt, worldGen = 0) {
   useSize(size);
-  const cached = getGeo(geoKey(seed, SIZES[size] || SIZES.small, TOPOLOGIES[topology] ? topology : 'continents', attempt, worldGen >= 2 ? 2 : 1));
+  const gen = worldGen >= 2 ? Math.min(worldGen, WORLD_GEN) : 1;
+  const cached = getGeo(geoKey(seed, SIZES[size] || SIZES.small, TOPOLOGIES[topology] ? topology : 'continents', attempt, gen));
   if (cached) return cached;
-  const build = worldGen >= 2 ? buildGeography : buildGeographyV1;
-  return build(seed, SIZES[size] || SIZES.small, topology, attempt).geo;
+  return (gen === 1 ? buildGeographyV1(seed, SIZES[size] || SIZES.small, topology, attempt) : buildGeography(seed, SIZES[size] || SIZES.small, topology, attempt, {}, gen)).geo;
 }
 
 const SEA_A = ['Mer', 'Gal', 'Ves', 'Tor', 'Sil', 'Cair', 'Lun', 'Ost', 'Brin', 'Hael', 'Myr', 'Sar', 'Ulth', 'Kes', 'Dov', 'Ael'];

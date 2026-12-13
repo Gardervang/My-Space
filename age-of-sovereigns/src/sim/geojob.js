@@ -3,7 +3,7 @@
 // result without the climate rasters the game never reads.
 
 import { SIZES, geographicCandidate } from './worldgen.js';
-import { buildGeography, TOPOLOGIES } from './geography.js';
+import { buildGeography, TOPOLOGIES, WORLD_GEN } from './geography.js';
 import { buildGeography as buildGeographyV1 } from './geography_v1.js';
 import { geoKey, putBuilt, clearGeoCache } from './geocache.js';
 
@@ -12,9 +12,9 @@ export const slimGeo = (geo) => { const { rain, temp, ...rest } = geo; return re
 // job: { seed, size, topology, attempt, gen } → { key, result, valid } (gen 1: { key, geo })
 export function runGeoJob(job) {
   const dims = SIZES[job.size] || SIZES.small, topo = TOPOLOGIES[job.topology] ? job.topology : 'continents';
-  if (job.gen === 1) {
-    const r = buildGeographyV1(job.seed, dims, topo, job.attempt);
-    return { key: geoKey(job.seed, dims, topo, job.attempt, 1), geo: r.ok ? r.geo : null };
+  if (job.gen && job.gen < WORLD_GEN) { // an older world, rebuilt for its save: the map only
+    const r = job.gen === 1 ? buildGeographyV1(job.seed, dims, topo, job.attempt) : buildGeography(job.seed, dims, topo, job.attempt, {}, job.gen);
+    return { key: geoKey(job.seed, dims, topo, job.attempt, job.gen), geo: r.ok ? r.geo : null };
   }
   const key = geoKey(job.seed, dims, topo, job.attempt);
   const r = buildGeography(job.seed, dims, topo, job.attempt);

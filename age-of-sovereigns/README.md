@@ -1258,6 +1258,19 @@ Only consequential measures go to a vote: **declaring war, adopting a civic, cha
 
 AI courts play the same game: they school the heir for their path, grant estates to restless (not overmighty) houses, marry the heir, court sour parties, ask for emergency powers in war, pay blood-prices, grant rights to wavering clans, raise the host in war, crush or negotiate risings, and carry rejected measures by decree, bought votes or demand when they can afford to. AI Assemblies repay debt when they can and borrow when the treasury is empty; AI Synods sit in council for the doctrine their strongest order wants. The other forms of rule (elective monarchy, military autocracy, warchief, cartel, hivemind) keep the older government for now.
 
+## Natural coasts and climates (WGN-03, world generator 3)
+
+New worlds are made by a third generator. Worlds saved by an older generator keep their maps: a save records its `worldGen`, and the old shapes are rebuilt from it unchanged.
+
+- **No land bridges between continents.** The Great Continents plan no longer stamps an isthmus. The sea between two continents is carved on purpose and kept clear: no heartland, peninsula or range may fill it. On Twin Worlds the ocean between the two halves winds as well.
+- **Coasts without ruled lines.** The seas between continents, the map's edge and the twin ocean are measured through wandering coordinates. They fall off softly, so each shore follows the land's own grain. A finer noise breaks coasts into capes, bays and offshore isles.
+- **Biomes that grade into each other.**
+  - A broader dry belt in the south gives more desert. Cool, dry land becomes steppe (plains), not sand.
+  - Tundra has a wandering edge, not a straight latitude line.
+  - The wet fringe along the coasts is patchy, so not every shore is ringed with forest.
+  - Fens lie only by great rivers, lakes and low coasts.
+  - The heartlands' farmland has a ragged edge, not a ruled circle.
+
 ## Guided Procedural Geography (WGN-02) and the World Forge
 
 Not a planet simulation: a generator with *the appearance of natural geography and the strategic qualities of a deliberately designed map*. Recognisable structures come first, procedural variation after. The generator is split into seven modules under `src/sim/geo/`, run in order by `geography.js`:

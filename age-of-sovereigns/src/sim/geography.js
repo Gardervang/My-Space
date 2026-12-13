@@ -27,24 +27,24 @@ import { nameLandmasses, makeRegions, makeSeas, placeRealms, placeFacts } from '
 import { scoreWorld, SCORE_LABELS } from './geo/validate.js';
 
 export { TOPOLOGIES, TOPOLOGY_ORDER, ARCHETYPES, CROSSING, crossTravel, placeRealms, placeFacts, scoreWorld, SCORE_LABELS, FEATURES };
-export const WORLD_GEN = 2;
+export const WORLD_GEN = 3; // 3: WGN-03, no land bridges between continents, natural edges and biomes
 export const VALUE_LABELS = { economic: 'Economic', defensive: 'Defensive', commercial: 'Commercial', logistical: 'Logistical' };
 
 const DEF_BASE = { mountains: 55, hills: 35, marsh: 30, forest: 20, desert: 15, tundra: 15, plains: 5 };
 
 // dims: { w, h, provinces, seas }. params (the World Forge): { land, mountains, archetypes, crest, lakeDepth }.
 // Returns { ok: false, why, stage } when this attempt is unusable.
-export function buildGeography(seed, dims, topology, attempt, params = {}) {
+export function buildGeography(seed, dims, topology, attempt, params = {}, gen = WORLD_GEN) {
   const topo = TOPOLOGIES[topology] ? topology : 'continents';
   // built already (by a background worker): the same result, without the wait
-  if (!params || !Object.keys(params).length) { const hit = takeBuilt(geoKey(seed, dims, topo, attempt)); if (hit) return hit; }
+  if (!params || !Object.keys(params).length) { const hit = takeBuilt(geoKey(seed, dims, topo, attempt, gen)); if (hit) return hit; }
   const W = dims.w, H = dims.h, N = W * H, P = dims.provinces;
   const rng = makeLocalRng(hashString(`geo2:${topo}:${seed}:${attempt}`));
   const fail = (why, stage) => ({ ok: false, why, stage });
 
   // 01 land
   const civs = dims.civs || 4;
-  const L = makeLand(rng, topo, W, H, P, { civs, ...params });
+  const L = makeLand(rng, topo, W, H, P, { civs, ...params }, gen);
   if (L.landArea < N * (params.land ?? TOPOLOGIES[topo].land) * 0.6) return fail('too little land', 'land');
   if (L.lc.count > P / 2) return fail('the land breaks into too many pieces', 'land');
   // 03a climate (the rain the rivers need)

@@ -6,7 +6,7 @@
 // world itself as before.
 
 import { SIZES, GEO_CANDIDATES, GEO_ATTEMPTS } from '../sim/worldgen.js';
-import { TOPOLOGIES } from '../sim/geography.js';
+import { TOPOLOGIES, WORLD_GEN } from '../sim/geography.js';
 import { geoKey, putBuilt, putGeo } from '../sim/geocache.js';
 import { slimGeo } from '../sim/geojob.js';
 
@@ -95,9 +95,10 @@ async function idbPut(key, geo) {
   } catch (e) { db.close(); }
 }
 
+const genOf = (m) => (m.worldGen >= 2 ? Math.min(m.worldGen, WORLD_GEN) : 1); // the generator that made the world
 const metaKey = (m) => {
   const topo = TOPOLOGIES[m.topology] ? m.topology : 'continents';
-  return geoKey(m.seed, SIZES[m.mapSize || 'standard'] || SIZES.small, topo, m.worldAttempt || 0, m.worldGen >= 2 ? 2 : 1);
+  return geoKey(m.seed, SIZES[m.mapSize || 'standard'] || SIZES.small, topo, m.worldAttempt || 0, genOf(m));
 };
 const isGeographic = (m) => m && m.topology && m.topology !== 'classic';
 
@@ -116,7 +117,7 @@ export async function prepareGeo(meta) {
   const ws = makeWorkers(1);
   if (!ws) return;
   try {
-    const out = await run(ws[0], { seed: meta.seed, size: meta.mapSize || 'standard', topology: meta.topology, attempt: meta.worldAttempt || 0, gen: meta.worldGen >= 2 ? 2 : 1 });
+    const out = await run(ws[0], { seed: meta.seed, size: meta.mapSize || 'standard', topology: meta.topology, attempt: meta.worldAttempt || 0, gen: genOf(meta) });
     const geo = out.geo || (out.result && out.result.ok ? out.result.geo : null);
     if (geo) { putGeo(key, geo); idbPut(key, geo).catch(() => {}); }
   } catch (e) { console.warn('Map rebuild in the background failed; rebuilding here instead.', e); }
