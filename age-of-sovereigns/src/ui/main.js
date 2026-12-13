@@ -62,7 +62,8 @@ import { currentEra, entryTitle } from '../sim/legacy.js';
 import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
 import { councilAdvice } from '../sim/council.js';
 import { DOMAINS, MANDATE } from '../sim/data.js';
-import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel } from './company_ui.js';
+import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel, voyageDecisionHtml } from './company_ui.js';
+import { voyNode } from '../sim/voyages.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
 import { prepareGeo, storeGeo } from './prebuild.js';
@@ -285,7 +286,7 @@ function afterDay() {
     panelDirty = inspDirty = alertsDirty = true;
   }
   watchBattles();
-  const pending = myDecision();
+  const pending = myDecision() || myVoyage();
   const key = pending ? `${pending.id}:${pending.node}:${Object.keys(pending.attempted).length}:${pending.log.length}` : '';
   if (key !== decisionKey) {
     decisionKey = key; decisionDirty = true; alertsDirty = true;
@@ -387,6 +388,9 @@ function bindNews() {
 
 function myDecision() {
   return state.expeditions.find(e => e.civ === state.playerCiv && e.phase === 'site' && e.decision) || null;
+}
+function myVoyage() { // VOY-01: a voyage awaiting orders
+  return (state.voyages || []).find(v => v.civ === state.playerCiv && v.phase === 'sea' && v.decision) || null;
 }
 
 function signature() {
@@ -510,7 +514,7 @@ function renderHud() {
   const dots = {
     war: warsOf(state, m.id).length > 0 || state.offers.some(o => o.to === m.id && o.kind === 'peace'),
     diplomacy: state.offers.some(o => o.to === m.id && ['treaty', 'loan', 'situation', 'inspection', 'accord'].includes(o.kind)),
-    ops: opsAlert(state), companies: !!myDecision(),
+    ops: opsAlert(state), companies: !!(myDecision() || myVoyage()),
     knowledge: FIELDS.some(f => !m.research[f].active && (m.research[f].offers.length || (m.discoveries || []).some(d => TECHS[d.tech].field === f))),
   };
   for (const b of document.querySelectorAll('#dock [data-win]')) b.classList.toggle('alert', WINDOWS[b.dataset.win].tabs.some(t => dots[t]));
@@ -1143,6 +1147,8 @@ function renderAlerts() {
   for (const [id, i] of Object.entries(m.institutions || {})) if (i?.demand && INSTITUTIONS[id]) A.push({ i: '⚖', t: `The ${INSTITUTIONS[id].label.toLowerCase()} demands: ${i.demand.text.toLowerCase()} (answer by ${formatDate(i.demand.due)})`, a: 'screen', arg: { id: 'realm' } });
   const pend = myDecision();
   if (pend) A.push({ i: '!', t: `Your company awaits orders at ${state.provinces[pend.site].name}`, a: 'openDecision', tone: 'bad' });
+  const sail = myVoyage();
+  if (sail && !pend) A.push({ i: '⚓', t: `Your company at sea awaits orders: ${voyNode(sail).title.toLowerCase()}`, a: 'openDecision', tone: 'bad' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'peace')) A.push({ i: '✉', t: `${state.civs[o.from].short} offers peace`, a: 'screen', arg: { id: 'war' }, tone: 'good' });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'loan')) A.push({ i: '✉', t: `${state.civs[o.from].short} asks for a loan of ${o.amount} gold`, a: 'screen', arg: { id: 'diplomacy' } });
   for (const o of state.offers.filter(x => x.to === m.id && x.kind === 'situation')) A.push({ i: '⚖', t: `${state.civs[o.from].short} makes a demand of you`, a: 'screen', arg: { id: 'diplomacy' }, tone: 'bad' });
@@ -1810,6 +1816,8 @@ function renderDecision() {
   decisionDirty = false;
   const el = $('#decision');
   const e = state ? myDecision() : null;
+  const sea = state && !e ? myVoyage() : null; // VOY-01
+  if (sea && !decisionHidden) { el.innerHTML = voyageDecisionHtml(state, sea, oddsClass); el.hidden = false; return; }
   if (!e || decisionHidden) { el.hidden = true; return; }
   const site = state.provinces[e.site];
   const view = nodeView(state, e);
@@ -1983,6 +1991,7 @@ function bindGlobal() {
     const a = s.dataset.act;
     if (a === 'opsDraft') { const f = s.dataset.field; opsDraft[f] = f === 'tech' ? s.value : +s.value; panelDirty = true; return; }
     if (a === 'expDraft') { cui.exp[s.dataset.field] = +s.value; panelDirty = inspDirty = true; return; }
+    if (a === 'voyDraft') { cui.voy[s.dataset.field] = +s.value; panelDirty = true; return; } // VOY-01
     if (a === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
     if (a === 'polSelect' && s.value !== '') { const g = JSON.parse(s.dataset.arg); cmd({ type: 'politics', action: g.action, bloc: g.bloc, [g.field]: +s.value }); panelDirty = true; return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
@@ -2320,6 +2329,12 @@ function handle(a, arg) {
     case 'expLaunch':
       if (cmd({ type: 'expedition', site: cui.exp.site, company: cui.exp.company, policy: cui.exp.policy })) { cui.exp.open = false; toast('The company sets out.'); }
       break;
+    case 'voyPick': Object.assign(cui.voy, { company: arg.company, open: !(cui.voy.open && cui.voy.company === arg.company) }); cui.exp.open = false; panelDirty = true; break; // VOY-01
+    case 'voySet': Object.assign(cui.voy, arg); panelDirty = true; break;
+    case 'voyLaunch':
+      if (cmd({ type: 'voyage', kind: cui.voy.kind, target: cui.voy.target, company: cui.voy.company, policy: cui.voy.policy })) { cui.voy.open = false; toast('The company takes ship.'); }
+      break;
+    case 'voyChoose': cmd({ type: 'voyChoose', voy: arg.voy, option: arg.option }); decisionDirty = true; break;
     case 'openDecision': decisionHidden = false; decisionDirty = true; break;
     case 'hideDecision': decisionHidden = true; decisionDirty = true; break;
     case 'inspectFleet': select({ kind: 'fleet', id: arg.id }); break;

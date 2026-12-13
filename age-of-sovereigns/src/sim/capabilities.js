@@ -2,7 +2,7 @@
 // (Design Development V3, part III: "Classes must grant distinct actions, not merely numerical
 // modifiers… a clever warrior can investigate, but cannot detect magic").
 //
-// Twelve capabilities. Each is granted by a class (one's own calling, or a second calling trained
+// Thirteen capabilities (Seafaring came with VOY-01). Each is granted by a class (one's own calling, or a second calling trained
 // to 4), by a talent, by a background trait, or, for the few that natural aptitude can supply, by a
 // high attribute. Attributes and skills still set the odds; capabilities decide whether an
 // approach can be attempted at all, and by whom. A missing capability does not only lower odds:
@@ -25,6 +25,8 @@ export const CAPS = {
   survival:      { label: 'Survival',      classes: ['ranger', 'druid', 'shaman'], marks: ['wayfarer'], desc: 'Paths, weather and finding a way round.' },
   medicine:      { label: 'Medicine',      classes: ['priest', 'druid', 'shaman', 'alchemist'], talents: ['restoration_b'], desc: 'Treating wounds in the field.' },
   perception:    { label: 'Perception',    classes: ['ranger', 'rogue', 'monk'], marks: ['observant'], attr: ['wis', 15], desc: 'Noticing traps, watchers and the signs of danger.' },
+  // VOY-01: the thirteenth, for voyages
+  seafaring:     { label: 'Seafaring',     classes: ['ranger', 'rogue', 'shaman'], marks: ['wayfarer'], peoples: ['lizardfolk'], desc: 'Reading sky and current, piloting, handling a ship in weather.' },
 };
 export const CAP_ORDER = Object.keys(CAPS);
 const SECOND = 4; // a second calling trained this far grants its capabilities too
@@ -40,6 +42,7 @@ export function capSource(c, id) {
   if (t) return 'talent';
   const m = (C.marks || []).find(x => (c.marks || []).includes(x));
   if (m) return m.replace(/_/g, '-');
+  if ((C.peoples || []).includes(c.ancestry)) return `born to the water (${c.ancestry})`;
   if (C.attr && (c.attrs[C.attr[0]] || 0) >= C.attr[1]) return `${C.attr[0].toUpperCase()} ${c.attrs[C.attr[0]]}`;
   return null;
 }

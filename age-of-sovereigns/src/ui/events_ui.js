@@ -134,7 +134,7 @@ export function eventView(state, ev) {
       const k = f.company != null ? state.companies.find(x => x.id === f.company) : null;
       return { ...base, rarity: f.rarity, art: { ...base.art, rarityColor: RARITY[f.rarity].color },
         eyebrow: `${when} · Treasure`, title: f.name,
-        html: `<p>${rarityTag(f.rarity)}</p><p>${finder ? `<b>${esc(finder.name)}</b>${k ? ` of ${esc(k.name)}` : ''}` : 'Your adventurers'} found it deep in the ruin at ${esc(P(f.origin).name)}, ${pick(f.id, ['wrapped in rotten silk', 'under a fallen pillar', 'in a niche sealed with wax', 'in the hand of a long-dead guard', 'behind a false stone'])}.</p>
+        html: `<p>${rarityTag(f.rarity)}</p><p>${finder ? `<b>${esc(finder.name)}</b>${k ? ` of ${esc(k.name)}` : ''}` : 'Your adventurers'} found it ${f.where ? esc(f.where) : `deep in the ruin at ${esc(P(f.origin).name)}`}${f.where ? '' : ', ' + pick(f.id, ['wrapped in rotten silk', 'under a fallen pillar', 'in a niche sealed with wax', 'in the hand of a long-dead guard', 'behind a false stone'])}.</p>
           <p>${esc(f.desc)} Merchants would pay <b>${f.value} gold</b> for it.</p>`,
         buttons: [{ label: `Sell it for ${f.value} gold`, act: 'evAck', arg: { id: ev.id, then: { sell: f.id } } }, ok('Keep it in the treasury')] };
     }
@@ -143,7 +143,7 @@ export function eventView(state, ev) {
       if (!i) return null;
       return { ...base, rarity: 'legendary', art: { ...base.art, rarityColor: RARITY.legendary.color },
         eyebrow: `${when} · Relic of the old world`, title: i.name,
-        html: `<p>${rarityTag('legendary')}</p><p>${esc(i.desc)}</p><p>It came out of the ruin at ${esc(P(i.origin).name)} and now rests in your treasury. Your scholars already argue about what it means, and about what it could teach you.</p>
+        html: `<p>${rarityTag('legendary')}</p><p>${esc(i.desc)}</p><p>It came ${i.where ? esc(i.where) : `out of the ruin at ${esc(P(i.origin).name)}`} and now rests in your treasury. Your scholars already argue about what it means, and about what it could teach you.</p>
           <p class="muted">A new research opportunity is open. It stays open only while the relic is yours.</p>`,
         buttons: [go('Open Knowledge', { screen: 'knowledge' }), ok('Guard it well')] };
     }

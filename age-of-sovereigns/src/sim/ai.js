@@ -47,6 +47,7 @@ import { aiRegions } from './regions.js';
 import { rosterOf, aiMortal } from './mortal.js';
 import { missingCaps, capsOf } from './capabilities.js';
 import { aiLand, designationWeight } from './land.js';
+import { autoVoyage, aiVoyageChoice } from './voyages.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
 
@@ -55,6 +56,7 @@ export function advance(state) {
   for (const exp of state.expeditions) {
     if (exp.decision && exp.phase === 'site' && state.civs[exp.civ].ai) autoDecide(state, exp);
   }
+  for (const v of state.voyages || []) if (v.decision && v.phase === 'sea' && state.civs[v.civ].ai) autoVoyage(state, v); // VOY-01
   if (state.day % 7 === 3 && (state.fleets || []).length) for (const c of state.civs) if (c.ai && state.fleets.some(f => f.civ === c.id)) fleetOrders(state, c);
   if (state._aiQueue) {
     const q = state._aiQueue; delete state._aiQueue;
@@ -572,16 +574,22 @@ function planAdventurers(state, civ) {
     const idx = ci >= 0 ? ci : civ.hall.findIndex(c => !have.has(c.profession));
     if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 120) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
   }
-  // one expedition at a time
-  if (state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) return;
   if (civ.stock.gold < 200) return;
-  // the company with the most fit members goes, as one group
-  const k = companiesOf(state, civ.id).filter(x => !x.assignment && readyMembers(state, x).length >= 2)
+  const idle = () => companiesOf(state, civ.id).filter(x => !x.assignment && readyMembers(state, x).length >= 2)
     .sort((a, b) => readyMembers(state, b).length - readyMembers(state, a).length)[0];
-  if (!k) return;
-  const sites = knownSites(state, civ).filter(p => !whyNotCompanyExpedition(state, civ, p.id, k.id, 'balanced'))
-    .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
-  if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, company: k.id, policy: 'balanced' }, `Send ${k.name} to the ruin at ${sites[0].name}.`);
+  // one expedition at a time: the company with the most fit members goes, as one group
+  if (!state.expeditions.some(e => e.civ === civ.id && e.phase !== 'done')) {
+    const k = idle();
+    if (!k) return;
+    const sites = knownSites(state, civ).filter(p => !whyNotCompanyExpedition(state, civ, p.id, k.id, 'balanced'))
+      .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
+    if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, company: k.id, policy: 'balanced' }, `Send ${k.name} to the ruin at ${sites[0].name}.`);
+  }
+  // VOY-01: and one voyage at a time, by another free company: a known wreck, a far isle, or new water
+  if ((state.voyages || []).some(v => v.civ === civ.id && v.phase !== 'done') || civ.stock.gold < 250) return;
+  const k = idle();
+  const c = k && aiVoyageChoice(state, civ);
+  if (c) act(state, civ, { type: 'voyage', kind: c.kind, target: c.target, company: k.id, policy: 'balanced' }, `Send ${k.name} to sea (${c.kind}).`);
 }
 
 // The candidate who brings the most missing capabilities (−1 if none brings any).

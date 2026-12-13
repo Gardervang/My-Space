@@ -23,7 +23,7 @@ or read the economy at once, and spend their time on what is new here.
 | **Knowledge** | Four research fields with offers drawn from what the realm does, hidden branches, traditions earned by evidence, combinable ascensions (`knowledge.js`, `ascension.js`) |
 | **War** | Armies of 19 unit kinds, battles fought in sections with momentum and morale, sieges, attrition, supply, fleets and blockades, standing orders for commanders (`war.js`, `battle.js`, `navy.js`, `stances.js`) |
 | **The world order** | Opinion with visible reasons, beliefs about other courts, international situations, an accord designer, influence and great powers, gifts and royal marriages (`diplo.js`, `order.js`, `situations.js`, `accords.js`, `influence.js`) |
-| **Adventure** | Companies of named characters with classes and talents; ruins with routes, guardians and sanctums; operations abroad (`sites.js`, `ops.js`, `talents.js`) |
+| **Adventure** | Companies of named characters with classes and talents; ruins with routes, guardians and sanctums; operations abroad; voyages at sea (`sites.js`, `ops.js`, `talents.js`, `voyages.js`) |
 | **The age** | Five ages of the world, crises, the Reckoning, three Grand Ambitions, a chronicle and an epilogue (`ages.js`, `crisis.js`, `reckoning.js`, `ambition.js`, `legacy.js`) |
 | **AI** | Every rival court plays through the same commands and validators as the player and logs its reasons (`ai.js`, `ai_war.js`, `ai_ops.js`) |
 
@@ -2315,11 +2315,11 @@ The accords are the ordinary clause accords (payment, forbid, inspections), mark
 
 ## Capabilities (CAP-01)
 
-One rule layer decides what a person, and so a company, can do at all. There are twelve capabilities: Combat, Endurance, Investigation, Arcane, Spiritual, Natural, Engineering, Infiltration, Diplomacy, Survival, Medicine and Perception. Each comes from a class (one's own, or a second calling trained to 4), a talent, a background trait, or, for the few that aptitude can supply, a high attribute — a clever warrior (INT 14) can investigate, but only a mage, warlock or the like (or the arcane-sensitive) detects magic.
+One rule layer decides what a person, and so a company, can do at all. There are thirteen capabilities: Combat, Endurance, Investigation, Arcane, Spiritual, Natural, Engineering, Infiltration, Diplomacy, Survival, Medicine, Perception and (since VOY-01) Seafaring. Each comes from a class (one's own, or a second calling trained to 4), a talent, a background trait, or, for the few that aptitude can supply, a high attribute — a clever warrior (INT 14) can investigate, but only a mage, warlock or the like (or the arcane-sensitive) detects magic.
 
 - **Ruins.** Mechanisms need Engineering, locks and traps Infiltration, inscriptions Investigation, talking a way past Diplomacy, and the old rites Natural or Spiritual. A missing capability closes the option instead of lowering the odds, and only a member who has it may attempt it. Every node keeps one way open to anyone (force, clear, advance, fight), so no company is shut out of a site, only out of its better ways in. A party without Arcane or Perception is not warned that forcing a door will rouse the guardian.
 - **Operations.** Covert entry and rescues need Infiltration, intelligence needs Investigation, sabotage Engineering, secret talks Diplomacy, and stealing knowledge the capability of its field (Engineering, Arcane, Natural or Investigation), among the members who go.
-- **Screens.** Each company shows its twelve capabilities, lit or dark, with who provides each; each adventurer lists what they can do; each hall candidate shows what they would bring to each company. AI courts hire for the capabilities they lack.
+- **Screens.** Each company shows its capabilities, lit or dark, with who provides each; each adventurer lists what they can do; each hall candidate shows what they would bring to each company. AI courts hire for the capabilities they lack.
 
 ## Mortal companies (GEN-01)
 
@@ -2331,6 +2331,21 @@ Adventurers grow old. Each people has its own span (humans grow old at about 55 
 - **The hall.** Candidates wait up to two years instead of being redrawn each December; new ones fill the empty places.
 - **Memory.** A company whose last member is gone stays in the record as fallen; the Companies screen lists the retired and the remembered dead.
 - **AI.** Rival courts retire their old to teach, buy relics when the treasury allows, and let full purses hire for themselves.
+
+## Voyages (VOY-01)
+
+Companies go to sea. A voyage sails from one of the realm's harbour towns on a chartered ship (40 gold, plus the party's provisions), along a route of sea zones the realm has charted. It is an expedition like a ruin: a fixed series of obstacles, each an ordinary check with three or more ways through, gated by capabilities, and one way always open to anyone with nerve.
+
+- **Seafaring**, a thirteenth capability: rangers, rogues and shamans, the Wayfarer trait, and lizardfolk, who are born to the water. A seafarer aboard sails 15% faster, gives +1 to the party's other checks at sea, and opens the sea's better ways through.
+- **The sea's obstacles.** Near water: a storm, a calm, fog over the shoals, fever aboard, pirates. The open ocean: also a beast beneath the hull and drifting ice. One obstacle on a near voyage, two on the open ocean, drawn when the voyage sets out. Storm: ride it out (anyone), run before it (Seafaring) or rig storm canvas (Engineering). Pirates: outrun (Seafaring), parley (Diplomacy) or fight (anyone; it can kill).
+- **Chart new water.** Sail into a sea your voyages have not charted. Its far coasts become known (so surveyors can explore them and fleets can sail there), its wrecks are found, and an open-ocean sea shows the far isles that lie beyond it. The first realm to chart a sea gains 15 Unity.
+- **Dive a wreck.** Each world has a few ancient wrecks (rare or epic treasure; half carry a sealed chart to a far isle). A sea battle that sinks two or more ships leaves its hulls as a wreck both sides know of (12 gold of salvage a ship). Diving needs a diving bell (Engineering), bound air (Arcane), or lungs (anyone).
+- **Sail for a far isle** (needs Navigation). Past the edge of the map, 18 days out: make landfall (parley, scout by night, or land in force), then meet what the isle holds. A spice isle: found a trading post (6 gold a month to the crown for ten years, while no other realm holds it) or fill the hold. A drowned temple: take the Tide-Idol (a relic, the company's until the crown buys it, and Tide lore to research at half cost), copy its tide-tables, or leave an offering. Castaways: bring 240 of them home to the capital, or leave them well found (+5 legitimacy). A beast isle: gather its shed scales, or hunt it (or bind it asleep) for its hoard.
+- **Finds belong to the company** that made them, as in the ruins: sold, two thirds to its purse and a third to the crown.
+- **Ruins over the water.** A ruin no road reaches (on an island, or cut off) is now reached by ship from a port with a charted way to its shore, instead of by an impossible walk.
+- **The world.** The far isles (two to six, one of each kind before any repeats) and the ancient wrecks are placed from their own seed when the world is made, and for older saves, so nothing else in a world changes.
+- **AI.** Rival courts send one voyage at a time with a free company: a known wreck first, then a far isle once they know Navigation, otherwise new water. Over three worlds and thirty years: 68 charting voyages, 11 wreck dives and 4 landfalls on far isles, with no invalid states.
+- **Screens.** On the Companies screen (key C): *Send to sea* on a free company (chart, wreck or isle, a destination, a pace), voyages under way, and *The sea*: your charts (★ where you were first), known wrecks and far isles, and your trading posts. A voyage awaiting orders opens its pop-up and an alert, like a ruin.
 
 ## Living geography (LGS-01, prototype)
 

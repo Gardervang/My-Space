@@ -69,6 +69,7 @@ import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
+import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall } from './voyages.js';
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -166,7 +167,7 @@ export function newGame(seed, opts = {}) {
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [], accords: [], situations: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
     rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
-    characters: [], expeditions: [], items: [], finds: [], pairs: {},
+    characters: [], expeditions: [], voyages: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
       ...p,
@@ -276,6 +277,7 @@ export function newGame(seed, opts = {}) {
   initLinks(state);
   ensureFaith(state); // ASP-8: every realm founds a faith and a culture
   initLand(state); // LGS-01: families, environmental regions, biomes, features, blockers and the old world
+  placeSeaFinds(state); // VOY-01: the far isles and the ancient wrecks, from their own seed
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   return { state, geo };
@@ -368,6 +370,7 @@ export function migrate(state) {
   placeReckoning(state); // older saves: the dangers and their omen sites
   if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
   migrateMortal(state); // GEN-01: ages, background traits, company purses and owners
+  state.voyages ||= []; placeSeaFinds(state); // VOY-01
   for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
     migrateFields(civ); // older saves: three research fields become four
     for (const f of FIELDS) if (!civ.research[f].offers.length && !civ.research[f].active) drawOffers(state, civ, f);
@@ -1382,6 +1385,31 @@ export function applyCommand(state, cmd) {
       retire(state, civ, c);
       break;
     }
+    case 'voyage': { // VOY-01: a company at sea
+      const k = state.companies.find(x => x.id === cmd.company && x.civ === civ.id);
+      if (!k) { why = 'No such company'; break; }
+      if (k.assignment) { why = busyWhy(state, k); break; }
+      const members = expeditionMembers(state, k);
+      if (!members.length) { why = `No one in ${k.name} is fit to sail`; break; }
+      why = whyNotVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced');
+      if (why) break;
+      const v = launchVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced');
+      v.company = k.id;
+      k.assignment = { kind: 'voyage', voy: v.id };
+      k.history.push({ day: state.day, text: `Took ship at ${state.provinces[v.port].name}: ${v.title.replace(/^./, c => c.toLowerCase())}.` });
+      detail = { voyage: v.id };
+      break;
+    }
+    case 'voyChoose': {
+      const v = (state.voyages || []).find(x => x.id === cmd.voy && x.civ === civ.id);
+      why = v ? voyChoose(state, v, cmd.option, cmd.actor) : 'No such voyage';
+      break;
+    }
+    case 'voyRecall': {
+      const v = (state.voyages || []).find(x => x.id === cmd.voy && x.civ === civ.id);
+      why = v ? voyageRecall(state, v) : 'No such voyage';
+      break;
+    }
     case 'expChoose': {
       const exp = state.expeditions.find(e => e.id === cmd.exp && e.civ === civ.id);
       if (!exp) { why = 'No such expedition'; break; }
@@ -1719,7 +1747,7 @@ export function whyNotCompanyExpedition(state, civ, site, companyId, policy) {
 // A sea is charted once you have surveyed or hold land on its shore; its far coasts can then be explored.
 export function seaCharted(state, civ, sid) {
   const s = state.seas && state.seas[sid];
-  return !!s && s.coasts.some(q => civ.knowledge[q] === 2 || state.provinces[q].owner === civ.id);
+  return !!s && (s.coasts.some(q => civ.knowledge[q] === 2 || state.provinces[q].owner === civ.id) || (civ.charted && civ.charted[sid] != null)); // VOY-01: or charted by a voyage
 }
 export function whyNotExplore(state, civ, target) {
   const p = state.provinces[target];
@@ -1868,6 +1896,17 @@ export function tick(state) {
     if (!exp || exp.phase === 'done') {
       if (!exp) { k.assignment = null; continue; }
       const text = `Home from ${state.provinces[exp.site].name}${exp.outcome === 'recovered' ? ' with the prize' : ''}.`;
+      k.history.push({ day: state.day, text });
+      sendHomeToRest(state, k, text);
+    }
+  }
+  tickVoyages(state); // VOY-01
+  for (const k of state.companies) {
+    if (!k.assignment || k.assignment.kind !== 'voyage') continue;
+    const v = (state.voyages || []).find(x => x.id === k.assignment.voy);
+    if (!v) { k.assignment = null; continue; }
+    if (v.phase === 'done') {
+      const text = `Home from the sea: ${v.title.replace(/^./, c => c.toLowerCase())}${v.outcome ? ` (${v.outcome})` : ''}.`;
       k.history.push({ day: state.day, text });
       sendHomeToRest(state, k, text);
     }
@@ -2027,6 +2066,7 @@ function monthly(state) {
   monthlyLegacy(state, (civ) => state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))));
   for (const civ of state.civs) {
     monthlyCharacters(state, civ);
+    monthlyVoyages(state, civ); // VOY-01: trading posts on the far isles
     monthlyReanimation(state, civ);
     payRestoration(state, civ);
     monthlyPrices(state, civ); // NOD-01: prices follow the month's stores and use

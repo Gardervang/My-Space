@@ -12,9 +12,10 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
-import { log, post, findPath, routeDays, missingText, dateOf } from './sim.js';
+import { log, post, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 import { approachCap, hasCap, groupCaps, needText, CAPS } from './capabilities.js';
+import { expeditionRoute } from './voyages.js';
 import { initMortal, markItems, markAffinity, xpFactor, hireCostOf, recordDeath, payWages, keepHall, yearlyMortal, monthlyMortal, MARKS } from './mortal.js';
 
 // ------------------------------------------------------------------ professions
@@ -513,6 +514,7 @@ export function whyNotExpedition(state, civ, siteId, memberIds, policy) {
     if (c.health !== 'healthy') return `${c.name} is recovering from injury`;
   }
   if (state.expeditions.some(e => e.civ === civ.id && e.site === siteId && e.phase !== 'done')) return 'An expedition is already bound there';
+  if (!expeditionRoute(state, civ, siteId)) return `No road leads to ${p.name}: it lies over the water, and none of your ports has a charted way to its shore`; // VOY-01
   return missingText(civ, expeditionCost(memberIds.length, policy));
 }
 
@@ -553,8 +555,8 @@ export function startReturn(state, exp, why) {
 export function launch(state, civ, siteId, memberIds, policy) {
   const cost = expeditionCost(memberIds.length, policy);
   for (const k in cost) post(civ, k, -cost[k], 'expeditions');
-  const path = findPath(state, civ.capital, siteId) || [civ.capital, siteId];
-  const travel = routeDays(state, path);
+  const route = expeditionRoute(state, civ, siteId) || { days: 10, bySea: false }; // VOY-01: by road, or by ship where no road goes
+  const travel = route.days;
   const exp = {
     id: state.nextId++, civ: civ.id, members: [...memberIds], site: siteId, policy,
     phase: 'out', daysLeft: Math.max(3, travel), travelDays: Math.max(3, travel),
@@ -562,7 +564,8 @@ export function launch(state, civ, siteId, memberIds, policy) {
     fatigue: 0, shared: 0, log: [], outcome: null, started: state.day,
   };
   for (const c of chars(state, memberIds)) c.status = 'away';
-  elog(state, exp, `The party sets out for ${state.provinces[siteId].name}: about ${exp.travelDays} days on the road.`);
+  if (route.bySea) exp.bySea = route.port;
+  elog(state, exp, route.bySea ? `The party takes ship at ${state.provinces[route.port].name} for ${state.provinces[siteId].name}: about ${exp.travelDays} days by road and sea.` : `The party sets out for ${state.provinces[siteId].name}: about ${exp.travelDays} days on the road.`);
   state.expeditions.push(exp);
   return exp;
 }
@@ -588,7 +591,8 @@ export function choose(state, exp, optionId, actorId) {
   return null;
 }
 
-function injure(state, exp, c, severity) {
+export function injure(state, exp, c, severity) {
+  const where = exp.where || `in the ruins of ${state.provinces[exp.site].name}`; // VOY-01: voyages die at sea
   const party = chars(state, exp.members).filter(m => m.health !== 'dead');
   if (!exp.warded && partyHas(party.filter(m => m.health === 'healthy' || m.health === 'injured'), 'protection_a')) {
     exp.warded = true;
@@ -602,8 +606,8 @@ function injure(state, exp, c, severity) {
     c.health = 'dead'; c.status = 'dead';
     state.civs[c.civ].stats.deaths += 1;
     elog(state, exp, `${c.name} is killed.`);
-    log(state, c.civ, `${c.name} died in the ruins of ${state.provinces[exp.site].name}.`, true);
-    recordDeath(state, c, `wounds in the ruins of ${state.provinces[exp.site].name}`);
+    log(state, c.civ, `${c.name} died ${where}.`, true);
+    recordDeath(state, c, `wounds taken ${where}`);
     return;
   }
   c.health = (before === 'injured' && !partyHas(party, 'protection_d')) || severity === 'grave' ? 'grave' : 'injured';
@@ -787,7 +791,7 @@ function sanctumChoice(state, exp, choiceId) {
 }
 
 // A discovered research opportunity, kept by evidence ID (RES-01: persists, never rerolled).
-function addDiscovery(state, civ, techId, evidenceId, costMult) {
+export function addDiscovery(state, civ, techId, evidenceId, costMult) {
   civ.discoveries ||= [];
   if (civ.known[techId]) return;
   const existing = civ.discoveries.find(d => d.tech === techId);

@@ -12,6 +12,7 @@ import { WAR } from './data.js';
 import { rand } from './rng.js';
 import { log, post, missingText } from './sim.js';
 import { atWar, warsOf, sideOf, other, killFrom } from './war.js';
+import { battleWreck } from './voyages.js';
 
 const F = () => WAR.fleet;
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -101,7 +102,7 @@ export function fleetPath(state, civ, from, to) {
   return path;
 }
 function charted(state, civ, sid) {
-  return state.seas[sid].coasts.some(p => civ.knowledge[p] >= 2 || state.provinces[p].owner === civ.id);
+  return state.seas[sid].coasts.some(p => civ.knowledge[p] >= 2 || state.provinces[p].owner === civ.id) || (civ.charted && civ.charted[sid] != null); // VOY-01: or charted by a voyage
 }
 export function fleetPathDays(state, path) { return path.slice(1).reduce((s, z, i) => s + seaHopDays(state, path[i], z), 0); }
 
@@ -299,6 +300,7 @@ function endSeaBattle(state, b, war, winner, why) {
     (war.seaBattles ||= []).push({ day: state.day, sea: b.sea, days: b.day, winner, why, start: b.start, lost: b.lost, crew: b.crew });
     if (war.seaBattles.length > 30) war.seaBattles.shift();
   }
+  battleWreck(state, b.sea, [...new Set([...b.start.att.civs, ...b.start.def.civs])], b.lost.att + b.lost.def); // VOY-01: the sunk hulls lie there to be dived
   const losers = winner ? [other(winner)] : [];
   for (const L of losers) for (const f of state.fleets.filter(x => b.fleets.includes(x.id) && war && war[L].includes(x.civ))) withdraw(state, f);
   dropEmptyFleets(state);

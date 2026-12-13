@@ -98,7 +98,8 @@ function checkInvariants(state, label) {
   // companies and operations (OPS-01): one assignment at a time, membership consistent
   const opMembers = state.ops.filter(o => o.stage !== 'done').flatMap(o => o.members.filter(id => state.characters.find(c => c.id === id)?.status === 'away'));
   const expMembers = state.expeditions.filter(e => e.phase !== 'done').flatMap(e => e.members);
-  const busy = [...opMembers, ...expMembers];
+  const voyMembers = (state.voyages || []).filter(v => v.phase !== 'done').flatMap(v => v.members.filter(id => state.characters.find(c => c.id === id)?.status === 'away')); // VOY-01
+  const busy = [...opMembers, ...expMembers, ...voyMembers];
   if (new Set(busy).size !== busy.length) errs.push(`${label}: a character holds two assignments`);
   for (const ch of state.characters) {
     if (ch.status === 'away' && !busy.includes(ch.id)) errs.push(`${label}: ${ch.name} is away with no assignment`);
@@ -1336,7 +1337,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
   const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
-  techs >= 90 && techs <= 110 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue)`) : fail(`${techs} techs`);
+  techs >= 90 && techs <= 115 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue)`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
   trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
   const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
@@ -6900,8 +6901,8 @@ console.log('Capabilities (CAP-01): what a company can do at all');
   const civ = state.civs[0];
   const mk = (prof, set = {}) => { const c = makeCharacter(state, civ.id, civ.ancestry, prof, 'capfix', 3); c.id = state.nextId++; c.prof = { [prof]: 8 }; c.marks = []; for (const a in c.attrs) c.attrs[a] = 11; Object.assign(c.attrs, set); state.characters.push(c); return c; };
   const w = mk('warrior'), clever = mk('warrior', { int: 15 }), m = mk('mage'), r = mk('rogue');
-  Object.keys(CP.CAPS).length === 12 && CP.hasCap(w, 'combat') && !CP.hasCap(w, 'investigation') && CP.hasCap(clever, 'investigation') && !CP.hasCap(clever, 'arcane') && CP.hasCap(m, 'arcane')
-    ? pass('twelve capabilities: a clever warrior can investigate, but only a mage (or the like) detects magic') : fail(`caps ${CP.capsOf(w)} ${CP.capsOf(clever)} ${CP.capsOf(m)}`);
+  Object.keys(CP.CAPS).length >= 12 && CP.hasCap(w, 'combat') && !CP.hasCap(w, 'investigation') && CP.hasCap(clever, 'investigation') && !CP.hasCap(clever, 'arcane') && CP.hasCap(m, 'arcane')
+    ? pass(`${Object.keys(CP.CAPS).length} capabilities: a clever warrior can investigate, but only a mage (or the like) detects magic`) : fail(`caps ${CP.capsOf(w)} ${CP.capsOf(clever)} ${CP.capsOf(m)}`);
   w.marks = ['arcane_sensitive']; const sens = CP.capSource(w, 'arcane'); w.marks = [];
   w.prof.rogue = 4; const second = CP.capSource(w, 'infiltration'); delete w.prof.rogue;
   sens === 'arcane-sensitive' && second === 'trained rogue' ? pass('capabilities also come from traits (arcane-sensitive) and a second calling trained to 4') : fail(`sources ${sens} ${second}`);
@@ -6994,6 +6995,132 @@ console.log('War aims (WAR-AIM): what a war is for shapes its peace');
     if (s6.violations.length) fail(`violations ${s6.violations.slice(0, 2)}`);
   }
   all && named === all && met > 0 && kinds.size >= 2 ? pass(`AI wars over 3 worlds × 60 years: ${all} wars, every one with an aim (${[...kinds].join(', ')}), ${met} met`) : fail(`ai aims ${all} ${named} ${met} ${[...kinds]}`);
+}
+
+console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isles');
+{
+  const V = await import('../src/sim/voyages.js');
+  const CP = await import('../src/sim/capabilities.js');
+  const Sx = await import('../src/sim/sites.js');
+  const { seaCharted, findPath, post } = await import('../src/sim/sim.js');
+  const { state } = newGame(5, { established: true });
+  const A = state.civs[0]; post(A, 'gold', 3000, 'test'); post(A, 'food', 60000, 'test'); post(A, 'equipment', 400, 'test'); // through the books
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
+  const k = state.companies.find(x => x.civ === A.id);
+  // the world's isles and wrecks: placed from their own seed, the same each time, kept in a save
+  const again = newGame(5, { established: true }).state;
+  const kinds = new Set(state.isles.map(i => i.kind));
+  state.isles.length >= 2 && state.wrecks.length >= 2 && JSON.stringify(again.isles) === JSON.stringify(state.isles) && JSON.stringify(again.wrecks) === JSON.stringify(state.wrecks)
+    && state.isles.every(i => state.seas[i.sea].ocean) && kinds.size === Math.min(4, state.isles.length)
+    && deserialize(serialize(state)).state.isles.length === state.isles.length
+    ? pass(`${state.isles.length} far isles beyond the ocean seas (${state.isles.map(i => `${i.name}, ${V.ISLES[i.kind].label.toLowerCase()}`).join('; ')}) and ${state.wrecks.length} old wrecks, the same for every game of this seed`) : fail(`isles ${JSON.stringify(state.isles)}`);
+  // Seafaring: rangers, rogues and shamans; the wayfarer; lizardfolk are born to it
+  const mk = (prof, anc = 'human', marks = []) => { const c = makeCharacter(state, A.id, anc, prof, 'voyfix', 3); c.id = state.nextId++; c.marks = marks; state.characters.push(c); return c; };
+  const ra = mk('ranger'), wa = mk('warrior'), wf = mk('warrior', 'human', ['wayfarer']), lz = mk('warrior', 'lizardfolk');
+  Object.keys(CP.CAPS).length === 13 && CP.hasCap(ra, 'seafaring') && !CP.hasCap(wa, 'seafaring') && CP.hasCap(wf, 'seafaring') && /born to the water/.test(CP.capSource(lz, 'seafaring') || '')
+    ? pass('Seafaring, a thirteenth capability: rangers, rogues and shamans, the wayfarer, and lizardfolk born to the water') : fail(`seafaring ${CP.capsOf(ra)} ${CP.capsOf(wa)}`);
+  for (const c of [ra, wa, wf, lz]) state.characters.splice(state.characters.indexOf(c), 1);
+  // a voyage sails from a port, to water the charts can reach
+  const sea = V.chartTargets(state, A)[0];
+  const noNav = state.isles[0];
+  noNav.known[A.id] = state.day;
+  const members = Sx.chars(state, k.members).filter(c => c.health === 'healthy').map(c => c.id);
+  /Navigation/.test(V.whyNotVoyage(state, A, 'isle', noNav.id, members) || '') && sea && !V.whyNotVoyage(state, A, 'chart', sea.id, members)
+    ? pass(`a voyage may chart ${sea.name}; the far isles need Navigation first`) : fail(`voyage gates ${V.whyNotVoyage(state, A, 'isle', noNav.id, members)} ${sea && V.whyNotVoyage(state, A, 'chart', sea.id, members)}`);
+  // play a voyage through: the best odds each time
+  const sail = (kind, target, pick = null) => {
+    const r = applyCommand(state, { civ: A.id, type: 'voyage', kind, target, company: k.id });
+    if (!r.ok) return { why: r.reason };
+    const v = state.voyages.find(x => x.id === r.detail.voyage);
+    const seen = [];
+    for (let d = 0; d < 600 && v.phase !== 'done'; d++) {
+      advanceDays(state, 1);
+      if (!v.decision) continue;
+      const view = V.voyView(state, v);
+      seen.push(view.title);
+      if (view.choices) { applyCommand(state, { civ: A.id, type: 'voyChoose', voy: v.id, option: pick || view.choices[0].id }); continue; }
+      const o = view.options.filter(x => !x.why).sort((a, b) => (b.chance - (b.ap.supplies ? 0.5 : 0)) - (a.chance - (a.ap.supplies ? 0.5 : 0)))[0];
+      applyCommand(state, { civ: A.id, type: 'voyChoose', voy: v.id, option: o.ap.id });
+    }
+    for (let d = 0; d < 40 && k.assignment && k.assignment.kind === 'rest'; d++) advanceDays(state, 1);
+    for (const c of Sx.chars(state, k.members)) { c.health = 'healthy'; c.healDays = 0; } // patched up between voyages
+    return { v, seen };
+  };
+  const u0 = A.unity, known0 = sea.coasts.filter(q => A.knowledge[q] > 0).length;
+  const c1 = sail('chart', sea.id);
+  c1.v && c1.v.outcome === 'charted' && V.voyageCharted(A, sea.id) && seaCharted(state, A, sea.id) && sea.coasts.every(q => A.knowledge[q] > 0) && state.wrecks.filter(w => w.sea === sea.id).every(w => w.known[A.id] != null) && (sea.firstCharted !== A.id || A.unity > u0)
+    ? pass(`the company charts ${sea.name} (${c1.seen.join(' → ')}): its ${sea.coasts.length - known0 || 'known'} coasts set down, its wrecks found${sea.firstCharted === A.id ? ', the first realm to chart it (+Unity)' : ''}`) : fail(`chart ${c1.why || c1.v.outcome} ${c1.v && c1.v.log.map(l => l.text).join(' | ')}`);
+  // a company without a seafarer has only the hard ways through the sea
+  const v0 = { id: -1, stage: 0, stages: ['storm'], members: k.members, attempted: {}, progress: {}, fatigue: 0, shared: 0, far: false, policy: 'balanced' };
+  const saved = Sx.chars(state, k.members).map(c => [c, c.profession, { ...c.prof }, [...(c.marks || [])], c.ancestry]);
+  for (const c of Sx.chars(state, k.members)) { c.profession = 'warrior'; c.prof = { warrior: 4 }; c.marks = []; c.ancestry = 'human'; }
+  const sv = V.voyView(state, v0);
+  const run = sv.options.find(o => o.ap.id === 'run'), ride = sv.options.find(o => o.ap.id === 'ride');
+  for (const [c, p, pr, mk2, an] of saved) { c.profession = p; c.prof = pr; c.marks = mk2; c.ancestry = an; }
+  /Needs Seafaring/.test(run.why || '') && !ride.why ? pass(`without a seafarer: "${run.why}"; riding out the storm stays open to anyone`) : fail(`storm gate ${run.why} ${ride.why}`);
+  // a known wreck: the company dives it, the find is the company's, and it cannot be dived twice
+  A.known.navigation = 1; for (const z of state.seas) A.charted[z.id] ??= state.day; // later in the reign: the waters charted, the ocean known
+  const w = state.wrecks.find(x => x.kind === 'ancient' && x.salvaged == null && V.charted(state, A, x.sea) && V.seaRoute(state, A, x.sea)) || state.wrecks.find(x => x.salvaged == null);
+  w.known[A.id] = state.day; A.charted[w.sea] = A.charted[w.sea] ?? state.day;
+  const f0 = (state.finds || []).length;
+  const c2 = sail('wreck', w.id);
+  const fnd = (state.finds || []).slice(f0).find(f => f.where);
+  c2.v && w.salvaged === A.id && fnd && fnd.owner === k.id && /The wreck has been picked clean/.test(V.whyNotVoyage(state, A, 'wreck', w.id, members) || '')
+    ? pass(`diving ${w.name.replace(/^The /, 'the ')} brings up ${fnd.name} (${fnd.value} gold, the company's to sell)${w.chart != null ? `, and a chart to ${V.isleById(state, w.chart).name}` : ''}; it is then picked clean`) : fail(`wreck ${c2.why} ${w.salvaged} ${JSON.stringify(fnd)}`);
+  // a sea battle's hulls become a wreck both sides know
+  const B = state.civs[1], n0 = state.wrecks.length;
+  V.battleWreck(state, sea.id, [A.id, B.id], 5);
+  const bw = state.wrecks[n0];
+  bw && bw.kind === 'battle' && bw.known[A.id] != null && bw.known[B.id] != null && bw.gold === 5 * V.VOY.wreckGoldPerShip && state.wrecks.length === n0 + 1
+    ? pass(`a sea battle that sank 5 ships leaves ${bw.name.replace(/^The /, 'the ')} (${bw.gold} gold of salvage), known to both sides`) : fail(`battle wreck ${JSON.stringify(bw)}`);
+  // the far isles: Navigation, landfall, and what each holds
+  A.known.navigation = 1;
+  const isleOf = (kind) => state.isles.find(i => i.kind === kind) || null;
+  const temple = isleOf('temple'), cast = isleOf('castaways'), spice = isleOf('spice');
+  if (temple) {
+    temple.known[A.id] = state.day;
+    const r = sail('isle', temple.id, 'recover');
+    const idol = state.items.find(i => i.evidence === `isle:${temple.id}:${A.id}:tide`);
+    r.v && r.seen.includes('Landfall') && idol && idol.owner === k.id && (A.discoveries || []).some(d => d.tech === 'tide_lore' && d.costMult === 0.5) && r.v.far
+      ? pass(`the drowned temple on ${temple.name} (${r.seen.join(' → ')}): the Tide-Idol comes home, the company's until the crown buys it, and Tide lore opens at half cost`) : fail(`temple ${r.why} ${r.v && r.v.log.map(l => l.text).join(' | ')}`);
+  } else pass('(no drowned temple in this world)');
+  if (cast) {
+    cast.known[A.id] = state.day;
+    const pop0 = totalPopulation(state, A), in0 = A.stats.popIn || 0;
+    const r = sail('isle', cast.id, 'bring');
+    totalPopulation(state, A) - pop0 >= V.VOY.castaways - 60 && A.stats.popIn - in0 === V.VOY.castaways && !checkInvariants(state, 'castaways').length
+      ? pass(`the castaways of ${cast.name} come home: ${V.VOY.castaways} people settle in the capital, on the population books`) : fail(`castaways ${r.why} ${totalPopulation(state, A) - pop0} ${A.stats.popIn - in0} ${checkInvariants(state, 'castaways').slice(0, 2)}`);
+  } else pass('(no castaways in this world)');
+  if (spice) {
+    spice.known[A.id] = state.day;
+    const r = sail('isle', spice.id, 'post');
+    const g = A.stock.gold; V.monthlyVoyages(state, A); const g2 = A.stock.gold - g;
+    spice.post && spice.post.civ === A.id && g2 === V.VOY.post.gold && /nothing more/.test(V.whyNotVoyage(state, A, 'isle', spice.id, members) || '')
+      ? pass(`a trading post on ${spice.name} pays the crown ${V.VOY.post.gold} gold a month for ${V.VOY.post.years} years`) : fail(`post ${r.why} ${JSON.stringify(spice.post)} ${g} ${g2}`);
+  } else pass('(no spice isle in this world)');
+  // a ruin no road reaches is reached by ship
+  const ruin = state.provinces.find(p => p.site && (p.seas || []).some(s => V.charted(state, A, s) && V.seaRoute(state, A, s)) && p.owner !== A.id);
+  const cut = ruin.neighbors.slice();
+  for (const n of cut) state.provinces[n].neighbors = state.provinces[n].neighbors.filter(x => x !== ruin.id);
+  ruin.neighbors = [];
+  const route = V.expeditionRoute(state, A, ruin.id);
+  A.knowledge[ruin.id] = 2;
+  const rwhy = Sx.whyNotExpedition(state, A, ruin.id, members, 'balanced');
+  const ok = !findPath(state, A.capital, ruin.id) && route && route.bySea && route.port != null && !rwhy;
+  ruin.neighbors = cut; for (const n of cut) state.provinces[n].neighbors.push(ruin.id);
+  ok ? pass(`no road reaches ${ruin.name}: the company takes ship at ${state.provinces[route.port].name} (${route.days} days)`) : fail(`ruin by sea ${JSON.stringify(route)} ${rwhy}`);
+  // AI courts go to sea under the same rules
+  const tally = {}; let vio = 0, isl = 0; const vlist = [];
+  for (const seed of [3, 8, 11]) {
+    const { state: s } = newGame(seed, { allAI: true });
+    for (const x of s.civs) x._startPop = totalPopulation(s, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0); // rebase the books
+    const seen = new Map();
+    for (let m = 0; m < 12 * 30; m++) { advanceDays(s, 30); for (const v of s.voyages) seen.set(v.id, v); }
+    for (const v of seen.values()) { tally[v.kind] = (tally[v.kind] || 0) + 1; if (v.kind === 'isle' && v.phase === 'done' && v.outcome && v.outcome !== 'withdrew') isl++; }
+    const ce = checkInvariants(s, `voyages ${seed}`); vlist.push(...ce, ...s.violations); vio += ce.length + s.violations.length;
+  }
+  (tally.chart || 0) >= 12 && (tally.wreck || 0) >= 3 && !vio
+    ? pass(`AI courts over 3 worlds × 30 years: ${tally.chart || 0} charting voyages, ${tally.wreck || 0} wreck dives, ${tally.isle || 0} voyages to far isles (${isl} made landfall), no invalid states`) : fail(`ai voyages ${JSON.stringify(tally)} ${vio} ${vlist.slice(0, 4).join(' | ')}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
