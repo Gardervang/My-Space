@@ -284,11 +284,15 @@ function planRealm(state, civ, on, lm) {
     if (goal !== null && !state.explorers.some(e => e.civ === civ.id && e.task?.target === goal)
       && act(state, civ, { type: 'explore', explorer: ex.id, target: goal }, `Send ${ex.name} to survey ${state.provinces[goal].name}, as the old story asks.`)) continue;
     const target = nearestUnsurveyed(state, civ, ex.prov);
-    // now and then, or when the land is done, the surveyors take ship and chart a sea (the open ocean first)
-    if (target === null || rand(state, 'ai:chart:' + civ.id) < 0.3) {
-      const sea = chartTargets(state, civ).filter(z => !whyNotChartSea(state, civ, z.id))
-        .map(z => ({ z, d: seaRoute(state, civ, z.id, { goalUncharted: true }).days - (z.ocean ? 20 : 0) })).sort((a, b) => a.d - b.d || a.z.id - b.z.id)[0];
-      if (sea && act(state, civ, { type: 'chartSea', explorer: ex.id, sea: sea.z.id }, `Send ${ex.name} to chart ${sea.z.name}.`)) continue;
+    // land first: the surveyors take ship to chart a sea (the open ocean first) once the land in
+    // reach is surveyed, or when another group is already at work on land
+    const landBusy = state.explorers.some(e => e.civ === civ.id && e !== ex && e.task && e.task.type !== 'chart');
+    if (target === null || landBusy) {
+      const seas = chartTargets(state, civ).filter(z => !whyNotChartSea(state, civ, z.id));
+      if (seas.length && (target === null || rand(state, 'ai:chart:' + civ.id) < 0.5)) {
+        const sea = seas.map(z => ({ z, d: seaRoute(state, civ, z.id, { goalUncharted: true }).days - (z.ocean ? 20 : 0) })).sort((a, b) => a.d - b.d || a.z.id - b.z.id)[0];
+        if (act(state, civ, { type: 'chartSea', explorer: ex.id, sea: sea.z.id }, `Send ${ex.name} to chart ${sea.z.name}.`)) continue;
+      }
     }
     if (target !== null) act(state, civ, { type: 'explore', explorer: ex.id, target }, `Send ${ex.name} to survey ${state.provinces[target].name}.`);
   }
@@ -591,8 +595,8 @@ function planAdventurers(state, civ) {
       .sort((a, b) => (findPath(state, civ.capital, a.id)?.length || 99) - (findPath(state, civ.capital, b.id)?.length || 99));
     if (sites.length) act(state, civ, { type: 'expedition', site: sites[0].id, company: k.id, policy: 'balanced' }, `Send ${k.name} to the ruin at ${sites[0].name}.`);
   }
-  // VOY-01: and one voyage at a time, by another free company: a known wreck, a far isle, or new water
-  if ((state.voyages || []).some(v => v.civ === civ.id && v.phase !== 'done') || civ.stock.gold < 250) return;
+  // VOY-01: and one voyage at a time, by another free company: a known wreck or a far isle (the surveyors chart the water)
+  if ((state.voyages || []).some(v => v.civ === civ.id && v.phase !== 'done') || civ.stock.gold < 180) return;
   const k = idle();
   const c = k && aiVoyageChoice(state, civ);
   if (c) act(state, civ, { type: 'voyage', kind: c.kind, target: c.target, company: k.id, policy: 'balanced' }, `Send ${k.name} to sea (${c.kind}).`);

@@ -1042,11 +1042,10 @@ export function autoVoyage(state, v) {
 // Which voyage an idle AI company would take, if any: a known wreck, a far isle, or new water.
 export function aiVoyageChoice(state, civ) {
   const w = wreckTargets(state, civ)[0];
+  const i = knowsNavigation(civ) ? isleTargets(state, civ).find(x => !(x.visits[civ.id] && state.day - x.visits[civ.id] < 365 * 3)) : null;
+  const last = (state.voyages || []).filter(v => v.civ === civ.id).at(-1);
+  if (i && (!w || (last && last.kind === 'wreck'))) return { kind: 'isle', target: i.id }; // turn and turn about
   if (w) return { kind: 'wreck', target: w.id };
-  if (knowsNavigation(civ)) {
-    const i = isleTargets(state, civ).find(x => !(x.visits[civ.id] && state.day - x.visits[civ.id] < 365 * 3));
-    if (i) return { kind: 'isle', target: i.id };
-  }
   return null;
 }
 
