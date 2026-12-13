@@ -3,6 +3,7 @@
 // executes through applyCommand. It reads only what a court could observe: armies in
 // known land, published market wants, treaties, war score and exhaustion.
 
+import { aiAim, AIMS } from './war_aims.js';
 import { knownAmbitions, anchorsNeeded } from './ambition.js';
 import { threatOf } from './victories.js';
 import { WAR, DIPLO, MARKET } from './data.js';
@@ -236,8 +237,9 @@ function considerWar(state, civ) {
   cands.sort((x, y) => y.score - x.score || x.o.id - y.o.id);
   if (rand(state, 'ai:war:' + civ.id) > 0.08) return;
   const c = cands[0];
-  if (!whyNotDeclare(state, civ, c.o.id, c.obj.id))
-    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id }, `Declare war on ${c.o.short} for ${c.obj.name}: our forces are ${(myPower / Math.max(1, coalitionPower(state, c.o))).toFixed(1)}× theirs and relations are poor.`);
+  const aim = aiAim(state, civ, c.o.id, c.obj.id); // WAR-AIM: what the dispute is about
+  if (!whyNotDeclare(state, civ, c.o.id, c.obj.id, aim))
+    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id, aim }, `Declare war on ${c.o.short} (${AIMS[aim].label.toLowerCase()}) for ${c.obj.name}: our forces are ${(myPower / Math.max(1, coalitionPower(state, c.o))).toFixed(1)}× theirs and relations are poor.`);
 }
 
 // "Not Today": a known rival close to restarting the World Engine is a reason for war on its own.
@@ -298,6 +300,11 @@ function considerPeace(state, civ) {
     const s = scoreFor(state, war, civ.id);
     const opp = opponentLeader(war, civ.id);
     const al = demandAllowance(state, war, civ.id).total; // war score, plus the enemy's exhaustion
+    // WAR-AIM: the attacker asks first for what it went to war for
+    if (war.att[0] === civ.id && war.aim && !AIMS[war.aim.kind].land) {
+      const t = war.aim.kind === 'subjugate' ? { from: opp, cede: [], gold: 0, vassal: true } : { from: opp, cede: [], gold: 0, aim: true };
+      if (demandCost(state, t, war) <= al && tryPeace(state, civ, war, t, `Demand the war's aim: ${AIMS[war.aim.kind].label.toLowerCase()} (war score ${s}).`)) return;
+    }
     if (al >= 15) {
       const pool = cedable(state, war, opp)
         .map(p => ({ p, v: (p.id === war.goal.prov ? 100 : 0) + (p.settlement ? 10 * p.settlement.tier : 1) }))

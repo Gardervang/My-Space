@@ -934,14 +934,14 @@ export function applyCommand(state, cmd) {
       break;
     }
     case 'declare': {
-      why = whyNotDeclare(state, civ, cmd.target, cmd.objective); if (why) break;
+      why = whyNotDeclare(state, civ, cmd.target, cmd.objective, cmd.aim || null); if (why) break;
       why = politicalGate(state, civ, { kind: 'war', target: cmd.target, also: { authority: WAR.declareAuthority } }, cmd.force || civ.ai); if (why) break; // GOV-01
-      detail = { war: declareWar(state, civ, cmd.target, cmd.objective).id };
+      detail = { war: declareWar(state, civ, cmd.target, cmd.objective, cmd.aim || null).id };
       break;
     }
     case 'peace': {
       const war = state.wars.find(w => w.id === cmd.war);
-      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0, ...(cmd.vassal ? { vassal: true } : {}) };
+      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0, ...(cmd.vassal ? { vassal: true } : {}), ...(cmd.aim ? { aim: true } : {}) };
       why = whyNotPeace(state, civ, war, terms); if (why) break;
       const rec = state.civs[opponentLeader(war, civ.id)];
       if (!rec.ai) {
@@ -1667,6 +1667,7 @@ export function termsText(state, terms) {
   const parts = (terms.cede || []).map(pid => state.provinces[pid].name);
   if (terms.gold) parts.push(`${terms.gold} gold`);
   if (terms.vassal) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}swears fealty`; // ASP-7
+  if (terms.aim) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}accepts the war's aim`; // WAR-AIM
   return `${g.short} gives ${parts.join(', ')}`;
 }
 

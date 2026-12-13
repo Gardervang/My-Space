@@ -218,6 +218,8 @@ export function breachAccord(state, x, civId, what) {
   if (state.brokenAccords.length > 40) state.brokenAccords.shift();
 }
 export function endAccord(state, civ, x) {
+  // WAR-AIM: a peace imposed in war binds the loser; leaving it early is a breach every court sees
+  if (x.imposed && x.clauses.some(c => c.by === civ.id)) { breachAccord(state, x, civ.id, 'left an accord imposed at the peace'); return; }
   state.accords = state.accords.filter(a => a !== x);
   for (const id of x.parties) {
     if (id === civ.id) continue;

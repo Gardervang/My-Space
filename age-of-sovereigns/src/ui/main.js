@@ -2406,7 +2406,9 @@ function handle(a, arg) {
     case 'opsAcquire': Object.assign(opsDraft, { kind: 'knowledge', target: arg.target, tech: arg.tech }); panelDirty = true; $('#panel').scrollTop = 0; break;
     case 'formToggle': { const f = cui.form; const i = f.indexOf(arg.id); i >= 0 ? f.splice(i, 1) : f.push(arg.id); panelDirty = true; break; }
     case 'formCompany': if (cmd({ type: 'formCompany', members: [...cui.form] })) { cui.form = []; toast('A new company is founded.'); } break;
-    case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective })) { toast('War is declared.', true); openScreen('war', true); } break;
+    case 'warAim': ui.aim = { prov: arg.prov, kind: arg.kind }; panelDirty = true; break; // WAR-AIM
+    case 'peaceAim': ui.peace.aim = !ui.peace.aim; panelDirty = true; break;
+    case 'declare': if (cmd({ type: 'declare', target: arg.target, objective: arg.objective, ...(arg.aim ? { aim: arg.aim } : {}) })) { toast('War is declared.', true); openScreen('war', true); } break;
     case 'expChoose': cmd({ type: 'expChoose', exp: arg.exp, option: arg.option }); break;
     case 'govSet': Object.assign(govDraft, arg); panelDirty = true; break;
     case 'polForce': { const p = polDraft.pending; if (p && cmd({ ...p, force: true })) { polDraft.pending = null; toast('The measure is carried.'); } break; }
@@ -2511,7 +2513,7 @@ function confirmWar(act) {
     <p class="muted">War ends treaties with them, weighs on the opinion of other courts and cannot be taken back. Moving armies never declares war; only this does.</p>
     <div class="confirm__b"><button class="btn" data-cf="no">Cancel</button><button class="btn danger" data-cf="yes">Declare war</button></div></div>`;
   box.hidden = false;
-  box.onclick = (e) => { const b = e.target.closest('[data-cf]'); if (!b && e.target !== box) return; box.hidden = true; if (b && b.dataset.cf === 'yes') handle('declare', { target: c.target, objective: c.objective }); };
+  box.onclick = (e) => { const b = e.target.closest('[data-cf]'); if (!b && e.target !== box) return; box.hidden = true; if (b && b.dataset.cf === 'yes') handle('declare', { target: c.target, objective: c.objective, ...(c.aim ? { aim: c.aim } : {}) }); };
 }
 // The menu of alternatives: right-click and hold (or long-press)
 function openCtxMenu(x, y) {

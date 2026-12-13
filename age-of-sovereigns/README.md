@@ -2298,6 +2298,21 @@ A large realm cannot be ruled from one hall. Each province is ruled from its nea
 - **Honour at court.** Honouring a governor once a year (gold) buys +15 loyalty.
 - **AI courts.** AI courts raise regions where their land is most remote, appoint able governors, honour wavering ones, grant autonomy to discontented regions, and arrest or concede when a governor rises.
 
+## War aims (WAR-AIM)
+
+Every declaration names what the war is for, chosen from the dispute itself, and the aim shapes the peace:
+
+| Aim | When | At the peace |
+|---|---|---|
+| Claim | always | the objective costs a quarter less to demand |
+| Reclaim | the objective was yours before | half the Authority to declare; the objective costs half to demand |
+| Tribute | always | an imposed accord: a yearly payment (12 gold per town, 30–240) for ten years |
+| Restriction | they raise the dead and you do not | an imposed accord forbidding them ever to raise the dead |
+| Subjugation | a realm of at most four towns, answering to no one | fealty costs a third less to demand |
+| Humiliation | always | an imposed accord admitting your inspectors for ten years; their legitimacy −15 |
+
+The accords are the ordinary clause accords (payment, forbid, inspections), marked as imposed: leaving one early is a breach every court sees. In a war whose aim is not land, demanding land is overreach (×1.25). A leader who ends the war with the aim met gains legitimacy (+5) and unity (+30); one who comes home without it loses legitimacy (−5). The war card shows the aim, and the peace table offers it as a term. AI courts choose aims from their grievances (reclaim lost land, restrain the dead-raisers, bind small neighbours, tribute when the reign seeks treasure) and ask for the aim first.
+
 ## Capabilities (CAP-01)
 
 One rule layer decides what a person, and so a company, can do at all. There are twelve capabilities: Combat, Endurance, Investigation, Arcane, Spiritual, Natural, Engineering, Infiltration, Diplomacy, Survival, Medicine and Perception. Each comes from a class (one's own, or a second calling trained to 4), a talent, a background trait, or, for the few that aptitude can supply, a high attribute — a clever warrior (INT 14) can investigate, but only a mage, warlock or the like (or the arcane-sensitive) detects magic.

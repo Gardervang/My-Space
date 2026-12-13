@@ -6935,6 +6935,66 @@ console.log('Capabilities (CAP-01): what a company can do at all');
   g1 < g0 ? pass(`AI realms hire to close their gaps: missing capabilities per realm ${g0.toFixed(1)} → ${g1.toFixed(1)} after 15 years`) : fail(`gaps ${g0} ${g1}`);
 }
 
+console.log('War aims (WAR-AIM): what a war is for shapes its peace');
+{
+  const WA = await import('../src/sim/war_aims.js');
+  const W = await import('../src/sim/war.js');
+  const { endAccord } = await import('../src/sim/accords.js');
+  const { state } = newGame(6, { mapSize: 'small', noWar: true, established: true });
+  state.day += 100; // a war ended on day 0 would read as unended
+  const A = state.civs[state.playerCiv];
+  for (const p of state.provinces) A.knowledge[p.id] = Math.max(1, A.knowledge[p.id] || 0);
+  const B = state.civs.find(c => c !== A && W.warObjectives(state, A, c.id).some(p => p.id !== c.capital && p.settlement));
+  const obj = W.warObjectives(state, A, B.id).find(p => p.id !== B.capital && p.settlement);
+  const why = (k) => WA.aimWhy(state, A, B.id, obj.id, k);
+  /never yours/.test(why('reclaim') || '') && !why('claim') && !why('tribute') && /does not raise the dead/.test(why('restrict') || '') && WA.defaultAim(state, A, B.id, obj.id) === 'claim'
+    ? pass(`aims come from the dispute: "${why('reclaim')}"; "${why('restrict')}"; a plain claim by default`) : fail(`aims ${JSON.stringify(WA.aimsFor(state, A, B.id, obj.id))}`);
+  (A.lost ||= []).push(obj.id);
+  A.authority = 200;
+  const a0 = A.authority;
+  const r = applyCommand(state, { civ: A.id, type: 'declare', target: B.id, objective: obj.id, aim: 'reclaim', force: true });
+  const war = state.wars.find(w => w.id === r.detail?.war);
+  r.ok && war.aim.kind === 'reclaim' && a0 - A.authority === Math.round(WAR.declareAuthority / 2)
+    ? pass(`a war to reclaim ${obj.name} costs half the Authority (${a0 - A.authority})`) : fail(`reclaim ${JSON.stringify(r)} ${a0 - A.authority}`);
+  const base = (p) => !p.settlement ? WAR.cost.frontier : WAR.cost.base + WAR.cost.perTier * p.settlement.tier;
+  const other = state.provinces.find(p => p.owner === B.id && p.id !== obj.id && p.id !== B.capital && p.settlement);
+  other.occupier = A.id; // held, so no unheld surcharge
+  const objCost = W.provinceCost(state, obj, war);
+  objCost === Math.ceil(base(obj) * 0.5) ? pass(`reclaiming: ${obj.name} costs ${objCost} to demand instead of ${base(obj)}`) : fail(`reclaim cost ${objCost} ${base(obj)}`);
+  war.aim.kind = 'tribute';
+  const over = W.provinceCost(state, other, war), aimOnly = W.demandCost(state, { from: B.id, cede: [], gold: 0, aim: true }, war);
+  over === Math.ceil(base(other) * WA.AIM.overreach) && aimOnly === WA.AIM.cost.tribute
+    ? pass(`a war for tribute: imposing it costs ${aimOnly}; land is overreach (${other.name} ${over} instead of ${base(other)})`) : fail(`tribute costs ${over} ${aimOnly}`);
+  /war's target/.test(W.whyNotPeace(state, B, war, { from: A.id, cede: [], gold: 0, aim: true }) || '') ? pass('only the war\'s target can be bound by its aim') : fail(`aim on attacker ${W.whyNotPeace(state, B, war, { from: A.id, aim: true })}`);
+  // the peace: an imposed accord, and the verdict on the war
+  const l0 = A.legitimacy, u0 = A.unity, t0 = WA.tributeOf(state, B);
+  W.makePeace(state, war, { from: B.id, cede: [], gold: 0, aim: true }, 'test');
+  const acc = state.accords.find(x => x.imposed && x.war === war.id);
+  acc && acc.clauses[0].type === 'payment' && acc.clauses[0].by === B.id && acc.clauses[0].gold === t0 && war.aimMet && A.legitimacy === Math.min(100, l0 + WA.AIM.met.legitimacy) && A.unity > u0
+    ? pass(`the peace imposes "${acc.name}": ${t0} gold a year for ${WA.AIM.tributeYears} years; the aim is met (legitimacy +${WA.AIM.met.legitimacy}, unity +${WA.AIM.met.unity})`) : fail(`tribute peace ${JSON.stringify(acc)} ${war.aimMet}`);
+  const br0 = B.breaches || 0;
+  endAccord(state, B, acc);
+  (B.breaches || 0) === br0 + 1 && acc.broken?.by === B.id ? pass('leaving an imposed accord early is a breach every court sees') : fail('imposed exit');
+  // a war that comes home without its aim
+  state.truces = [];
+  A.authority = 200;
+  const r2 = applyCommand(state, { civ: A.id, type: 'declare', target: B.id, objective: obj.id, aim: 'humble', force: true });
+  const war2 = state.wars.find(w => w.id === r2.detail?.war);
+  const l1 = A.legitimacy;
+  if (war2) W.makePeace(state, war2, { from: null, cede: [], gold: 0 }, 'test'); else fail(`second war: ${r2.reason}`);
+  r2.ok && war2.aimMet === false && A.legitimacy === Math.max(0, l1 + WA.AIM.failed.legitimacy)
+    ? pass(`a war to humble ${B.short} ends in white peace: the aim is not met (legitimacy ${WA.AIM.failed.legitimacy})`) : fail(`failed aim ${JSON.stringify(r2)} ${war2?.aimMet}`);
+  // AI courts name aims and pursue them
+  let all = 0, named = 0, met = 0, kinds = new Set();
+  for (const sd of [3, 9, 11]) {
+    const { state: s6 } = newGame(sd, { allAI: true });
+    advanceDays(s6, 365 * 60);
+    for (const w of s6.wars) { all++; if (w.aim) { named++; kinds.add(w.aim.kind); } if (w.aimMet) met++; }
+    if (s6.violations.length) fail(`violations ${s6.violations.slice(0, 2)}`);
+  }
+  all && named === all && met > 0 && kinds.size >= 2 ? pass(`AI wars over 3 worlds × 60 years: ${all} wars, every one with an aim (${[...kinds].join(', ')}), ${met} met`) : fail(`ai aims ${all} ${named} ${met} ${[...kinds]}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;
