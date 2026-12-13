@@ -247,10 +247,14 @@ export function monthlyReigns(st) {
     }
   }
 }
-// the AI takes the aim nearest to done
+// the AI takes the aim it can most likely reach: how far along it is counts for little (a realm that must grow
+// a fifth looks 83% done on the first day), what kind of aim it is counts for much (a court surveys and builds
+// libraries readily; conquest and a holy city depend on wars it may not win)
+const AI_REACH = { explore: 1, discovery: 0.9, library: 0.8, friends: 0.6, prosperity: 0.55, faith: 0.5, peace: 0.5, arcane: 0.45,
+  treasury: 0.4, wonder: 0.3, conquest: 0.3, reclaim: 0.3, revenge: 0.3, holy: 0.2 };
 function aiPick(st, c) {
   let best = 0, bv = -1;
-  c.aimOffers.forEach((g, i) => { const v = aimView(st, c, g); const s = v.share + AIMS[g.kind].fit(st, c) * 0.05; if (s > bv) { bv = s; best = i; } });
+  c.aimOffers.forEach((g, i) => { const v = aimView(st, c, g); const s = (AI_REACH[g.kind] ?? 0.4) * 0.7 + v.share * 0.3 + AIMS[g.kind].fit(st, c) * 0.03; if (s > bv) { bv = s; best = i; } });
   return best;
 }
 export const rulerTitle = (r) => (r.epithet ? `${r.name} ${r.epithet}` : r.name);

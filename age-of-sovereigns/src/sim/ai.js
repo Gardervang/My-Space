@@ -494,7 +494,7 @@ function buildNeeds(state, civ, lm) {
   if (civ.stock.equipment < 60) need.smithy = 2.6;
   else if (n('equipment') < 3) need.smithy = 1.2;
   if ((lm.cgFulfil ?? 1) < 1 || n('civgoods') < 4) need.workshop = 2;
-  need.temple = 0.9; need.library = 0.6;
+  need.temple = 0.9; need.library = civ.reignAim?.kind === 'library' ? 2 : 0.6; // ASP-10: a ruler who wants the greatest library builds it
   need.colliery = 0; need.factory = 0; need.grove = 0; need.ossuary = 0;
   if (civ.path === 'industrial') {
     need.colliery = civ.stock.coal < 150 || n('coal') < 15 ? 2.4 : 0.5;
