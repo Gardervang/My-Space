@@ -161,6 +161,8 @@ table.ledger tr.total td{border-top:1px solid var(--line);font-weight:700}
 .appr{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;background:var(--slate-2);border:1px solid var(--line);border-radius:4px;padding:8px 10px;margin:6px 0}
 .appr b{font-family:var(--display);font-size:16px;font-weight:600}
 .appr .tag{font-family:var(--display);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--brass);margin-left:6px}
+.voythreat .tag{font-family:var(--display);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-left:6px;padding:0 4px;border:1px solid currentColor;border-radius:3px;white-space:nowrap}
+.voythreat .plus{color:var(--good)} .voythreat .minus{color:var(--bad)}
 .appr .meta{grid-column:1/-1;font-size:12px;color:var(--bone-dim);display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
 .appr select{background:var(--slate);color:var(--bone);border:1px solid var(--line);border-radius:3px;font-size:12px;padding:2px}
 .odds{font-family:var(--data);font-size:18px;font-weight:700;text-align:right}

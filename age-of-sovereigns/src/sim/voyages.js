@@ -354,30 +354,288 @@ export function whyNotVoyage(state, civ, kind, target, memberIds, policy = 'bala
   return missingText(civ, voyageCost(memberIds.length, policy));
 }
 
+// ------------------------------------------------------------------ VOY-02: voyages that ask something of you
+// Every sea has a character, from its own seed: the danger a ship will meet there. Charted seas
+// show it in the planner, so a captain can look at the threats on a route and pick a crew that
+// answers them; uncharted water stays a question mark. Four roles aboard, and on the way the sea
+// may ask a hard choice of the party (sirens, a strait, a lotus shore, the sun's cattle, a boast).
+export const ROLES = {
+  navigator: { label: 'Navigator', cap: SEA, desc: 'Sets the course: the ship sails 15% faster, +1 on every Seafaring check, and the narrows can be threaded.' },
+  lookout: { label: 'Lookout', cap: 'perception', desc: 'Calls danger from the masthead: +1 against the sea\'s obstacles, +2 against fog, ice, raiders and beasts.' },
+  quartermaster: { label: 'Quartermaster', cap: null, desc: 'Keeps the stores: 15 more days of supplies, and waiting or rowing costs half.' },
+  surgeon: { label: 'Surgeon', cap: 'medicine', desc: '+2 against fever, and once a voyage turns a grave wound into a lighter one.' },
+};
+export const ROLE_IDS = Object.keys(ROLES);
+const SHARP_EYES = ['fog', 'ice', 'pirates', 'beast'];
+const ROLE_ATTR = { navigator: 'wis', lookout: 'wis', quartermaster: 'int', surgeon: 'wis' };
+
+const roleOk = (c, role) => !!c && (!ROLES[role].cap || hasCap(c, ROLES[role].cap));
+// One role each; the most valuable roles are filled first, by the best-suited member.
+export function defaultRoles(state, memberIds) {
+  const members = chars(state, memberIds).filter(Boolean);
+  const out = {}, used = new Set();
+  for (const role of ['navigator', 'surgeon', 'lookout', 'quartermaster']) {
+    const c = members.filter(m => !used.has(m.id) && roleOk(m, role)).sort((a, b) => effectiveAttr(b, ROLE_ATTR[role]) - effectiveAttr(a, ROLE_ATTR[role]) || a.id - b.id)[0];
+    if (c) { out[role] = c.id; used.add(c.id); }
+  }
+  return out;
+}
+// The player's picks over the defaults: a member picked for one role leaves any other.
+export function resolveRoles(state, memberIds, picks = {}) {
+  const out = defaultRoles(state, memberIds);
+  for (const role of ROLE_IDS) {
+    if (!(role in picks)) continue;
+    const id = picks[role];
+    if (id == null || id < 0) { delete out[role]; continue; }
+    for (const r of ROLE_IDS) if (out[r] === id) delete out[r];
+    out[role] = id;
+  }
+  return out;
+}
+export function whyNotRoles(state, memberIds, roles) {
+  if (!roles) return null;
+  const seen = new Set();
+  for (const [role, id] of Object.entries(roles)) {
+    if (!ROLES[role]) return 'No such role aboard';
+    if (id == null) continue;
+    if (!memberIds.includes(id)) return `The ${ROLES[role].label.toLowerCase()} must sail with the party`;
+    const c = state.characters.find(x => x.id === id);
+    if (!roleOk(c, role)) return `${c.name} lacks ${CAPS[ROLES[role].cap].label} to serve as ${ROLES[role].label.toLowerCase()}`;
+    if (seen.has(id)) return `${c.name} cannot hold two posts aboard`;
+    seen.add(id);
+  }
+  return null;
+}
+// Who holds a role now: lost if they are gravely hurt, dead or left behind.
+export function roleHolder(state, v, role) {
+  const id = v.roles && v.roles[role];
+  if (id == null || !v.members.includes(id)) return null;
+  const c = state.characters.find(x => x.id === id);
+  return c && (c.health === 'healthy' || c.health === 'injured') ? c : null;
+}
+const supplyCost = (state, v, ap) => (ap.supplies ? (roleHolder(state, v, 'quartermaster') ? Math.ceil(ap.supplies / 2) : ap.supplies) : 0);
+
+// The sea's character and the threats on a route.
+export function seaTrait(state, sid) {
+  const pool = state.seas[sid].ocean ? FAR : NEAR;
+  return pool[hashString(`seatrait:${state.seed}:${sid}`) % pool.length];
+}
+export const isleTrait = (state, i) => ['beast', 'ice'][hashString(`isletrait:${state.seed}:${i.id}`) % 2];
+export const seaGrudge = (state, civ) => !!(civ.seaGrudge && civ.seaGrudge > state.day);
+
+// The obstacles a voyage will meet, in order: the sea's (known where charted) and then the goal.
+export function voyageThreats(state, civ, kind, target, plan = voyagePlan(state, civ, kind, target)) {
+  if (!plan || plan.why) return [];
+  const want = plan.far ? VOY.hazards.far : VOY.hazards.near;
+  const out = [];
+  const add = (id, known, where) => { if (out.length < want && !out.some(t => t.id === id)) out.push({ id, known, where }); };
+  if (plan.far && seaGrudge(state, civ)) add('beast', true, 'the sea remembers a boast');
+  add(seaTrait(state, plan.sea), charted(state, civ, plan.sea), state.seas[plan.sea].name);
+  if (kind === 'isle') { const i = isleById(state, target); if (i) add(isleTrait(state, i), true, `the ocean before ${i.name}`); }
+  for (const sid of [...plan.path].reverse().slice(1)) add(seaTrait(state, sid), true, state.seas[sid].name);
+  const pool = plan.far ? FAR : NEAR;
+  for (let k = hashString(`threatfill:${state.seed}:${kind}:${target}`); out.length < want; k++) add(pool[k % pool.length], false, 'open water');
+  const goals = kind === 'chart' ? ['chart'] : kind === 'wreck' ? ['wreck'] : ['landfall'];
+  if (kind === 'isle') { const i = isleById(state, target); if (i) goals.push(`isle:${i.kind}`); }
+  return [...out, ...goals.map(id => ({ id, known: true, goal: true }))];
+}
+// Which capabilities open the better ways through a threat, and whether the party has one.
+export function threatCover(state, threat, memberIds) {
+  const node = HAZARDS[threat.id] || GOALS[threat.id] || ISLES[threat.id.replace(/^isle:/, '')];
+  const caps = [...new Set((node.approaches || []).map(a => a.cap).filter(Boolean))];
+  const members = chars(state, memberIds).filter(Boolean);
+  const have = caps.filter(cp => members.some(c => hasCap(c, cp)));
+  return { title: node.title, caps, have, covered: threat.known && have.length > 0 };
+}
+
+export const DILEMMAS = {
+  sirens: {
+    title: 'The singing rocks',
+    text: 'Low rocks, white with old bones, and from them a song in a voice that knows each sailor\'s name. Those who hear it out, they say, learn where the drowned things lie.',
+    choices: [
+      { id: 'listen', label: 'Bind one to the mast and listen', desc: 'Most often the listener remembers the song: a far isle or an old wreck you never knew, and sometimes a mind changed for good (Siren-touched: +1 Intelligence, −1 Wisdom checks). Or they tear at the ropes until they bleed (injured).' },
+      { id: 'seal', label: 'Stop every ear with wax and row on', desc: 'Safe: three days of stores for the hard rowing (two with a quartermaster).' },
+    ],
+  },
+  strait: {
+    title: 'Between the cliff and the whirlpool',
+    text: 'The only channel runs between a cliff where something hungry nests and a whirlpool that swallows the sea three times a day.',
+    choices: [
+      { id: 'cliff', label: 'Hug the cliff and pay its price', desc: 'Certain loss: one of the party is taken hurt from the deck (injured), and six days of stores go with them.' },
+      { id: 'whirl', label: 'Risk the whirlpool', desc: 'Even odds: through untouched, or half-wrecked: two injured, fifteen days of stores lost, and the ship must turn for home.' },
+      { id: 'thread', label: 'Thread the narrows', need: 'navigator', desc: 'With a navigator at the helm: seven in ten the ship slips through untouched; otherwise the cliff takes its price.' },
+    ],
+  },
+  lotus: {
+    title: 'The lotus shore',
+    text: 'A gentle island where the people eat a sweet fruit and forget their homes. They offer it freely, and a bed in the shade.',
+    choices: [
+      { id: 'rest', label: 'Rest ashore a while', desc: 'Fatigue gone and ten days of fruit. But a cheerful or curious soul may not come back aboard: they stay, and come home years later, if at all.' },
+      { id: 'sail', label: 'Keep everyone aboard and sail on', desc: 'Nothing gained, nothing lost.' },
+    ],
+  },
+  herd: {
+    title: 'The sun\'s cattle',
+    text: 'Stores are low when the ship finds an island of fat red cattle, grazing unguarded. The crew whisper that these belong to the sun.',
+    choices: [
+      { id: 'eat', label: 'Slaughter and salt the herd', desc: 'Thirty days of meat. But the sea does not forget: this company is cursed at sea for three years (−1 on every voyage check).' },
+      { id: 'spare', label: 'Leave them and go hungry', desc: 'The party keeps faith (a little experience each) but grows weary (fatigue +2).' },
+    ],
+  },
+  boast: {
+    title: 'A name across the water',
+    text: (st, v) => `${v.boastOf === 'beast' ? 'The beast is dead' : `No one had charted ${st.seas[v.target].name} before`}, and the crew want the world to know whose company did it. The sea is listening.`,
+    choices: [
+      { id: 'boast', label: 'Shout the realm\'s name across the water', desc: '+20 Unity and +2 legitimacy. But for ten years your far voyages meet a beast, and it fights harder (−2).' },
+      { id: 'quiet', label: 'Sail quietly away', desc: 'Humility: experience for the whole party.' },
+    ],
+  },
+};
+const DILEMMA_ODDS = { near: 0.25, far: 0.5 };
+
+function partyFit(state, v) { return chars(state, v.members).filter(c => c && (c.health === 'healthy' || c.health === 'injured')); }
+const companyOf = (state, v) => (v.company != null ? state.companies.find(x => x.id === v.company) : null);
+export const voyCursed = (state, v) => !!(v.cursed || ((companyOf(state, v)?.seaCurse || 0) > state.day));
+
+// Injury at sea, softened once a voyage by a surgeon.
+function hurt(state, v, c, severity) {
+  injure(state, v, c, severity);
+  const doc = roleHolder(state, v, 'surgeon');
+  if (c.health === 'grave' && doc && doc !== c && !v.surgeonUsed) {
+    v.surgeonUsed = true;
+    c.health = 'injured'; c.healDays = 90;
+    vlog(state, v, `${doc.name}, the ship's surgeon, saves ${c.name} from the worst of it.`);
+  }
+}
+
+// The songs of the drowned: an isle or an old wreck the realm did not know.
+function siren(state, v) {
+  const civ = state.civs[v.civ];
+  const isle = (state.isles || []).find(i => i.known[civ.id] == null);
+  if (isle) { isle.known[civ.id] = state.day; return isle.name; }
+  const w = (state.wrecks || []).find(x => x.kind === 'ancient' && x.known[civ.id] == null && x.salvaged == null);
+  if (w) { w.known[civ.id] = state.day; return w.name.replace(/^The /, 'the '); }
+  return null;
+}
+
+function dilemmaChoice(state, v, d, id) {
+  const node = DILEMMAS[d], c = node.choices.find(x => x.id === id);
+  if (!c) return 'Unknown choice';
+  if (c.need && !roleHolder(state, v, c.need)) return `Needs a ${ROLES[c.need].label.toLowerCase()}`;
+  const civ = state.civs[v.civ];
+  const r = () => rand(state, `voyage:${v.id}`);
+  const party = partyFit(state, v);
+  const pickOne = (pool) => pool[Math.floor(r() * pool.length)];
+  v.decision = null;
+  (v.dilemmas ||= []).push(`${d}:${id}`);
+  if (d === 'sirens') {
+    if (id === 'listen') {
+      const ear = [...party].sort((a, b) => (b.trait === 'curious') - (a.trait === 'curious') || effectiveAttr(b, 'wis') - effectiveAttr(a, 'wis') || a.id - b.id)[0];
+      grantXp(ear, 150, `sirens:${v.id}`);
+      if (r() < 0.3) { vlog(state, v, `${ear.name} strains at the ropes until they cut to the bone.`); hurt(state, v, ear, 'injured'); }
+      else {
+        const found = siren(state, v);
+        vlog(state, v, found ? `${ear.name} remembers the song: it tells of ${found}.` : `${ear.name} remembers the song, though it names nothing new.`);
+        if (found) { log(state, civ.id, `${ear.name} heard the singing rocks and came away knowing of ${found}.`); ear.deeds.push('Heard the sirens and lived'); }
+        if (r() < 0.5 && !(ear.marks || []).includes('siren_touched')) { (ear.marks ||= []).push('siren_touched'); vlog(state, v, `${ear.name} is never quite the same: siren-touched.`); }
+      }
+    } else { v.supplies -= roleHolder(state, v, 'quartermaster') ? 2 : 3; vlog(state, v, 'Wax in every ear, the crew row past the singing rocks.'); }
+  } else if (d === 'strait') {
+    const cliff = () => { const x = pickOne(party); vlog(state, v, `Something reaches down from the cliff: ${x.name} is dragged half off the deck.`); hurt(state, v, x, 'injured'); v.supplies = Math.max(0, v.supplies - 6); };
+    if (id === 'cliff') cliff();
+    else if (id === 'thread') {
+      const nav = roleHolder(state, v, 'navigator');
+      if (r() < 0.7) { vlog(state, v, `${nav.name} threads the narrows: the ship slips through untouched.`); grantXp(nav, 150, `strait:${v.id}`); }
+      else cliff();
+    } else if (r() < 0.5) vlog(state, v, 'The whirlpool sleeps as the ship races over it.');
+    else {
+      vlog(state, v, 'The whirlpool wakes: the ship spins, the mast cracks, and the sea pours in.');
+      for (const x of [...party].sort(() => r() - 0.5).slice(0, 2)) hurt(state, v, x, 'injured');
+      v.supplies = Math.max(0, v.supplies - 15);
+      turnHome(state, v, 'Half-wrecked, the ship limps for home.');
+      v.outcome ||= 'crippled in the strait';
+    }
+  } else if (d === 'lotus') {
+    if (id === 'rest') {
+      v.fatigue = 0; v.supplies += 10;
+      vlog(state, v, 'The party rests on the lotus shore.');
+      const dreamers = party.filter(x => x.health === 'healthy' && (x.trait === 'cheerful' || x.trait === 'curious'));
+      if (party.length > 1 && dreamers.length && r() < 0.4) strand(state, v, pickOne(dreamers), 1 + Math.floor(r() * 3));
+    } else vlog(state, v, 'No one goes ashore. The ship sails on.');
+  } else if (d === 'herd') {
+    if (id === 'eat') {
+      v.supplies += 30; v.cursed = true;
+      const k = companyOf(state, v);
+      if (k) k.seaCurse = state.day + 3 * 365;
+      vlog(state, v, 'The herd is slaughtered and salted. That night the sea is very quiet.');
+      log(state, civ.id, `${civ.short}'s ${companyName(state, v)} ate the sun's cattle; sailors say the company is cursed at sea.`);
+    } else {
+      v.fatigue = Math.min(3, v.fatigue + 2);
+      for (const x of party) grantXp(x, 50, `herd:${v.id}`);
+      vlog(state, v, 'The cattle are left in peace. Belts are tightened.');
+    }
+  } else if (d === 'boast') {
+    if (id === 'boast') {
+      post(civ, 'unity', Math.max(0, Math.min(20, POOL_CAPS.unity - civ.unity)), 'voyages');
+      civ.legitimacy = Math.min(100, civ.legitimacy + 2);
+      civ.seaGrudge = state.day + 10 * 365;
+      vlog(state, v, `The realm's name rings across the water. Far out, something hears it.`);
+      log(state, civ.id, `${civ.short}'s ${companyName(state, v)} shouted the realm's name over the sea; sailors say the deep remembers such boasts.`);
+    } else for (const x of party) grantXp(x, 100, `quiet:${v.id}`);
+  }
+  if (v.phase === 'sea') {
+    if (!partyFit(state, v).length) { turnHome(state, v, 'No one is fit to go on. The crew sails the party home.'); v.outcome = 'failed'; return null; }
+    v.stage++;
+    enterStage(state, v);
+  }
+  return null;
+}
+
+// Left on a far shore: the party sails on without them; they come home years later.
+function strand(state, v, c, years) {
+  v.members = v.members.filter(id => id !== c.id);
+  for (const r of ROLE_IDS) if (v.roles && v.roles[r] === c.id) delete v.roles[r];
+  (v.stranded ||= []).push(c.id);
+  c.status = 'stranded'; c.strandedDay = state.day; c.returnDay = state.day + years * 365; c.strandedWhere = v.where;
+  vlog(state, v, `${c.name} does not come back aboard. The ship cannot wait.`);
+  log(state, v.civ, `${c.name} of ${companyName(state, v)} stayed behind on the lotus shore ${v.where}.`, true);
+}
+function homecoming(state, civ, c) {
+  const years = Math.max(1, Math.round((state.day - c.strandedDay) / 365));
+  const k = c.company != null ? state.companies.find(x => x.id === c.company) : null;
+  const since = k ? k.history.filter(h => h.day >= c.strandedDay).length : 0;
+  c.status = 'home';
+  c.deeds.push(`Came home after ${years} year${years > 1 ? 's' : ''} on the lotus shore`);
+  log(state, civ.id, `${c.name} came home after ${years} year${years > 1 ? 's' : ''} on the lotus shore${k ? `. ${k.name} has ${since ? `done ${since} thing${since > 1 ? 's' : ''} worth telling` : 'barely changed'} since` : ''}.`, true);
+  delete c.strandedDay; delete c.returnDay; delete c.strandedWhere;
+}
+
 // ------------------------------------------------------------------ the voyage
 function vlog(state, v, text) { v.log.push({ day: state.day, text }); if (v.log.length > 40) v.log.shift(); }
 
-export function launchVoyage(state, civ, kind, target, memberIds, policy = 'balanced') {
+export function launchVoyage(state, civ, kind, target, memberIds, policy = 'balanced', roles = null) {
   const cost = voyageCost(memberIds.length, policy);
   for (const k in cost) post(civ, k, -cost[k], 'voyages');
   const plan = voyagePlan(state, civ, kind, target);
   const members = chars(state, memberIds);
-  const fast = members.some(c => hasCap(c, SEA));
+  roles = roles ? { ...roles } : defaultRoles(state, memberIds);
+  const fast = roles.navigator != null; // VOY-02: a navigator sets the course
   const days = Math.max(4, Math.round(plan.days * (fast ? VOY.seafaringSpeed : 1)));
   const id = state.nextId++;
-  // the sea's obstacles on the way, drawn now and fixed for the voyage
-  const pool = plan.far ? FAR : NEAR;
-  const n = plan.far ? VOY.hazards.far : VOY.hazards.near;
-  const stages = [];
-  const bag = [...pool];
-  for (let i = 0; i < n; i++) stages.push(bag.splice(Math.floor(rand(state, `voyage:${id}`) * bag.length), 1)[0]);
-  if (kind === 'chart') stages.push('chart');
-  else if (kind === 'wreck') stages.push('wreck');
-  else stages.push('landfall', `isle:${isleById(state, target).kind}`);
+  // the obstacles on the way are the seas' own (VOY-02), fixed for the voyage; the sea may also
+  // ask a hard choice of the party somewhere before the goal
+  const threats = voyageThreats(state, civ, kind, target, plan);
+  const stages = threats.map(t => t.id);
+  const nHaz = threats.filter(t => !t.goal).length;
+  if (rand(state, `voyage:${id}`) < (plan.far ? DILEMMA_ODDS.far : DILEMMA_ODDS.near)) {
+    const pool = plan.far ? ['sirens', 'strait', 'lotus'] : ['sirens', 'strait'];
+    const d = pool[Math.floor(rand(state, `voyage:${id}`) * pool.length)];
+    stages.splice(Math.floor(rand(state, `voyage:${id}`) * (nHaz + 1)), 0, `dilemma:${d}`);
+  }
   const v = {
-    id, civ: civ.id, kind, target, members: [...memberIds], policy, port: plan.port, path: plan.path, far: plan.far,
+    id, civ: civ.id, kind, target, members: [...memberIds], roles, policy, port: plan.port, path: plan.path, far: plan.far,
     phase: 'out', daysLeft: Math.ceil(days / 2), travelDays: Math.ceil(days / 2), stages, stage: 0, node: null, decision: null, acting: null,
-    attempted: {}, progress: {}, supplies: (POLICIES[policy] || POLICIES.balanced).supplies + (partyHas(members, 'logistics_a') ? 15 : 0),
+    attempted: {}, progress: {}, supplies: (POLICIES[policy] || POLICIES.balanced).supplies + (partyHas(members, 'logistics_a') ? 15 : 0) + (roles.quartermaster != null ? 15 : 0),
     fatigue: 0, shared: 0, log: [], outcome: null, started: state.day, title: plan.title,
     where: `at sea in ${state.seas[plan.sea].name}`,
   };
@@ -392,6 +650,7 @@ export function voyNode(v) {
   if (!id) return null;
   if (HAZARDS[id]) return HAZARDS[id];
   if (GOALS[id]) return GOALS[id];
+  if (id.startsWith('dilemma:')) return DILEMMAS[id.slice(8)];
   return ISLES[id.slice(5)];
 }
 
@@ -409,6 +668,12 @@ function voySituational(state, v, actor, ap) {
     if (helpers) items.push([`${helpers} helping`, Math.min(2, helpers)]);
   }
   if (ap.cap !== SEA && party.some(c => c !== actor && hasCap(c, SEA))) items.push(['A seafarer aboard', 1]);
+  // VOY-02: the posts aboard, a curse, a grudge
+  if (ap.cap === SEA && roleHolder(state, v, 'navigator')) items.push(['The navigator\'s reckoning', 1]);
+  if (HAZARDS[v.node] && roleHolder(state, v, 'lookout')) items.push(['Warning from the masthead', SHARP_EYES.includes(v.node) ? 2 : 1]);
+  if (v.node === 'fever' && roleHolder(state, v, 'surgeon')) items.push(['The surgeon\'s care', 2]);
+  if (voyCursed(state, v)) items.push(['Cursed at sea', -1]);
+  if ((v.node === 'beast' || v.node === 'isle:beast') && seaGrudge(state, state.civs[v.civ])) items.push(['The sea remembers the boast', -2]);
   if (v.policy === 'cautious') items.push(['Careful preparation', 1]);
   if (v.fatigue) items.push(['Fatigue', -v.fatigue]);
   return { items, total: Math.max(-6, Math.min(6, items.reduce((s, [, x]) => s + x, 0))) };
@@ -432,23 +697,28 @@ export function voyView(state, v) {
   const node = voyNode(v);
   const text = typeof node.text === 'function' ? node.text(state, v) : node.text;
   const view = { title: node.title, text, options: [], stage: v.stage, of: v.stages.length };
-  if (node.choices) { view.choices = node.choices; return view; }
+  if (node.choices) {
+    view.choices = node.choices.map(c => ({ ...c, why: c.need && !roleHolder(state, v, c.need) ? `Needs a ${ROLES[c.need].label.toLowerCase()}` : null }));
+    view.dilemma = v.node.startsWith('dilemma:');
+    return view;
+  }
   const party = chars(state, v.members).filter(c => c && c.health !== 'dead' && c.health !== 'grave');
   for (const ap of node.approaches) {
     const actor = ap.attr ? bestVoyActor(state, v, ap) : null;
     const dc = apDc(state, v, ap);
     let why = null;
     if (ap.attr && !actor) why = ap.cap && !party.some(c => hasCap(c, ap.cap)) ? needText(ap.cap) : 'No one able to try this';
-    if (!ap.attr && ap.supplies && v.supplies <= ap.supplies) why = `Needs ${ap.supplies} days of supplies`;
+    if (!ap.attr && ap.supplies && v.supplies <= supplyCost(state, v, ap)) why = `Needs ${supplyCost(state, v, ap)} days of supplies`;
     const mod = actor ? voyModifier(state, v, actor, ap) : 0;
     if (!why && ap.attr && passChance(mod, dc) === 0) why = 'No chance of success for anyone here';
     view.options.push({ ap, dc, actor, why, mod, cap: ap.cap || null, chance: ap.attr ? (actor ? passChance(mod, dc) : 0) : 1,
-      risk: !ap.attr ? `Costs ${ap.supplies || 0} days of supplies` : ap.lethal ? 'Injury; a disastrous failure can kill' : ap.fail === 'injury' ? 'Injury on a bad failure' : 'Lost time on failure' });
+      risk: !ap.attr ? `Costs ${supplyCost(state, v, ap)} days of supplies` : ap.lethal ? 'Injury; a disastrous failure can kill' : ap.fail === 'injury' ? 'Injury on a bad failure' : 'Lost time on failure' });
   }
   return view;
 }
 
 function enterStage(state, v) {
+  if (!v.herd && v.supplies < 20 && v.stages[v.stage] && !v.stages[v.stage].startsWith('dilemma:')) { v.herd = true; v.stages.splice(v.stage, 0, 'dilemma:herd'); } // VOY-02: hunger tempts
   const node = voyNode(v);
   if (!node) { finish(state, v); return; }
   v.node = v.stages[v.stage];
@@ -460,7 +730,7 @@ export function voyChoose(state, v, optionId, actorId) {
   if (v.phase !== 'sea' || !v.decision) return 'The party is not waiting for orders';
   if (optionId === 'withdraw') { turnHome(state, v, 'The ship turns for home.'); v.outcome ||= 'withdrew'; return null; }
   const node = voyNode(v);
-  if (node.choices) return isleChoice(state, v, optionId);
+  if (node.choices) return v.node.startsWith('dilemma:') ? dilemmaChoice(state, v, v.node.slice(8), optionId) : isleChoice(state, v, optionId);
   const ap = node.approaches.find(a => a.id === optionId);
   if (!ap) return 'Unknown approach';
   let actor = null;
@@ -468,8 +738,8 @@ export function voyChoose(state, v, optionId, actorId) {
     actor = actorId ? state.characters.find(c => c.id === actorId && v.members.includes(c.id)) : bestVoyActor(state, v, ap);
     const why = whyNotVoyApproach(state, v, actor, ap);
     if (why) return why;
-  } else if (ap.supplies && v.supplies <= ap.supplies) return `Needs ${ap.supplies} days of supplies`;
-  if (ap.supplies) v.supplies -= ap.supplies;
+  } else if (ap.supplies && v.supplies <= supplyCost(state, v, ap)) return `Needs ${supplyCost(state, v, ap)} days of supplies`;
+  if (ap.supplies) v.supplies -= supplyCost(state, v, ap);
   v.acting = { ap: ap.id, actor: actor ? actor.id : null };
   v.decision = null;
   v.daysLeft = ap.days;
@@ -507,11 +777,11 @@ function resolve(state, v) {
   } else if (margin >= -9) {
     v.fatigue = Math.min(3, v.fatigue + 1);
     v.attempted[`${v.stage}:${ap.id}:${actor.id}`] = true;
-    if (ap.fail === 'injury') { vlog(state, v, `Major failure ${detail}.`); injure(state, v, actor, 'injured'); }
+    if (ap.fail === 'injury') { vlog(state, v, `Major failure ${detail}.`); hurt(state, v, actor, 'injured'); }
     else { v.supplies = Math.max(0, v.supplies - 10); vlog(state, v, `Major failure ${detail}. Ten days of supplies are lost.`); }
   } else {
     v.attempted[`${v.stage}:${ap.id}:${actor.id}`] = true;
-    if (ap.fail === 'injury') { vlog(state, v, `Disastrous failure ${detail}.`); injure(state, v, actor, ap.lethal ? 'death' : 'grave'); }
+    if (ap.fail === 'injury') { vlog(state, v, `Disastrous failure ${detail}.`); hurt(state, v, actor, ap.lethal ? 'death' : 'grave'); }
     else { v.supplies = Math.max(0, v.supplies - 15); v.fatigue = 3; vlog(state, v, `Disastrous failure ${detail}. The party is spent and stores are spoiled.`); }
   }
   if (!chars(state, v.members).some(c => c.health === 'healthy' || c.health === 'injured')) { turnHome(state, v, 'No one is fit to go on. The crew sails the party home.'); v.outcome = 'failed'; return; }
@@ -523,6 +793,7 @@ function succeed(state, v, ap, actor, margin) {
   else if (ap.reward === 'salvage') salvage(state, v, actor, margin);
   else if (ap.reward === 'scales' || ap.reward === 'hunt') beastReward(state, v, actor, ap.reward);
   if (v.phase !== 'sea') return;
+  if (v.boastOf && !v.stages.includes('dilemma:boast')) v.stages.splice(v.stage + 1, 0, 'dilemma:boast'); // VOY-02
   v.stage++;
   enterStage(state, v);
 }
@@ -547,7 +818,7 @@ function chartSea(state, v) {
   const isles = s.ocean ? (state.isles || []).filter(i => i.sea === s.id && i.known[civ.id] == null) : [];
   for (const i of isles) i.known[civ.id] = state.day;
   const first = s.firstCharted == null;
-  if (first) { s.firstCharted = civ.id; post(civ, 'unity', Math.max(0, Math.min(VOY.firstChartUnity, POOL_CAPS.unity - civ.unity)), 'voyages'); }
+  if (first) { s.firstCharted = civ.id; v.boastOf = 'chart'; post(civ, 'unity', Math.max(0, Math.min(VOY.firstChartUnity, POOL_CAPS.unity - civ.unity)), 'voyages'); }
   const parts = [coasts ? `${coasts} new coast${coasts === 1 ? '' : 's'} set down` : 'its shores sounded and set down'];
   if (wrecks.length) parts.push(`${wrecks.length} wreck${wrecks.length > 1 ? 's' : ''} sighted`);
   if (isles.length) parts.push(`beyond it, ${isles.map(i => i.name).join(' and ')}`);
@@ -597,14 +868,13 @@ function beastReward(state, v, actor, how) {
     find(state, v, actor, `The hoard of the beast of ${i.name}`, 'epic', TREASURE.value.epic + 60, 'Coins of a dozen lost kingdoms, ships\' bells and a jewelled anchor.');
     log(state, v.civ, `${state.civs[v.civ].short}'s ${companyName(state, v)} slew the beast of ${i.name}.`, true);
     for (const m of chars(state, v.members)) if (m.health !== 'dead') m.deeds.push(`Slew the beast of ${i.name}`);
-    v.outcome = 'slew the beast';
+    v.outcome = 'slew the beast'; v.boastOf = 'beast';
   } else {
     i.visits[v.civ] = state.day;
     find(state, v, actor, 'A boatload of sea-beast scales', 'rare', TREASURE.value.rare, 'Each the size of a shield, harder than bronze: armourers will pay well.');
     v.outcome = 'gathered scales';
   }
   for (const m of chars(state, v.members)) grantXp(m, 300, `isle:${i.id}:${how}`);
-  turnHome(state, v, 'The ship turns for home.');
 }
 
 function isleChoice(state, v, id) {
@@ -685,6 +955,7 @@ export function tickVoyages(state) {
 
 // Trading posts pay the crown each month while they stand.
 export function monthlyVoyages(state, civ) {
+  for (const c of state.characters) if (c.civ === civ.id && c.status === 'stranded' && c.returnDay <= state.day) homecoming(state, civ, c); // VOY-02
   for (const i of state.isles || []) {
     if (!i.post || i.post.civ !== civ.id) continue;
     if (i.post.until <= state.day) { log(state, civ.id, `The trading post on ${i.name} has run its course; a new voyage may renew it.`); i.post = null; continue; }
@@ -704,6 +975,16 @@ export function voyageRecall(state, v) {
 // The captain's judgement for AI realms: best odds, avoid deadly options unless clearly better.
 export function autoVoyage(state, v) {
   const view = voyView(state, v);
+  if (view.dilemma) {
+    const d = v.node.slice(8), r = rand(state, 'ai:dilemma:' + v.civ);
+    const pick = d === 'sirens' ? (r < 0.4 ? 'listen' : 'seal')
+      : d === 'strait' ? (roleHolder(state, v, 'navigator') ? 'thread' : r < 0.7 ? 'cliff' : 'whirl')
+        : d === 'lotus' ? (v.fatigue >= 1 || v.supplies < 25 || r < 0.35 ? 'rest' : 'sail')
+          : d === 'herd' ? (v.supplies < 12 || r < 0.3 ? 'eat' : 'spare')
+            : r < 0.25 ? 'boast' : 'quiet';
+    voyChoose(state, v, pick);
+    return;
+  }
   if (view.choices) {
     const i = isleById(state, v.target), r = rand(state, 'ai:isle:' + v.civ);
     const pick = i.kind === 'spice' ? (i.post && i.post.civ !== v.civ && i.post.until > state.day ? 'cargo' : 'post')

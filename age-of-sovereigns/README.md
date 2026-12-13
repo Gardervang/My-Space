@@ -2347,6 +2347,27 @@ Companies go to sea. A voyage sails from one of the realm's harbour towns on a c
 - **AI.** Rival courts send one voyage at a time with a free company: a known wreck first, then a far isle once they know Navigation, otherwise new water. Over three worlds and thirty years: 68 charting voyages, 11 wreck dives and 4 landfalls on far isles, with no invalid states.
 - **Screens.** On the Companies screen (key C): *Send to sea* on a free company (chart, wreck or isle, a destination, a pace), voyages under way, and *The sea*: your charts (★ where you were first), known wrecks and far isles, and your trading posts. A voyage awaiting orders opens its pop-up and an alert, like a ruin.
 
+## Voyages that ask something of you (VOY-02)
+
+Each sea has a character of its own: one danger a ship meets there, drawn from the sea's own seed (inner seas: storm, calm, fog, fever or raiders; open ocean: storm, fog, fever, a beast or ice). A voyage meets the dangers of its route, not a random draw: the goal sea's danger, and on a far voyage another from the ocean before the far isle or a sea passed on the way.
+
+- **Threats and counters.** The voyage form lists the threats on the route and the goal, with the capabilities that open the better way through each. Green means someone aboard has one, red means only the hard way is left. A heading shows "N of M covered". Water the realm has not charted shows as *unknown waters*. The voyage meets exactly what the planner showed.
+- **Posts aboard.** There are four posts, one per member, filled with the best-suited people by default and changeable in the form:
+  - *Navigator* (needs Seafaring): sails 15% faster, gives +1 on Seafaring checks, and can thread the narrows.
+  - *Lookout* (needs Perception): +1 against the sea's obstacles, +2 against fog, ice, raiders and beasts.
+  - *Quartermaster* (anyone): 15 more days of stores; waiting and rowing cost half.
+  - *Surgeon* (needs Medicine): +2 against fever, and once a voyage turns a grave wound into a light one.
+
+  A post falls empty if its holder is gravely hurt or left behind.
+- **Hard choices.** A quarter of inner-sea voyages and half of far ones meet one, hidden until it comes:
+  - *the singing rocks*: listen, and learn of a far isle or old wreck, sometimes coming away siren-touched (+1 Intelligence, −1 Wisdom checks); or bleed at the ropes. Or stop your ears and row.
+  - *between the cliff and the whirlpool*: a certain loss, an even gamble, or, with a navigator, threading the narrows.
+  - *the lotus shore*: rest and resupply, but a cheerful or curious member may stay behind and come home one to three years later.
+  - *the sun's cattle*: offered when stores run low. Eating them curses the company at sea for three years.
+  - *a name across the water*: after a first charting or a slain beast. A boast brings Unity and legitimacy, but for ten years every far voyage meets a beast, which fights harder.
+
+AI captains use the same posts and make the same choices.
+
 ## Living geography (LGS-01, prototype)
 
 Each province's land is described at three scales. The aim is that a place is worth understanding before it is worth taking.

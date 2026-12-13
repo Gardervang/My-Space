@@ -59,11 +59,11 @@ import { KIND_LABEL } from '../sim/victories.js';
 import { wishBlock, aheadBlock, opensLine, milestoneBadge, milestoneSummary, hybridBlock } from './catalogue_ui.js';
 import { governmentBlock, govDraft, institutionsBlock, masteryBlock, postsBlock, reignAlert } from './gov_ui.js';
 import { currentEra, entryTitle } from '../sim/legacy.js';
-import { recruitCost, recruitDays, moodParts } from '../sim/sim.js';
+import { recruitCost, recruitDays, moodParts, expeditionMembers } from '../sim/sim.js';
 import { councilAdvice } from '../sim/council.js';
 import { DOMAINS, MANDATE } from '../sim/data.js';
 import { cui, companiesScreen, profileCard, expeditionForm, expeditionCard, healthLabel, voyageDecisionHtml } from './company_ui.js';
-import { voyNode } from '../sim/voyages.js';
+import { voyNode, resolveRoles } from '../sim/voyages.js';
 import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/ops.js';
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
 import { prepareGeo, storeGeo } from './prebuild.js';
@@ -1992,6 +1992,7 @@ function bindGlobal() {
     if (a === 'opsDraft') { const f = s.dataset.field; opsDraft[f] = f === 'tech' ? s.value : +s.value; panelDirty = true; return; }
     if (a === 'expDraft') { cui.exp[s.dataset.field] = +s.value; panelDirty = inspDirty = true; return; }
     if (a === 'voyDraft') { cui.voy[s.dataset.field] = +s.value; panelDirty = true; return; } // VOY-01
+    if (a === 'voyRole') { cui.voy.roles = { ...cui.voy.roles, [s.dataset.field]: +s.value }; panelDirty = true; return; } // VOY-02
     if (a === 'joinCompany') { if (s.value !== '') cmd({ type: 'joinCompany', company: JSON.parse(s.dataset.arg).company, char: +s.value }); return; }
     if (a === 'polSelect' && s.value !== '') { const g = JSON.parse(s.dataset.arg); cmd({ type: 'politics', action: g.action, bloc: g.bloc, [g.field]: +s.value }); panelDirty = true; return; }
     if (a === 'appoint') { cmd({ type: 'appoint', post: JSON.parse(s.dataset.arg).post, char: s.value === '' ? null : +s.value }); panelDirty = true; return; }
@@ -2329,10 +2330,11 @@ function handle(a, arg) {
     case 'expLaunch':
       if (cmd({ type: 'expedition', site: cui.exp.site, company: cui.exp.company, policy: cui.exp.policy })) { cui.exp.open = false; toast('The company sets out.'); }
       break;
-    case 'voyPick': Object.assign(cui.voy, { company: arg.company, open: !(cui.voy.open && cui.voy.company === arg.company) }); cui.exp.open = false; panelDirty = true; break; // VOY-01
+    case 'voyPick': Object.assign(cui.voy, { company: arg.company, open: !(cui.voy.open && cui.voy.company === arg.company), roles: cui.voy.company === arg.company ? cui.voy.roles : {} }); cui.exp.open = false; panelDirty = true; break; // VOY-01
     case 'voySet': Object.assign(cui.voy, arg); panelDirty = true; break;
     case 'voyLaunch':
-      if (cmd({ type: 'voyage', kind: cui.voy.kind, target: cui.voy.target, company: cui.voy.company, policy: cui.voy.policy })) { cui.voy.open = false; toast('The company takes ship.'); }
+      { const k = state.companies.find(x => x.id === cui.voy.company); const roles = k ? resolveRoles(state, expeditionMembers(state, k), cui.voy.roles) : null;
+        if (cmd({ type: 'voyage', kind: cui.voy.kind, target: cui.voy.target, company: cui.voy.company, policy: cui.voy.policy, roles })) { cui.voy.open = false; cui.voy.roles = {}; toast('The company takes ship.'); } }
       break;
     case 'voyChoose': cmd({ type: 'voyChoose', voy: arg.voy, option: arg.option }); decisionDirty = true; break;
     case 'openDecision': decisionHidden = false; decisionDirty = true; break;

@@ -94,9 +94,11 @@ export const MARKS = {
   // marks left by grave wounds: context penalties only, never blanket ones
   scarred:     { label: 'Scarred', desc: 'A hard face: +1 when forcing a way or fighting.', mod: (x) => (x.tag === 'Physical' ? 1 : 0), wound: true },
   one_eyed:    { label: 'One-eyed', desc: '−1 to Dexterity checks.', mod: (x) => (x.attr === 'dex' ? -1 : 0), wound: true },
+  // marks the sea leaves (VOY-02): never drawn at birth
+  siren_touched: { label: 'Siren-touched', desc: 'Heard the singing rocks: +1 to Intelligence checks, −1 to Wisdom checks.', mod: (x) => (x.attr === 'int' ? 1 : x.attr === 'wis' ? -1 : 0), gift: true },
   lame:        { label: 'Lame', desc: '−1 to Stamina checks, and to travel and survival.', mod: (x) => (x.attr === 'sta' || x.tag === 'Move' || x.tag === 'Survival' ? -1 : 0), wound: true },
 };
-const BIRTH_MARKS = Object.keys(MARKS).filter(k => !MARKS[k].wound);
+const BIRTH_MARKS = Object.keys(MARKS).filter(k => !MARKS[k].wound && !MARKS[k].gift);
 
 export function marksOf(c) { return c.marks || []; }
 export function hasMark(c, id) { return marksOf(c).includes(id); }

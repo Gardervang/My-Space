@@ -7038,6 +7038,7 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
       if (!v.decision) continue;
       const view = V.voyView(state, v);
       seen.push(view.title);
+      if (view.dilemma) { const safe = { sirens: 'seal', strait: view.choices.some(c => c.id === 'thread' && !c.why) ? 'thread' : 'cliff', lotus: 'sail', herd: 'eat', boast: 'quiet' }; applyCommand(state, { civ: A.id, type: 'voyChoose', voy: v.id, option: safe[v.node.slice(8)] }); continue; } // VOY-02
       if (view.choices) { applyCommand(state, { civ: A.id, type: 'voyChoose', voy: v.id, option: pick || view.choices[0].id }); continue; }
       const o = view.options.filter(x => !x.why).sort((a, b) => (b.chance - (b.ap.supplies ? 0.5 : 0)) - (a.chance - (a.ap.supplies ? 0.5 : 0)))[0];
       applyCommand(state, { civ: A.id, type: 'voyChoose', voy: v.id, option: o.ap.id });
@@ -7121,6 +7122,123 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
   }
   (tally.chart || 0) >= 12 && (tally.wreck || 0) >= 3 && !vio
     ? pass(`AI courts over 3 worlds × 30 years: ${tally.chart || 0} charting voyages, ${tally.wreck || 0} wreck dives, ${tally.isle || 0} voyages to far isles (${isl} made landfall), no invalid states`) : fail(`ai voyages ${JSON.stringify(tally)} ${vio} ${vlist.slice(0, 4).join(' | ')}`);
+}
+
+console.log('Voyages that ask something of you (VOY-02): threats and counters, posts aboard, hard choices');
+{
+  const V = await import('../src/sim/voyages.js');
+  const Sx = await import('../src/sim/sites.js');
+  const CP = await import('../src/sim/capabilities.js');
+  const { partyHas } = await import('../src/sim/talents.js');
+  const { post } = await import('../src/sim/sim.js');
+  const { MARKS } = await import('../src/sim/mortal.js');
+  const { state } = newGame(5, { established: true });
+  const A = state.civs[0]; post(A, 'gold', 4000, 'test'); post(A, 'food', 60000, 'test'); post(A, 'equipment', 400, 'test');
+  for (const x of state.civs) x._startPop = totalPopulation(state, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+  const k = state.companies.find(x => x.civ === A.id);
+  const members = () => Sx.chars(state, k.members).filter(c => c.status === 'home' && c.health === 'healthy').map(c => c.id);
+  // every sea has a character from its own seed; uncharted water is a question mark in the planner
+  const again = newGame(5, { established: true }).state;
+  const traitsOk = state.seas.every(z => V.seaTrait(state, z.id) === V.seaTrait(again, z.id) && V.HAZARDS[V.seaTrait(state, z.id)] && (z.ocean || !V.HAZARDS[V.seaTrait(state, z.id)].far));
+  const sea = V.chartTargets(state, A).find(z => !V.charted(state, A, z.id)) || V.chartTargets(state, A)[0];
+  const t0 = V.voyageThreats(state, A, 'chart', sea.id);
+  traitsOk && t0.length >= 2 && t0[0].known === V.charted(state, A, sea.id) && t0[t0.length - 1].goal && t0[t0.length - 1].id === 'chart'
+    ? pass(`each sea has a danger of its own (${state.seas.slice(0, 4).map(z => `${z.name}: ${V.HAZARDS[V.seaTrait(state, z.id)].title.toLowerCase()}`).join('; ')}); ${t0[0].known ? 'home waters are known' : 'uncharted water shows as unknown'}`) : fail(`traits ${traitsOk} ${JSON.stringify(t0)}`);
+  // chart everything: now the planner shows the real threats, and the voyage meets exactly those
+  A.known.navigation = 1; A.charted ||= {}; for (const z of state.seas) A.charted[z.id] ??= state.day;
+  const isle = state.isles.find(i => i.kind === 'castaways') || state.isles[0];
+  isle.known[A.id] = state.day;
+  const T = V.voyageThreats(state, A, 'isle', isle.id);
+  const cov = T.filter(t => !t.goal || V.threatCover(state, t, members()).caps.length).map(t => V.threatCover(state, t, members()));
+  const r1 = applyCommand(state, { civ: A.id, type: 'voyage', kind: 'isle', target: isle.id, company: k.id });
+  const v1 = r1.ok && state.voyages.find(x => x.id === r1.detail.voyage);
+  v1 && T.every(t => t.known) && JSON.stringify(v1.stages.filter(x => !x.startsWith('dilemma:'))) === JSON.stringify(T.map(t => t.id)) && T.some(t => t.id === V.isleTrait(state, isle))
+    ? pass(`the planner shows what waits on the way to ${isle.name} (${T.map(t => V.threatCover(state, t, members()).title).join(' → ')}; ${cov.filter(c => c.covered).length} of ${cov.length} covered), and the voyage meets exactly that`) : fail(`threats ${r1.reason} ${JSON.stringify(T)} ${v1 && v1.stages}`);
+  // posts aboard: the navigator needs Seafaring, one post each, and the defaults fill the best
+  const ids = v1 ? v1.members : members();
+  const cs = Sx.chars(state, ids);
+  const sailor = cs.find(c => CP.hasCap(c, 'seafaring')), lubber = cs.find(c => !CP.hasCap(c, 'seafaring'));
+  const d = V.defaultRoles(state, ids);
+  const vals = Object.values(d);
+  (!sailor || d.navigator != null) && (d.navigator == null || CP.hasCap(state.characters.find(c => c.id === d.navigator), 'seafaring')) && new Set(vals).size === vals.length
+    && (!lubber || /lacks Seafaring/.test(V.whyNotRoles(state, ids, { navigator: lubber.id }) || '')) && (!sailor || /two posts/.test(V.whyNotRoles(state, ids, { navigator: sailor.id, quartermaster: sailor.id }) || ''))
+    && v1 && v1.roles && v1.supplies === Sx.POLICIES.balanced.supplies + (d.quartermaster != null ? 15 : 0) + (partyHas(Sx.chars(state, ids), 'logistics_a') ? 15 : 0)
+    ? pass(`posts aboard: ${Object.entries(d).map(([r, id]) => `${V.ROLES[r].label.toLowerCase()} ${state.characters.find(c => c.id === id).name.split(' ')[0]}`).join(', ')}; a navigator needs Seafaring, one post each, the quartermaster brings 15 more days of stores`) : fail(`roles ${JSON.stringify(d)} ${lubber && V.whyNotRoles(state, ids, { navigator: lubber.id })} ${v1 && v1.supplies} ${Sx.POLICIES.balanced.supplies} ${partyHas(Sx.chars(state, ids), 'logistics_a')} ${JSON.stringify(v1 && v1.roles)}`);
+  // what the posts do at a check
+  const probe = (node, roles) => { const v = { ...v1, node, stage: 0, stages: [node], roles, progress: {}, fatigue: 0, cursed: false }; return v; };
+  const actor = cs[0];
+  const fogAp = V.HAZARDS.fog.approaches.find(a => a.id === 'feel'), fevAp = V.HAZARDS.fever.approaches.find(a => a.id === 'press'), stormAp = V.HAZARDS.storm.approaches.find(a => a.id === 'run');
+  const lk = V.voyModifier(state, probe('fog', { lookout: actor.id }), actor, fogAp) - V.voyModifier(state, probe('fog', {}), actor, fogAp);
+  const sg = V.voyModifier(state, probe('fever', { surgeon: actor.id }), actor, fevAp) - V.voyModifier(state, probe('fever', {}), actor, fevAp);
+  const nv = V.voyModifier(state, probe('storm', { navigator: actor.id }), actor, stormAp) - V.voyModifier(state, probe('storm', {}), actor, stormAp);
+  const wait = V.voyView(state, probe('calm', { quartermaster: actor.id })).options.find(o => o.ap.id === 'wait'), wait0 = V.voyView(state, probe('calm', {})).options.find(o => o.ap.id === 'wait');
+  lk === 2 && sg === 2 && nv === 1 && /Costs 4 /.test(wait.risk) && /Costs 8 /.test(wait0.risk)
+    ? pass('a lookout gives +2 against fog, a surgeon +2 against fever, a navigator +1 on Seafaring checks; a quartermaster halves the stores a wait costs') : fail(`posts ${lk} ${sg} ${nv} ${wait.risk} ${wait0.risk}`);
+  // a navigator speeds the ship
+  const p0 = V.voyagePlan(state, A, 'isle', isle.id);
+  v1 && Math.abs(v1.travelDays - Math.ceil(Math.max(4, Math.round(p0.days * (v1.roles.navigator != null ? V.VOY.seafaringSpeed : 1))) / 2)) <= 1
+    ? pass(`${v1.roles.navigator != null ? 'with a navigator the ship sails 15% faster' : 'without a navigator the ship sails at the common pace'} (${v1.travelDays * 2} days against ${p0.days})`) : fail(`speed ${v1 && v1.travelDays} ${p0.days}`);
+  // the hard choices: put the voyage at one and choose
+  const at = (d2, rest = ['chart']) => { Object.assign(v1, { phase: 'sea', stage: 0, stages: [`dilemma:${d2}`, ...rest], acting: null, target: v1.target }); v1.node = v1.decision = v1.stages[0]; for (const c of Sx.chars(state, v1.members)) { c.health = 'healthy'; c.healDays = 0; } return v1; };
+  const fit = () => Sx.chars(state, v1.members).filter(c => c.health === 'healthy').length;
+  // the strait: threading needs a navigator; the cliff always takes its price
+  at('strait'); const nav0 = v1.roles.navigator; v1.roles.navigator = null;
+  const thr = V.voyView(state, v1).choices.find(c => c.id === 'thread');
+  v1.roles.navigator = nav0;
+  const s0 = v1.supplies, f0 = fit();
+  const why = V.voyChoose(state, v1, 'cliff');
+  /Needs a navigator/.test(thr.why || '') && !why && fit() >= f0 - 1 && v1.log.some(l => /dragged half off the deck/.test(l.text)) && v1.supplies === Math.max(0, s0 - 6) && v1.stage === 1
+    ? pass('between the cliff and the whirlpool: only a navigator can thread the narrows; the cliff takes one hurt and six days of stores') : fail(`strait ${thr.why} ${why} ${fit()} ${f0} ${v1.supplies} ${s0}`);
+  // the sirens: a listener learns where drowned things lie, or bleeds for it
+  const unknown0 = state.isles.filter(i => i.known[A.id] == null).length + state.wrecks.filter(w => w.known[A.id] == null).length;
+  let learned = 0, bled = 0, touched = 0;
+  for (let t = 0; t < 12; t++) { at('sirens'); const h0 = fit(); V.voyChoose(state, v1, 'listen'); if (fit() < h0) bled++; else learned++; }
+  touched = Sx.chars(state, v1.members).filter(c => (c.marks || []).includes('siren_touched')).length;
+  const unknown1 = state.isles.filter(i => i.known[A.id] == null).length + state.wrecks.filter(w => w.known[A.id] == null).length;
+  const born = newGame(17, { established: true }).state.characters.some(c => (c.marks || []).includes('siren_touched'));
+  learned && (unknown0 === 0 || unknown1 < unknown0) && touched >= 1 && !born && MARKS.siren_touched.mod({ attr: 'int' }) === 1 && MARKS.siren_touched.mod({ attr: 'wis' }) === -1
+    ? pass(`the singing rocks: of 12 listeners ${learned} remembered the song (${unknown0 - unknown1} drowned places learned) and ${bled} bled at the ropes; ${touched} came away siren-touched (+1 Int, −1 Wis), a mark no one is born with`) : fail(`sirens ${learned} ${bled} ${touched} ${unknown0} ${unknown1} ${born}`);
+  // the sun's cattle: hunger tempts, and eating them curses the company
+  at('sirens'); v1.supplies = 18;
+  V.voyChoose(state, v1, 'seal');
+  const herdOffered = v1.node === 'dilemma:herd';
+  const ap = V.GOALS.chart.approaches[0];
+  const m0 = V.voyModifier(state, { ...v1, node: 'chart', cursed: false }, actor, ap);
+  V.voyChoose(state, v1, 'eat');
+  const m1 = V.voyModifier(state, { ...v1, node: 'chart' }, actor, ap);
+  herdOffered && v1.supplies >= 30 && k.seaCurse > state.day + 3 * 365 - 2 && V.voyCursed(state, v1) && m1 === m0 - 1
+    ? pass(`with stores low the sun's cattle appear; eating them feeds the ship (${v1.supplies} days) and curses ${k.name} at sea for three years (−1)`) : fail(`herd ${herdOffered} ${v1.node} ${v1.supplies} ${k.seaCurse} ${m0} ${m1}`);
+  k.seaCurse = 0; v1.cursed = false;
+  // a boast: the realm's name over the water, and the deep remembers
+  at('boast');
+  const u0 = A.unity, l0 = A.legitimacy;
+  V.voyChoose(state, v1, 'boast');
+  const Tg = V.voyageThreats(state, A, 'isle', isle.id);
+  (A.unity > u0 || A.unity === 1000) && A.legitimacy >= Math.min(100, l0 + 2) && V.seaGrudge(state, A) && Tg[0].id === 'beast' && /boast/.test(Tg[0].where)
+    ? pass('a boast across the water: +Unity and legitimacy, but for ten years every far voyage meets a beast that fights harder') : fail(`boast ${A.unity} ${u0} ${A.seaGrudge} ${JSON.stringify(Tg[0])}`);
+  A.seaGrudge = 0;
+  // the lotus shore: a dreamer may stay behind, and comes home years later
+  for (const c of Sx.chars(state, v1.members)) c.trait = 'curious';
+  let left = null;
+  for (let t = 0; t < 40 && !left && v1.members.length > 1; t++) { at('lotus'); const m2 = [...v1.members]; V.voyChoose(state, v1, 'rest'); left = m2.find(id => !v1.members.includes(id)) ?? null; }
+  const lc = left != null ? state.characters.find(c => c.id === left) : null;
+  const inv = checkInvariants(state, 'lotus');
+  const stuck = lc && lc.status === 'stranded' && lc.returnDay > state.day && !Object.values(v1.roles).includes(lc.id) && !V.whyNotRoles(state, v1.members, v1.roles);
+  if (lc) { lc.returnDay = state.day; V.monthlyVoyages(state, A); }
+  lc && stuck && !inv.length && lc.status === 'home' && lc.deeds.some(x => /lotus shore/.test(x)) && state.chronicle.some(e => e.text && e.text.includes(lc.name) && /came home after/.test(e.text))
+    ? pass(`the lotus shore: ${lc.name} stayed behind, off the ship's books, and came home years later to a company that went on without them`) : fail(`lotus ${left} ${lc && lc.status} ${inv.slice(0, 2)} ${stuck}`);
+  // AI captains face the same choices under the same rules
+  const tally = {}; let vio = 0;
+  for (const seed of [8, 21]) {
+    const { state: s } = newGame(seed, { allAI: true });
+    for (const x of s.civs) x._startPop = totalPopulation(s, x) - x.stats.births + x.stats.deaths - (x.stats.popIn || 0) + (x.stats.popOut || 0);
+    const seen = new Map();
+    for (let m = 0; m < 12 * 30; m++) { advanceDays(s, 30); for (const v of s.voyages) seen.set(v.id, v); }
+    for (const v of seen.values()) for (const x of v.dilemmas || []) tally[x] = (tally[x] || 0) + 1;
+    vio += checkInvariants(s, `voy2 ${seed}`).length + s.violations.length;
+  }
+  Object.keys(tally).length >= 4 && !vio
+    ? pass(`AI captains over 2 worlds × 30 years faced ${Object.values(tally).reduce((a, b) => a + b, 0)} hard choices (${Object.entries(tally).map(([x, n]) => `${x.replace(':', ' → ')} ${n}`).join(', ')}), no invalid states`) : fail(`ai dilemmas ${JSON.stringify(tally)} ${vio}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

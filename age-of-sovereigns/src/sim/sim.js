@@ -69,7 +69,7 @@ import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
-import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall } from './voyages.js';
+import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall, whyNotRoles } from './voyages.js';
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -1391,9 +1391,9 @@ export function applyCommand(state, cmd) {
       if (k.assignment) { why = busyWhy(state, k); break; }
       const members = expeditionMembers(state, k);
       if (!members.length) { why = `No one in ${k.name} is fit to sail`; break; }
-      why = whyNotVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced');
+      why = whyNotVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced') || whyNotRoles(state, members, cmd.roles);
       if (why) break;
-      const v = launchVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced');
+      const v = launchVoyage(state, civ, cmd.kind, cmd.target, members, cmd.policy || 'balanced', cmd.roles || null);
       v.company = k.id;
       k.assignment = { kind: 'voyage', voy: v.id };
       k.history.push({ day: state.day, text: `Took ship at ${state.provinces[v.port].name}: ${v.title.replace(/^./, c => c.toLowerCase())}.` });
