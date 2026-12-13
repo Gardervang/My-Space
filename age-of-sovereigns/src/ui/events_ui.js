@@ -178,6 +178,15 @@ export function eventView(state, ev) {
           <p>It is a small place for now, but it is yours. Give it buildings and people and it will grow into a town.</p>`,
         buttons: [go('Visit the village', { prov: p.id, tab: 'settlement' }), ok('Long may it stand')] };
     }
+    case 'passing': { // GEN-01: an adventurer dies of old age
+      const c = state.characters.find(x => x.id === ev.char);
+      if (!c) return null;
+      const k = ev.company != null ? state.companies.find(x => x.id === ev.company) : null;
+      return { ...base, eyebrow: `${when} · A passing`, title: `${c.name} has died`,
+        html: `<p>${esc(c.name)} died in ${esc(P(m.capital).name)} at the age of ${c.died?.age ?? '?'}, of nothing worse than the years. ${c.deeds.length ? `They are remembered for this: ${esc(c.deeds[c.deeds.length - 1].toLowerCase())}.` : 'They served quietly and well.'}</p>
+          <p>${k ? `${esc(k.name)} records the name in its roll${k.fallen ? ', the last of them' : ', and a place stands open'}.` : 'Their name is kept in the hall.'}</p>`,
+        buttons: k && !k.fallen ? [go('See the company', { company: k.id }), ok('Remember them')] : [ok('Remember them')] };
+    }
     case 'home': {
       const k = state.companies.find(x => x.id === ev.company);
       if (!k) return null;

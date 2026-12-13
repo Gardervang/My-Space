@@ -19,6 +19,7 @@ import { attrMod, chars, cohesion, cohesionMod, grantXp, passChance, PROFESSIONS
 import { atWar, hasTreaty, armiesOf, realmPower } from './war.js';
 import { anchorAt, anchorMonthsOf, labelOf } from './ambition.js';
 import { BUILDINGS } from './data.js';
+import { markItems } from './mortal.js';
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const d20 = (state, stream) => 1 + Math.floor(rand(state, stream) * 20);
@@ -38,7 +39,7 @@ export function defaultCompanyName(state, civ) {
 }
 
 export function formCompany(state, civ, name, memberIds) {
-  const k = { id: state.nextId++, civ: civ.id, name: (name || defaultCompanyName(state, civ)).slice(0, 40), members: [], founded: state.day, history: [], assignment: null };
+  const k = { id: state.nextId++, civ: civ.id, name: (name || defaultCompanyName(state, civ)).slice(0, 40), members: [], founded: state.day, history: [], assignment: null, funds: 0, mentors: [] };
   state.companies.push(k);
   for (const id of memberIds) joinCompany(state, k, state.characters.find(c => c.id === id));
   k.history.push({ day: state.day, text: `Founded with ${k.members.length} member${k.members.length === 1 ? '' : 's'}.` });
@@ -69,6 +70,7 @@ export function sendHomeToRest(state, k, text) {
 }
 export function whyNotJoin(state, civ, c, k) {
   if (!c || c.civ !== civ.id || c.health === 'dead') return 'Not in your service';
+  if (c.status === 'retired') return `${c.name} has retired`;
   if (c.status !== 'home') return `${c.name} is away`;
   const cur = companyOf(state, c);
   if (cur && cur.assignment) return `${cur.name} is on assignment`;
@@ -210,6 +212,7 @@ export function opSituational(state, op, actor, stage, partyIn = null) {
   if (s >= OPS.thresholds.hunted) items.push(['Actively hunted', -4]);
   else if (s >= OPS.thresholds.investigated) items.push(['Under investigation', -2]);
   if (atWar(state, op.civ, op.target)) items.push(['Wartime scrutiny', -2]);
+  for (const it of markItems(actor, { attr: stageSpec(op, stage)?.attr, stage })) items.push(it); // GEN-01: background traits
   const total = clamp(items.reduce((t, [, v]) => t + v, 0), -6, 6);
   return { items, total };
 }

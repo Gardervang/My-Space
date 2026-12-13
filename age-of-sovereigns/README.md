@@ -2298,6 +2298,17 @@ A large realm cannot be ruled from one hall. Each province is ruled from its nea
 - **Honour at court.** Honouring a governor once a year (gold) buys +15 loyalty.
 - **AI courts.** AI courts raise regions where their land is most remote, appoint able governors, honour wavering ones, grant autonomy to discontented regions, and arrest or concede when a governor rises.
 
+## Mortal companies (GEN-01)
+
+Adventurers grow old. Each people has its own span (humans grow old at about 55 and rarely pass 90; dwarves 170 and 260; elves 450 and 700; goblins 38 and 65), so an elf can serve through generations of human companions. Past old age, Strength, Dexterity and Stamina decline a little each year while Intelligence, Wisdom, Charisma and every skill remain. Each January the old may die in their beds — never in a ruin or a foreign cell — and at the greatest age death is certain. A death is noted in the company's history and roll, and the place stands open.
+
+- **Retire to teach.** A veteran (level 4) or anyone past old age may retire. A retired mentor keeps no active place (at most two per company) and each month teaches the younger members at home, until they are within a level of their teacher.
+- **Traits.** Besides a personality (which shapes friendships), every adventurer has a background trait with a plain effect: Observant, Patient, Inventive, Hardy, Nimble, Silver-tongued, Deceitful, Ambitious, Arcane-sensitive or Wayfarer. A grave wound may leave a lasting mark: Scarred, One-eyed or Lame. Effects apply only in the context they name, and show in each check's itemised modifiers.
+- **Company purses.** Treasure belongs to the company that found it: sold, a third goes to the crown and the rest to the company's purse (unsold, the company sells it within the year). A relic also belongs to its finders; the crown has the first right to buy it (400 gold, moved to the purse) and until then studies it under licence, at a quarter more. A company pays its own members' wages from its purse and may hire from it, straight into its ranks.
+- **The hall.** Candidates wait up to two years instead of being redrawn each December; new ones fill the empty places.
+- **Memory.** A company whose last member is gone stays in the record as fallen; the Companies screen lists the retired and the remembered dead.
+- **AI.** Rival courts retire their old to teach, buy relics when the treasury allows, and let full purses hire for themselves.
+
 ## Living geography (LGS-01, prototype)
 
 Each province's land is described at three scales. The aim is that a place is worth understanding before it is worth taking.

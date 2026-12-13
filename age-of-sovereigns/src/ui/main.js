@@ -1,3 +1,4 @@
+import { relicOwner, relicPrice, whyNotBuyRelic, findOwner, MORTAL, licenceFactor } from '../sim/mortal.js';
 import { cue } from './sound.js';
 import { rc, RC, TOUCH } from './input.js';
 // Age of Sovereigns — browser front end (Prototypes A–D).
@@ -1446,8 +1447,16 @@ function treasuryBlock(m) {
   const finds = (state.finds || []).filter(f => f.holder === m.id).sort((a, b) => RARITY[b.rarity].tier - RARITY[a.rarity].tier);
   if (!relics.length && !finds.length) return '<h3>Treasury</h3><p class="small muted">Empty. Companies bring treasure home from the ruins they explore.</p>';
   let h = '<h3>Treasury</h3><div class="loot">';
-  for (const i of relics) h += `<div class="item rar-b" style="--rar:${RARITY.legendary.color}"><b>${rarityName(i.name, 'legendary')}</b>${rarityTag('legendary')}<p class="small">${esc(i.desc)}</p><p class="small muted">Relic from ${esc(state.provinces[i.origin].name)}. Its knowledge stays open to you while you hold it.</p></div>`;
-  for (const f of finds) h += `<div class="item rar-b" style="--rar:${RARITY[f.rarity].color}"><b>${rarityName(f.name, f.rarity)}</b>${rarityTag(f.rarity)}<p class="small">${esc(f.desc)} From ${esc(state.provinces[f.origin].name)}.</p><button class="btn" ${act('sellFind', { id: f.id })}>Sell for ${f.value} gold</button></div>`;
+  for (const i of relics) {
+    const k = relicOwner(state, i), why = k ? whyNotBuyRelic(state, m, i) : null;
+    h += `<div class="item rar-b" style="--rar:${RARITY.legendary.color}"><b>${rarityName(i.name, 'legendary')}</b>${rarityTag('legendary')}<p class="small">${esc(i.desc)}</p>`
+      + (k ? `<p class="small">Owned by <b>${esc(k.name)}</b>, who found it. The crown has the first right to buy; until then your scholars study it under licence, at a quarter more.</p><button class="btn" ${why ? 'disabled' : act('buyRelic', { item: i.id })}>Buy for ${relicPrice(i)} gold</button>${why ? `<div class="why">${esc(why)}</div>` : ''}`
+        : `<p class="small muted">Relic from ${esc(state.provinces[i.origin].name)}, the crown's. Its knowledge stays open to you while you hold it.</p>`) + '</div>';
+  }
+  for (const f of finds) {
+    const k = findOwner(state, f), crown = k ? Math.round(f.value * MORTAL.crownShare) : f.value;
+    h += `<div class="item rar-b" style="--rar:${RARITY[f.rarity].color}"><b>${rarityName(f.name, f.rarity)}</b>${rarityTag(f.rarity)}<p class="small">${esc(f.desc)} From ${esc(state.provinces[f.origin].name)}.${k ? ` Found by ${esc(k.name)}; they sell it within the year if you do not.` : ''}</p><button class="btn" ${act('sellFind', { id: f.id })}>Sell for ${f.value} gold${k ? ` (${crown} to the crown, ${f.value - crown} to the company)` : ''}</button></div>`;
+  }
   return h + '</div>';
 }
 
@@ -1634,7 +1643,7 @@ function knowledgePanel() {
       h += discs.map(d => {
         const ok = discoveryAvailable(state, m, d);
         const pre = discoveryPrereq(m, d);
-        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'hybrid' ? 'Where two arts meet' : d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${discoveryCost(d)} work${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
+        return `<button class="opt offer disc rar-b" style="--rar:${RARITY[techRarity(d.tech)].color}" ${act('researchDiscovery', { tech: d.tech })} ${ok && !pre ? '' : 'disabled'}><b>${rarityName(TECHS[d.tech].label, techRarity(d.tech))}${rarityTag(techRarity(d.tech))}<span class="badge">${d.route === 'hybrid' ? 'Where two arts meet' : d.route === 'diffusion' ? 'Foreign route · ' + esc(state.civs[d.foreign].short) : d.foreign != null ? 'From ' + esc(state.civs[d.foreign].short) : 'Discovered'}</span></b><span>${Math.round(discoveryCost(d) * licenceFactor(state, m, d))} work${licenceFactor(state, m, d) > 1 ? ' (under licence: the relic is still its finders\')' : ''}${d.costMult > 1 ? ' (from notes: ×' + d.costMult + ')' : d.route === 'diffusion' ? ` (×${d.costMult}: known holders in contact)` : ''} · ~${Math.ceil(discoveryCost(d) * licenceFactor(state, m, d) / Math.max(1, rate))} months</span><span style="font-family:var(--lore);font-size:12.5px">${esc(TECHS[d.tech].effect)}${ok ? '' : ' — suspended: the relic it depends on is not in your custody.'}${pre ? ` — ${esc(pre)}.` : ''}</span></button>`;
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');

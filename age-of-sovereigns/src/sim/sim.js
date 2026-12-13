@@ -69,6 +69,7 @@ import { whyNotUnite, uniteCrowns } from './dynasty.js';
 import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFaith, whyNotPolicy, setPolicy, whyNotAccept, acceptCulture, releaseCulture, whyNotReform as whyNotReformation, reform as reformation } from './faith.js';
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
+import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
@@ -366,6 +367,7 @@ export function migrate(state) {
   placeCrisis(state);
   placeReckoning(state); // older saves: the dangers and their omen sites
   if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
+  migrateMortal(state); // GEN-01: ages, background traits, company purses and owners
   for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
     migrateFields(civ); // older saves: three research fields become four
     for (const f of FIELDS) if (!civ.research[f].offers.length && !civ.research[f].active) drawOffers(state, civ, f);
@@ -1363,12 +1365,21 @@ export function applyCommand(state, cmd) {
     case 'integrateMinor': why = integrate(state, civ, minorById(state, cmd.minor)); break;
     case 'subdueMinor': why = subdue(state, civ, minorById(state, cmd.minor)); break;
     case 'sellFind': {
-      const i = (state.finds || []).findIndex(f => f.id === cmd.id && f.holder === civ.id);
-      if (i < 0) { why = 'Not in your treasury'; break; }
-      const f = state.finds[i];
-      post(civ, 'gold', f.value, 'treasure sold');
-      state.finds.splice(i, 1);
-      log(state, civ.id, `Merchants paid ${f.value} gold for the ${f.name}.`);
+      const f = (state.finds || []).find(x => x.id === cmd.id && x.holder === civ.id);
+      if (!f) { why = 'Not in your treasury'; break; }
+      sellFind(state, civ, f); // GEN-01: a company's find is split between its purse and the crown
+      break;
+    }
+    case 'buyRelic': {
+      const item = state.items.find(i => i.id === cmd.item);
+      why = whyNotBuyRelic(state, civ, item); if (why) break;
+      buyRelic(state, civ, item);
+      break;
+    }
+    case 'retire': {
+      const c = state.characters.find(x => x.id === cmd.char);
+      why = whyNotRetire(state, civ, c); if (why) break;
+      retire(state, civ, c);
       break;
     }
     case 'expChoose': {
@@ -1389,18 +1400,28 @@ export function applyCommand(state, cmd) {
     case 'hire': {
       const cand = civ.hall && civ.hall[cmd.index];
       if (!cand) { why = 'No such candidate'; break; }
-      const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
+      const roster = rosterOf(state, civ.id); // GEN-01: the retired keep no active place
       if (roster.length >= 10) { why = 'Your hall holds at most ten adventurers'; break; }
       const capP = state.provinces[civ.capital];
       if (!capP.pop || capP.pop.civilians < 1000) { why = 'The capital cannot spare anyone'; break; }
       const cost = hireCost(cand);
-      if (civ.stock.gold < cost) { why = `Costs ${cost} gold`; break; }
-      post(civ, 'gold', -cost, 'adventurers');
+      // GEN-01: a company may hire from its own purse, straight into its ranks
+      const payer = cmd.company != null ? state.companies.find(x => x.id === cmd.company && x.civ === civ.id && !x.fallen) : null;
+      if (cmd.company != null) {
+        if (!payer) { why = 'No such company'; break; }
+        if ((payer.funds || 0) < cost) { why = `${payer.name}'s purse holds ${Math.floor(payer.funds || 0)} of ${cost} gold`; break; }
+        if (activeMembers(state, payer).length >= OPS.maxMembers) { why = `At most ${OPS.maxMembers} members`; break; }
+        if (payer.assignment && payer.assignment.kind !== 'rest') { why = `${payer.name} is on assignment`; break; }
+      } else if (civ.stock.gold < cost) { why = `Costs ${cost} gold`; break; }
+      if (payer) { payer.funds -= cost; payer.history.push({ day: state.day, text: `Hired ${cand.name} for ${cost} gold from the purse.` }); }
+      else post(civ, 'gold', -cost, 'adventurers');
       cand.id = state.nextId++; cand.civ = civ.id;
       capP.pop.civilians -= 1;
       cand.company = null;
       state.characters.push(cand);
       civ.hall.splice(cmd.index, 1);
+      delete cand.until;
+      if (payer) joinCompany(state, payer, cand);
       log(state, civ.id, `${cand.name}, ${ANCESTRIES[cand.ancestry]?.label.toLowerCase() || cand.ancestry} ${cand.profession.replace(/_/g, " ")}, joined your service.`);
       break;
     }
@@ -1455,7 +1476,7 @@ export function applyCommand(state, cmd) {
       if (r.active) { why = 'A project is already running in this field'; break; }
       if (!discoveryAvailable(state, civ, d)) { why = 'The relic this study depends on is not in your custody'; break; }
       why = discoveryPrereq(civ, d); if (why) break;
-      r.active = d.tech; r.progress = 0; r.cost = discoveryCost(d); r.falseLead = !!d.falseLead;
+      r.active = d.tech; r.progress = 0; r.cost = Math.round(discoveryCost(d) * licenceFactor(state, civ, d)); r.falseLead = !!d.falseLead; // GEN-01: under licence
       break;
     }
     // ---- companies and special operations (OPS-01)

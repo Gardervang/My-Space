@@ -6784,6 +6784,112 @@ console.log('Living geography (LGS-01): families, regions, biomes, features, blo
   mineShare != null && farmShare != null && farmShare > farmInMining ? pass(`AI towns build to their land: breadbaskets ${Math.round(farmShare * 100)}% fields, mining towns ${Math.round(farmInMining * 100)}% fields and ${Math.round(mineShare * 100)}% pits, quarries and forges`) : fail(`shares ${mineShare} ${farmShare} ${farmInMining}`);
 }
 
+console.log('Mortal companies (GEN-01): ageing, mentors, traits, purses and relics');
+{
+  const MO = await import('../src/sim/mortal.js');
+  const { migrate } = await import('../src/sim/sim.js');
+  const { checkModifier, refreshHall } = await import('../src/sim/sites.js');
+  const { companiesOf, activeMembers } = await import('../src/sim/ops.js');
+  const { state } = newGame(42);
+  const me = state.civs[state.playerCiv];
+  const mine = () => state.characters.filter(c => c.civ === me.id && c.health !== 'dead');
+  const all = [...state.characters, ...state.civs.flatMap(c => c.hall || [])];
+  all.every(c => { const L = MO.lifespan(c.ancestry), a = MO.ageOf(state, c); return a >= L.adult && a < L.old && c.marks.length === 1 && MO.MARKS[c.marks[0]]; })
+    ? pass(`all ${all.length} adventurers and candidates have an age within their people's span and a background trait`) : fail('ages and traits');
+  MO.LIFESPAN.elf.max > MO.LIFESPAN.dwarf.max && MO.LIFESPAN.dwarf.max > MO.LIFESPAN.human.max && MO.LIFESPAN.goblin.max < MO.LIFESPAN.human.max
+    ? pass('peoples age differently: elves outlive dwarves, dwarves outlive humans, goblins burn fast') : fail('lifespans');
+
+  // retirement: only veterans or the old; a mentor leaves the active ranks and teaches
+  const k = companiesOf(state, me.id)[0];
+  const [a, b, c] = activeMembers(state, k);
+  a.level = 1; b.level = 6; c.level = 1; c.xp = 0;
+  const young = MO.whyNotRetire(state, me, a);
+  const r1 = applyCommand(state, { civ: me.id, type: 'retire', char: b.id });
+  young && r1.ok && b.status === 'retired' && !k.members.includes(b.id) && k.mentors.includes(b.id) && !MO.rosterOf(state, me.id).includes(b)
+    ? pass(`a young recruit may not retire ("${young}"); a level-6 veteran retires to teach and keeps no active place`) : fail(`retire ${young} ${JSON.stringify(r1)}`);
+  advanceDays(state, 62);
+  c.xp > 0 && c.level < b.level ? pass(`the mentor teaches: a level-1 member gained ${c.xp} XP in two months at home`) : fail(`mentor xp ${c.xp}`);
+
+  // old age: the body declines, the mind does not; at the greatest age death is certain, and recorded
+  const L = MO.lifespan(a.ancestry);
+  a.marks = ['patient'];
+  a.born = state.day - (L.max + 1) * 365;
+  MO.yearlyMortal(state, me);
+  a.health === 'dead' && a.died?.cause === 'old age' && k.history.some(h => h.text.includes(`${a.name} died of old age`)) && (k.roll || []).some(x => x.id === a.id) && !k.members.includes(a.id)
+    ? pass(`${a.name} died of old age at ${a.died.age}: named in the company's history and roll, the place left open`) : fail(`old age ${a.health} ${JSON.stringify(a.died)}`);
+  const elder = c; const Lc = MO.lifespan(elder.ancestry);
+  elder.attrs = { str: 15, dex: 15, sta: 15, int: 15, wis: 15, cha: 15 }; elder.marks = ['patient'];
+  elder.born = state.day - (Lc.old + 1) * 365; elder.status = 'prisoner'; // safe from death in a foreign cell
+  for (let i = 0; i < 6; i++) MO.yearlyMortal(state, me);
+  const phys = elder.attrs.str + elder.attrs.dex + elder.attrs.sta;
+  elder.health !== 'dead' && phys < 45 && elder.attrs.int === 15 && elder.attrs.wis === 15 && elder.attrs.cha === 15
+    ? pass(`six years past old age the body declines (STR+DEX+STA ${phys} of 45) while INT, WIS and CHA hold; no one dies away from home`) : fail(`decline ${JSON.stringify(elder.attrs)} ${elder.health}`);
+  elder.status = 'home';
+
+  // background traits change the odds where they say
+  const ap = { attr: 'wis', prof: 'ranger', tag: 'Survival' };
+  elder.marks = []; const m0 = checkModifier(state, null, elder, ap);
+  elder.marks = ['observant']; const m1 = checkModifier(state, null, elder, ap);
+  elder.marks = ['lame']; const m2 = checkModifier(state, null, elder, ap);
+  m1 === m0 + 1 && m2 === m0 - 1 ? pass('traits act in context: Observant +1 on a Wisdom check, Lame −1 on survival') : fail(`marks ${m0} ${m1} ${m2}`);
+  elder.marks = ['patient'];
+
+  // company purses: treasure split, gold conserved
+  k.funds = 0;
+  const f = { id: state.nextId++, kind: 'treasure', name: 'Test cup', rarity: 'rare', value: 90, desc: '', origin: me.capital, holder: me.id, owner: k.id, day: state.day };
+  state.finds.push(f);
+  const g0 = me.stock.gold;
+  applyCommand(state, { civ: me.id, type: 'sellFind', id: f.id }).ok && me.stock.gold - g0 === 30 && k.funds === 60 && !state.finds.includes(f)
+    ? pass('a company\'s find sells for 90: 30 to the crown, 60 to the company\'s purse, nothing created or lost') : fail(`split ${me.stock.gold - g0} ${k.funds}`);
+  // relics: owned by the finders, bought at a price, studied under licence until then
+  const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: 'Test Heart', desc: '', origin: me.capital, holder: me.id, owner: k.id, evidence: 'test:relic' };
+  state.items.push(item);
+  const d = { tech: 'masonry', evidence: 'test:relic', costMult: 0.5 };
+  const lic = MO.licenceFactor(state, me, d);
+  me.stock.gold = 100;
+  const poor = applyCommand(state, { civ: me.id, type: 'buyRelic', item: item.id });
+  me.stock.gold = 1000; const f0 = k.funds;
+  const bought = applyCommand(state, { civ: me.id, type: 'buyRelic', item: item.id });
+  lic === 1.25 && !poor.ok && /Costs 400/.test(poor.reason) && bought.ok && me.stock.gold === 600 && k.funds === f0 + 400 && item.owner === null && MO.licenceFactor(state, me, d) === 1
+    ? pass(`a relic belongs to its finders: studied under licence (×${lic}); "${poor.reason}"; bought, 400 gold moves to the company's purse`) : fail(`relic ${lic} ${JSON.stringify(poor)} ${JSON.stringify(bought)} ${me.stock.gold} ${k.funds}`);
+  // hiring from the purse, straight into the company; wages come from the purse
+  refreshHall(state, me);
+  const cand = me.hall[0], cost = MO.hireCostOf(cand), g1 = me.stock.gold, p1 = k.funds;
+  const hired = applyCommand(state, { civ: me.id, type: 'hire', index: 0, company: k.id });
+  hired.ok && me.stock.gold === g1 && k.funds === p1 - cost && k.members.includes(cand.id) && cand.company === k.id
+    ? pass(`${k.name} hires ${cand.name} for ${cost} gold from its own purse, into its ranks`) : fail(`purse hire ${JSON.stringify(hired)}`);
+  const w = MO.payWages(state, me, mine());
+  const inK = mine().filter(x => x.company === k.id || x.mentorOf === k.id).length;
+  w === mine().length - inK ? pass(`wages: ${inK} paid from the company's purse, ${w} by the crown`) : fail(`wages ${w} ${inK}`);
+
+  // the hall keeps its candidates until they tire of waiting
+  const names = me.hall.map(x => x.name).join();
+  refreshHall(state, me);
+  const kept = me.hall.slice(0, 2).map(x => x.name).join() === names && me.hall.length === MO.MORTAL.hallSize;
+  state.day += MO.MORTAL.hallStay + 1; refreshHall(state, me); state.day -= MO.MORTAL.hallStay + 1;
+  kept && !me.hall.some(x => names.includes(x.name)) ? pass('hall candidates persist while they wait, and leave after two years') : fail(`hall ${names} | ${me.hall.map(x => x.name)}`);
+
+  // a company whose last member is gone becomes a record
+  const lone = companiesOf(state, me.id).find(x => x !== k) || k;
+  for (const x of [...activeMembers(state, lone), ...MO.mentorsOf(state, lone)]) { x.health = 'dead'; x.status = 'dead'; MO.recordDeath(state, x, 'fever'); }
+  lone.fallen && state.companies.includes(lone) && lone.history.at(-1).text.includes('passes into memory')
+    ? pass(`${lone.name} lost its last member and stays in the record as fallen`) : fail('fallen company');
+
+  // older saves gain ages and traits, the same every time
+  const o1 = deserialize(serialize(state)).state, o2 = deserialize(serialize(state)).state;
+  for (const o of [o1, o2]) { for (const x of o.characters) { delete x.born; delete x.marks; } for (const kk of o.companies) { delete kk.funds; delete kk.mentors; } migrate(o); }
+  o1.characters.every(x => x.born != null && x.marks?.length) && JSON.stringify(o1.characters.map(x => [x.born, x.marks])) === JSON.stringify(o2.characters.map(x => [x.born, x.marks])) && o1.companies.every(kk => kk.funds === 0)
+    ? pass('an older save gains ages, traits and purses when loaded, deterministically') : fail('migrate mortal');
+
+  // generations: AI courts over a long reign
+  const { state: s4 } = newGame(7, { allAI: true });
+  advanceDays(s4, 365 * 90);
+  const dead = s4.characters.filter(x => x.died?.cause === 'old age'), mentors = s4.companies.flatMap(x => x.mentors || []);
+  const bought4 = s4.companies.flatMap(x => x.history).filter(h => /to the crown for/.test(h.text)).length;
+  dead.length >= 5 && mentors.length + s4.characters.filter(x => x.status === 'retired' || (x.died && x.mentorOf != null)).length > 0 && !s4.violations.length && s4.companies.every(x => x.fallen || activeMembers(s4, x).length || MO.mentorsOf(s4, x).length || x.assignment)
+    ? pass(`90 AI years: ${dead.length} adventurers died of old age, veterans retired to teach, ${bought4} relics bought from companies, no company vanished unrecorded`) : fail(`generations ${dead.length} ${mentors.length} ${s4.violations.slice(0, 3)}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

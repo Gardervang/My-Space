@@ -14,6 +14,7 @@ import { rand, makeLocalRng, hashString } from './rng.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
 import { log, post, findPath, routeDays, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
+import { initMortal, markItems, markAffinity, xpFactor, hireCostOf, recordDeath, payWages, keepHall, yearlyMortal, monthlyMortal, MARKS } from './mortal.js';
 
 // ------------------------------------------------------------------ professions
 export const ATTRS = ['str', 'dex', 'sta', 'int', 'wis', 'cha'];
@@ -95,16 +96,18 @@ export function makeCharacter(state, civId, ancestry, profession, stream, level 
     health: 'healthy', healDays: 0, status: 'home', accomplishments: {}, deeds: [], kills: 0, talents: [],
   };
   if (level > 1) grantXp(c, xpForLevel(level), null);
+  initMortal(state, c, stream); // GEN-01: an age and a background trait
   return c;
 }
 
-export function hireCost(c) { return 30 + 15 * (c.level - 1); }
+export function hireCost(c) { return hireCostOf(c); }
 
 // ------------------------------------------------------------------ progression
 export function grantXp(c, amount, accomplishmentId) {
   if (c.health === 'dead') return 0;
   if (accomplishmentId) {
     if (c.accomplishments[accomplishmentId]) return 0; // idempotent: each event grants once
+    amount = Math.round(amount * xpFactor(c)); // GEN-01: the ambitious learn faster
     c.accomplishments[accomplishmentId] = amount;
   }
   c.xp += amount;
@@ -344,6 +347,7 @@ export function affinity(state, a, b) {
     if (TRAIT_CLASH[a.trait] === b.trait) v -= 12;
     if (a.trait === b.trait) v += 5;
     if (a.ancestry !== b.ancestry) v -= 2;
+    v += markAffinity(a) + markAffinity(b);
     state.pairs[k] = Math.max(-30, Math.min(30, v));
   }
   return state.pairs[k];
@@ -394,6 +398,7 @@ export function situational(state, exp, actor, ap) {
   if (ap.attr === 'dex' && hasTalent(actor, 'precision_a')) items.push(['Quick reflexes', 1]);
   if (tag === 'Stealth' && hasTalent(actor, 'precision_b')) items.push(['Marksmanship', 1]);
   if (tag === 'Intellectual' && exp && hasTalent(actor, 'utility_b')) items.push(['Efficient casting', 1]);
+  for (const it of markItems(actor, { attr: ap.attr, tag, guardian: exp?.node === 'guardian' })) items.push(it); // GEN-01
   if (exp && exp.policy === 'cautious') items.push(['Careful preparation', 1]);
   if (exp && exp.fatigue) {
     const f = partyHas(party, 'command_e') ? Math.floor(exp.fatigue / 2) : exp.fatigue;
@@ -589,11 +594,17 @@ function injure(state, exp, c, severity) {
     state.civs[c.civ].stats.deaths += 1;
     elog(state, exp, `${c.name} is killed.`);
     log(state, c.civ, `${c.name} died in the ruins of ${state.provinces[exp.site].name}.`, true);
+    recordDeath(state, c, `wounds in the ruins of ${state.provinces[exp.site].name}`);
     return;
   }
   c.health = (before === 'injured' && !partyHas(party, 'protection_d')) || severity === 'grave' ? 'grave' : 'injured';
   c.healDays = c.health === 'grave' ? 240 : 90;
   elog(state, exp, `${c.name} is ${c.health === 'grave' ? 'gravely injured' : 'injured'}.`);
+  // GEN-01: a grave wound may leave a lasting mark
+  if (c.health === 'grave' && rand(state, `scar:${c.id}`) < 0.35) {
+    const left = ['scarred', 'one_eyed', 'lame'].filter(x => !(c.marks || []).includes(x));
+    if (left.length) { const m = left[Math.floor(rand(state, `scar:${c.id}`) * left.length)]; (c.marks ||= []).push(m); elog(state, exp, `The wound will leave ${c.name} ${MARKS[m].label.toLowerCase()}.`); }
+  }
   // field treatment: a healthy priest or druid may reduce severity one step (recovery from a nonfatal failure)
   const healer = (m) => Math.max(m.prof.priest || 0, m.prof.druid || 0, m.prof.shaman || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.paladin || 0, m.prof.bard || 0) : 0);
   const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
@@ -693,7 +704,7 @@ function findTreasure(state, exp, actor, margin) {
   const names = TREASURE.names[rarity];
   const name = names[Math.floor(rand(state, 'loot') * names.length)];
   const p = state.provinces[exp.site];
-  const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, day: state.day };
+  const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, owner: exp.company ?? null, day: state.day };
   (state.finds ||= []).push(f);
   elog(state, exp, `${actor.name} finds something: ${name}.`);
   actor.deeds.push(`Found the ${name} in ${p.name}`);
@@ -722,7 +733,7 @@ function sanctumChoice(state, exp, choiceId) {
   if (site.sanctum !== 'intact' && choiceId !== 'document') return 'Only traces remain to document';
   if (choiceId === 'recover') {
     site.sanctum = 'taken'; site.takenBy = civ.id;
-    const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, variant: site.variant, evidence: discoveryId };
+    const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, owner: exp.company ?? null, variant: site.variant, evidence: discoveryId }; // GEN-01: the finders own it
     state.items.push(item);
     ev.documented = true; ev.relic = item.id;
     addDiscovery(state, civ, v.tech, discoveryId, 0.5); // rediscovery: half the band (ANO-01)
@@ -817,7 +828,7 @@ export function tickExpeditions(state) {
 
 export function monthlyCharacters(state, civ) {
   const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
-  const wage = roster.length;
+  const wage = payWages(state, civ, roster); // GEN-01: companies pay their own from their purse
   if (wage) post(civ, 'gold', -Math.min(wage, civ.stock.gold), 'adventurers');
   const medic = roster.some(c => c.status === 'home' && c.health === 'healthy' && hasTalent(c, 'restoration_a'));
   for (const c of roster) {
@@ -830,19 +841,21 @@ export function monthlyCharacters(state, civ) {
   }
   // the adventurers' hall: a few candidates each year
   const { month } = dateOf(state.day);
+  if (month === 0) yearlyMortal(state, civ); // GEN-01: a year older
+  monthlyMortal(state, civ);
   if (month === 11 || !civ.hall) refreshHall(state, civ);
 }
 
+// GEN-01: candidates wait in the hall for two years; each December new ones fill the empty places.
 export function refreshHall(state, civ) {
-  civ.hall = [];
   const profs = openClasses(civ), peoples = openPeoples(state, civ);
-  for (let i = 0; i < 3; i++) {
+  keepHall(state, civ, () => {
     const prof = profs[Math.floor(rand(state, `hall:${civ.id}`) * profs.length)];
     const lvl = 1 + Math.floor(rand(state, `hall:${civ.id}`) * 3);
     // a third of the candidates are foreigners, when any foreign people may come
     const anc = peoples.length > 1 && rand(state, `hall:${civ.id}`) < 0.35 ? peoples[1 + Math.floor(rand(state, `hall:${civ.id}`) * (peoples.length - 1))] : civ.ancestry;
-    civ.hall.push(makeCharacter(state, null, anc, prof, `hall:${civ.id}`, lvl));
-  }
+    return makeCharacter(state, null, anc, prof, `hall:${civ.id}`, lvl);
+  });
 }
 
 export function startingParty(state, civ, list = null) {

@@ -15,8 +15,8 @@ import {
   workers, jobs, slotsUsed, slotCap, countType, whyNotMethod, marketRoom, charterSlots, has, findPath, threatStrength,
   whyNotCompanyExpedition, discoveryPrereq, ownedProvinces, housingCap, staffing,
 } from './sim.js';
-import { companiesOf, readyMembers } from './ops.js';
-import { TIERS } from './data.js';
+import { companiesOf, readyMembers, activeMembers } from './ops.js';
+import { TIERS, OPS } from './data.js';
 import { rand } from './rng.js';
 import {
   nodeView, choose, knownSites, discoveryAvailable, PROFESSIONS, hireCost,
@@ -44,6 +44,7 @@ import { aiUnions } from './unions.js';
 import { aiMatch } from './dynasty.js';
 import { aiFaith } from './faith.js';
 import { aiRegions } from './regions.js';
+import { rosterOf, aiMortal } from './mortal.js';
 import { aiLand, designationWeight } from './land.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
@@ -547,8 +548,9 @@ function nearestUnsurveyed(state, civ, from) {
 }
 
 function planAdventurers(state, civ) {
-  const roster = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
+  const roster = rosterOf(state, civ.id);
   autoTrain(state, civ);
+  aiMortal(state, civ, act); // GEN-01: the old retire to teach; relics are bought from the companies
   // discovered research opportunities take priority in their field
   for (const d of civ.discoveries || []) {
     if ((BRANCH_AVOID[civ.path || 'conventional'] || []).includes(TECHS[d.tech]?.branch)) continue;
@@ -556,6 +558,13 @@ function planAdventurers(state, civ) {
   }
   // hire to cover missing professions
   // a young court hires cheaply (30-60 gold) and keeps a small purse after (the lean start: realms hover near 150 gold)
+  // GEN-01: a company with a full purse and an empty place hires for itself
+  if (roster.length < 10 && civ.hall && civ.hall.length) {
+    const k = companiesOf(state, civ.id).find(x => !x.fallen && activeMembers(state, x).length < OPS.maxMembers && (!x.assignment || x.assignment.kind === 'rest'));
+    const have = new Set(k ? activeMembers(state, k).map(c => c.profession) : []);
+    const idx = k ? civ.hall.findIndex(c => !have.has(c.profession) && hireCost(c) <= (k.funds || 0)) : -1;
+    if (idx >= 0) act(state, civ, { type: 'hire', index: idx, company: k.id }, `${k.name} hires ${civ.hall[idx].name} from its purse.`);
+  }
   if (roster.length < 5 && civ.stock.gold > 180 && civ.hall && civ.hall.length) {
     const have = new Set(roster.map(c => c.profession));
     const idx = civ.hall.findIndex(c => !have.has(c.profession));

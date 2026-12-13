@@ -11,6 +11,7 @@ import {
   expeditionCost, chars,
 } from '../sim/sites.js';
 import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
+import { ageOf, ageLabel, lifespan, lifeFrac, MARKS, marksOf, mentorsOf, whyNotRetire, MORTAL, rosterOf } from '../sim/mortal.js';
 import {
   companiesOf, activeMembers, readyMembers, companyProfile, RATINGS, whyNotForm, companyOf, suspicionEstimate,
 } from '../sim/ops.js';
@@ -57,13 +58,28 @@ export function profileCard(state, k, opts = {}) {
     const sheet = members.find(c => c.id === cui.member);
     if (sheet) h += heroCard(state, sheet, { train: true, extra: memberActions(state, k, sheet) });
   }
+  const mentors = mentorsOf(state, k);
+  h += `<p class="small"><span class="muted">Purse</span> <b>${Math.floor(k.funds || 0)} gold</b> · ${members.length}/${OPS.maxMembers} members${members.length < OPS.maxMembers ? ' · <span class="muted">a place is open: hire below</span>' : ''}${mentors.length ? ` · <span class="muted">Mentors</span> ${mentors.map(m => `${esc(m.name)} (L${m.level}, ${ageOf(state, m)})`).join(', ')}` : ''}</p>`;
   if (opts.actions) h += opts.actions;
   return h + '</div>';
 }
 
 function memberActions(state, k, c) {
   if (k.assignment || c.status !== 'home') return '';
-  return `<div class="row"><button class="btn" ${act('opsCmd', { type: 'leaveCompany', char: c.id })}>Leave the company</button><button class="btn" ${act('dismiss', { char: c.id })}>Dismiss from service</button></div>`;
+  const civ = state.civs[c.civ], rw = whyNotRetire(state, civ, c);
+  return `<div class="row"><button class="btn" ${act('opsCmd', { type: 'leaveCompany', char: c.id })}>Leave the company</button><button class="btn" ${act('dismiss', { char: c.id })}>Dismiss from service</button>`
+    + `<button class="btn" ${rw ? 'disabled' : act('opsCmd', { type: 'retire', char: c.id })} title="${esc(rw || 'Leaves the road and teaches the younger members of the company')}">Retire to teach</button></div>${rw && c.level >= MORTAL.retireLevel ? `<div class="why">${esc(rw)}</div>` : ''}`;
+}
+
+// GEN-01: age against the people's lifespan, and the traits with what they do
+function lifeLine(state, c) {
+  const a = ageOf(state, c);
+  if (a == null) return '';
+  const L = lifespan(c.ancestry), f = lifeFrac(state, c);
+  return `<div class="small life" title="${esc(`${ANCESTRIES[c.ancestry].plural} grow old at about ${L.old} and rarely pass ${L.max}`)}"><span class="muted">Age</span> ${esc(ageLabel(state, c))}${c.died ? ` · died of ${esc(c.died.cause)}` : ''} <span class="lifebar"><i style="width:${(f * 100).toFixed(0)}%"></i></span></div>`;
+}
+export function traitChips(c) {
+  return `<span class="chip" title="Personality: shapes who they get on with">${esc(c.trait)}</span>` + marksOf(c).map(id => `<span class="chip ${MARKS[id].wound ? 'warn' : ''}" title="${esc(MARKS[id].desc)}">${esc(MARKS[id].label)}</span>`).join(' ');
 }
 
 export function talentBlock(state, c) {
@@ -89,7 +105,9 @@ export function heroCard(state, c, opts = {}) {
     ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
     <div class="small"><span class="chip">${esc(PROFESSIONS[c.profession].label)}</span> <span class="muted" title="${esc(PROFESSIONS[c.profession].desc)}">Skills:</span> ${esc(profs)}</div>
-    <div class="small muted">${esc(c.trait)} · ${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
+    ${lifeLine(state, c)}
+    <div class="small">${traitChips(c)} <span class="muted">${marksOf(c).map(id => esc(MARKS[id].desc)).join(' ')}</span></div>
+    <div class="small muted">${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
     ${opts.train ? talentBlock(state, c) : ''}
     ${opts.extra || ''}</div>`;
@@ -134,7 +152,7 @@ export function expeditionCard(state, e) {
 
 export function companiesScreen(state) {
   const m = state.civs[state.playerCiv];
-  let h = `<p class="small muted">Your adventurers work as companies. A company goes where it is sent as one group: into ruins, abroad on operations, or on home duty against foreign agents. Each adventurer is paid 1 gold a month.</p>
+  let h = `<p class="small muted">Your adventurers work as companies. A company goes where it is sent as one group: into ruins, abroad on operations, or on home duty against foreign agents. Each adventurer is paid 1 gold a month, from their company's purse while it holds any. What a company finds in the ruins is its own: sold treasure goes two thirds to its purse and a third to the crown; a relic the crown may buy. Adventurers grow old: veterans may retire to teach, and the old die in their beds.</p>
     <label class="toggle"><input type="checkbox" ${m.autoTrain ? 'checked' : ''} ${act('autoTrain', { on: !m.autoTrain })}> Train adventurers automatically as they gain experience</label>`;
   const active = state.expeditions.filter(e => e.civ === m.id && e.phase !== 'done');
   if (active.length) h += '<h3>Expeditions under way</h3>' + active.map(e => expeditionCard(state, e)).join('');
@@ -176,16 +194,21 @@ export function companiesScreen(state) {
       <div class="row"><button class="btn solid" ${act('formCompany')} ${why ? 'disabled' : ''}>Found company</button></div>${why && cui.form.length ? `<div class="why">${esc(why)}</div>` : ''}</details>`;
   }
 
-  h += '<h3>Adventurers\' hall</h3><p class="small muted">New candidates arrive each December. Hiring takes one person from your capital into your service.</p>';
+  h += `<h3>Adventurers' hall</h3><p class="small muted">Candidates wait up to two years; new ones arrive each December to fill empty places. Hiring takes one person from your capital into your service. ${rosterOf(state, m.id).length}/10 in active service.</p>`;
   {
     const cls = Object.keys(PROFESSIONS), open = cls.filter(k => !whyNotClass(m, k)), shut = cls.filter(k => whyNotClass(m, k));
     const peoples = openPeoples(state, m);
     h += `<p class="small"><b>Classes:</b> ${open.map(k => `<span class="chip" title="${esc(PROFESSIONS[k].desc)}">${esc(PROFESSIONS[k].label)}</span>`).join(' ')}${shut.length ? `<br><span class="muted">Not yet: ${shut.map(k => `${esc(PROFESSIONS[k].label)} (${esc(TECHS_LABEL(CLASS_NEEDS[k]))})`).join(' · ')}. A class opened by research joins the hall at the next December.</span>` : ''}</p>
       <p class="small"><b>Peoples:</b> ${peoples.map(a => esc(ANCESTRIES[a].plural)).join(', ')}${peoples.length < 2 ? ' <span class="muted">· Foreigners come once you hold a treaty with a realm of another people.</span>' : ''}</p>`;
   }
-  h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button></div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
+  const purses = companiesOf(state, m.id).filter(k => !k.fallen && activeMembers(state, k).length < OPS.maxMembers && (!k.assignment || k.assignment.kind === 'rest'));
+  h += (m.hall || []).map((c, i) => heroCard(state, c, { extra: `<div class="row"><button class="btn" ${act('hire', { index: i })} ${m.stock.gold < hireCost(c) ? 'disabled' : ''}>Hire for ${hireCost(c)} gold</button>${purses.map(k => `<button class="btn" ${act('hire', { index: i, company: k.id })} ${(k.funds || 0) < hireCost(c) ? `disabled title="${esc(`${k.name}'s purse holds ${Math.floor(k.funds || 0)} gold`)}"` : ''}>Hire into ${esc(k.name)} from its purse</button>`).join('')}${c.until ? `<span class="small muted">waits until ${formatDate(c.until)}</span>` : ''}</div>` })).join('') || '<p class="small muted">No candidates this year.</p>';
+  const retired = state.characters.filter(c => c.civ === m.id && c.status === 'retired' && c.health !== 'dead');
+  if (retired.length) h += `<p class="small"><span class="muted">Retired:</span> ${retired.map(c => `${esc(c.name)} (${ageOf(state, c)}${c.mentorOf != null ? `, teaching in ${esc(state.companies.find(k => k.id === c.mentorOf)?.name || '')}` : ''})`).join(', ')}</p>`;
   const fallen = state.characters.filter(c => c.civ === m.id && c.health === 'dead');
-  if (fallen.length) h += `<p class="small muted">Fallen: ${fallen.map(c => esc(c.name)).join(', ')}</p>`;
+  if (fallen.length) h += `<details class="small"><summary>Remembered (${fallen.length})</summary>${fallen.slice(-20).reverse().map(c => `<div>${esc(c.name)}, ${esc(ANCESTRIES[c.ancestry].label.toLowerCase())} ${esc(PROFESSIONS[c.profession].label.toLowerCase())}, L${c.level}${c.died ? `: died of ${esc(c.died.cause)}, aged ${c.died.age}, ${formatDate(c.died.day)}` : ''}${c.deeds.length ? ` · ★ ${esc(c.deeds[c.deeds.length - 1])}` : ''}</div>`).join('')}</details>`;
+  const gone = companiesOf(state, m.id).filter(k => k.fallen);
+  if (gone.length) h += `<p class="small muted">Companies passed into memory: ${gone.map(k => `${esc(k.name)} (${formatDate(k.founded)}–${formatDate(k.fallen)})`).join(', ')}</p>`;
   const done = state.expeditions.filter(e => e.civ === m.id && e.phase === 'done').slice(-4).reverse();
   if (done.length) h += '<h3>Past expeditions</h3>' + done.map(e => `<details class="small"><summary>${esc(state.provinces[e.site].name)} — ${esc(e.outcome || 'returned')} (${formatDate(e.ended)})</summary><div class="elog">${e.log.map(l => `<div>${esc(l.text)}</div>`).join('')}</div></details>`).join('');
   return h;
