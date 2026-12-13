@@ -588,12 +588,14 @@ export function monthlyLand(state) {
 // once a year: name each town's calling from its land, and clear a blocker when it pays
 const REMEDY_WORTH = { dense_thicket: 2, wild_beasts: 1.5, shifting_dunes: 1, flood_prone: 1, fever_marsh: 2, haunted_ground: 1.2, ancient_ward: 0.8, sleeping_giant: 0.6 };
 export function aiLand(state, civ, act, cap) {
-  if (!state.envRegions || ((state.day / 30) | 0) % 12 !== civ.id % 12) return;
+  if (!state.envRegions) return;
+  // a new or newly taken town is named its calling at once
   for (const p of settledProvinces(state, civ)) {
     if (!p.land || p.land.designation) continue;
     const d = suggestDesignation(state, civ, p, (t) => cap(p, t));
     if (d) act(state, civ, { type: 'land', op: 'designate', prov: p.id, value: d }, `Name ${p.name} a ${DESIGNATIONS[d].label.toLowerCase()}: its land suits it.`);
   }
+  if (((state.day / 30) | 0) % 12 !== civ.id % 12) return; // the land is weighed for clearing once a year
   let best = null;
   for (const p of settledProvinces(state, civ)) {
     for (const b of p.land?.blockers || []) {

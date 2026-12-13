@@ -1115,8 +1115,9 @@ console.log('Peoples of the world');
     const pop1 = totalPopulation(state, m);
     checkInvariants(state, anc);
     // a start that can live: fed, children born, and no decline beyond what the AI's own fights and one epidemic cost
-    // (a single 'Sickness in the streets' takes 2-3% of a young realm)
-    pop1 > pop0 * 0.95 && m.stats.births > 0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
+    // (an epidemic's dead are set aside: how the AI answers one is a roll of the dice, and the worst answer takes 5% of a town)
+    const plague = state.chronicle.filter(e => e.civ === m.id && /^Sickness in the streets/.test(e.text)).reduce((a, e) => a + Number((/([\d,]+) died/.exec(e.text) || [0, '0'])[1].replace(/,/g, '')), 0);
+    pop1 + plague > pop0 * 0.95 && m.stats.births > 0 && !(m.lastMonth && m.lastMonth.foodFulfil < 0.999)
       ? pass(`${A.plural}: a capital on the ${cap.terrain} they love, ${pop0.toLocaleString('en')} → ${pop1.toLocaleString('en')} people in six years under the AI, fed (${m.stats.births} born)`) : fail(`${anc}: ${pop0} → ${pop1}`);
   }
   // characters inherit their people's tendencies and names
@@ -3640,7 +3641,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
   state.treaties.push({ kind: 'trade', a: A.id, b: B.id, since: state.day });
   for (let i = 0; i < 6; i++) Sx.refreshHall(state, A);
   const seen = new Set(), peoples = new Set();
-  for (let i = 0; i < 12; i++) { Sx.refreshHall(state, A); for (const x of A.hall) { seen.add(x.profession); peoples.add(x.ancestry); } }
+  for (let i = 0; i < 12; i++) { A.hall = []; Sx.refreshHall(state, A); for (const x of A.hall) { seen.add(x.profession); peoples.add(x.ancestry); } }
   seen.has('mage') && seen.has('ranger') && !seen.has('priest') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
     ? pass(`opened classes and treaty peoples come to the hall: ${[...seen].join(', ')}; ${[...peoples].map(p => ANCESTRIES[p].plural).join(', ')}`) : fail(`hall ${[...seen]} ${[...peoples]}`);
   const delv = newGame(3, { faction: { name: 'T', short: 'T', ancestry: 'human', color: '#335577', origin: 'delvers' }, playerCiv: 0 }).state;

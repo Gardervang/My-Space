@@ -40,6 +40,8 @@ export const LIFESPAN = {
   lizardfolk: { adult: 14, old: 50, max: 85 },
   gnome:      { adult: 30, old: 200, max: 330 },
   goblin:     { adult: 12, old: 38, max: 65 },
+  centaur:    { adult: 20, old: 60, max: 100 },
+  minotaur:   { adult: 20, old: 65, max: 110 },
 };
 export const lifespan = (anc) => LIFESPAN[anc] || LIFESPAN.human;
 
@@ -199,7 +201,7 @@ export function yearlyMortal(state, civ) {
     const p = a >= L.max ? 1 : 0.02 + 0.45 * x * x;
     if (rand(state, `age:${civ.id}`) >= p) continue;
     c.health = 'dead'; c.status = 'dead';
-    civ.stats.oldAge = (civ.stats.oldAge || 0) + 1;
+    civ.stats.oldAge = (civ.stats.oldAge || 0) + 1; civ.stats.deaths += 1; // a person of the realm: the population books count them
     recordDeath(state, c, 'old age');
     const k = state.companies.find(x2 => x2.id === (c.company ?? c.mentorOf));
     log(state, civ.id, `${c.name} died of old age, at ${a}.${c.deeds.length ? ` They are remembered: ${c.deeds[c.deeds.length - 1].toLowerCase()}.` : ''}`, c.level >= 8);
