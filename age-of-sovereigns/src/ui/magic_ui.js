@@ -2,6 +2,7 @@
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS, PATRONS, PATRON_ORDER, RULER_CLASS } from '../sim/data.js';
+import { schoolBar, schoolsView, MSC, LEVEL_NAMES } from '../sim/schools.js'; // MSC-01
 import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
@@ -13,12 +14,12 @@ const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg
 
 export function spellbookPanel(state) {
   const m = state.civs[state.playerCiv];
-  const known = SPELL_ORDER.filter(k => m.known[SPELLS[k].tech]);
+  const known = SPELL_ORDER.filter(k => m.known[SPELLS[k].tech] && !schoolBar(m, SPELLS[k]));
   const row = (k) => {
-    const S = SPELLS[k], has = !!m.known[S.tech];
+    const S = SPELLS[k], bar = schoolBar(m, S), has = !!m.known[S.tech] && !bar; // MSC-01: a founded school casts
     const cd = (m.spellCd || {})[k], resting = cd != null && cd > state.day;
     const short = has && !resting && !canAfford(state, m, k);
-    const status = !has ? `Needs ${esc(TECHS[S.tech]?.label || S.tech)}` : resting ? `Casters resting: ${cd - state.day} days` : short ? (S.food && (m.stock.food || 0) < S.food ? 'Not enough food for the sacrifice' : 'Not enough crystals') : 'Ready';
+    const status = !m.known[S.tech] ? `Needs ${esc(TECHS[S.tech]?.label || S.tech)}` : bar ? esc(bar) : resting ? `Casters resting: ${cd - state.day} days` : short ? (S.food && (m.stock.food || 0) < S.food ? 'Not enough food for the sacrifice' : 'Not enough crystals') : 'Ready';
     return `<div class="spell ${has ? '' : 'spell--locked'}">
       <div class="spell__h"><i>${S.icon}</i><b>${esc(S.label)}</b><span class="spell__school">${esc(S.school)}</span><span class="spell__cost">${esc(costText(k, state, m))}</span></div>
       <p>${esc(S.text)}</p>
@@ -53,6 +54,7 @@ export function spellbookPanel(state) {
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b>${m.known.arcane_theory ? `<span>Trained mages</span><b>${Math.round(m.mageBase ?? 100)} (Arcane spells −${Math.round(scholarship(m) * 100)}%)</b>` : ''}</div>
+    ${schoolsPanel(state, m)}
     ${tithePanel(state, m)}
     ${pactPanel(state, m)}
     ${fortunePanel(m)}
@@ -60,6 +62,20 @@ export function spellbookPanel(state) {
     ${m.scry && state.day - m.scry.day < 365 ? `<h3>☲ What the flames showed</h3><p class="small"><b>${esc(state.civs[m.scry.civ]?.name || '')}</b>, ${Math.floor((state.day - m.scry.day) / 30)} months ago:</p><ul class="small">${m.scry.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
     <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, Firestorm and Blight need a war, and Read the Entrails tears a Veil of Shadows. Other courts cast too, and remember who burned their armies.</p>`;
+}
+
+// MSC-01: the schools of magic: unknown, found (lore), ready to found, founded and their rank
+function schoolsPanel(state, m) {
+  const v = schoolsView(state, m);
+  const stage = (x) => x.stage === 'founded' ? `<b class="up">${esc(x.levelName)}</b> (rank ${x.level} of 4) at ${esc(x.seat || '')}${x.next ? `. Next: ${esc(TECHS[x.next].label)}, by research` : ''}`
+    : x.stage === 'ready' ? `Ready to found${x.why ? `: <span class="why">${esc(x.why)}</span>` : ''}`
+    : x.stage === 'path' ? `Lore found (${esc(x.lore?.how || '')}). Research ${esc(TECHS[x.root].label)}`
+    : `Unknown${x.sign ? `: signs in your land (${esc(x.sign)}) make its lore easier to recognise` : ''}`;
+  const rows = v.filter(x => x.stage !== 'unknown' || x.sign).map(x => `<div class="spell ${x.stage === 'unknown' ? 'spell--locked' : ''}"><div class="spell__h"><b>${x.stage === 'unknown' ? '?' : esc(x.label)}</b><span class="spell__school">${x.stage === 'unknown' ? 'An art not yet found' : 'School of magic'}</span></div>
+    <div class="spell__f"><span class="small">${stage(x)}</span>${x.stage === 'ready' ? `<button class="btn solid" ${x.why ? 'disabled' : act('foundSchool', { school: x.k })}>Found (${MSC.found.gold} gold, ${MSC.found.authority} Authority)</button>` : ''}</div></div>`).join('');
+  const n = v.filter(x => x.stage !== 'unknown').length;
+  return `<h3>Schools of magic</h3><p class="small">Magic is found before it is learned. Your companies bring the lore of an art home from ruins, far isles and rare treasures; it opens the art's founding technique to research. When that is known, found the school at a ${esc('library, academy or temple')} (each art names its seat): only then can its spells be cast. Deeper study raises it to ${LEVEL_NAMES.slice(2).join(', ')}: adepts cast its advanced spells, masters and grandmasters cast for less and rest less.</p>
+    <p class="small muted">${n} of ${v.length} arts found.</p>${rows}${v.length - n - v.filter(x => x.stage === 'unknown' && x.sign).length > 0 ? `<p class="small muted">${v.length - n - v.filter(x => x.stage === 'unknown' && x.sign).length} more arts are not yet found. Send your company into ruins and across the sea.</p>` : ''}`;
 }
 
 // Demonology: the pact, its debt, and the ways to pay it down

@@ -2,6 +2,7 @@
 // the same validators the player sees, scores them and executes through
 // applyCommand — no hidden facts, no cheating, waiting is always an option.
 
+import { aiSchools } from './schools.js'; // MSC-01
 import { shortage } from './supply.js';
 import { WATER } from './water.js';
 import { whyNotLevy } from './money.js';
@@ -567,6 +568,7 @@ function planAdventurers(state, civ) {
   const roster = rosterOf(state, civ.id);
   autoTrain(state, civ);
   aiTraining(state, civ, act); // CLS-01: train the promising into advanced professions
+  aiSchools(state, civ, act); // MSC-01: found a school as soon as the art is studied
   aiMortal(state, civ, act); // GEN-01: the old retire to teach; relics are bought from the companies
   // discovered research opportunities take priority in their field
   for (const d of civ.discoveries || []) {

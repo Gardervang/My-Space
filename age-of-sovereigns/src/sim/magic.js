@@ -31,6 +31,7 @@
 
 import { fortune, FORTUNE } from './fortune.js'; // Fortune
 import { post, log, settledProvinces } from './sim.js';
+import { schoolBar, schoolCut } from './schools.js'; // MSC-01
 import { atWar, inBattle, killFrom } from './war.js';
 import { syncMix } from './units.js';
 import { rand } from './rng.js';
@@ -188,6 +189,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   const S = SPELLS[id];
   if (!S) return 'No such spell';
   if (!civ.known[S.tech]) return 'Your realm does not know the art';
+  const bar = schoolBar(civ, S); if (bar) return bar; // MSC-01: only a founded school casts
   const cd = (civ.spellCd || {})[id];
   if (cd != null && cd > state.day) return `The casters are spent: again in ${cd - state.day} days`;
   if (unwoven(state, civ)) return `Your court's spellcraft is unwoven: again in ${civ.unwoven - state.day} days`;
@@ -272,7 +274,7 @@ export function castSpell(state, civ, id, t = {}) {
   if (S.timber) post(civ, 'timber', -timberCost(civ, id), 'spells');
   state.fx = (state.fx || []).filter(f => state.day - f.day < 60); // ASP-9: the marks a spell leaves on the map
   state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
-  (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
+  (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1) * (1 - schoolCut(civ, S))); // MSC-01: masters rest less // ASP-5: space folded
   civ.stats ||= {}; civ.stats.spells = (civ.stats.spells || 0) + 1;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   let what = '';
@@ -499,7 +501,7 @@ export function aiMagic(state) {
 
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
-export const manaCost = (state, civ, id, t = null) => (SPELLS[id].school === 'Cryomancy' && coldFree(state, t) ? 0 : Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) * (SPELLS[id].school === 'Arcane' ? arcaneFactor(civ) : 1) : 1)));
+export const manaCost = (state, civ, id, t = null) => (SPELLS[id].school === 'Cryomancy' && coldFree(state, t) ? 0 : Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) * (SPELLS[id].school === 'Arcane' ? arcaneFactor(civ) : 1) * (1 - schoolCut(civ, SPELLS[id])) : 1)));
 // Cryomancy: the cold answers freely in winter, and on cold land (the target's province)
 function coldFree(state, t) {
   if (isWinter(state)) return true;
@@ -511,4 +513,4 @@ export function costText(id, state = null, civ = null) { const S = SPELLS[id]; c
 // can the realm pay for this spell (crystals, essence and beasts)?
 export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id, null) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0) && (civ.stock.timber || 0) >= (S.timber ? timberCost(civ, id) : 0); };
 // Pyromancy: wood for the fire (a Drakari court needs a quarter less)
-export const timberCost = (civ, id) => Math.round((SPELLS[id].timber || 0) * timberFactor(civ));
+export const timberCost = (civ, id) => Math.round((SPELLS[id].timber || 0) * timberFactor(civ) * (1 - schoolCut(civ, SPELLS[id])));

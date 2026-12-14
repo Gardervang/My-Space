@@ -7,6 +7,7 @@
 // banking in credit.js, constitutional government and mastery of mortality in government.js,
 // gunpowder in units.js, epidemiology, international law and ritual architecture in legend.js,
 // spatial manipulation, planar summoning and reality weaving in magic.js.
+import { schoolGate } from './schools.js'; // MSC-01
 import { TECHS, BUILDINGS, GREAT_WORKS } from './data.js';
 import { UNITS } from './units.js';
 import { SPELLS } from './magic.js';
@@ -49,6 +50,7 @@ export function hiddenTech(civ, id) {
   if (t.discovered) return true;
   if (t.evidence && !civ.magic?.[t.evidence]) return true;
   if (t.branch && !civ.magic?.[t.branch]) return true;
+  if (!schoolGate(civ, id)) return true; // MSC-01: an art whose lore is not found, or a school not founded
   return false;
 }
 // what stands between the realm and a technique it can see but not yet study

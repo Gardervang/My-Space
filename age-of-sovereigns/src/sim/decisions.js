@@ -6,6 +6,7 @@
 // Determinism: events roll on their own stream ('decisions'); anomalies are placed per province
 // from 'anomalies:'+seed, so the land the world generator makes is unchanged.
 
+import { loreFromKnown } from './schools.js'; // MSC-01
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
 import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES, THREATS, sickShare } from './data.js';
@@ -1269,7 +1270,7 @@ function apply(state, civ, e, p, d) {
     notes.push(`${p.name} turns deathly for ${e.blight} years`);
   }
   if (e.tech && TECHS[e.tech] && !civ.known[e.tech]) {
-    civ.known[e.tech] = state.day || 1;
+    civ.known[e.tech] = state.day || 1; loreFromKnown(civ, e.tech, d.title); // MSC-01
     for (const f of FIELDS) { const r = civ.research[f]; r.offers = r.offers.filter(x => x !== e.tech); if (r.active === e.tech) { r.bank = (r.bank || 0) + r.progress; r.active = null; r.progress = 0; r.cost = null; } }
     civ.discoveries = (civ.discoveries || []).filter(x => x.tech !== e.tech);
     notes.push(`${civ.short} learns ${TECHS[e.tech].label}`);

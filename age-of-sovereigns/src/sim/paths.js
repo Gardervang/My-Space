@@ -20,7 +20,7 @@ export function gainEvidence(state, civ, kind, where) {
     const r = civ.research[TECHS[tech].field];
     if (!civ.known[tech] && !r.offers.includes(tech) && r.active !== tech) r.offers.push(tech);
     log(state, civ.id, `What was seen at ${where} cannot be explained by folklore. A new line of inquiry opens: ${TECHS[tech].label}.`);
-  }
+  } else log(state, civ.id, `What was seen at ${where} cannot be explained by folklore. If your company finds the lore of such arts, your scholars will recognise it.`); // MSC-01
   return kind;
 }
 

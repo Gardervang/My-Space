@@ -12,6 +12,7 @@
 // keep its guilds' secrets (gold every month): what leaks from it is halved. Espionage keeps its
 // own route (OPS-01 knowledge operations turn stolen papers straight into opportunities).
 
+import { schoolGate } from './schools.js'; // MSC-01
 import { researchPartners, ACCORD, setTeachHook } from './accords.js';
 import { TECHS } from './data.js';
 import { post, log } from './sim.js';
@@ -43,6 +44,7 @@ export function absorbable(civ, id) {
   if (t.reqAny && !t.reqAny.some(set => set.every(r => civ.known[r]))) return false;
   // papers on a hidden branch mean nothing to a realm that has not found it (EKP)
   if ((t.evidence && !civ.magic?.[t.evidence]) || (t.branch && !civ.magic?.[t.branch])) return false;
+  if (!schoolGate(civ, id)) return false; // MSC-01: the arts are found by companies, not overheard
   if ((civ.discoveries || []).some(d => d.tech === id)) return false;
   if (Object.values(civ.research).some(r => r.active === id)) return false;
   return true;

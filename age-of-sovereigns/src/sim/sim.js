@@ -71,6 +71,7 @@ import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } f
 import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall, whyNotRoles, whyNotChartSea, chartSeaDays, surveyorsChart, voyageCharted } from './voyages.js';
 import { legacyOf } from './professions.js';
 import { whyNotAdvance, startAdvance } from './training.js';
+import { schoolGate, foundSchool, migrateSchools, loreFromKnown } from './schools.js'; // MSC-01
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -247,7 +248,7 @@ export function newGame(seed, opts = {}) {
     if (O) {
       for (const [k, v] of Object.entries(O.stock || {})) civ.stock[k] += v;
       if (O.troops) civ.troops += O.troops;
-      if (O.tech) civ.known[O.tech] = 1;
+      if (O.tech) { civ.known[O.tech] = 1; loreFromKnown(civ, O.tech, O.label); } // MSC-01: the origin's art is the realm's
       if (O.legit) civ.legitimacy = Math.min(100, civ.legitimacy + O.legit);
       if (O.authority) civ.authority = Math.min(CAPS.authority, civ.authority + O.authority);
       if (O.unity) civ.unity = Math.min(CAPS.unity, civ.unity + O.unity);
@@ -285,6 +286,7 @@ export function newGame(seed, opts = {}) {
   placeSeaFinds(state); // VOY-01: the far isles and the ancient wrecks, from their own seed
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
+  state.msc = 1; // MSC-01: schools of magic begin with the world
   return { state, geo };
 }
 
@@ -374,6 +376,7 @@ export function migrate(state) {
   placeCrisis(state);
   placeReckoning(state); // older saves: the dangers and their omen sites
   if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
+  if (!state.msc) { migrateSchools(state); state.msc = 1; } // MSC-01: arts already practised keep their schools
   migrateMortal(state); // GEN-01: ages, background traits, company purses and owners
   state.voyages ||= []; placeSeaFinds(state); // VOY-01
   for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
@@ -1401,6 +1404,7 @@ export function applyCommand(state, cmd) {
       sellFind(state, civ, f); // GEN-01: a company's find is split between its purse and the crown
       break;
     }
+    case 'foundSchool': why = foundSchool(state, civ, cmd.school, cmd.prov); break; // MSC-01
     case 'buyRelic': {
       const item = state.items.find(i => i.id === cmd.item);
       why = whyNotBuyRelic(state, civ, item); if (why) break;
@@ -2015,7 +2019,7 @@ export function discoveryPrereq(civ, d) {
 export const anyRouteKnown = (civ, t) => !t.reqAny || t.reqAny.some(set => set.every(r => civ.known[r]));
 export function techAvailable(civ, id) {
   const t = TECHS[id];
-  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && anyRouteKnown(civ, t) && (!t.evidence || !!civ.magic?.[t.evidence]);
+  return !t.discovered && !civ.known[id] && (t.req || []).every(r => civ.known[r]) && anyRouteKnown(civ, t) && (!t.evidence || !!civ.magic?.[t.evidence]) && schoolGate(civ, id); // MSC-01: lore opens magic
 }
 export function drawOffers(state, civ, field, after = null) {
   const r = civ.research[field];

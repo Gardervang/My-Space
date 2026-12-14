@@ -19,6 +19,7 @@
 // older saves), so nothing else about a world changes. Hulls sunk in sea battles become wrecks.
 // Ruins that no road reaches are now reached by sea too (expeditionRoute).
 
+import { drawArt, gainLore } from './schools.js'; // MSC-01
 import { related } from './professions.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { TECHS, TREASURE, CAPS as POOL_CAPS, seaFolk } from './data.js';
@@ -953,11 +954,13 @@ function isleChoice(state, v, id) {
       const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: `The Tide-Idol of ${i.name}`, desc: 'Green bronze, cold to the touch, and always faintly damp. Its base is a dial of the tides.', origin: v.port, holder: civ.id, owner: v.company ?? null, evidence, where: `from the drowned temple on ${i.name}` };
       state.items.push(item);
       addDiscovery(state, civ, 'tide_lore', evidence, 0.5);
+      islandArt(state, civ, i);
       log(state, civ.id, `${civ.short}'s ${companyName(state, v)} brought the Tide-Idol home from ${i.name}.`, true);
       v.outcome = 'took the idol';
     } else if (id === 'document') {
       i.done = 'document';
       addDiscovery(state, civ, 'tide_lore', evidence, 0.75);
+      islandArt(state, civ, i);
       v.outcome = 'copied the tide-tables';
     } else {
       i.done = 'offer';
@@ -1061,3 +1064,8 @@ export function aiVoyageChoice(state, civ) {
   return null;
 }
 
+// MSC-01: the temple of a far isle keeps the writings of an art (the tide-wrights' arts likeliest)
+function islandArt(state, civ, i) {
+  const k = drawArt(state, civ, 'tidewrights');
+  if (k) gainLore(state, civ, k, `On ${i.name}, ${civ.short}'s company copied the temple's inscriptions`);
+}

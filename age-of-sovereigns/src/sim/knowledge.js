@@ -8,6 +8,7 @@
 // Directed research is the guard against bad luck: any eligible ordinary technique of a field
 // can be pursued deliberately, at half again its cost. Discoveries (hidden branches) cannot be
 // directed: they must be found first.
+import { schoolGate } from './schools.js'; // MSC-01
 import { isAny } from './professions.js';
 import { TECHS, BRANCHES, FIELDS, SCHOLARS, LABEL } from './data.js';
 import { settledProvinces, techAvailable, log, has, hasNode } from './sim.js';
@@ -93,7 +94,7 @@ export function whyNotDirect(state, civ, field, id) {
   if (r.active) return 'A project is already running in this field';
   if (civ.known[id]) return 'Already known';
   if (r.offers.includes(id)) return 'Already on offer: choose it as an ordinary project';
-  if (!techAvailable(civ, id)) return T.evidence && !civ.magic?.[T.evidence] ? 'This branch of knowledge has not been found yet' : 'Its prerequisites are not known';
+  if (!techAvailable(civ, id)) return T.evidence && !civ.magic?.[T.evidence] ? 'This branch of knowledge has not been found yet' : !schoolGate(civ, id) ? (T.mastery ? 'Found the school first' : 'Your companies have not found the lore of this art') : 'Its prerequisites are not known';
   return null;
 }
 

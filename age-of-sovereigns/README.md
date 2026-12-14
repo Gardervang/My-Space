@@ -2273,6 +2273,25 @@ Each truth has its own finale and three legacies (36 in all). A realm run by the
 
 Not built from the design document: the Great Assembly (Under One Banner already covers a union of clans), and the survival and unconventional origins (besieged, poisoned earth, last harvest, beyond the wall, gathering storm, forgotten colony and the like). Mysteries live in `src/sim/origins.js` (`truths`, `drawTruth`, `truthView`).
 
+## Schools of magic (MSC-01)
+
+Magic is found before it is learned. There are fifteen arts, from Arcane and Divination to Necromancy, Pyromancy and Demonology. Each is mastered in four steps:
+
+1. **Lore.** A realm learns that an art exists only when its company brings the knowledge home:
+   - **from a ruin's sanctum**, recovered or documented. The relic's own arts are the likeliest (the Ember Anvil: Pyromancy, Evocation or Transmutation);
+   - **from the temple of a far isle**, on a voyage;
+   - **written in a rare treasure** (two in five legendary finds, one in five epic ones).
+
+   A realm never finds the same art twice. Signs in its own land make an art three times likelier to be recognised: a grove for Druidism, a barrow field for Necromancy, answered prayers for Divine magic, leyline crystal for Divination, Evocation and Transmutation, a thinning veil for Illusion, Conjuration and Demonology. A sign no longer opens research by itself.
+2. **The path.** Lore opens the art's founding technique to research: it joins the offers and can be directed. So do the founding techniques it rests on; Exorcism's lore, for example, also opens Liturgy, Warding circles and Arcane theory. Without lore none of the fourteen founding techniques is offered, directed or overheard from neighbours.
+3. **The school.** Knowing the technique is not yet a school. Found it at a seat (a library or academy for most arts, a temple for Divine magic and Exorcism, a grove or temple for Druidism, an ossuary for Necromancy) for 150 gold and 30 Authority. **Only a founded school casts its spells.**
+4. **Mastery.** A founded school is studied further as research in the supernatural field:
+   - **Adept** (II, 300): opens the school's advanced spells (Wall of Fire, Deep Winter, Raise the Fallen, Summon the Host, Siphon and the like);
+   - **Master** (III, 550): its spells cost 15% less (mana and timber), and its casters rest 15% less;
+   - **Grandmaster** (IV, 850): 30% less.
+
+The **Spellbook** (key Q) lists every art: unknown (with any sign at home), lore found, ready to found (with the Found button), or founded with its rank and seat. Computer-run realms found their schools as soon as they can. An origin or decision that teaches a founding technique (The Forbidden Art: Arcane theory) brings its lore, but the school must still be founded. Older saves keep the arts they practised: each school whose founding technique was known is founded at the capital, as adepts if an advanced art was known. The rules are in `src/sim/schools.js`.
+
 ## The strategic spellbook (ASP-2)
 
 Magic is now a set of verbs, not just a column of bonuses. Each art of magic your scholars master opens a **spell**: something you cast on a place or an army on the map. Open the **Spellbook** (Knowledge window, key **Q**), press **Cast…** and click a target; or right-click a town or an army and pick a spell from the menu. The hover tip says what the spell will do there, or why it can't.

@@ -10,6 +10,7 @@
 // No rerolling to success: each actor may try each approach once per visit;
 // partial progress persists on the site.
 
+import { drawArt, gainLore, schoolGate, SCHOOLS, MSC } from './schools.js'; // MSC-01
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { PROFESSIONS as PROFS, FOUNDATIONAL, knowsProfession, needsText, rootsOf, related, skill } from './professions.js';
 import { hallTrained, foreignTrainers, tickTraining } from './training.js';
@@ -248,7 +249,7 @@ export function drawLesson(state, civ, relic) {
   const R = RELIC_LESSONS[relic], offered = new Set((civ.discoveries || []).map(d => d.tech));
   const fresh = (t) => TECHS[t] && !civ.known[t] && !offered.has(t);
   const opts = R.lessons.filter(([t]) => fresh(t)).map(([t, w]) => ({ tech: t, w }));
-  const insight = Object.keys(TECHS).filter(t => { const T = TECHS[t]; return T.field === R.field && !T.discovered && !T.evidence && fresh(t) && (T.req || []).every(r => civ.known[r]) && (!T.reqAny || T.reqAny.some(set => set.every(r => civ.known[r]))); });
+  const insight = Object.keys(TECHS).filter(t => { const T = TECHS[t]; return T.field === R.field && !T.discovered && !T.evidence && schoolGate(civ, t) && fresh(t) && (T.req || []).every(r => civ.known[r]) && (!T.reqAny || T.reqAny.some(set => set.every(r => civ.known[r]))); });
   if (insight.length) opts.push({ insight: true, w: INSIGHT_WEIGHT });
   if (!opts.length) return { bank: R.field };
   let x = rand(state, 'relic') * opts.reduce((a, o) => a + o.w, 0), got = opts[opts.length - 1];
@@ -256,6 +257,12 @@ export function drawLesson(state, civ, relic) {
   if (got.insight) return { tech: insight[Math.floor(rand(state, 'relic') * insight.length)], insight: true };
   return { tech: got.tech };
 }
+// MSC-01: the sanctum's writings teach this realm one art (the relic's own arts likeliest), once
+function sanctumArt(state, civ, ev, relic, p) {
+  if (ev.art === undefined) ev.art = drawArt(state, civ, relic);
+  if (ev.art) gainLore(state, civ, ev.art, `In the sanctum of ${p.name}, ${civ.short}'s company read what the old world wrote`);
+}
+const site_relic = (p) => (p.site ? relicOf(p.site) : null);
 // The lesson, once drawn, is this realm's for good (documenting then recovering teaches the same thing).
 function learnFrom(state, civ, ev, relic, discoveryId, costMult) {
   ev.lesson ||= drawLesson(state, civ, relic);
@@ -829,6 +836,11 @@ function findTreasure(state, exp, actor, margin) {
   const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.lore[name] || TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, owner: exp.company ?? null, day: state.day };
   (state.finds ||= []).push(f);
   elog(state, exp, `${actor.name} finds something: ${name}.`);
+  // MSC-01: a fine treasure may carry the written lore of an art
+  if (rand(state, 'lore') < (MSC.treasure[rarity] || 0)) {
+    const art = drawArt(state, state.civs[exp.civ], site_relic(p));
+    if (art) { f.art = art; gainLore(state, state.civs[exp.civ], art, `Written inside the ${name} that ${actor.name} found in ${p.name}`); elog(state, exp, `Inside the ${name}: the lore of ${SCHOOLS[art].label}.`); }
+  }
   actor.deeds.push(`Found the ${name} in ${p.name}`);
 }
 
@@ -859,6 +871,7 @@ function sanctumChoice(state, exp, choiceId) {
     state.items.push(item);
     ev.documented = true; ev.relic = item.id;
     item.lesson = learnFrom(state, civ, ev, rk, discoveryId, 0.5); // rediscovery: half the band (ANO-01)
+    sanctumArt(state, civ, ev, rk, p);
     for (const m of members) grantXp(m, 500, discoveryId);
     for (const m of members) m.deeds.push(`Recovered the ${v.relic} from ${p.name}`);
     exp.outcome = 'recovered';
@@ -908,6 +921,7 @@ function sanctumChoice(state, exp, choiceId) {
     if (ev.documented) return 'Already documented';
     ev.documented = true;
     learnFrom(state, civ, ev, rk, discoveryId, site.sanctum === 'intact' ? 0.75 : 1);
+    sanctumArt(state, civ, ev, rk, p);
     for (const m of members) grantXp(m, site.sanctum === 'intact' ? 400 : 200, discoveryId);
     exp.outcome = 'documented';
     log(state, civ.id, `${civ.short}'s scholars documented the sanctum of ${p.name}.`, site.sanctum === 'intact');

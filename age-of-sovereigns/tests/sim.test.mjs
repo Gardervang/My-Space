@@ -118,6 +118,19 @@ function checkInvariants(state, label) {
 }
 
 // ---------------------------------------------------------------- 1. start economy gate
+// MSC-01: the older spell tests grant arts directly; they found the matching schools (as adepts) before casting.
+// The schools themselves (lore, founding, mastery) are tested in their own section.
+const SCH = await import('../src/sim/schools.js');
+function prepSchools(c) {
+  if (!c?.known) return;
+  c.lore ||= {}; c.schools ||= {};
+  for (const k of SCH.SCHOOL_ORDER) if (c.known[SCH.SCHOOLS[k].root]) { c.lore[k] ||= { day: 1, how: 'test' }; c.schools[k] ||= { level: 1, seat: c.capital, day: 0 }; c.known[`school_${k}_2`] ||= 1; }
+}
+async function schooled(p) {
+  const MG = await p;
+  return { ...MG, castSpell: (s, c, ...a) => { prepSchools(c); return MG.castSpell(s, c, ...a); }, whyNotCast: (s, c, ...a) => { prepSchools(c); return MG.whyNotCast(s, c, ...a); } };
+}
+
 console.log('Start economy (ch. 29 fixture)');
 {
   const { state } = newGame(42);
@@ -422,6 +435,9 @@ console.log('The ancient site (Prototype B gates)');
       const { civ, site } = res, L = civ.evidence[site.id]?.lesson;
       const ok = res.exp.outcome === 'documented' && L && (L.tech ? civ.discoveries.some(d => d.tech === L.tech && d.costMult === 0.75) : L.bank);
       ok ? pass(`documenting a sanctum draws this realm's lesson and keeps it (${L.tech ? TECHS[L.tech].label : 'research notes'}); taking the relic later teaches the same`) : fail(`documented lesson ${JSON.stringify(L)} outcome ${res.exp.outcome} ${res.err || ''}`);
+      // MSC-01: the sanctum's writings teach the realm an art, the relic's own arts likeliest
+      const art = civ.evidence[site.id]?.art;
+      art && civ.lore?.[art] ? pass(`the sanctum's writings brought home the lore of ${SCH.SCHOOLS[art].label}`) : fail(`sanctum art ${art} ${JSON.stringify(civ.lore)}`);
     }
     const RP = (await import('../src/sim/geo/population.js'));
     const dealt = RP.dealVariants(4242, 9), again = RP.dealVariants(4242, 9);
@@ -6092,9 +6108,97 @@ console.log('Origins of politics and mysteries (ORG-02): the past, not the futur
   lg && lg.story === 'shadow_giants' && lg.truth === sr.civs[0].story.truth ? pass(`an AI-run In the Shadow of Giants learns the truth (${OR.STORIES.shadow_giants.truths[lg.truth].label}) and reaches its legacy (${lg.label})`) : fail(`giants ai ${JSON.stringify(sr.civs[0].story)} ${sr.civs[0].legacy}`);
 }
 
+console.log('Schools of magic (MSC-01): found by companies, studied, founded, mastered');
+{
+  const SC = SCH, MGr = await import('../src/sim/magic.js'), { techAvailable, migrate } = await import('../src/sim/sim.js');
+  const fresh = () => { const { state } = newGame(5, { established: true }); const c = state.civs[0]; c.stock.gold = 3000; c.authority = 300; c.stock.mana = 2000; return { state, c }; };
+  // 1. nothing is offered or directable without lore, whatever the scholars know
+  {
+    const { state, c } = fresh();
+    for (const t of ['systematic_inquiry', 'ruin_lore', 'horse_breeding', 'spatial_manipulation']) c.known[t] = 1;
+    const open = SC.ROOTS.filter(id => (TECHS[id].req || []).every(r => c.known[r] || TECHS[r].schoolRoot) && techAvailable(c, id));
+    const dir = applyCommand(state, { civ: c.id, type: 'directResearch', field: 'supernatural', tech: 'pyromancy' });
+    !open.length && !dir.ok ? pass(`without lore none of the ${SC.ROOTS.length} founding techniques of the ${SC.SCHOOL_ORDER.length} arts is offered or can be directed (“${dir.reason}”)`) : fail(`open ${open} dir ${dir.ok}`);
+  }
+  // 2. lore opens the path: the founding technique joins the offers, and the foundations beneath it open too
+  {
+    const { state, c } = fresh(); c.known.systematic_inquiry = 1;
+    SC.gainLore(state, c, 'pyromancy', 'Test');
+    const offered = c.research.supernatural.offers.includes('pyromancy');
+    SC.gainLore(state, c, 'exorcism', 'Test');
+    const chain = ['liturgy', 'warding_circles', 'arcane_theory', 'exorcism'].every(id => SC.pathTechs(c).has(id));
+    offered && chain && !SC.pathTechs(c).has('death_lore') ? pass('lore of Pyromancy puts Pyromancy among the offers; lore of Exorcism opens Liturgy, Warding circles and Arcane theory beneath it, and nothing else') : fail(`offered ${offered} chain ${[...SC.pathTechs(c)]}`);
+  }
+  // 3. a known art is not yet a school: spells wait for the founding, at a seat, paid through the ledger
+  {
+    const { state, c } = fresh(); c.known.systematic_inquiry = 1; c.known.crystal_lore = 1; SC.gainLore(state, c, 'divination', 'Test');
+    const prov = state.provinces.find(p => (c.knowledge[p.id] || 0) < 2 && p.neighbors.some(n => (c.knowledge[n] || 0) < 1));
+    const before = MGr.whyNotCast(state, c, 'farsight', { prov: prov.id });
+    const noSeat = applyCommand(state, { civ: c.id, type: 'foundSchool', school: 'divination' });
+    state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+    const g0 = c.stock.gold, a0 = c.authority;
+    const ok = applyCommand(state, { civ: c.id, type: 'foundSchool', school: 'divination' });
+    const after = MGr.whyNotCast(state, c, 'farsight', { prov: prov.id });
+    /Found a school/.test(before || '') && !noSeat.ok && ok.ok && after === null && g0 - c.stock.gold === SC.MSC.found.gold && Math.round(a0 - c.authority) === SC.MSC.found.authority
+      ? pass(`Divination known but unfounded: “${before}”; no library: “${noSeat.reason}”; founded at the capital for ${SC.MSC.found.gold} gold and ${SC.MSC.found.authority} Authority, and Farsight can be cast`) : fail(`found ${before} / ${noSeat.reason} / ${ok.reason} / ${after} gold ${g0 - c.stock.gold} auth ${a0 - c.authority}`);
+    const L = applyCommand(state, { civ: c.id, type: 'foundSchool', school: 'pyromancy' });
+    !L.ok && /lore/.test(L.reason) ? pass(`an art without lore cannot be founded (“${L.reason}”)`) : fail(`pyro ${L.reason}`);
+  }
+  // 4. mastery: the school's advanced spells wait for adepts; masters and grandmasters cast for less and rest less
+  {
+    const { state, c } = fresh(); for (const t of ['systematic_inquiry', 'pyromancy', 'elemental_binding', 'inferno_lore']) c.known[t] = 1;
+    SC.gainLore(state, c, 'pyromancy', 'Test'); state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+    const pre = techAvailable(c, 'school_pyromancy_2');
+    applyCommand(state, { civ: c.id, type: 'foundSchool', school: 'pyromancy' });
+    const land = state.provinces.find(p => (c.knowledge[p.id] || 0) >= 1 && p.id !== c.capital);
+    const adv = MGr.whyNotCast(state, c, 'wall_of_fire', { prov: land.id });
+    const avail = techAvailable(c, 'school_pyromancy_2') && c.research.supernatural.offers.includes('school_pyromancy_2');
+    c.known.school_pyromancy_2 = 1;
+    const adv2 = MGr.whyNotCast(state, c, 'wall_of_fire', { prov: land.id });
+    const t1 = MGr.timberCost(c, 'wall_of_fire');
+    c.known.school_pyromancy_3 = 1; const t3 = MGr.timberCost(c, 'wall_of_fire');
+    c.known.school_pyromancy_4 = 1; const t4 = MGr.timberCost(c, 'wall_of_fire');
+    c.stock.timber = 5000; const day = state.day; MGr.castSpell(state, c, 'wall_of_fire', { prov: land.id }); const rest = c.spellCd.wall_of_fire - day;
+    !pre && /adepts/.test(adv || '') && avail && adv2 === null && t3 < t1 && t4 < t3 && SC.schoolLevel(c, 'pyromancy') === 4 && rest === Math.round(MGr.SPELLS.wall_of_fire.cd * 0.7)
+      ? pass(`a school is studied further only once founded; Wall of Fire waits for adepts (“${adv}”); timber ${t1} → ${t3} → ${t4} as masters and grandmasters, and the casters rest ${rest} days, not ${MGr.SPELLS.wall_of_fire.cd}`) : fail(`mastery pre ${pre} adv ${adv} avail ${avail} adv2 ${adv2} timber ${t1}/${t3}/${t4} rest ${rest}`);
+    const tiers = Object.values(MGr.SPELLS).filter(S => SC.spellTier(S) === 2).map(S => S.tech), adv3 = Object.values(SC.ADVANCED).flat();
+    tiers.every(t => adv3.includes(t)) && adv3.every(t => tiers.includes(t)) ? pass(`${new Set(tiers).size} advanced arts across the schools (${[...new Set(tiers)].map(t => TECHS[t].label).join(', ')})`) : fail(`advanced ${tiers} vs ${adv3}`);
+  }
+  // 5. signs at home make an art likelier to be recognised; a relic's own arts likelier still; never one already known
+  {
+    const { state, c } = fresh(); let plain = 0, signed = 0, own = 0, dup = 0;
+    for (let i = 0; i < 400; i++) if (SC.drawArt(state, c) === 'druidism') plain++;
+    (c.magic ||= {}).verdant = 1;
+    for (let i = 0; i < 400; i++) if (SC.drawArt(state, c) === 'druidism') signed++;
+    for (let i = 0; i < 400; i++) if (SC.RELIC_ARTS.forgewrights.includes(SC.drawArt(state, c, 'forgewrights'))) own++;
+    SC.gainLore(state, c, 'druidism', 'Test');
+    for (let i = 0; i < 200; i++) if (SC.drawArt(state, c, 'healers') === 'druidism') dup++;
+    signed > plain * 2 && own > 400 * 0.35 && !dup ? pass(`a grove at home makes Druidism likelier to be recognised (${plain} → ${signed} in 400); the Ember Anvil's arts come up ${own} times in 400; a known art is never drawn again`) : fail(`signs ${plain}/${signed} own ${own} dup ${dup}`);
+    const { state: s2, c: c2 } = fresh();
+    const P = await import('../src/sim/paths.js');
+    P.gainEvidence(s2, c2, 'verdant', 'the grove');
+    !techAvailable(c2, 'grove_rites') && !c2.research.supernatural.offers.includes('grove_rites') ? pass('surveying a grove no longer opens Grove rites by itself: it is a sign, and the lore must still be found') : fail('grove opens rites');
+  }
+  // 6. the computer founds its schools; older saves keep the arts they practised; saves keep it all
+  {
+    const { state, c } = fresh(); c.known.cryomancy = 1; c.known.systematic_inquiry = 1; SC.gainLore(state, c, 'cryomancy', 'Test');
+    state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+    SC.aiSchools(state, c, (s, civ, cmd) => applyCommand(s, { civ: civ.id, ...cmd }));
+    SC.schoolLevel(c, 'cryomancy') === 1 ? pass('a computer-run realm founds its school of Cryomancy as soon as it can') : fail(`ai ${JSON.stringify(c.schools)}`);
+    const { state: old, c: o } = fresh(); delete old.msc; delete o.schools; delete o.lore; o.known.pyromancy = 1; o.known.inferno_lore = 1; o.known.liturgy = 1;
+    migrate(old);
+    SC.schoolLevel(o, 'pyromancy') === 2 && SC.schoolLevel(o, 'divine') === 1 && !SC.schoolOf(o, 'arcane') && old.msc
+      ? pass('an older save keeps its arts: Pyromancy (with Inferno lore) as adepts, Divine founded, nothing it did not know') : fail(`migrate ${JSON.stringify(o.schools)}`);
+    const back = JSON.parse(JSON.stringify(state));
+    SC.schoolLevel(back.civs[0], 'cryomancy') === 1 && back.civs[0].lore.cryomancy ? pass('lore and schools are plain data and survive a save') : fail('save');
+    const { state: f2 } = newGame(5, { established: true, faction: { name: 'Test', short: 'T', ruler: 'R', ancestry: 'human', color: '#888', heraldry: 'star', origin: 'forbidden_art' } });
+    SC.hasLore(f2.civs[0], 'arcane') && f2.civs[0].known.arcane_theory && !SC.schoolOf(f2.civs[0], 'arcane') ? pass('The Forbidden Art starts with Arcane theory and its lore, but the school is still to be founded') : fail(`forbidden ${JSON.stringify(f2.civs[0].lore)}`);
+  }
+}
+
 console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
@@ -6173,7 +6277,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
 
 console.log('Haruspicy: gut magic, the future read in the entrails');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const BT = await import('../src/sim/battle.js');
   const { opinionFactors } = await import('../src/sim/diplo.js');
   const { state } = newGame(42, { established: true });
@@ -6256,7 +6360,7 @@ console.log('Haruspicy: gut magic, the future read in the entrails');
 
 console.log('Demonology: pacts with the demon lords beyond the Veil');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const IF = await import('../src/sim/infernal.js');
   const { PATRONS } = await import('../src/sim/data.js');
   const { bonus } = await import('../src/sim/bonus.js');
@@ -6342,7 +6446,7 @@ console.log('Demonology: pacts with the demon lords beyond the Veil');
 
 console.log('Pyromancy: fire fed with timber, and the future read in the flames');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const PY = await import('../src/sim/pyro.js');
   const W = await import('../src/sim/war.js');
   const { state } = newGame(42, { established: true });
@@ -6421,7 +6525,7 @@ console.log('Pyromancy: fire fed with timber, and the future read in the flames'
 
 console.log('Cryomancy: frost, which answers freely in winter and on cold land');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const FR = await import('../src/sim/frost.js');
   const PY = await import('../src/sim/pyro.js');
   const W = await import('../src/sim/war.js');
@@ -6494,7 +6598,7 @@ console.log('Cryomancy: frost, which answers freely in winter and on cold land')
 
 console.log('Arcane: the scholar\'s magic, which undoes and steals other magic');
 {
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const AR = await import('../src/sim/arcane.js');
   const { FIELDS } = await import('../src/sim/data.js');
   const FR = await import('../src/sim/frost.js');
@@ -6565,7 +6669,7 @@ console.log('Fortune: divine and druidic favour that leans the dice');
   const F = await import('../src/sim/fortune.js');
   const FR = await import('../src/sim/frost.js');
   const PY = await import('../src/sim/pyro.js');
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const { spellbookPanel } = await import('../src/ui/magic_ui.js');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
@@ -6813,7 +6917,7 @@ console.log('Minor peoples (ASP-4): free cities, holds, hordes and companies bet
 console.log('The technology catalogue (ASP-5): milestones, previews, the study ahead and the wish list');
 {
   const CT = await import('../src/sim/catalogue.js');
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const { whyNotUnit } = await import('../src/sim/units.js');
   const { debtCap } = await import('../src/sim/credit.js');
   const { lifespan, succeed } = await import('../src/sim/government.js');
@@ -7001,7 +7105,7 @@ console.log('Political unions (ASP-7): vassals, federations, marriages and perso
   const W = await import('../src/sim/war.js');
   const AC = await import('../src/sim/accords.js');
   const DP = await import('../src/sim/diplo.js');
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const forms = UN.FORM_ORDER;
   forms.length === 10 && ['alliance', 'trade_league', 'protectorate', 'tributary', 'vassal', 'federation', 'communion', 'concord', 'confederation', 'personal'].every(k => UN.FORMS[k])
     ? pass(`ten forms of union on the accord system: ${forms.map(k => UN.FORMS[k].label).join(', ')}`) : fail(`forms ${forms}`);
@@ -7239,7 +7343,7 @@ console.log('Religion and culture (ASP-8): faiths and ways of life carried by pe
 console.log('The living map (ASP-9): what a realm has become, drawn from its state');
 {
   const LV = await import('../src/ui/living.js');
-  const MG = await import('../src/sim/magic.js');
+  const MG = await schooled(import('../src/sim/magic.js'));
   const { state } = newGame(42, { established: true });
   const me = state.civs[0], cap = state.provinces[me.capital];
   const l0 = LV.townLook(state, cap);

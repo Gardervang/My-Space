@@ -2354,6 +2354,7 @@ function handle(a, arg) {
       break;
     }
     case 'evAck': eventAck(arg); break;
+    case 'foundSchool': if (cmd({ type: 'foundSchool', school: arg.school })) { panelDirty = hudDirty = true; toast('The school is founded.'); } break; // MSC-01
     case 'swearPact': if (cmd({ type: 'pact', patron: arg.patron })) { panelDirty = hudDirty = true; toast('The pact is sworn.'); } break; // Demonology
     case 'feedPatron': if (cmd({ type: 'feedPatron', what: arg.what, amount: arg.amount })) { panelDirty = hudDirty = true; toast('The patron is fed.'); } break;
     case 'renouncePact': if (cmd({ type: 'renouncePact' })) { panelDirty = hudDirty = true; toast('The pact is renounced.', true); } break;
