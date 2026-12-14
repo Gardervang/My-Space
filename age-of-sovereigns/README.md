@@ -2249,6 +2249,19 @@ Frost costs mana, but in winter (December to February), or cast on tundra or mou
 
 **Killing frost: the price of cold.** Frostbite and Deep Winter can send a killing frost onto the fields next door, whoever owns them, your own included: each has about a one-in-three chance of a quarter less harvest for three months. Rival courts lock invaders in ice, call winter down on enemy towns, and frost their granaries when they hold great stores.
 
+### Arcane: the scholar's magic
+
+The Arcane school is magic learned from books, not bargained for. Its spells **undo and steal other magic**, and turn mana into knowledge. They cost mana crystals, but **less with every mage your realm trains** in its libraries and academies: 1% for every 10 trained mages beyond the first hundred, at most 40% (`arcane.js`). The Spellbook shows your trained mages and the discount. **Arcane theory** (needs Ruin lore) opens the first two spells. **Spellweaving** (needs Arcane theory and Crystal lore) opens the last two.
+
+| Spell | Art | Mana | Target | Effect |
+|---|---|---|---|---|
+| Dispel | Arcane theory | 70 | a province you know | another realm's Greater Ward, Deep Winter or Wall of Fire there ends; enemy armies there lose their Veil of Shadows; your own armies there are freed from the ice |
+| Arcane Insight | Arcane theory | 100 | a town of yours with a library or academy | research work in every field: 25, plus 1 for every 10 trained mages beyond the first hundred (at most 120) |
+| Siphon | Spellweaving | 60 | an enemy town at war | two fifths of that realm's mana crystals (at most 400) pass into your stores |
+| Unweave | Spellweaving | 150 | an enemy town at war | for four months that court can cast no spell at all, and its veiled armies are seen |
+
+A ward turns Siphon and Unweave aside, so a careful mage Dispels the ward first. Rival courts dispel hostile magic laid on their land, drain foes with full crystal stores, silence enemy courts that cast, and study with spare mana.
+
 ### Fortune: the favour of gods and green things
 
 **Fortune** is a realm stat (0 to 30) that only divine and druidic magic raise. It never decides anything by itself. It tilts dice the game already throws, always in the realm's favour (`fortune.js`).

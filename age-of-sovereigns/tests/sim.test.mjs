@@ -1392,6 +1392,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   !broken.length ? pass('every prerequisite names a real technique') : fail(`broken prerequisites: ${broken.join(', ')}`);
   const keys = new Set(['tax', 'growth', 'happiness', 'research', 'authority', 'unity', 'upkeep', 'recruitExp', 'combat', 'defence', 'siege', 'march', 'survey', 'control', 'opinion', 'diploCap']);
   for (const k of ['legit', 'portGold', 'buildUpkeep', 'opsDc']) keys.add(k); // read by government, ports, building upkeep and operations
+  keys.add('luck'); // Fortune (fortune.js)
   const bad = [...Object.values(TECHS).map(t => t.bonus), ...Object.values(TRADITIONS).flatMap(t => [t.adopt.bonus, ...t.nodes.map(n => n.bonus)])].filter(Boolean).flatMap(b => Object.keys(b)).filter(k => !keys.has(k) && !(k.startsWith('b_') && BUILDINGS[k.slice(2)]));
   !bad.length ? pass('every standing bonus is read by the simulation') : fail(`unread bonus keys ${bad}`);
   // headless speed on the reference map (target ≥ 30 days/sec)
@@ -5903,7 +5904,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 28 && all.every(S => TECHS[S.tech]) ? pass('twenty-eight spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 32 && all.every(S => TECHS[S.tech]) ? pass('thirty-two spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -6295,6 +6296,74 @@ console.log('Cryomancy: frost, which answers freely in winter and on cold land')
   const inv = muster(ai, Y, { men: 2000, dead: 0, guns: 0 }); inv.prov = X.capital; inv.path = [];
   for (let i = 0; i < 12 && !FR.frozen(ai, inv); i++) MG.aiMagic(ai);
   FR.frozen(ai, inv) ? pass('rival courts lock invaders in ice') : fail('ai frost');
+}
+
+console.log('Arcane: the scholar\'s magic, which undoes and steals other magic');
+{
+  const MG = await import('../src/sim/magic.js');
+  const AR = await import('../src/sim/arcane.js');
+  const { FIELDS } = await import('../src/sim/data.js');
+  const FR = await import('../src/sim/frost.js');
+  const { spellbookPanel } = await import('../src/ui/magic_ui.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  ['dispel', 'arcane_insight', 'siphon', 'unweave'].every(k => MG.SPELLS[k].school === 'Arcane') ? pass('four spells of the Arcane school') : fail('arcane defs');
+  A.known.arcane_theory = 1; A.known.spellweaving = 1; A.stock.mana = 5000; B.stock.mana = 600;
+  // scholarship: trained mages make arcane spells cheaper
+  A.mageBase = 100; const c0 = MG.manaCost(state, A, 'dispel');
+  A.mageBase = 350; const c1 = MG.manaCost(state, A, 'dispel');
+  A.mageBase = 2000; const c2 = MG.manaCost(state, A, 'dispel');
+  c0 === 70 && c1 === Math.round(70 * 0.75) && c2 === Math.round(70 * 0.6) && MG.manaCost(state, A, 'farsight') === 40
+    ? pass(`trained mages make Arcane spells cheaper: Dispel ${c0} → ${c1} with 350 mages → ${c2} at the 40% floor (other schools unchanged)`) : fail(`scholar cost ${c0} ${c1} ${c2}`);
+  A.mageBase = 350;
+  // Arcane Insight: mana into study
+  const town = state.provinces[A.capital];
+  const noLib = MG.whyNotCast(state, A, 'arcane_insight', { prov: town.id });
+  if (!town.settlement.buildings.some(b => b.type === 'library')) town.settlement.buildings.push({ type: 'library', level: 1 });
+  const before = FIELDS.map(f => A.research[f].active ? A.research[f].progress : (A.research[f].bank || 0));
+  const ins = MG.castSpell(state, A, 'arcane_insight', { prov: town.id });
+  const gain = FIELDS.map((f, i) => (A.research[f].active ? A.research[f].progress : (A.research[f].bank || 0)) - before[i]);
+  (noLib == null || /library/.test(noLib)) && !ins && gain.every(g => g === AR.insightOf(A)) && AR.insightOf(A) === 50
+    ? pass(`Arcane Insight: ${AR.insightOf(A)} research work in each of ${FIELDS.length} fields (with 350 trained mages)`) : fail(`insight ${noLib} ${ins} ${gain}`);
+  // Dispel: wards, deep winter, fire walls, veils and ice undone
+  const bt = state.provinces.find(p => p.owner === B.id && p.settlement);
+  A.knowledge[bt.id] = 2;
+  MG.whyNotCast(state, A, 'dispel', { prov: bt.id }) === 'No hostile magic lies there to undo' ? pass('Dispel needs hostile magic to undo') : fail('dispel empty');
+  bt.ward = { until: state.day + 700, by: B.id };
+  bt.deepWinter = { until: state.day + 100, by: B.id };
+  (B.mods ||= []).push({ key: 'b_farm', amt: -50, until: state.day + 30, prov: bt.id, src: 'Deep winter' });
+  const mine = muster(state, A, { men: 500, dead: 0, guns: 0 }); mine.prov = bt.id; mine.frozen = state.day + 20;
+  const theirs = muster(state, B, { men: 500, dead: 0, guns: 0 }); theirs.prov = bt.id; theirs.veil = state.day + 50;
+  const dr = MG.castSpell(state, A, 'dispel', { prov: bt.id });
+  !dr && !MG.warded(state, bt.id) && !FR.deepWinter(state, bt) && !B.mods.some(m => m.src === 'Deep winter') && !FR.frozen(state, mine) && !(theirs.veil > state.day)
+    ? pass('Dispel: a rival\'s ward and deep winter end, its army loses its veil, and your army is freed from the ice') : fail(`dispel ${dr}`);
+  // war: Siphon and Unweave
+  declareWar(state, A, B.id, bt.id);
+  bt.ward = { until: state.day + 700, by: B.id };
+  /warded/.test(MG.whyNotCast(state, A, 'siphon', { prov: bt.id }) || '') ? pass('a ward turns Siphon aside') : fail('siphon ward');
+  delete bt.ward;
+  const m0 = A.stock.mana;
+  const sr = MG.castSpell(state, A, 'siphon', { prov: bt.id });
+  !sr && B.stock.mana === 360 && A.stock.mana === m0 - MG.manaCost(state, A, 'siphon') + 240 ? pass('Siphon: 240 of the enemy\'s 600 mana crystals pass into your stores') : fail(`siphon ${sr} ${B.stock.mana} ${A.stock.mana - m0}`);
+  B.known.crystal_lore = 1; B.spellCd = { farsight: state.day - 5 };
+  const ur = MG.castSpell(state, A, 'unweave', { prov: bt.id });
+  const silenced = MG.whyNotCast(state, B, 'farsight', { prov: A.capital });
+  !ur && /unwoven|spent/.test(silenced || '') && AR.unwoven(state, B) ? pass(`Unweave: the enemy court cannot cast ("${silenced}")`) : fail(`unweave ${ur} ${silenced}`);
+  advanceDays(state, 125);
+  !AR.unwoven(state, B) && !MG.whyNotCast(state, B, 'farsight', { prov: state.provinces.find(p => (B.knowledge[p.id] || 0) < 1)?.id ?? 0 })?.match(/unwoven/) ? pass('…and its spellcraft mends after four months') : fail('unweave mend');
+  const s2 = deserialize(serialize(state)).state;
+  s2.civs[1].unwoven === B.unwoven ? pass('unweaving survives a save and load') : fail('save arcane');
+  A.mageBase = 350; // the monthly count of trained mages moved it; set it again for the panel
+  const html = spellbookPanel({ ...state, playerCiv: A.id });
+  /Trained mages/.test(html) && /Arcane spells −25%/.test(html) && /Dispel/.test(html) ? pass('the Spellbook shows trained mages and the Arcane discount') : fail('arcane panel');
+  // rival courts drain a rich foe and undo hostile magic on their land
+  const { state: ai } = newGame(9, { allAI: true });
+  const [X, Y] = ai.civs;
+  X.known.arcane_theory = 1; X.known.spellweaving = 1; X.stock.mana = 3000; Y.stock.mana = 800;
+  declareWar(ai, X, Y.id, Y.capital);
+  ai.provinces[X.capital].deepWinter = { until: ai.day + 100, by: Y.id };
+  for (let i = 0; i < 15 && (FR.deepWinter(ai, ai.provinces[X.capital]) || Y.stock.mana >= 800); i++) MG.aiMagic(ai);
+  !FR.deepWinter(ai, ai.provinces[X.capital]) && Y.stock.mana < 800 ? pass('rival courts dispel winter laid on their land and drain a rich foe') : fail(`ai arcane ${FR.deepWinter(ai, ai.provinces[X.capital])} ${Y.stock.mana}`);
 }
 
 console.log('Fortune: divine and druidic favour that leans the dice');

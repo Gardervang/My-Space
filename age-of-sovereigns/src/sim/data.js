@@ -506,7 +506,7 @@ Object.assign(TECHS, {
   longbows:            { field: 'engineering', cost: 300, label: 'Longbows', req: ['drill_regulations'], bonus: { defence: 10 }, effect: 'Yew bows and trained archers: garrisons hold 10% stronger.' },
   // Mysticism: arcane wards, necromancy and nature communion
   astronomy:           { field: 'nature', cost: 300, label: 'Astronomy', req: ['star_calendars'], bonus: { research: 1.5 }, effect: 'Observatories and tables: +1.5 research work in every field.' },
-  arcane_theory:       { field: 'supernatural', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy.' },
+  arcane_theory:       { field: 'supernatural', cost: 300, label: 'Arcane theory', req: ['ruin_lore'], effect: 'The grammar of wards: towns may found an Arcane academy, and your mages can cast Dispel and Arcane Insight.' },
   warding_circles:     { field: 'supernatural', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
   soul_binding:        { field: 'supernatural', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
   alchemy:             { field: 'nature', cost: 300, label: 'Alchemy', req: ['folk_remedies', 'public_archives'], effect: 'Writing turned on strange materials: medicines, preserves, dyes and refining. Alchemists may join your hall and serve at court.' },
@@ -543,6 +543,7 @@ Object.assign(TECHS, {
   cryomancy:         { field: 'supernatural', cost: 300, label: 'Cryomancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Frost magic, free in winter and on cold land: Frostbite, Ice Road and Winter Stores.' },
   deep_winter:       { field: 'supernatural', cost: 720, label: 'Deep winter', req: ['cryomancy', 'stormcalling'], branch: 'leyline', path: 'magical', effect: 'Winter out of season: cast Deep Winter on an enemy town and the land around it.' },
   // Pyromancy: fire fed with timber, and the future read in the flames
+  spellweaving:      { field: 'supernatural', cost: 720, label: 'Spellweaving', req: ['arcane_theory', 'crystal_lore'], path: 'magical', effect: 'Magic turned on magic: cast Siphon (drain an enemy\'s mana) and Unweave (silence an enemy court\'s spells).' },
   pyromancy:         { field: 'supernatural', cost: 300, label: 'Pyromancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Fire magic fed with timber, not crystals: Read the Flames and Scorched Earth. A Drakari court needs a quarter less wood.' },
   inferno_lore:      { field: 'supernatural', cost: 720, label: 'Inferno lore', req: ['pyromancy', 'elemental_binding'], branch: 'leyline', path: 'magical', effect: 'Great fires: Wall of Fire and Conflagration.' },
   // Haruspicy: gut magic, the future read in the entrails of the sacrifice

@@ -40,6 +40,7 @@ import { manaFactor } from './unions.js';
 import { addDebt, addTaint, taintOf, hasPact, aiInfernal } from './infernal.js';
 import { PYRO, timberFactor, mayIgnite, setFire, douse, scry, scorched, firewalled, aiPyro } from './pyro.js'; // Pyromancy
 import { opinionOf } from './diplo.js';
+import { arcaneFactor, dispellable, dispel, insight, siphon, unweave, unwoven, aiArcane } from './arcane.js'; // Arcane
 import { FROST, freeCold, isWinter, frozen, iceRoad, deepWinter, killingFrost, bringWinter, aiFrost } from './frost.js'; // Cryomancy // Demonology
 
 export const SPELLS = {
@@ -105,6 +106,15 @@ export const SPELLS = {
     text: 'Drive the demons out of an enemy army at war, within reach: every Possessed soldier in it falls, and its morale breaks (−15).' },
   weave_land: { label: 'Weave the Land', school: 'Transmutation', icon: '✺', tech: 'reality_weaving', mana: 250, cd: 720, target: 'own_town',
     text: 'Reweave a town\'s land at its roots: its farms yield 25% more for good, and curses laid on its fields are undone.' },
+  // Arcane: the scholar's magic, cheaper with every mage your libraries and academies train
+  dispel: { label: 'Dispel', school: 'Arcane', icon: '⊘', tech: 'arcane_theory', mana: 70, cd: 60, target: 'land',
+    text: 'Unmake hostile magic in a province you know: another realm\'s ward, deep winter or wall of fire ends, enemy armies there lose their veil of shadows, and your own armies there are freed from the ice.' },
+  arcane_insight: { label: 'Arcane Insight', school: 'Arcane', icon: '◈', tech: 'arcane_theory', mana: 100, cd: 180, target: 'own_town',
+    text: 'Your mages pour mana into study in a town with a library or academy: research work in every field, 25 and one more for every 10 trained mages beyond the first hundred (at most 120).' },
+  siphon: { label: 'Siphon', school: 'Arcane', icon: '❂', tech: 'spellweaving', mana: 60, cd: 120, target: 'enemy_town',
+    text: 'Draw the mana out of an enemy realm at war through one of its towns: two fifths of its crystals (at most 400) pass into your stores. A ward turns it aside.' },
+  unweave: { label: 'Unweave', school: 'Arcane', icon: '※', tech: 'spellweaving', mana: 150, cd: 360, target: 'enemy_town',
+    text: 'Tear at the spellcraft of an enemy court at war: for four months none of its spells can be cast, and its veiled armies are seen. A ward turns it aside.' },
 };
 export const SPELL_ORDER = Object.keys(SPELLS);
 export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, raiseShare: 0.25, raiseDays: 120, fireShare: 0.125, fireMorale: 20,
@@ -180,6 +190,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (!civ.known[S.tech]) return 'Your realm does not know the art';
   const cd = (civ.spellCd || {})[id];
   if (cd != null && cd > state.day) return `The casters are spent: again in ${cd - state.day} days`;
+  if (unwoven(state, civ)) return `Your court's spellcraft is unwoven: again in ${civ.unwoven - state.day} days`;
   const mana = manaCost(state, civ, id, t);
   if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
@@ -237,6 +248,11 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (id === 'blight' && warded(state, p.id)) return `${p.name} is warded: the curse is turned aside`;
   if (id === 'veil_of_shadows' && veiled(state, a)) return 'The army is already veiled';
   if (id === 'greater_ward' && warded(state, p.id)) return 'The town is already warded';
+  if (id === 'dispel' && !dispellable(state, civ, p).length) return 'No hostile magic lies there to undo';
+  if (id === 'arcane_insight' && !p.settlement.buildings.some(b => b.type === 'library' || b.type === 'academy')) return 'The town needs a library or an academy';
+  if ((id === 'siphon' || id === 'unweave') && warded(state, p.id)) return `${p.name} is warded: the spell is turned aside`;
+  if (id === 'siphon' && !(state.civs[p.owner].stock.mana >= 10)) return 'That realm has no mana to draw';
+  if (id === 'unweave' && unwoven(state, state.civs[p.owner])) return 'That court is already unwoven';
   if (id === 'weave_land' && (civ.mods || []).some(m => m.prov === p.id && m.src === S.label)) return `${p.name} is already rewoven`;
   if (id === 'battle_omen' && a.omen && a.omen.until > state.day) return 'The army has already had its omen';
   if (id === 'great_sacrifice' && (p.pop?.civilians || 0) < MAGIC.sacrificeMin * 5) return `${p.name} is too small for the rite`;
@@ -281,6 +297,10 @@ export function castSpell(state, civ, id, t = {}) {
       for (const n of p.neighbors) civ.knowledge[n] = Math.max(civ.knowledge[n] || 0, 1);
       what = `the seers look upon ${p.name}`; break;
     }
+    case 'dispel': { const d = dispel(state, civ, p); what = `${d.join(', ')} ${d.length === 1 ? 'is' : 'are'} undone over ${p.name}`; break; }
+    case 'arcane_insight': { const n = insight(state, civ); what = `the mages of ${p.name} study by crystal-light: ${n} research work in every field`; break; }
+    case 'siphon': { const foe = state.civs[p.owner]; const n = siphon(state, civ, foe); what = `${n} mana crystals are drawn out of ${foe.short || foe.name}`; break; }
+    case 'unweave': { const foe = state.civs[p.owner]; unweave(state, civ, foe); what = `the spellcraft of ${foe.short || foe.name} is torn: its casters cannot work for four months`; break; }
     case 'greater_ward': p.ward = { until: state.day + MAGIC.wardDays, by: civ.id }; what = `${p.name} is warded`; break;
     case 'veil_of_shadows': a.veil = state.day + MAGIC.veilDays; what = `the ${a.name} vanishes from sight`; break;
     case 'arcane_gateway': {
@@ -455,6 +475,7 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
+    aiArcane(state, civ, castSpell); // Arcane: dispel, siphon, unweave, study
     aiFrost(state, civ, castSpell); // Cryomancy: freeze invaders, winter on enemy towns, frost the granaries
     aiPyro(state, civ, castSpell); // Pyromancy: scorched earth under an invader, fire on enemy towns
     aiInfernal(state, civ, castSpell); // Demonology: pacts, paying the debt, cleansing ashen land
@@ -478,7 +499,7 @@ export function aiMagic(state) {
 
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
-export const manaCost = (state, civ, id, t = null) => (SPELLS[id].school === 'Cryomancy' && coldFree(state, t) ? 0 : Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1)));
+export const manaCost = (state, civ, id, t = null) => (SPELLS[id].school === 'Cryomancy' && coldFree(state, t) ? 0 : Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) * (SPELLS[id].school === 'Arcane' ? arcaneFactor(civ) : 1) : 1)));
 // Cryomancy: the cold answers freely in winter, and on cold land (the target's province)
 function coldFree(state, t) {
   if (isWinter(state)) return true;
@@ -486,7 +507,7 @@ function coldFree(state, t) {
   const pid = t.prov ?? (t.army != null ? state.armies.find(a => a.id === t.army)?.prov : null);
   return pid != null && freeCold(state, state.provinces[pid]);
 }
-export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana${S.school === 'Cryomancy' ? ' (free in winter or on cold land)' : ''}` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', S.timber ? `${S.timber} timber` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
+export function costText(id, state = null, civ = null) { const S = SPELLS[id]; const off = civ && S.school === 'Arcane' ? Math.round((1 - arcaneFactor(civ)) * 100) : 0; return [S.mana ? `${civ ? manaCost(state, civ, id) : S.mana} mana${S.school === 'Cryomancy' ? ' (free in winter or on cold land)' : S.school === 'Arcane' ? (civ ? (off ? ` (−${off}% for your trained mages)` : ' (less as you train mages)') : ' (less with every mage you train)') : ''}` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', S.timber ? `${S.timber} timber` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
 // can the realm pay for this spell (crystals, essence and beasts)?
 export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id, null) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0) && (civ.stock.timber || 0) >= (S.timber ? timberCost(civ, id) : 0); };
 // Pyromancy: wood for the fire (a Drakari court needs a quarter less)

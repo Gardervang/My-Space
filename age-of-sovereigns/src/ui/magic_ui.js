@@ -6,6 +6,7 @@ import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.j
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
 import { deepWinter, frozen, iceRoad, isWinter } from '../sim/frost.js';
+import { scholarship, unwoven } from '../sim/arcane.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -19,7 +20,7 @@ export function spellbookPanel(state) {
     const short = has && !resting && !canAfford(state, m, k);
     const status = !has ? `Needs ${esc(TECHS[S.tech]?.label || S.tech)}` : resting ? `Casters resting: ${cd - state.day} days` : short ? (S.food && (m.stock.food || 0) < S.food ? 'Not enough food for the sacrifice' : 'Not enough crystals') : 'Ready';
     return `<div class="spell ${has ? '' : 'spell--locked'}">
-      <div class="spell__h"><i>${S.icon}</i><b>${esc(S.label)}</b><span class="spell__school">${esc(S.school)}</span><span class="spell__cost">${esc(costText(k))}</span></div>
+      <div class="spell__h"><i>${S.icon}</i><b>${esc(S.label)}</b><span class="spell__school">${esc(S.school)}</span><span class="spell__cost">${esc(costText(k, state, m))}</span></div>
       <p>${esc(S.text)}</p>
       <div class="spell__f"><span class="small ${has && !resting && !short ? 'up' : 'muted'}">${status}</span>${has ? `<button class="btn ${!resting && !short ? 'solid' : ''}" ${act('castSpell', { spell: k })} ${resting || short ? 'disabled' : ''}>Cast…</button>` : ''}</div></div>`;
   };
@@ -42,6 +43,8 @@ export function spellbookPanel(state) {
   }
   for (const a of state.armies) if ((m.knowledge[a.prov] || 0) > 0 && frozen(state, a)) work.push(`❄ The ${esc(a.name)}${a.civ === m.id ? '' : ` of ${esc(state.civs[a.civ]?.short || '')}`} is locked in ice (${a.frozen - state.day} days)`);
   for (const a of state.armies) if (a.civ === m.id && iceRoad(state, a)) work.push(`⛸ The ${esc(a.name)} marches on ice (${a.iceRoad - state.day} days)`);
+  if (unwoven(state, m)) work.push(`※ Your court's spellcraft is unwoven: no spell can be cast for ${m.unwoven - state.day} days`);
+  for (const c of state.civs) if (c.id !== m.id && unwoven(state, c) && (m.contacts?.[c.id] ?? true)) work.push(`※ The spellcraft of ${esc(c.short || c.name)} lies unwoven (${c.unwoven - state.day} days)`);
   if (m.winterStores > state.day) work.push(`❅ The granaries are frosted: food keeps (${m.winterStores - state.day} days)`);
   if (m.known.cryomancy && isWinter(state)) work.push('❄ It is winter: frost spells cost nothing');
   for (const a of state.armies) if (a.civ === m.id && a.veil > state.day) work.push(`☾ The ${esc(a.name)} is veiled (${a.veil - state.day} days)`);
@@ -49,7 +52,7 @@ export function spellbookPanel(state) {
   for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice|Whispers|Killing frost/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
-    <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
+    <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b>${m.known.arcane_theory ? `<span>Trained mages</span><b>${Math.round(m.mageBase ?? 100)} (Arcane spells −${Math.round(scholarship(m) * 100)}%)</b>` : ''}</div>
     ${tithePanel(state, m)}
     ${pactPanel(state, m)}
     ${fortunePanel(m)}
@@ -115,7 +118,7 @@ export function spellActs(state, civ, t) {
     if (!tt) continue;
     if (S.second) { out.push({ key: 'spell:' + k, label: `${S.label}: open a gate…`, icon: S.icon, ok: !whyNotCast(state, civ, k, tt) || /another town/.test(whyNotCast(state, civ, k, tt)), why: (w => w && !/another town/.test(w) ? w : null)(whyNotCast(state, civ, k, tt)), open: { spell: { id: k, army: tt.army } }, alt: true }); continue; }
     const why = whyNotCast(state, civ, k, tt);
-    out.push({ key: 'spell:' + k, label: `Cast ${S.label} (${costText(k)})`, icon: S.icon, ok: !why, why, cmds: why ? [] : [{ type: 'cast', spell: k, ...tt }], alt: true });
+    out.push({ key: 'spell:' + k, label: `Cast ${S.label} (${costText(k, state, civ)})`, icon: S.icon, ok: !why, why, cmds: why ? [] : [{ type: 'cast', spell: k, ...tt }], alt: true });
   }
   return out;
 }

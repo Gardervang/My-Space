@@ -2987,7 +2987,7 @@ function spellHover(x, y) {
   return { spell: true, ok: !why, why, label: S.label };
 }
 function spellTip(v) {
-  return `<div class="ctx-h ${v.ok ? '' : 'bad'}">${v.ok ? SPELLS[tool.spell].icon : '✕'} ${esc(v.label)} · ${esc(costText(tool.spell))}</div>${v.why ? `<div class="ctx-why">${esc(v.why)}</div>` : '<div class="ctx-more">Click to cast · Esc to stop</div>'}`;
+  return `<div class="ctx-h ${v.ok ? '' : 'bad'}">${v.ok ? SPELLS[tool.spell].icon : '✕'} ${esc(v.label)} · ${esc(costText(tool.spell, state, me()))}</div>${v.why ? `<div class="ctx-why">${esc(v.why)}</div>` : '<div class="ctx-more">Click to cast · Esc to stop</div>'}`;
 }
 // ASP-3: the doom tool: a finished doom weapon is aimed like a spell, at a province of a realm at war with you
 function doomHover(x, y) {
