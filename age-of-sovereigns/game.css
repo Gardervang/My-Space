@@ -593,6 +593,8 @@ svg.arms{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,
 .event[hidden]{display:none}
 .event__card{width:min(640px,100%);background:var(--slate);border:1px solid var(--brass);border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 30px 90px rgba(0,0,0,.7)}
 .event__art{display:block;width:100%;aspect-ratio:16/6.5;background:#14130f;border-bottom:1px solid var(--line)}
+.event__art[hidden],.event__img[hidden]{display:none}
+.event__img{display:block;width:100%;aspect-ratio:16/7.5;object-fit:cover;object-position:center 45%;background:#14130f;border-bottom:1px solid var(--line)}
 .event__body{padding:14px 22px 18px}
 .event__body .eyebrow{display:flex;justify-content:space-between;gap:10px;margin:0;font-family:var(--display);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--brass)}
 .event__body h2{font-family:var(--display);font-weight:800;font-size:clamp(22px,3.6vw,30px);text-transform:uppercase;letter-spacing:.02em;margin:4px 0 6px;line-height:1.05;color:var(--bone)}

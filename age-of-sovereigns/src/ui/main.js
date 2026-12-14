@@ -1905,7 +1905,11 @@ function renderEvent() {
         ${view.prov != null ? `<div class="event__btns"><button class="btn" ${act('evLook', { prov: view.prov })}>Show on the map</button></div>` : ''}`
       : `<div class="event__btns">${view.buttons.map(b => `<button class="btn ${b.primary ? 'solid' : ''}" ${act(b.act, b.arg)}>${esc(b.label)}</button>`).join('')}</div>`}`;
   el.hidden = false;
-  paintEvent($('#event-art'), view.art.kind, view.art);
+  const img = $('#event-img'), art = $('#event-art');
+  if (view.image) {
+    img.onerror = () => { img.hidden = true; art.hidden = false; paintEvent(art, view.art.kind, view.art); }; // missing file: the drawn scene
+    img.src = view.image; img.hidden = false; art.hidden = true;
+  } else { img.hidden = true; img.removeAttribute('src'); art.hidden = false; paintEvent(art, view.art.kind, view.art); }
   (el.querySelector('.event__btns .solid') || el.querySelector('.event__opt:not(:disabled)'))?.focus();
 }
 

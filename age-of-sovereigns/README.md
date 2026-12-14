@@ -943,6 +943,9 @@ later ages, like the lairs), and fear lowers happiness or growth across the real
 The quiet default is never the safe one. A **keeper of the dead** at home (a priest, cleric, paladin,
 inquisitor, archmage or soulbinder, or a master of their lines) or an **inquisitor** opens a safer way
 through each of them, and rival realms take it when they can.
+Each dread event shows a painted scene (`assets/events/<id>.webp`, 1024×576, about 50 KB each), made
+for this game; a story's later steps reuse its first scene, and any event without a painting keeps the
+scene drawn in code (`src/ui/scenes.js`), so art can be added one event at a time.
 
 **The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
 each with its own pressure (0–100) fed only by causes truly connected to it:

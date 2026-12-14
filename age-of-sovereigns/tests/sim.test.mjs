@@ -7562,6 +7562,12 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const lingering = AI.civs.reduce((s, c) => s + (c.chainQ || []).length + (c.pending || []).length, 0);
   found === AI.civs.length * 12 && !bad && AI.civs.every(c => c.decided > 0)
     ? pass(`every rival met all twelve and chose without breaking anything (${lingering} stories still waiting)`) : fail(`ai found ${found} bad ${bad}`);
+  const { eventImage } = await import('../src/ui/decide_ui.js');
+  const fsx = await import('node:fs');
+  const steps = Object.keys(Dd).filter(k => Dd[k].dread || Dd[k].chainId?.startsWith('dread'));
+  const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
+  !missing.length && eventImage('a_lair') === null
+    ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; each return reuses its first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
