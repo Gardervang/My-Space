@@ -7097,10 +7097,11 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
   /Navigation/.test(V.whyNotVoyage(state, A, 'isle', noNav.id, members) || '') && sea && !V.whyNotChartSea(state, A, sea.id) && /Surveyors chart/.test(V.whyNotVoyage(state, A, 'chart', sea.id, members) || '')
     ? pass(`surveyors may chart ${sea.name} (companies leave charting to them); the far isles need Navigation first`) : fail(`voyage gates ${V.whyNotVoyage(state, A, 'isle', noNav.id, members)} ${sea && V.whyNotChartSea(state, A, sea.id)}`);
   // play a voyage through: the best odds each time
-  const sail = (kind, target, pick = null) => {
+  const sail = (kind, target, pick = null, afterStart = null) => {
     const r = applyCommand(state, { civ: A.id, type: 'voyage', kind, target, company: k.id });
     if (!r.ok) return { why: r.reason };
     const v = state.voyages.find(x => x.id === r.detail.voyage);
+    if (afterStart) afterStart(v);
     const seen = [];
     for (let d = 0; d < 600 && v.phase !== 'done'; d++) {
       advanceDays(state, 1);
@@ -7158,6 +7159,12 @@ console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isle
     const idol = state.items.find(i => i.evidence === `isle:${temple.id}:${A.id}:tide`);
     r.v && r.seen.includes('Landfall') && idol && idol.owner === k.id && (A.discoveries || []).some(d => d.tech === 'tide_lore' && d.costMult === 0.5) && r.v.far
       ? pass(`the drowned temple on ${temple.name} (${r.seen.join(' → ')}): the Tide-Idol comes home, the company's until the crown buys it, and Tide lore opens at half cost`) : fail(`temple ${r.why} ${r.v && r.v.log.map(l => l.text).join(' | ')}`);
+    // two ships for one temple: a rival lands first while this one is at sea
+    const idols = () => state.items.filter(i => i.name === `The Tide-Idol of ${temple.name}`).length, n1 = idols();
+    temple.done = null;
+    const r2 = sail('isle', temple.id, 'recover', () => { temple.done = 'recover'; });
+    r2.v && r2.v.outcome === 'found the temple already stripped' && idols() === n1
+      ? pass('a second ship that reaches the temple after a rival finds the altar bare: the idol exists once') : fail(`second idol ${r2.why} ${r2.v && r2.v.outcome} ${idols()} ${n1}`);
   } else pass('(no drowned temple in this world)');
   if (cast) {
     cast.known[A.id] = state.day;

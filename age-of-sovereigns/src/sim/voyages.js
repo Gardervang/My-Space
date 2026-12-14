@@ -927,6 +927,14 @@ function isleChoice(state, v, id) {
   if (!k.choices.some(c => c.id === id)) return 'Unknown choice';
   if (i.kind === 'spice' && id === 'post' && i.post && i.post.civ !== civ.id && i.post.until > state.day) return `${state.civs[i.post.civ].short} already holds the post`;
   i.visits[civ.id] = state.day;
+  // two ships can sail for the same isle; whoever lands second finds it already emptied
+  if ((i.kind === 'temple' || i.kind === 'castaways') && i.done) {
+    v.outcome = i.kind === 'temple' ? 'found the temple already stripped' : 'found the castaways already gone';
+    log(state, civ.id, `${civ.short}'s ${companyName(state, v)} reached ${i.name} too late: ${i.kind === 'temple' ? 'the altar is bare' : 'the camp is empty'}.`);
+    for (const m of members) grantXp(m, 120, `isle:${i.id}:${civ.id}`);
+    turnHome(state, v, 'The ship turns for home.');
+    return null;
+  }
   if (i.kind === 'spice') {
     if (id === 'post') {
       i.post = { civ: civ.id, until: state.day + VOY.post.years * 365, since: state.day };
