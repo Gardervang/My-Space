@@ -3671,13 +3671,21 @@ console.log('Classes and peoples: every people begins with two of the three basi
 {
   const Sx = await import('../src/sim/sites.js');
   const { ORIGINS } = await import('../src/sim/data.js');
-  ANCESTRY_ORDER.length === 10 && ['gnome', 'goblin', 'centaur', 'minotaur'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`ten peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
-  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur']) {
+  ANCESTRY_ORDER.length === 12 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`twelve peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
+  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari']) {
     const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
     const m = state.civs[0], cap = state.provinces[m.capital];
     const ok = m.ancestry === anc && cap.terrain === ANCESTRIES[anc].home.cap && cap.pop.ancestry === anc;
     advanceDays(state, 365);
     ok && !state.violations.length && totalPopulation(state, m) > 0 ? pass(`${ANCESTRIES[anc].plural} start on ${cap.terrain} and run a year cleanly`) : fail(`${anc} start ${ok} ${state.violations[0]}`);
+  }
+  {
+    const MO = await import('../src/sim/mortal.js'), GV = await import('../src/sim/government.js'), { START } = await import('../src/sim/data.js');
+    const PR = (await import('../src/ui/portrait.js'));
+    const gaps = ANCESTRY_ORDER.filter(k => !MO.LIFESPAN[k] || GV.LIFESPAN[k] == null || !START.buildings[k]);
+    const pic = ['drakari', 'lynari', 'human'].map(k => PR.portrait({ id: 1, name: 'Test Face', ancestry: k, profession: 'scout', level: 1 }));
+    !gaps.length && GV.PEOPLE_RULE.drakari && GV.PEOPLE_RULE.lynari && pic.every(x => x.startsWith('<svg')) && new Set(pic).size === 3
+      ? pass(`the Drakari (dragon-blooded, ${MO.LIFESPAN.drakari.max} years) and the Lynari (cat-folk, ${MO.LIFESPAN.lynari.max} years) have lifespans, first buildings and favoured forms of rule like every people`) : fail(`people tables missing ${gaps}`);
   }
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
   const own = (c) => state.characters.filter(x => x.civ === c.id);

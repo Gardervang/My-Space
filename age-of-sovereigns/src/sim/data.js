@@ -158,6 +158,28 @@ export const ANCESTRIES = {
     places: ['Kraggoth', 'Hornhold', 'Taurmont', 'Maze of Ossa', 'Bullcrag', 'Ironhorn', 'Gorgath', 'Stonestamp'],
     names: { first: ['Asterion', 'Pasha', 'Bovran', 'Mekra', 'Tauressa', 'Krothos', 'Dagra', 'Orvus', 'Brak', 'Hulda', 'Torrak', 'Mavra', 'Gronn', 'Syla'], last: ['Ironhorn', 'Stonehoof', 'Mazeborn', 'Cragbreaker', 'Redhorn', 'Bullheart', 'Wallsplitter', 'of the Labyrinth', 'Broadback', 'Deeplow'] },
   },
+  drakari: {
+    classes: ['warrior', 'scout'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Drakari', plural: 'Drakari', growth: 0.009, food: 1.1,
+    note: 'Scaled, dragon-blooded folk of hot crags and dry uplands; proud, long-memoried, slow to multiply.',
+    hab: { plains: 60, forest: 45, hills: 85, mountains: 80, marsh: 30, desert: 75, tundra: 20 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { str: 1, cha: 1, dex: -1 },
+    rulers: ['Flame-Warden Vorasca', 'Scale-Lord Tharyx', 'Ember-Queen Ysvera', 'High Wyrmkin Korradan', 'Flame-Warden Ashira', 'Scale-Lord Draveth', 'Ember-King Molgrax', 'High Wyrmkin Seraxa'],
+    forms: ['Ember Clans of', 'Wyrm-Throne of', 'Scaled Dominion of', 'Ash Covenant of'],
+    places: ['Vyrmhold', 'Cindercrest', 'Ashkaran', 'Scorchspire', 'Drak Tolun', 'Emberreach', 'Kharvyx', 'Sulphurmoor'],
+    names: { first: ['Vorasca', 'Tharyx', 'Ysvera', 'Korradan', 'Ashira', 'Draveth', 'Molgrax', 'Seraxa', 'Rhazun', 'Kethra', 'Vyrek', 'Sylvax', 'Torrax', 'Imvara'], last: ['Emberscale', 'of the Ash Clan', 'Cinderborn', 'Flamecrest', 'Stoneheart', 'Ironscale', 'Smokewing', 'Brightfang'] },
+  },
+  lynari: {
+    classes: ['scout', 'thief'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Lynari', plural: 'Lynari', growth: 0.015, food: 0.9,
+    note: 'Lithe cat-folk of warm grasslands and forest edges; night-sighted hunters and wandering caravan traders.',
+    hab: { plains: 85, forest: 80, hills: 65, mountains: 35, marsh: 45, desert: 70, tundra: 25 },
+    home: { cap: 'plains', a: 'forest', b: 'plains', aRiver: true }, attrs: { dex: 1, cha: 1, sta: -1 },
+    rulers: ['Pride-Mother Saharri', 'Caravan-Lord Rhezzan', 'Moon-Speaker Ilsha', 'Pride-Lord Tavrak', 'Caravan-Mistress Nayeli', 'Moon-Speaker Ozzaro', 'Pride-Mother Kesrin', 'Caravan-Lord Jarrow'],
+    forms: ['Prides of', 'Caravan League of', 'Sunlit Prides of', 'Moonpath Compact of'],
+    places: ['Sarrakhi', 'Tallgrass Run', 'Nhaveli', 'Duskmeadow', 'Rhaz Oasis', 'Amberveld', 'Purrhollow', 'Ketharra'],
+    names: { first: ['Saharri', 'Rhezzan', 'Ilsha', 'Tavrak', 'Nayeli', 'Ozzaro', 'Kesrin', 'Jarrow', 'Mirri', 'Thessik', 'Zaya', 'Purrin', 'Lethra', 'Ashar'], last: ['Swiftpaw', 'of the Long Road', 'Duskwhisker', 'Sunmane', 'Silentstep', 'Amberclaw', 'Moonbright', 'Tallgrass'] },
+  },
 };
 export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
 
@@ -1107,6 +1129,8 @@ export const START = {
     goblin: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     centaur: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     minotaur: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    drakari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    lynari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
 

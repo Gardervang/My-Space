@@ -42,6 +42,8 @@ export const LIFESPAN = {
   goblin:     { adult: 12, old: 38, max: 65 },
   centaur:    { adult: 20, old: 60, max: 100 },
   minotaur:   { adult: 20, old: 65, max: 110 },
+  drakari:    { adult: 25, old: 110, max: 180 },
+  lynari:     { adult: 16, old: 55, max: 90 },
 };
 export const lifespan = (anc) => LIFESPAN[anc] || LIFESPAN.human;
 

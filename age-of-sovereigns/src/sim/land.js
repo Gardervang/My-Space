@@ -64,15 +64,15 @@ export const BIOMES = {
   scrubland:       { family: 'dry', label: 'Scrubland',                 soil: 'thin' },
   chalk_downs:     { family: 'dry', label: 'Chalk downs',               soil: 'fair', quarry: 1, graze: true },
   // steppe
-  grass_steppe:    { family: 'steppe', label: 'Grass steppe',           soil: 'fair', graze: true, habBy: { centaur: 15, orc: 5 } },
+  grass_steppe:    { family: 'steppe', label: 'Grass steppe',           soil: 'fair', graze: true, habBy: { centaur: 15, orc: 5, lynari: 10 } },
   salt_steppe:     { family: 'steppe', label: 'Salt steppe',            soil: 'thin', graze: true },
   // desert
   dune_sea:        { family: 'desert', label: 'Dune sea',               soil: 'thin', hab: -10, habBy: { lizardfolk: 15 } },
-  stony_desert:    { family: 'desert', label: 'Stony desert',           soil: 'thin', quarry: 1, habBy: { lizardfolk: 10 } },
+  stony_desert:    { family: 'desert', label: 'Stony desert',           soil: 'thin', quarry: 1, habBy: { lizardfolk: 10, drakari: 10 } },
   salt_flats:      { family: 'desert', label: 'Salt flats',             soil: 'sterile', quarry: 1, hab: -10, text: 'White crust to the horizon.' },
   oasis_basin:     { family: 'desert', label: 'Oasis basin',            soil: 'fair', hab: 10, text: 'Palms around a spring in the waste.' },
   // tropical seasonal
-  savanna:         { family: 'tropical', label: 'Savanna',              soil: 'fair', graze: true, habBy: { centaur: 10, minotaur: 10 } },
+  savanna:         { family: 'tropical', label: 'Savanna',              soil: 'fair', graze: true, habBy: { centaur: 10, minotaur: 10, lynari: 15 } },
   monsoon_forest:  { family: 'tropical', label: 'Monsoon forest',       soil: 'rich', habBy: { lizardfolk: 10 } },
   // rainforest
   lowland_jungle:  { family: 'rainforest', label: 'Lowland rainforest', soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15, elf: 5 } },
@@ -86,8 +86,8 @@ export const BIOMES = {
   high_pasture:    { family: 'mountain', label: 'High pasture',         soil: 'thin', graze: true, habBy: { dwarf: 5, minotaur: 10 } },
   canyon_lands:    { family: 'mountain', label: 'Canyon lands',         soil: 'thin', quarry: 1 },
   // volcanic
-  ash_slopes:      { family: 'volcanic', label: 'Ash slopes',           soil: 'rich', hab: -5, text: 'Old ash, the richest soil there is, under a mountain that still smokes.' },
-  lava_fields:     { family: 'volcanic', label: 'Lava fields',          soil: 'sterile', quarry: 1, hab: -10 },
+  ash_slopes:      { family: 'volcanic', label: 'Ash slopes',           soil: 'rich', hab: -5, habBy: { drakari: 20 }, text: 'Old ash, the richest soil there is, under a mountain that still smokes.' },
+  lava_fields:     { family: 'volcanic', label: 'Lava fields',          soil: 'sterile', quarry: 1, hab: -10, habBy: { drakari: 15 } },
   // dead zones
   ash_waste:       { family: 'dead', label: 'Ash waste',                soil: 'sterile', hab: -15, text: 'Grey dust where the old world burned.' },
   glass_scar:      { family: 'dead', label: 'Glassed scar',             soil: 'sterile', hab: -20, text: 'Ground melted to glass by something no one remembers.' },
@@ -99,11 +99,11 @@ export const BIOMES = {
   glacier:         { family: 'mountain', label: 'Glacier',              soil: 'sterile', quarry: 1, hab: -10, text: 'A river of ice grinding down from the peaks, leaving cut stone behind it.' },
   badlands:        { family: 'dry', label: 'Badlands',                  soil: 'thin', quarry: 1, hab: -5, text: 'Gullied clay ridges, red and grey, where rain falls seldom and hard.' },
   karst_hills:     { family: 'dry', label: 'Karst hills',               soil: 'thin', quarry: 1, habBy: { gnome: 10, goblin: 5 }, text: 'Limestone riddled with sinkholes, caves and vanishing streams.' },
-  mesa_country:    { family: 'desert', label: 'Mesa country',           soil: 'thin', quarry: 1, hab: -5, habBy: { minotaur: 10 }, text: 'Flat-topped buttes of banded rock above dry washes.' },
+  mesa_country:    { family: 'desert', label: 'Mesa country',           soil: 'thin', quarry: 1, hab: -5, habBy: { minotaur: 10, drakari: 10 }, text: 'Flat-topped buttes of banded rock above dry washes.' },
   mangrove_coast:  { family: 'tropical', label: 'Mangrove coast',       soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15 }, text: 'Trees standing in salt water; fish and crabs among the roots.' },
   bamboo_highlands:{ family: 'tropical', label: 'Bamboo highlands',     soil: 'fair', forest: 1, habBy: { halfling: 5 }, text: 'Misty slopes of bamboo that grows a hand\'s breadth a day.' },
   salt_marsh:      { family: 'wetland', label: 'Salt marsh',            soil: 'fair', graze: true, text: 'Tidal grass where the sea comes in twice a day. Sheep thrive on it.' },
-  geyser_basin:    { family: 'volcanic', label: 'Geyser basin',         soil: 'thin', hab: 5, habBy: { gnome: 10 }, text: 'Boiling springs and steaming vents in coloured rock. Warm all winter.' },
+  geyser_basin:    { family: 'volcanic', label: 'Geyser basin',         soil: 'thin', hab: 5, habBy: { gnome: 10, drakari: 10 }, text: 'Boiling springs and steaming vents in coloured rock. Warm all winter.' },
 };
 
 // Natural features: opportunities, not percentages. Each opens or widens one lever.
