@@ -79,6 +79,7 @@ export function whyNotProclaim(state, civ, kind = 'restoration') {
   const cur = ambitionOf(state, civ.id);
   if (cur) return kindOf(cur) === kind ? 'Your realm already pursues it' : `Your realm already pursues ${labelOf(cur)}`;
   const last = (state.ambitions || []).filter(a => a.civ === civ.id && a.stage === 'abandoned' && kindOf(a) === kind).pop();
+  if (last && last.spent && state.day - last.ended < MORTALITY.spentCooldownYears * 365) return `The last Long Night spent itself: no court will try again for ${MORTALITY.spentCooldownYears} years`;
   if (last && state.day - last.ended < AMB.cooldownDays) return 'Too soon after abandoning it';
   if (kind === 'empire') return whyNotEmpire(state, civ);
   if (kind === 'mortality') return whyNotMortality(state, civ);
@@ -412,7 +413,8 @@ export function stageLine(state, a) {
   if (a.stage === 'anchors') return `${k === 'mortality' ? 'Sanctums' : 'Anchors'} ${a.anchors.filter(x => x.done).length}/${n}${a.anchors.some(x => !x.done) ? ` (${a.anchors.filter(x => !x.done).map(x => `${state.provinces[x.prov].name} ${x.months}/${anchorMonthsOf(a)}`).join(', ')})` : ''}`;
   if (k === 'mortality') {
     if (a.stage === 'heart') return `The Long Night ${a.riteMonths || 0}/${MORTALITY.ritualMonths} months${a.stalled ? ` · stalled: ${a.stalled}` : ''}`;
-    if (a.stage === 'running') return `Binding ${a.hold}/${MORTALITY.holdMonths} months · ${a.measure ? `${a.measure.base}% of the tagged living, ${a.measure.share}% of all` : ''}${a.paused ? ` · ${a.paused}` : ''}`;
+    if (a.stage === 'running') return `Binding ${a.hold}/${MORTALITY.holdMonths} months · ${a.measure ? `${a.measure.base}% of the tagged living, ${a.measure.share}% of all` : ''}${a.paused ? ` · ${a.paused}` : ''} · spends itself after ${MORTALITY.spendMonths} months of binding (${a.riteMonths || 0} so far)`;
+    if (a.spent) return 'The Long Night spent itself';
     return MORTALITY_STAGES[a.stage];
   }
   if (a.stage === 'heart') return `Heart ${a.heart}/${AMB.heartMonths} months`;

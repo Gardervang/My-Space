@@ -101,6 +101,9 @@ export const TIERS = { 1: 'Foundational', 2: 'Advanced', 3: 'Master', 4: 'Except
 export const TIER_ROMAN = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
 const LVL = { 1: 1, 2: 5, 3: 9, 4: 8 };
 const RANK = { 1: 0, 2: 4, 3: 6, 4: 5 };
+// Keepers of the dead (CLS-01): callings that lay the dead to rest. While one of them is at home in a
+// realm that forbids raising the dead, every town of the realm is warded against the Long Night.
+export const KEEPERS_OF_THE_DEAD = ['priest', 'cleric', 'paladin', 'inquisitor', 'archmage', 'soulbinder'];
 export const PROF_RULES = { startRank: 3, mentorRank: 8, carry: 1 /* old ranks kept whole */ };
 
 // The tier's palette for portraits and badges (visual progression).

@@ -20,6 +20,7 @@
 import { post, log, settledProvinces, has } from './sim.js';
 import { permits } from './paths.js';
 import { stageOf } from './env.js';
+import { KEEPERS_OF_THE_DEAD, isAny } from './professions.js';
 
 export const EMPIRE = {
   label: 'The Eternal Empire',
@@ -45,6 +46,8 @@ export const MORTALITY = {
   wardFactor: 0.2,           // warded people resist
   restRate: 0.06,            // wards lay this share of bound souls to rest each month
   threshold: 0.7, holdMonths: 12,
+  spendMonths: 48,           // months of binding after which a Long Night that has not ended mortality spends itself
+  spentCooldownYears: 30,    // a realm whose Long Night spent itself cannot proclaim another for this long
   pressure: 3,               // Deathly pressure inside the reach
   opinion: { works: -20, rite: -40 },
 };
@@ -155,7 +158,23 @@ export function riteReach(state, a) {
 export function warded(state, p) {
   const owner = p.owner != null ? state.civs[p.owner] : null;
   if (owner && has(owner, 'warding_circles')) return true;
+  if (owner && p.settlement && keptRealm(state, owner)) return true;
   return !!p.settlement?.buildings.some(b => b.type === 'temple' && b.method === 'warding');
+}
+// CLS-01: keepers of the dead (priests, clerics, paladins, inquisitors, archmages, soulbinders and
+// the masters of their lines) at home ward every town of their realm, as Warding circles do
+const KEEPER_HOME = new Set(['home', 'guard', 'retired', 'training']);
+const keptCache = new WeakMap();
+export function keepersOf(state, civ) {
+  if (permits(civ)) return [];
+  return state.characters.filter(c => c.civ === civ.id && c.health !== 'dead' && KEEPER_HOME.has(c.status) && isAny(c, KEEPERS_OF_THE_DEAD));
+}
+export function keptRealm(state, civ) {
+  const e = keptCache.get(civ);
+  if (e && e.day === state.day && e.n === state.characters.length) return e.kept;
+  const kept = keepersOf(state, civ).length > 0;
+  keptCache.set(civ, { day: state.day, n: state.characters.length, kept });
+  return kept;
 }
 
 // VIC-01 accounting
@@ -248,11 +267,23 @@ function stepMortality(state, a, disrupted) {
     bindWorld(state, a);
     const m = mortalityMeasure(state, a);
     a.measure = { base: Math.round(m.base * 1000) / 10, share: Math.round(m.share * 1000) / 10 };
-    if (m.base >= MORTALITY.threshold && m.share >= MORTALITY.threshold) return ++a.hold >= MORTALITY.holdMonths;
+    if (m.base >= MORTALITY.threshold && m.share >= MORTALITY.threshold) return ++a.hold >= MORTALITY.holdMonths; // a hold under way runs to its end
     a.hold = 0; a.paused = `Bound ${a.measure.base}% of the tagged living and ${a.measure.share}% of all people; both must reach ${MORTALITY.threshold * 100}%`;
+    if (a.riteMonths >= MORTALITY.spendMonths) spendLongNight(state, a);
     return false;
   }
   return false;
+}
+
+// A Long Night is not endless: after MORTALITY.spendMonths of binding without ending mortality the dark
+// spends itself. The ambition fails; the bound, no longer held by any rite, fade like other raised dead.
+function spendLongNight(state, a) {
+  const civ = state.civs[a.civ];
+  a.stage = 'abandoned'; a.ended = state.day; a.spent = true; a.hold = 0;
+  a.history.push({ day: state.day, text: 'The Long Night spent itself' });
+  if (!(state.ambitions || []).some(x => x !== a && x.kind === 'mortality' && (x.stage === 'heart' || x.stage === 'running')))
+    for (const p of state.provinces) if (p.pop && p.pop.bound) { p.pop.bound = 0; p.pop.boundBase = 0; }
+  log(state, null, `${civ.short}'s Long Night spends itself after ${a.riteMonths} months: mortality endures. The bound are held no longer and begin to fade.`, true);
 }
 
 // called from monthlyAmbitions for non-restoration kinds after the shared anchor work

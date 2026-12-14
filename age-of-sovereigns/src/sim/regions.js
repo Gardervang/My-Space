@@ -276,7 +276,11 @@ function secede(state, civ, d) {
   civ.stats.popOut = (civ.stats.popOut || 0) + pop;
   p.owner = null; p.control = 0; p.occupier = null; p.siege = null;
   p.settlement = null; delete p.hh;
-  if (p.pop) { p.pop.civilians = 0; p.pop.frac = 0; }
+  if (p.pop) {
+    // the free city keeps none of the crown's reanimated: they leave the realm's books as ceded
+    civ.stats.undeadOut = (civ.stats.undeadOut || 0) + (p.pop.undead || 0);
+    p.pop.civilians = 0; p.pop.frac = 0; p.pop.undead = 0; p.pop.ufrac = 0; p.pop.bound = 0; p.pop.boundBase = 0;
+  }
   const D = MINOR_KINDS.free_city;
   state.minors ||= [];
   const m = { id: state.nextId++, kind: 'free_city', name: D.name(p.name), prov: p.id, pop: Math.max(D.pop[0], pop), guard: D.guard, inf: { [civ.id]: 0 }, patron: null, quest: null, nextQuest: state.day + 360, from: civ.id };

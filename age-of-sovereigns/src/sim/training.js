@@ -7,7 +7,7 @@
 // and keeps everything else. The first of a realm to complete a profession founds its tradition
 // there (the Chronicle remembers them), and a teacher who has trained three is remembered too.
 
-import { PROFESSIONS, PROF_RULES, TIERS, isA, skill, knowsProfession, needsText, trainPlaces, placeLabel } from './professions.js';
+import { PROFESSIONS, PROF_RULES, TIERS, KEEPERS_OF_THE_DEAD, ancestorsOf, isA, skill, knowsProfession, needsText, trainPlaces, placeLabel } from './professions.js';
 import { ATTR_LABEL } from './sites.js';
 import { log, post, settledProvinces } from './sim.js';
 import { chronicle } from './legacy.js';
@@ -141,10 +141,13 @@ export function aiTraining(state, civ, act) {
   const roster = state.characters.filter(x => x.civ === civ.id && x.health !== 'dead' && x.status !== 'retired');
   if (roster.filter(x => x.status === 'training').length >= Math.max(1, Math.floor(roster.length / 4))) return;
   const have = new Set(roster.flatMap(x => PROFESSIONS[x.profession].caps));
+  const night = (state.ambitions || []).some(a => a.kind === 'mortality' && a.civ !== civ.id && a.known?.includes(civ.id) && a.stage !== 'done' && a.stage !== 'abandoned');
   for (const c of roster.filter(x => x.status === 'home')) {
     const opts = advanceOptions(c).filter(id => !whyNotAdvance(state, civ, c, id) && civ.stock.gold - PROFESSIONS[id].train.gold > 150);
     if (!opts.length) continue;
-    const score = (id) => PROFESSIONS[id].tier * 10 + PROFESSIONS[id].caps.filter(x => !have.has(x)).length * 4 + PROFESSIONS[id].caps.length;
+    // a rival's Long Night known to the court: keepers of the dead come first
+    const keep = (id) => (night && KEEPERS_OF_THE_DEAD.some(k => k === id || ancestorsOf(id).includes(k)) ? 40 : 0);
+    const score = (id) => keep(id) + PROFESSIONS[id].tier * 10 + PROFESSIONS[id].caps.filter(x => !have.has(x)).length * 4 + PROFESSIONS[id].caps.length;
     const best = opts.sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0];
     act(state, civ, { type: 'advance', char: c.id, to: best }, `${c.name} trains as ${art(profLabel(best))} ${profLabel(best).toLowerCase()}.`);
     return; // one a month

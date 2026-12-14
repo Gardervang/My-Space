@@ -7,7 +7,8 @@ import {
   AMB, STAGES, anchorsNeeded, ambitionOf, knownAmbitions, precursorKnown, eligibleRuins, whyNotProclaim, whyNotAnchor,
   whyNotHeart, anchorAt, stageLine, historicalScores, costText, disruption, labelOf, anchorMonthsOf,
 } from '../sim/ambition.js';
-import { EMPIRE, MORTALITY, KIND_LABEL, MORTALITY_STAGES, EMPIRE_STAGES, empireMeasure, sanctumSites, sanctumsNeeded, mortalityMeasure } from '../sim/victories.js';
+import { EMPIRE, MORTALITY, KIND_LABEL, MORTALITY_STAGES, EMPIRE_STAGES, empireMeasure, sanctumSites, sanctumsNeeded, mortalityMeasure, keepersOf } from '../sim/victories.js';
+import { KEEPERS_OF_THE_DEAD, PROFESSIONS } from '../sim/professions.js';
 import { permits } from '../sim/paths.js';
 import { CRISIS, ACTIONS, crisisActive, crisisVisible, whyNotCrisis, natureKnown, crisisStatus, isOvergrown } from '../sim/crisis.js';
 import { TECHS } from '../sim/data.js';
@@ -122,7 +123,7 @@ function empireBlock(state, m, a) {
 
 function mortalityBlock(state, m, a) {
   const n = sanctumsNeeded(state);
-  let h = `<h3>${MORTALITY.label}</h3><p class="small">A deathless realm can end death itself. Raise ${n} Black Sanctums in your towns (by an ossuary, or on land the Deathly influence has touched), then perform the Long Night: for ${MORTALITY.ritualMonths} months its reach grows from the sanctums, binding the living as deathless, your own people first. When the rite is done, the bound must be at least ${MORTALITY.threshold * 100}% of those living when it began and ${MORTALITY.threshold * 100}% of all people, for ${MORTALITY.holdMonths} months. Wards resist it and lay the bound to rest; a sanctum taken or wrecked silences it.</p>`;
+  let h = `<h3>${MORTALITY.label}</h3><p class="small">A deathless realm can end death itself. Raise ${n} Black Sanctums in your towns (by an ossuary, or on land the Deathly influence has touched), then perform the Long Night: for ${MORTALITY.ritualMonths} months its reach grows from the sanctums, binding the living as deathless, your own people first. When the rite is done, the bound must be at least ${MORTALITY.threshold * 100}% of those living when it began and ${MORTALITY.threshold * 100}% of all people, for ${MORTALITY.holdMonths} months. Wards (Warding circles, a warded temple, or a realm's keepers of the dead at home) resist it and lay the bound to rest; a sanctum taken or wrecked silences it.</p>`;
   if (!a) {
     const sites = sanctumSites(state, m);
     h += `<ul class="checks">
@@ -173,6 +174,13 @@ function rivalsBlock(state, m) {
     const targets = k === 'empire' ? state.provinces.filter(p => p.owner === c.id && p.settlement && p.id !== c.capital && m.knowledge[p.id] > 0) : a.anchors.map(x => state.provinces[x.prov]);
     if (k !== 'empire') h += `<p class="small">${k === 'mortality' ? 'Sanctums' : 'Anchors'}: ${targets.map(p => `<button class="linkbtn" ${act('goto', { prov: p.id })}>${esc(p.name)}</button>${p.occupier != null ? ' (occupied)' : ''}`).join(', ') || 'none yet'}. A company can also be sent to sabotage them (Companies).</p>`;
     else h += '<p class="small">Every province you free from it, and every town that rises against it, weakens its hold.</p>';
+    if (k === 'mortality') {
+      const ks = keepersOf(state, m);
+      const names = KEEPERS_OF_THE_DEAD.map(id => PROFESSIONS[id].label.toLowerCase()).join(', ');
+      h += ks.length
+        ? `<p class="small good">Your keepers of the dead (${ks.map(c => esc(c.name)).join(', ')}) ward every town of your realm: there the Long Night binds a fifth as many, and the bound are laid to rest.</p>`
+        : `<p class="small">No keeper of the dead is at home in your realm. A ${names} or a master of their lines (Professions) would ward all your towns against the Long Night${permits(m) ? ', but not while your law permits the raising of the dead' : ''}.</p>`;
+    }
     if (atWar(state, m.id, c.id)) h += `<p class="small good">You are at war with them: ${k === 'empire' ? 'take its land' : `take or besiege a${k === 'mortality' ? ' sanctum' : 'n anchor'}`} to stop it.</p>`;
     else {
       const obj = targets.find(p => !whyNotDeclare(state, m, c.id, p.id));

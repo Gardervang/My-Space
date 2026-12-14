@@ -1499,6 +1499,8 @@ console.log('End of Mortality (F: transformation victory, VIC-01)');
   months(w, MORTALITY.ritualMonths + MORTALITY.holdMonths + 48);
   const foreign = w.provinces.filter(p => p.owner !== wA.id && p.pop && p.settlement);
   !w.result && foreign.every(p => warded(w, p)) ? pass(`warding circles protect the living: no victory (${wa.measure?.base}% of the baseline bound)`) : fail(`wards failed ${JSON.stringify(wa.measure)} ${JSON.stringify(w.result)}`);
+  wa.spent && wa.stage === 'abandoned' && wa.riteMonths >= MORTALITY.spendMonths && !w.provinces.some(p => p.pop?.bound)
+    ? pass(`a Long Night that cannot end mortality spends itself after ${wa.riteMonths} months of binding; the bound are held no longer`) : fail(`not spent: ${wa.stage} ${wa.riteMonths}`);
   // counterplay 2: a taken sanctum silences the rite
   const t = deserialize(save).state, tA = t.civs[t.playerCiv], ta = ambitionOf(t, tA.id);
   const sp = t.provinces[ta.anchors[0].prov];
@@ -7405,6 +7407,26 @@ console.log('Class evolution (CLS-01): professions grow with the civilisation');
   const kn = makeCharacter(state, civ.id, civ.ancestry, 'knight', 'clsfix7', 5), mk = makeCharacter(state, civ.id, civ.ancestry, 'monk', 'clsfix8', 5);
   PR.isA(kn, 'warrior') && !PR.isA(mk, 'priest') && PR.legacyOf('champion') === 'warrior' && PR.legacyOf('scout') === 'ranger' && kn.prof.warrior >= 6 && kn.attrs.str >= P.knight.req.str
     ? pass('a hired knight keeps the warrior\'s ranks and meets the knight\'s demands; older systems read the line (a knight is a warrior, a monk is not a priest)') : fail('isA');
+  // keepers of the dead ward the realm's towns against the Long Night
+  {
+    const V = await import('../src/sim/victories.js');
+    const own = state.characters.filter(c => c.civ === civ.id && c.health !== 'dead');
+    const saved = own.map(c => [c, c.status]);
+    for (const c of own) c.status = 'away';
+    const cap = state.provinces[civ.capital];
+    const hadCircles = civ.known.warding_circles; delete civ.known.warding_circles;
+    state.day += 1; const before = V.warded(state, cap);
+    const pr = makeCharacter(state, civ.id, civ.ancestry, 'priest', 'clskeep', 6);
+    pr.id = state.nextId++; pr.civ = civ.id; pr.status = 'home'; state.characters.push(pr);
+    const w = V.warded(state, cap);
+    civ.laws ||= {}; const law = civ.laws.reanimation; civ.laws.reanimation = 'permitted';
+    const silenced = V.keepersOf(state, civ).length;
+    civ.laws.reanimation = law; if (hadCircles) civ.known.warding_circles = hadCircles;
+    state.characters.splice(state.characters.indexOf(pr), 1); state.day -= 1;
+    for (const [c, st] of saved) c.status = st;
+    !before && w && silenced === 0
+      ? pass('a priest at home wards the realm\'s towns against the Long Night (none were warded before); a realm that permits raising the dead has no keepers') : fail(`keepers before ${before} warded ${w} silenced ${silenced}`);
+  }
   // a trainee is saved and restored mid-training
   const s3 = state.characters.find(c => c.civ === civ.id && c.profession === 'scholar' && c.status === 'home') || makeCharacter(state, civ.id, civ.ancestry, 'scholar', 'clsfix9', 6);
   if (!s3.id) { s3.id = state.nextId++; s3.civ = civ.id; state.characters.push(s3); }

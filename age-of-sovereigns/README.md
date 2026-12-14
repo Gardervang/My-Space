@@ -421,11 +421,14 @@ takes the martial tradition and arms techniques first and goes to war more readi
 | --- | --- | --- | --- |
 | The Great Restoration | precursor knowledge, ruins | anchors on ruins (4 on a Grand world), the heart, the Engine running 24 months | occupy, besiege or take an anchor; sabotage |
 | The Eternal Empire | Imperial administration, 30% of the inhabited provinces, 200 Authority and Unity | the inhabited provinces at proclamation are the measure (land settled later is added, never removed); hold 70% of them and 60% of all people in stable, unoccupied towns for 24 months (10 gold a month) | liberation and rebellion: every lost province or town in unrest breaks the hold |
-| The End of Mortality | Soul binding, the law permitting the raised, towns for the sanctums (by an ossuary or on Deathly land), 200 Authority and 250 Unity | Black Sanctums (3), then the Long Night for 24 months: its reach grows from the sanctums and binds 5% of the living a month as deathless (half again in the realm's own towns); then the bound must be at least 70% of those living when the rite began and 70% of all people for 12 months | wards (Warding circles, or a warded temple) cut binding to a fifth and lay 6% of the bound to rest each month; a taken or wrecked sanctum silences the rite |
+| The End of Mortality | Soul binding, the law permitting the raised, towns for the sanctums (by an ossuary or on Deathly land), 200 Authority and 250 Unity | Black Sanctums (3), then the Long Night for 24 months: its reach grows from the sanctums and binds 5% of the living a month as deathless (half again in the realm's own towns); then the bound must be at least 70% of those living when the rite began and 70% of all people for 12 months | wards (Warding circles, a warded temple, or the realm's keepers of the dead at home) cut binding to a fifth and lay 6% of the bound to rest each month; a taken or wrecked sanctum silences the rite |
 
 The End of Mortality follows VIC-01: the baseline of the living is frozen when the rite begins, the
 bound are counted against it on the books (each one a death and a raising), the bound never
-crumble, and the Long Night casts Deathly pressure over its reach. AI courts pursue whichever
+crumble, and the Long Night casts Deathly pressure over its reach. It is not endless (CLS-01). After
+48 months of binding without ending mortality, the rite spends itself: the ambition fails, the bound
+fade like other raised dead, and that realm cannot proclaim another Long Night for 30 years. A hold
+already under way runs to its end. AI courts pursue whichever
 ambition they can, fear each by how close it is, sabotage its works and go to war to stop it.
 
 **Government** (`src/sim/government.js`, Realm screen; GDD ch. 5). Every realm has one of nine
@@ -1379,6 +1382,15 @@ Not every class is available from the start. Professions now evolve with the rea
 - The profession's line sets the clothing colour.
 - An advanced profession adds headgear: a helm, hood, mitre, wreath, goggles and so on.
 - The tier sets the frame: plain, blue trim, a gold double ring and mantle, or a violet aura for the exceptional.
+
+**Keepers of the dead (the Age of Reckoning's specialists).**
+- Priests, clerics, paladins, inquisitors, archmages and soulbinders, and the masters of their lines (the High Priest, the Hierophant), keep the dead in their graves.
+- While one is at home, in service, in training or retired, every town of their realm is warded against a rival's Long Night, as Warding circles ward it. Warded towns are bound at a fifth of the rate, and their bound are laid to rest.
+- A realm whose law permits raising the dead has no keepers.
+- When a rival's Long Night is known, AI courts train keepers first.
+- Before this, nothing but a tech or a temple warded a town. Nor did a Long Night ever end: in 120-year AI test worlds, a deathly realm cycled its rite for forty years and bound most of the world, which fell from about 220,000 to 40,000 people. The old classes did this too, in one of four test seeds. The rite now spends itself (see the End of Mortality).
+
+**Fixed alongside.** A region that seceded as a free city took the crown's reanimated labourers off the books without counting them as ceded. The ledger invariant caught this in one vertical-slice world. They are now counted out and released.
 
 **Where to find it.** The Companies screen shows the realm's professions as trees, coloured by known and taught, known but nowhere to learn, or unknown. Each adventurer's sheet has an Advancement section for every path that leads on.
 
