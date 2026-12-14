@@ -16,7 +16,8 @@ export const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a
   'dr_rows', 'dr_sleep', 'dr_field', 'dr_hollow', 'dr_lake_warned',
   // regular anomalies
   'a_stones', 'a_crater', 'a_dragon_skull', 'a_mirror_lake', 'a_lights', 'a_crystal_cave',
-  'a_haunted_mill', 'a_shrine', 'a_grove', 'a_echo_canyon', 'a_battlefield', 'a_cave_library', 'a_strata', 'a_barrow', 'a_lost_village']);
+  'a_haunted_mill', 'a_shrine', 'a_grove', 'a_echo_canyon', 'a_battlefield', 'a_cave_library', 'a_strata', 'a_barrow', 'a_lost_village',
+  'a_eldest', 'a_valley', 'a_migration', 'a_mirage', 'a_geysers', 'a_springs', 'a_glacier', 'a_mangrove']);
 // anomalies that share a scene, and those with more than one (chosen by the province, so a place keeps its look)
 const SAME_SCENE = { a_bones: 'a_strata' };
 const VARIANTS = { a_lost_village: ['a_lost_village', 'a_lost_village_2'] };
