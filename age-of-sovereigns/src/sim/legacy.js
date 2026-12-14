@@ -17,6 +17,7 @@
 import { makeLocalRng, hashString } from './rng.js';
 import { dateOf, totalPopulation } from './sim.js';
 import { openClasses, PROFESSIONS } from './sites.js';
+import { art } from './professions.js';
 import { TECHS } from './data.js';
 
 export const LEGACY = {
@@ -112,7 +113,7 @@ function scan(state, civ, emit) {
     if (!emit) continue;
     const P = PROFESSIONS[k]; // CLS-01: a foundational calling is open at once; the others must now be trained
     if (P.tier === 1) chronicle(state, civ, 'vocation', `The First ${P.label}s`, `The ${P.label.toLowerCase()}'s calling is open to the people of ${civ.short}.`, { cls: k });
-    else chronicle(state, civ, 'vocation', `The ${P.label}'s Art`, `${civ.short} learns what makes ${/^[aeiou]/i.test(P.label) ? 'an' : 'a'} ${P.label.toLowerCase()}; now someone must be trained in it.`, { cls: k });
+    else chronicle(state, civ, 'vocation', `The ${P.label}'s Art`, `${civ.short} learns what makes ${art(P.label)} ${P.label.toLowerCase()}; now someone must be trained in it.`, { cls: k });
   }
   // wars concluded
   for (const w of state.wars) {

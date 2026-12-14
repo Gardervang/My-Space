@@ -2,8 +2,8 @@
 // face; the profession's line sets the clothing colour and headgear; the tier adds trim, a mantle,
 // a halo of light and, for the exceptional, an aura. Deterministic from the person's name.
 import { PROFESSIONS, TIER_LOOK, rootsOf } from '../sim/professions.js';
+import { hashString } from '../sim/rng.js';
 
-const hash = (s) => { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; };
 const SKIN = {
   human: ['#e8c3a0', '#c99a72', '#8d5e3c', '#f1d2b6'], dwarf: ['#e0b48f', '#c48d68', '#a26f4d'], elf: ['#f3dcc6', '#e6c6a6', '#d7b28f'],
   orc: ['#7f9a5a', '#6c8a4b', '#8aa766'], halfling: ['#efc8a2', '#d9a77d'], lizardfolk: ['#5f8f6a', '#4f7c5c', '#7aa07c'],
@@ -43,7 +43,7 @@ function hat(kind, col, trim) {
 export function portrait(c, size = 52) {
   const P = PROFESSIONS[c.profession] || PROFESSIONS.warrior;
   const look = TIER_LOOK[P.tier] || TIER_LOOK[1];
-  const h = hash(c.name + c.ancestry);
+  const h = hashString(c.name + c.ancestry);
   const skins = SKIN[c.ancestry] || SKIN.human;
   const skin = skins[h % skins.length], hair = HAIR[(h >>> 4) % HAIR.length];
   const root = rootsOf(c.profession)[0] || 'warrior';

@@ -79,8 +79,8 @@ export function whyNotProclaim(state, civ, kind = 'restoration') {
   const cur = ambitionOf(state, civ.id);
   if (cur) return kindOf(cur) === kind ? 'Your realm already pursues it' : `Your realm already pursues ${labelOf(cur)}`;
   const last = (state.ambitions || []).filter(a => a.civ === civ.id && a.stage === 'abandoned' && kindOf(a) === kind).pop();
-  if (last && last.spent && state.day - last.ended < MORTALITY.spentCooldownYears * 365) return `The last Long Night spent itself: no court will try again for ${MORTALITY.spentCooldownYears} years`;
-  if (last && state.day - last.ended < AMB.cooldownDays) return 'Too soon after abandoning it';
+  // an ended ambition sets when it may be tried again (older saves: the ordinary cooldown)
+  if (last && state.day < (last.retryDay ?? last.ended + AMB.cooldownDays)) return last.spent ? `The last Long Night spent itself: no court will try again for ${MORTALITY.spentCooldownYears} years` : 'Too soon after abandoning it';
   if (kind === 'empire') return whyNotEmpire(state, civ);
   if (kind === 'mortality') return whyNotMortality(state, civ);
   const pk = precursorKnown(civ).length;
@@ -160,7 +160,7 @@ export function startHeart(state, civ) {
 export function abandon(state, civ) {
   const a = ambitionOf(state, civ.id);
   if (!a) return 'Nothing to abandon';
-  a.stage = 'abandoned'; a.ended = state.day;
+  a.stage = 'abandoned'; a.ended = state.day; a.retryDay = state.day + AMB.cooldownDays;
   a.history.push({ day: state.day, text: 'Abandoned' });
   log(state, civ.id, `${civ.short} abandons ${labelOf(a)}. What was spent is spent.`, a.known.length > 1);
   return null;

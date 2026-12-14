@@ -21,6 +21,7 @@ import { post, log, settledProvinces, has } from './sim.js';
 import { permits } from './paths.js';
 import { stageOf } from './env.js';
 import { KEEPERS_OF_THE_DEAD, isAny } from './professions.js';
+import { atHome } from './training.js';
 
 export const EMPIRE = {
   label: 'The Eternal Empire',
@@ -163,19 +164,9 @@ export function warded(state, p) {
 }
 // CLS-01: keepers of the dead (priests, clerics, paladins, inquisitors, archmages, soulbinders and
 // the masters of their lines) at home ward every town of their realm, as Warding circles do
-const KEEPER_HOME = new Set(['home', 'guard', 'retired', 'training']);
-const keptCache = new WeakMap();
-export function keepersOf(state, civ) {
-  if (permits(civ)) return [];
-  return state.characters.filter(c => c.civ === civ.id && c.health !== 'dead' && KEEPER_HOME.has(c.status) && isAny(c, KEEPERS_OF_THE_DEAD));
-}
-export function keptRealm(state, civ) {
-  const e = keptCache.get(civ);
-  if (e && e.day === state.day && e.n === state.characters.length) return e.kept;
-  const kept = keepersOf(state, civ).length > 0;
-  keptCache.set(civ, { day: state.day, n: state.characters.length, kept });
-  return kept;
-}
+const keeperOf = (civ) => (c) => c.civ === civ.id && atHome(c) && isAny(c, KEEPERS_OF_THE_DEAD);
+export const keepersOf = (state, civ) => (permits(civ) ? [] : state.characters.filter(keeperOf(civ)));
+export const keptRealm = (state, civ) => !permits(civ) && state.characters.some(keeperOf(civ));
 
 // VIC-01 accounting
 function tagBaseline(state, a) {
@@ -279,7 +270,7 @@ function stepMortality(state, a, disrupted) {
 // spends itself. The ambition fails; the bound, no longer held by any rite, fade like other raised dead.
 function spendLongNight(state, a) {
   const civ = state.civs[a.civ];
-  a.stage = 'abandoned'; a.ended = state.day; a.spent = true; a.hold = 0;
+  a.stage = 'abandoned'; a.ended = state.day; a.spent = true; a.hold = 0; a.retryDay = state.day + MORTALITY.spentCooldownYears * 365;
   a.history.push({ day: state.day, text: 'The Long Night spent itself' });
   if (!(state.ambitions || []).some(x => x !== a && x.kind === 'mortality' && (x.stage === 'heart' || x.stage === 'running')))
     for (const p of state.provinces) if (p.pop && p.pop.bound) { p.pop.bound = 0; p.pop.boundBase = 0; }

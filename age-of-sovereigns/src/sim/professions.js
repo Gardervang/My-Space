@@ -26,7 +26,7 @@ const T4 = (at, months = 24, gold = 500) => ({ months, gold, at });
 
 // id: label, tier, attrs (the two that matter, the first most), from, needs (techs: any one; exceptional: all),
 // lvl, req (attribute minimums), rank (minimum rank in the profession advanced from), train,
-// caps (capabilities it grants), gifts (what it can do, in words), desc, icon, look (portrait palette)
+// caps (capabilities it grants), gifts (what it can do, in words), desc, icon, keeper (lays the dead to rest)
 const DEF = {
   // ---------------------------------------------------------------- I · Foundational
   warrior:     { label: 'Warrior', tier: 1, attrs: ['str', 'sta'], needs: ['refined_metallurgy'], caps: ['combat', 'endurance'], icon: '⚔', gifts: ['Fights guardians and outlaws', 'Forces doors and obstacles'], desc: 'Arms and armour: personal defence, forcing obstacles, fighting guardians.' },
@@ -41,7 +41,7 @@ const DEF = {
   // ---------------------------------------------------------------- II · Advanced
   knight:      { label: 'Knight', tier: 2, attrs: ['str', 'cha'], from: ['warrior'], needs: ['drill_regulations'], req: { str: 14, cha: 11 }, train: T2(['barracks', 'stud']), caps: ['combat', 'endurance', 'diplomacy'], icon: '🛡', gifts: ['Mounted charge', 'Leads soldiers by example', 'Courtly bearing'], desc: 'A sworn warrior of horse and oath: leads from the saddle and speaks for the crown.' },
   berserker:   { label: 'Berserker', tier: 2, attrs: ['str', 'sta'], from: ['warrior'], needs: ['grove_rites', 'elemental_binding'], req: { str: 15, sta: 13 }, train: T2(['barracks', 'grove']), caps: ['combat', 'endurance'], icon: '🪓', gifts: ['Battle-fury that shrugs off wounds', 'Breaks a line alone'], desc: 'The old wild rites turned to war: a fury that does not feel its wounds until the fight is done.' },
-  paladin:     { label: 'Paladin', tier: 2, attrs: ['str', 'cha'], from: ['warrior', 'monk'], needs: ['sacred_orders', 'consecration'], req: { str: 13, cha: 13, wis: 11 }, train: T2(['temple', 'barracks'], 15, 160), caps: ['combat', 'endurance', 'spiritual', 'diplomacy'], icon: '✠', gifts: ['Holy warrior: leads from the front', 'Shields the party', 'Will not touch necromancy'], desc: 'Holy warrior: leads from the front, shields the party, will not touch necromancy.' },
+  paladin:     { label: 'Paladin', tier: 2, attrs: ['str', 'cha'], from: ['warrior', 'monk'], needs: ['sacred_orders', 'consecration'], req: { str: 13, cha: 13, wis: 11 }, train: T2(['temple', 'barracks'], 15, 160), keeper: true, caps: ['combat', 'endurance', 'spiritual', 'diplomacy'], icon: '✠', gifts: ['Holy warrior: leads from the front', 'Shields the party', 'Will not touch necromancy'], desc: 'Holy warrior: leads from the front, shields the party, will not touch necromancy.' },
   ranger:      { label: 'Ranger', tier: 2, attrs: ['wis', 'dex'], from: ['scout'], needs: ['cartography'], req: { wis: 13, dex: 12 }, train: T2(['watchtower']), caps: ['natural', 'infiltration', 'survival', 'perception', 'seafaring'], icon: '🏹', gifts: ['Tracks anything', 'Moves unseen in the wild', 'Pilots by the stars'], desc: 'Survival, routes, tracking and reading the land.' },
   beastmaster: { label: 'Beastmaster', tier: 2, attrs: ['wis', 'cha'], from: ['scout', 'herbalist'], needs: ['selective_breeding', 'beast_lore'], req: { wis: 14, cha: 11 }, train: T2(['stud', 'grove']), caps: ['natural', 'survival', 'combat'], icon: '🐺', gifts: ['Calms and commands beasts', 'Fights beside an animal companion'], desc: 'Friend of hound, hawk and horse: beasts heed them, and fight beside them.' },
   pathfinder:  { label: 'Pathfinder', tier: 2, attrs: ['dex', 'sta'], from: ['scout'], needs: ['road_building'], req: { dex: 13, sta: 12 }, train: T2(['watchtower']), caps: ['survival', 'perception', 'endurance', 'seafaring'], icon: '🥾', gifts: ['Finds a way where none is marked', 'Leads columns through any country'], desc: 'The one who goes first: finds fords, passes and safe camps for those who follow.' },
@@ -51,9 +51,9 @@ const DEF = {
   mage:        { label: 'Mage', tier: 2, attrs: ['int', 'wis'], from: ['scholar'], needs: ['arcane_theory'], req: { int: 15, wis: 12 }, train: T2(['academy', 'library']), caps: ['investigation', 'arcane', 'engineering'], icon: '✦', gifts: ['Detects magic', 'Identifies artefacts', 'Minor wards'], desc: 'Arcane study: inscriptions, records, wards and ancient machinery.' },
   loremaster:  { label: 'Loremaster', tier: 2, attrs: ['int', 'cha'], from: ['scholar', 'storyteller'], needs: ['ruin_lore'], req: { int: 14, wis: 12 }, train: T2(['library', 'academy']), caps: ['investigation', 'perception', 'diplomacy'], icon: '📚', gifts: ['Reads dead languages', 'Knows what the ruins were'], desc: 'The memory of the realm made a discipline: dead tongues, old maps and the meaning of ruins.' },
   artificer:   { label: 'Artificer', tier: 2, attrs: ['int', 'dex'], from: ['scholar', 'craftsman'], needs: ['automata', 'mechanical_principles'], req: { int: 14, dex: 12 }, train: T2(['workshop', 'academy'], 15, 160), caps: ['investigation', 'arcane', 'engineering'], icon: '⚙', gifts: ['Any mechanism, trap or lock', 'Infused devices'], desc: 'Maker of devices and infusions: any mechanism, trap, lock, hoist or bridge is their trade.' },
-  priest:      { label: 'Priest', tier: 2, attrs: ['wis', 'cha'], from: ['monk', 'storyteller'], needs: ['liturgy', 'star_calendars'], req: { wis: 14, cha: 12 }, train: T2(['temple']), caps: ['investigation', 'spiritual', 'diplomacy', 'medicine'], icon: '☀', gifts: ['Rites and blessings', 'Heals in the field', 'Lays the dead to rest'], desc: 'Faith and healing: rites, blessings, and wounds treated in the field.' },
-  cleric:      { label: 'Cleric', tier: 2, attrs: ['wis', 'sta'], from: ['monk', 'herbalist'], needs: ['field_surgery', 'grave_wardens'], req: { wis: 13, sta: 12 }, train: T2(['temple', 'infirmary']), caps: ['spiritual', 'medicine', 'endurance'], icon: '✚', gifts: ['Battlefield healing', 'Wards against the restless dead'], desc: 'Healer under arms: binds wounds where the fighting is and keeps the dead in their graves.' },
-  inquisitor:  { label: 'Inquisitor', tier: 2, attrs: ['wis', 'int'], from: ['monk', 'thief'], needs: ['warding_circles'], req: { wis: 14, int: 13 }, train: T2(['temple', 'courthouse'], 15, 160), caps: ['spiritual', 'investigation', 'perception', 'arcane'], icon: '⚖', gifts: ['Uncovers forbidden practice', 'Breaks and binds wards'], desc: 'Hunter of forbidden arts: finds the hidden coven and knows how a ward is broken.' },
+  priest:      { label: 'Priest', tier: 2, attrs: ['wis', 'cha'], from: ['monk', 'storyteller'], needs: ['liturgy', 'star_calendars'], req: { wis: 14, cha: 12 }, train: T2(['temple']), keeper: true, caps: ['investigation', 'spiritual', 'diplomacy', 'medicine'], icon: '☀', gifts: ['Rites and blessings', 'Heals in the field', 'Lays the dead to rest'], desc: 'Faith and healing: rites, blessings, and wounds treated in the field.' },
+  cleric:      { label: 'Cleric', tier: 2, attrs: ['wis', 'sta'], from: ['monk', 'herbalist'], needs: ['field_surgery', 'grave_wardens'], req: { wis: 13, sta: 12 }, train: T2(['temple', 'infirmary']), keeper: true, caps: ['spiritual', 'medicine', 'endurance'], icon: '✚', gifts: ['Battlefield healing', 'Wards against the restless dead'], desc: 'Healer under arms: binds wounds where the fighting is and keeps the dead in their graves.' },
+  inquisitor:  { label: 'Inquisitor', tier: 2, attrs: ['wis', 'int'], from: ['monk', 'thief'], needs: ['warding_circles'], req: { wis: 14, int: 13 }, train: T2(['temple', 'courthouse'], 15, 160), keeper: true, caps: ['spiritual', 'investigation', 'perception', 'arcane'], icon: '⚖', gifts: ['Uncovers forbidden practice', 'Breaks and binds wards'], desc: 'Hunter of forbidden arts: finds the hidden coven and knows how a ward is broken.' },
   druid:       { label: 'Druid', tier: 2, attrs: ['wis', 'sta'], from: ['herbalist'], needs: ['grove_rites'], req: { wis: 14, sta: 11 }, train: T2(['grove']), caps: ['endurance', 'natural', 'survival', 'medicine'], icon: '🍃', gifts: ['Speaks for the old groves', 'Living magic of the wild'], desc: 'Keeper of the wild: the land\'s paths, its herbs and its old groves.' },
   alchemist:   { label: 'Alchemist', tier: 2, attrs: ['int', 'wis'], from: ['herbalist', 'scholar'], needs: ['alchemy'], req: { int: 13, wis: 12 }, train: T2(['infirmary', 'workshop', 'library']), caps: ['investigation', 'engineering', 'medicine'], icon: '⚗', gifts: ['Medicines, preserves and fire', 'Reads strange materials'], desc: 'Medicines, preserves, dyes and fire: reads strange materials. At court, a physician and refiner.' },
   shaman:      { label: 'Shaman', tier: 2, attrs: ['wis', 'cha'], from: ['herbalist', 'storyteller'], needs: ['elemental_binding', 'astronomy'], req: { wis: 14, cha: 12 }, train: T2(['grove', 'temple']), caps: ['spiritual', 'natural', 'survival', 'medicine', 'seafaring'], icon: '🌀', gifts: ['Speaks with spirits', 'Reads storm and current'], desc: 'Speaker for the spirits and the elements: guidance, healing and storm.' },
@@ -70,7 +70,7 @@ const DEF = {
   master_hunter: { label: 'Master Hunter', tier: 3, attrs: ['dex', 'wis'], from: ['ranger', 'beastmaster'], needs: ['dragon_husbandry', 'comparative_anatomy'], req: { dex: 16, wis: 13 }, train: T3(['stud', 'watchtower']), caps: ['natural', 'survival', 'perception', 'combat'], icon: '🎯', gifts: ['Hunts monsters and great beasts', 'Knows every creature\'s weakness'], desc: 'Hunter of what hunts people: wyrms, wolves the size of horses, and things without names.' },
   shadowmaster: { label: 'Shadowmaster', tier: 3, attrs: ['dex', 'int'], from: ['rogue', 'assassin'], needs: ['planar_paths', 'veil_studies'], req: { dex: 16, int: 14 }, train: T3(['market']), caps: ['infiltration', 'perception', 'engineering', 'investigation'], icon: '🌑', gifts: ['Walks where no one can', 'No lock or ward holds them'], desc: 'Master of the unseen: there is no door, ward or guard they cannot pass.' },
   spymaster:   { label: 'Spymaster', tier: 3, attrs: ['int', 'cha'], from: ['spy'], needs: ['imperial_administration', 'intelligence_web'], req: { int: 15, cha: 14 }, train: T3(['courthouse']), caps: ['infiltration', 'diplomacy', 'investigation', 'perception'], icon: '🕸', gifts: ['Runs networks of agents', 'Knows what every court plans'], desc: 'The web\'s centre: a hundred informants and the patience to wait for what they say.' },
-  archmage:    { label: 'Archmage', tier: 3, attrs: ['int', 'wis'], from: ['mage'], needs: ['arcane_communication', 'ritual_architecture'], req: { int: 17, wis: 14 }, train: T3(['academy']), caps: ['investigation', 'arcane', 'engineering', 'spiritual'], icon: '🔮', gifts: ['Great wards and bindings', 'Masters any enchantment'], desc: 'The summit of the arcane schools: binds, wards and unmakes what lesser mages only describe.' },
+  archmage:    { label: 'Archmage', tier: 3, attrs: ['int', 'wis'], from: ['mage'], needs: ['arcane_communication', 'ritual_architecture'], req: { int: 17, wis: 14 }, train: T3(['academy']), keeper: true, caps: ['investigation', 'arcane', 'engineering', 'spiritual'], icon: '🔮', gifts: ['Great wards and bindings', 'Masters any enchantment'], desc: 'The summit of the arcane schools: binds, wards and unmakes what lesser mages only describe.' },
   grand_sage:  { label: 'Grand Sage', tier: 3, attrs: ['int', 'wis'], from: ['loremaster', 'mage', 'scholar'], needs: ['printing_press', 'public_education'], req: { int: 16, wis: 15 }, train: T3(['library', 'academy']), caps: ['investigation', 'perception', 'diplomacy', 'arcane'], icon: '🦉', gifts: ['Knows what is known', 'Founds schools'], desc: 'Learning itself: the sage whose questions set a generation of scholars to work.' },
   high_priest: { label: 'High Priest', tier: 3, attrs: ['wis', 'cha'], from: ['priest', 'cleric'], needs: ['consecration'], req: { wis: 16, cha: 14 }, train: T3(['temple']), caps: ['spiritual', 'medicine', 'diplomacy', 'investigation'], icon: '🕯', gifts: ['Great rites', 'Heals what others cannot'], desc: 'The voice of the faith: great rites, great healing, and the ear of the people.' },
   hierophant:  { label: 'Hierophant', tier: 3, attrs: ['wis', 'int'], from: ['priest', 'inquisitor'], needs: ['celestial_rites', 'ritual_architecture'], req: { wis: 16, int: 14 }, train: T3(['temple', 'academy']), caps: ['spiritual', 'arcane', 'investigation'], icon: '🔯', gifts: ['Reveals the sacred mysteries', 'Commands the bindings of the dead'], desc: 'Revealer of mysteries: where faith and the arcane are one discipline.' },
@@ -90,7 +90,7 @@ const DEF = {
   spellblade:  { label: 'Spellblade', tier: 4, attrs: ['int', 'str'], from: ['knight', 'blademaster', 'mage', 'warrior'], needs: ['magical_metallurgy'], lvl: 8, line: { warrior: 5, scholar: 5 }, req: { int: 14, str: 14 }, train: T4(['academy', 'smithy']), caps: ['combat', 'arcane', 'endurance'], icon: '⚡', gifts: ['Spells woven into swordplay', 'Cuts wards like cloth'], desc: 'Steel and spell as one art: they fight with both hands, one of them arcane.' },
   chronomancer: { label: 'Chronomancer', tier: 4, attrs: ['int', 'wis'], from: ['archmage', 'mage', 'grand_sage'], needs: ['precursor_astronomy', 'reality_weaving'], lvl: 10, req: { int: 17, wis: 15 }, train: T4(['academy', 'library']), caps: ['arcane', 'investigation', 'perception'], icon: '⏳', gifts: ['Reads what was and will be', 'Slows a moment'], desc: 'Student of the star-tables\' last secret: time read, and sometimes bent.' },
   planeswalker: { label: 'Planeswalker', tier: 4, attrs: ['int', 'cha'], from: ['archmage', 'warlock', 'mage'], needs: ['planar_summoning', 'dream_lore'], lvl: 10, req: { int: 16, cha: 14 }, train: T4(['academy', 'crystal']), caps: ['arcane', 'survival', 'diplomacy'], icon: '🌌', gifts: ['Walks between worlds', 'Opens and closes ways'], desc: 'One who has walked other worlds: opens the ways between, and knows how to shut them.' },
-  soulbinder:  { label: 'Soulbinder', tier: 4, attrs: ['wis', 'int'], from: ['shaman', 'necromancer', 'spirit_walker', 'priest'], needs: ['soul_binding'], lvl: 9, req: { wis: 16, int: 13 }, train: T4(['temple', 'ossuary']), caps: ['spiritual', 'arcane', 'medicine'], icon: '🔗', gifts: ['Binds and frees souls', 'Lays any haunting'], desc: 'The binder of souls: what is bound can be freed, and what haunts can be laid.' },
+  soulbinder:  { label: 'Soulbinder', tier: 4, attrs: ['wis', 'int'], from: ['shaman', 'necromancer', 'spirit_walker', 'priest'], needs: ['soul_binding'], lvl: 9, req: { wis: 16, int: 13 }, train: T4(['temple', 'ossuary']), keeper: true, caps: ['spiritual', 'arcane', 'medicine'], icon: '🔗', gifts: ['Binds and frees souls', 'Lays any haunting'], desc: 'The binder of souls: what is bound can be freed, and what haunts can be laid.' },
   geomancer:   { label: 'Geomancer', tier: 4, attrs: ['wis', 'int'], from: ['druid', 'engineer', 'craftsman'], needs: ['precursor_metallurgy', 'geology'], lvl: 8, req: { wis: 15, int: 14 }, train: T4(['grove', 'crystal', 'workshop']), caps: ['natural', 'engineering', 'arcane', 'survival'], icon: '⛰', gifts: ['Reads and shapes stone', 'Finds what lies beneath'], desc: 'The earth\'s confidant: veins, faults and the old fire under the hills answer them.' },
   runemaster:  { label: 'Runemaster', tier: 4, attrs: ['int', 'str'], from: ['loremaster', 'engineer', 'craftsman', 'scholar'], needs: ['ward_lore', 'precursor_mechanics'], lvl: 8, req: { int: 15, str: 12 }, train: T4(['smithy', 'library']), caps: ['arcane', 'engineering', 'investigation'], icon: 'ᚱ', gifts: ['Carves runes of power', 'Reads precursor marks'], desc: 'Carver of the old marks: the runes the precursors cut, and the power still in them.' },
   technomancer: { label: 'Technomancer', tier: 4, attrs: ['int', 'dex'], from: ['artificer', 'master_artificer', 'mechanist'], needs: ['precursor_mechanics', 'enchanted_machinery'], lvl: 10, req: { int: 17, dex: 14 }, train: T4(['workshop', 'academy'], 24, 700), caps: ['engineering', 'arcane', 'investigation'], icon: '🤖', gifts: ['Machines that work by magic', 'Wakes precursor engines'], desc: 'Where the gear and the spell meet: wakes the precursors\' engines and builds new ones.' },
@@ -101,10 +101,7 @@ export const TIERS = { 1: 'Foundational', 2: 'Advanced', 3: 'Master', 4: 'Except
 export const TIER_ROMAN = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV' };
 const LVL = { 1: 1, 2: 5, 3: 9, 4: 8 };
 const RANK = { 1: 0, 2: 4, 3: 6, 4: 5 };
-// Keepers of the dead (CLS-01): callings that lay the dead to rest. While one of them is at home in a
-// realm that forbids raising the dead, every town of the realm is warded against the Long Night.
-export const KEEPERS_OF_THE_DEAD = ['priest', 'cleric', 'paladin', 'inquisitor', 'archmage', 'soulbinder'];
-export const PROF_RULES = { startRank: 3, mentorRank: 8, carry: 1 /* old ranks kept whole */ };
+export const PROF_RULES = { startRank: 3, mentorRank: 8 };
 
 // The tier's palette for portraits and badges (visual progression).
 export const TIER_LOOK = {
@@ -120,11 +117,15 @@ for (const [id, d] of Object.entries(DEF)) {
     id, label: d.label, tier: d.tier, attrs: d.attrs, desc: d.desc, icon: d.icon, gifts: d.gifts || [],
     from: d.from || [], needs: d.needs || [], caps: d.caps || [],
     lvl: d.lvl ?? LVL[d.tier], rank: d.rank ?? RANK[d.tier], req: d.req || {}, line: d.line || null,
-    train: d.train || null, options: [],
+    train: d.train || null, keeper: !!d.keeper, options: [],
   };
 }
 for (const P of Object.values(PROFESSIONS)) for (const f of P.from) PROFESSIONS[f].options.push(P.id);
 export const FOUNDATIONAL = Object.keys(PROFESSIONS).filter(k => PROFESSIONS[k].tier === 1);
+// Keepers of the dead: callings that lay the dead to rest (with every profession trained from them).
+// While one is at home in a realm that forbids raising the dead, its towns are warded against the
+// Long Night (victories.js).
+export const KEEPERS_OF_THE_DEAD = Object.keys(PROFESSIONS).filter(k => PROFESSIONS[k].keeper);
 
 // Ancestors: every profession on any path below this one (Paladin: warrior, monk).
 const ANC = {};
@@ -138,18 +139,25 @@ for (const id of Object.keys(PROFESSIONS)) ancestors(id);
 export const ancestorsOf = (id) => ANC[id] || [];
 export const rootsOf = (id) => (PROFESSIONS[id]?.tier === 1 ? [id] : ancestorsOf(id).filter(k => PROFESSIONS[k].tier === 1));
 // Is this person's profession `k`, or one trained from it (a Knight is a warrior; a Monk is not a priest)?
-export const isA = (c, k) => !!c && (c.profession === k || ancestorsOf(c.profession).includes(k));
+export const descendsFrom = (id, k) => id === k || ancestorsOf(id).includes(k);
+export const isA = (c, k) => !!c && descendsFrom(c.profession, k);
 export const isAny = (c, ks) => ks.some(k => isA(c, k));
+// Each profession's line: itself, those it is trained from and those trained from it.
+const LINE = {};
+for (const id of Object.keys(PROFESSIONS)) LINE[id] = new Set([id, ...ANC[id]]);
+for (const id of Object.keys(PROFESSIONS)) for (const a of ANC[id]) LINE[a].add(id);
 // Two professions of one line: either leads to the other.
-export const related = (a, b) => a === b || ancestorsOf(a).includes(b) || ancestorsOf(b).includes(a);
-// A person's skill in a profession's line: the best rank among that profession, those it is trained
-// from and those trained from it (the checks of the old classes read this).
+export const related = (a, b) => a === b || !!LINE[a]?.has(b);
+// A person's skill in a profession's line: the best rank among that line (the checks of the old
+// classes read this).
 export function skill(c, id) {
   if (!c || !c.prof) return 0;
   let best = c.prof[id] || 0;
-  for (const [k, v] of Object.entries(c.prof)) if (v > best && PROFESSIONS[k] && related(k, id)) best = v;
+  for (const k of LINE[id] || []) if ((c.prof[k] || 0) > best) best = c.prof[k];
   return best;
 }
+// "a" or "an" before a word
+export const art = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 
 // The older vocations stand for whole lines in the systems that predate CLS-01 (rulers' classes,
 // talent builds): the nearest of those a profession descends from.

@@ -3709,7 +3709,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
   {
-    Object.keys(RULER_CLASS).every(k => Sx.PROFESSIONS[k]) && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[legacyOfP(k)] && (k === 'storyteller' || Sx.CLASS_NEEDS[k] !== undefined)) ? pass(`the sixteen older classes live on among ${Object.keys(Sx.PROFESSIONS).length} professions; every profession has a ruler style and an unlock`) : fail('class list');
+    Object.keys(RULER_CLASS).every(k => Sx.PROFESSIONS[k]) && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[legacyOfP(k)] && (k === 'storyteller' || Sx.PROFESSIONS[k].needs.length > 0)) ? pass(`the sixteen older classes live on among ${Object.keys(Sx.PROFESSIONS).length} professions; every profession has a ruler style and an unlock`) : fail('class list');
     const old = JSON.parse(serialize(state)); delete old.vocations; // a save from before v1.6
     const ch = old.characters.find(c => c.civ === 0);
     ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };

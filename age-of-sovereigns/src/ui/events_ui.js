@@ -5,7 +5,7 @@ import { DANGERS } from '../sim/reckoning.js';
 import { TECHS, THREATS, ANCESTRIES, TERRAIN } from '../sim/data.js';
 import { formatDate } from '../sim/sim.js';
 import { VARIANTS } from '../sim/sites.js';
-import { PROFESSIONS, TIERS } from '../sim/professions.js';
+import { PROFESSIONS, TIERS, art } from '../sim/professions.js';
 import { treatyDesc, termsLine } from './war_ui.js';
 import { armsOf } from './heraldry.js';
 import { chapterEvent } from './origin_ui.js';
@@ -189,7 +189,7 @@ export function eventView(state, ev) {
       const Pr = PROFESSIONS[ev.to];
       if (!c || !Pr) return null;
       const founder = m.founders?.[ev.to]?.id === c.id;
-      return { ...base, eyebrow: `${when} · ${TIERS[Pr.tier]} profession`, title: `${c.name} is now ${/^[aeiou]/i.test(Pr.label) ? 'an' : 'a'} ${Pr.label}`,
+      return { ...base, eyebrow: `${when} · ${TIERS[Pr.tier]} profession`, title: `${c.name} is now ${art(Pr.label)} ${Pr.label}`,
         html: `<p>${esc(c.name)} has finished training. ${esc(Pr.desc)}</p><p><b>Brings:</b> ${Pr.gifts.map(esc).join(' · ')}</p>${founder ? `<p>${esc(c.name)} is the first ${esc(Pr.label.toLowerCase())} trained in ${esc(m.short)}: the Chronicle records the founding of a tradition.</p>` : ''}`,
         buttons: c.company != null ? [go('See the company', { company: c.company }), ok('Good')] : [ok('Good')] };
     }

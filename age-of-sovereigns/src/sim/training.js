@@ -7,22 +7,24 @@
 // and keeps everything else. The first of a realm to complete a profession founds its tradition
 // there (the Chronicle remembers them), and a teacher who has trained three is remembered too.
 
-import { PROFESSIONS, PROF_RULES, TIERS, KEEPERS_OF_THE_DEAD, ancestorsOf, isA, skill, knowsProfession, needsText, trainPlaces, placeLabel } from './professions.js';
+import { PROFESSIONS, PROF_RULES, TIERS, KEEPERS_OF_THE_DEAD, art, isA, isAny, skill, knowsProfession, needsText, trainPlaces, placeLabel } from './professions.js';
 import { ATTR_LABEL } from './sites.js';
 import { log, post, settledProvinces } from './sim.js';
 import { chronicle } from './legacy.js';
 import { companyOf } from './ops.js';
 import { notify } from './events.js';
+import { rosterOf } from './mortal.js';
+import { activeAmbitions } from './ambition.js';
 
 const MONTH = 30;
-const art = (w) => (/^[aeiou]/i.test(w) ? 'an' : 'a');
 export const profLabel = (id) => PROFESSIONS[id]?.label || id;
 
-// Teachers: people of the realm who practise the profession at a master's rank (the retired teach best).
-export function teachersOf(state, civ, id, not = null) {
-  return state.characters.filter(x => x.civ === civ.id && x !== not && x.health !== 'dead' && ['home', 'retired', 'guard', 'training'].includes(x.status)
-    && isA(x, id) && (x.prof[x.profession] || 0) >= PROF_RULES.mentorRank);
-}
+// At home in the realm (in service, training or retired): who can teach, and who keeps the dead.
+const AT_HOME = new Set(['home', 'retired', 'guard', 'training']);
+export const atHome = (c) => c.health !== 'dead' && AT_HOME.has(c.status);
+// Masters of the realm at home: people at a master's rank in their profession (the retired teach best).
+const mastersOf = (state, civ, not = null) => state.characters.filter(x => x.civ === civ.id && x !== not && atHome(x) && (x.prof[x.profession] || 0) >= PROF_RULES.mentorRank);
+export const teachersOf = (state, civ, id, not = null) => mastersOf(state, civ, not).filter(x => isA(x, id));
 // Where the realm could teach this profession: a building, or a teacher. Null when nowhere.
 export function trainingPlace(state, civ, id, trainee = null) {
   const at = trainPlaces(id);
@@ -34,14 +36,19 @@ export function trainingPlace(state, civ, id, trainee = null) {
   if (t) return { kind: 'mentor', who: t.id, label: `${t.name}, ${profLabel(t.profession).toLowerCase()}` };
   return null;
 }
-const opened = (civ, id) => knowsProfession(civ, id) || (civ.classesOpen || []).includes(id);
+const openedOutright = (civ, id) => (civ.classesOpen || []).includes(id);
+const opened = (civ, id) => knowsProfession(civ, id) || openedOutright(civ, id);
 // The professions a realm can raise from its own people beyond the foundational: known and teachable.
+// (One pass over the realm's buildings and masters serves every profession.)
 export function nativeTrained(state, civ) {
-  return Object.keys(PROFESSIONS).filter(k => PROFESSIONS[k].tier > 1 && opened(civ, k) && ((civ.classesOpen || []).includes(k) || trainingPlace(state, civ, k)));
+  const types = new Set(settledProvinces(state, civ).flatMap(p => p.settlement.buildings.map(b => b.type)));
+  const masters = mastersOf(state, civ);
+  return Object.keys(PROFESSIONS).filter(k => PROFESSIONS[k].tier > 1 && opened(civ, k)
+    && (openedOutright(civ, k) || trainPlaces(k).some(b => types.has(b)) || masters.some(x => isA(x, k))));
 }
 // Who the hall may offer beyond the foundational: advanced professionals (masters are made, never
 // hired), and an exceptional calling only where the realm has opened it outright (a pact, an origin).
-export const hallTrained = (state, civ) => nativeTrained(state, civ).filter(k => PROFESSIONS[k].tier === 2 || (PROFESSIONS[k].tier === 4 && (civ.classesOpen || []).includes(k)));
+export const hallTrained = (state, civ) => nativeTrained(state, civ).filter(k => PROFESSIONS[k].tier === 2 || (PROFESSIONS[k].tier === 4 && openedOutright(civ, k)));
 // Knowledge diffusion: trained professionals of realms you hold a treaty with may come to your hall
 // before you can train your own. Returns [profession, their realm] pairs.
 export function foreignTrainers(state, civ) {
@@ -55,20 +62,23 @@ export function foreignTrainers(state, civ) {
   return out;
 }
 
-// Each requirement in words, with whether it is met: for the interface and for why-not.
-export function advanceChecks(state, civ, c, id) {
+// Each requirement in words, with whether it is met: for the interface and for why-not. The
+// person's own checks come first; `quick` stops at the first unmet one, before the place is sought.
+export function advanceChecks(state, civ, c, id, quick = false) {
   const P = PROFESSIONS[id];
   if (!P || !c) return [];
   const out = [];
-  out.push({ kind: 'knowledge', ok: opened(civ, id), text: opened(civ, id) ? `${civ.short} knows the ${P.label.toLowerCase()}'s art` : needsText(id) || 'Unknown to the realm' });
+  const known = opened(civ, id);
+  out.push({ kind: 'knowledge', ok: known, text: known ? `${civ.short} knows the ${P.label.toLowerCase()}'s art` : needsText(id) || 'Unknown to the realm' });
   out.push({ kind: 'path', ok: P.from.includes(c.profession), text: `Trained from ${P.from.map(profLabel).join(' or ')}` });
   out.push({ kind: 'level', ok: c.level >= P.lvl, text: `Level ${P.lvl} (is ${c.level})` });
   if (P.rank) out.push({ kind: 'rank', ok: (c.prof[c.profession] || 0) >= P.rank, text: `Rank ${P.rank} as ${profLabel(c.profession).toLowerCase()} (is ${c.prof[c.profession] || 0})` });
   for (const [k, v] of Object.entries(P.line || {})) out.push({ kind: 'line', ok: skill(c, k) >= v, text: `${profLabel(k)} skill ${v} (is ${skill(c, k)})` });
   for (const [a, v] of Object.entries(P.req)) out.push({ kind: 'attr', ok: c.attrs[a] >= v, text: `${ATTR_LABEL[a]} ${v} (is ${c.attrs[a]})` });
-  const place = trainingPlace(state, civ, id, c);
-  out.push({ kind: 'place', ok: !!place, text: place ? `Taught by ${place.label}` : `A ${trainPlaces(id).map(b => placeLabel(b).toLowerCase()).join(' or ')}, or a ${P.label.toLowerCase()} of rank ${PROF_RULES.mentorRank} to teach` });
   out.push({ kind: 'gold', ok: civ.stock.gold >= P.train.gold, text: `${P.train.gold} gold and ${P.train.months} months` });
+  if (quick && out.some(x => !x.ok)) return out;
+  const place = trainingPlace(state, civ, id, c);
+  out.splice(out.length - 1, 0, { kind: 'place', ok: !!place, text: place ? `Taught by ${place.label}` : `A ${trainPlaces(id).map(b => placeLabel(b).toLowerCase()).join(' or ')}, or a ${P.label.toLowerCase()} of rank ${PROF_RULES.mentorRank} to teach` });
   return out;
 }
 
@@ -81,7 +91,7 @@ export function whyNotAdvance(state, civ, c, id) {
   if (c.health !== 'healthy') return `${c.name} must be well to train`;
   const k = companyOf(state, c);
   if (k?.assignment && k.assignment.kind !== 'rest') return `${k.name} is on assignment`;
-  const bad = advanceChecks(state, civ, c, id).find(x => !x.ok);
+  const bad = advanceChecks(state, civ, c, id, true).find(x => !x.ok);
   return bad ? bad.text : null;
 }
 // What this person could train into next (every branch, open or not).
@@ -138,15 +148,15 @@ export function completeAdvance(state, civ, c) {
 // the realm's companies lack.
 export function aiTraining(state, civ, act) {
   if (civ.stock.gold < 250) return;
-  const roster = state.characters.filter(x => x.civ === civ.id && x.health !== 'dead' && x.status !== 'retired');
+  const roster = rosterOf(state, civ.id);
   if (roster.filter(x => x.status === 'training').length >= Math.max(1, Math.floor(roster.length / 4))) return;
   const have = new Set(roster.flatMap(x => PROFESSIONS[x.profession].caps));
-  const night = (state.ambitions || []).some(a => a.kind === 'mortality' && a.civ !== civ.id && a.known?.includes(civ.id) && a.stage !== 'done' && a.stage !== 'abandoned');
+  // a rival's Long Night known to the court: keepers of the dead come first
+  const night = activeAmbitions(state).some(a => a.kind === 'mortality' && a.civ !== civ.id && a.known?.includes(civ.id));
+  const keep = (id) => (night && isAny({ profession: id }, KEEPERS_OF_THE_DEAD) ? 40 : 0);
   for (const c of roster.filter(x => x.status === 'home')) {
-    const opts = advanceOptions(c).filter(id => !whyNotAdvance(state, civ, c, id) && civ.stock.gold - PROFESSIONS[id].train.gold > 150);
+    const opts = advanceOptions(c).filter(id => civ.stock.gold - PROFESSIONS[id].train.gold > 150 && !whyNotAdvance(state, civ, c, id));
     if (!opts.length) continue;
-    // a rival's Long Night known to the court: keepers of the dead come first
-    const keep = (id) => (night && KEEPERS_OF_THE_DEAD.some(k => k === id || ancestorsOf(id).includes(k)) ? 40 : 0);
     const score = (id) => keep(id) + PROFESSIONS[id].tier * 10 + PROFESSIONS[id].caps.filter(x => !have.has(x)).length * 4 + PROFESSIONS[id].caps.length;
     const best = opts.sort((a, b) => score(b) - score(a) || (a < b ? -1 : 1))[0];
     act(state, civ, { type: 'advance', char: c.id, to: best }, `${c.name} trains as ${art(profLabel(best))} ${profLabel(best).toLowerCase()}.`);

@@ -25,7 +25,7 @@ export const ATTRS = ['str', 'dex', 'sta', 'int', 'wis', 'cha'];
 export const ATTR_LABEL = { str: 'STR', dex: 'DEX', sta: 'STA', int: 'INT', wis: 'WIS', cha: 'CHA' };
 export const ATTR_NAME = { str: 'Strength', dex: 'Dexterity', sta: 'Stamina', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
 // CLS-01: the professions, their tiers and how they evolve live in professions.js.
-export { PROFESSIONS, TIERS, FOUNDATIONAL, isA, isAny, skill, legacyOf, knowsProfession } from './professions.js';
+export { PROFESSIONS } from './professions.js';
 // Saves from before the fantasy classes: the old callings map onto the new ones. (Saves from
 // before v1.6 vocations only: since then Engineer is a class of its own; see save.js.)
 export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
@@ -36,7 +36,6 @@ export const VOCATIONS_VERSION = 2;
 // trained foreigners come to the hall from realms you hold a treaty with.
 export const BASIC_CLASSES = ['warrior', 'scout', 'thief'];
 export const startClasses = (anc) => (ANCESTRIES[anc] || ANCESTRIES.human).classes || ['warrior', 'scout'];
-export const CLASS_NEEDS = Object.fromEntries(Object.entries(PROFS).filter(([, P]) => P.needs.length).map(([k, P]) => [k, P.needs[0]]));
 export function whyNotClass(civ, id) {
   if (!PROFS[id]) return 'Unknown class';
   if (knowsProfession(civ, id) || (civ.classesOpen || []).includes(id) || startClasses(civ.ancestry).includes(id)) return null;
@@ -675,8 +674,8 @@ export function injure(state, exp, c, severity) {
   }
   // field treatment: a healthy priest or druid may reduce severity one step (recovery from a nonfatal failure)
   const healer = (m) => Math.max(skill(m, 'priest'), skill(m, 'druid'), skill(m, 'shaman'), skill(m, 'cleric'), hasTalent(m, 'restoration_b') ? Math.max(skill(m, 'paladin'), skill(m, 'bard')) : 0);
-  const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
-    .sort((a, b) => healer(b) - healer(a))[0];
+  const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy').map(m => [m, healer(m)])
+    .filter(([, h]) => h > 0).sort((a, b) => b[1] - a[1])[0]?.[0];
   if (doc) {
     const mod = attrMod(doc.attrs.wis) + Math.floor(healer(doc) / 2);
     const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
@@ -944,8 +943,9 @@ export function monthlyCharacters(state, civ) {
 // GEN-01: candidates wait in the hall for two years; each December new ones fill the empty places.
 export function refreshHall(state, civ) {
   const profs = openClasses(civ).filter(k => PROFS[k].tier === 1), peoples = openPeoples(state, civ);
-  const trained = hallTrained(state, civ), abroad = foreignTrainers(state, civ);
+  let pools = null; // who trained professionals could be: found once, and only if a place is open
   keepHall(state, civ, () => {
+    const [trained, abroad] = pools ||= [hallTrained(state, civ), foreignTrainers(state, civ)];
     let prof = profs[Math.floor(rand(state, `hall:${civ.id}`) * profs.length)];
     let lvl = 1 + Math.floor(rand(state, `hall:${civ.id}`) * 3);
     // a third of the candidates are foreigners, when any foreign people may come
