@@ -5903,7 +5903,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 15 && all.every(S => TECHS[S.tech]) ? pass('fifteen spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 20 && all.every(S => TECHS[S.tech]) ? pass('twenty spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -6057,6 +6057,92 @@ console.log('Haruspicy: gut magic, the future read in the entrails');
   }
   const s2 = deserialize(serialize(state)).state;
   s2.civs[0].sacrificed === A.sacrificed && s2.armies.find(a => a.id === mine.id).omen?.good === mine.omen.good ? pass('omens and sacrifices survive a save and load') : fail('save haruspicy');
+}
+
+console.log('Demonology: pacts with the demon lords beyond the Veil');
+{
+  const MG = await import('../src/sim/magic.js');
+  const IF = await import('../src/sim/infernal.js');
+  const { PATRONS } = await import('../src/sim/data.js');
+  const { bonus } = await import('../src/sim/bonus.js');
+  const { opinionFactors } = await import('../src/sim/diplo.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B, C] = state.civs;
+  Object.keys(PATRONS).length === 3 && TECHS.rift_lore && TECHS.exorcism && ['brimfire', 'open_vessels', 'whispers'].every(k => MG.SPELLS[k].debt > 0 && !MG.SPELLS[k].mana)
+    ? pass('three demon lords; brimfire spells cost debt, never crystals') : fail('demon defs');
+  IF.whyNotPact(state, A, 'vorzhul') === 'Your realm does not know Rift lore' ? pass('a pact needs Rift lore') : fail('pact art');
+  A.known.rift_lore = 1;
+  /no pact/.test(MG.whyNotCast(state, A, 'open_vessels', { army: 0 }) || '') ? pass('no brimfire without a pact') : fail(`no pact ${MG.whyNotCast(state, A, 'open_vessels', { army: 0 })}`);
+  const c0 = bonus(A, 'combat');
+  applyCommand(state, { civ: A.id, type: 'pact', patron: 'vorzhul' }).ok && A.pact?.patron === 'vorzhul' && bonus(A, 'combat') === c0 + 10
+    ? pass('sworn to Vorzhul: +10% combat while the pact holds') : fail(`pact ${JSON.stringify(A.pact)} ${bonus(A, 'combat')}`);
+  IF.whyNotPact(state, A, 'ysmera')?.startsWith('Your realm is already sworn') ? pass('one patron at a time') : fail('two pacts');
+  (opinionFactors(state, B, A).find(([l]) => /demons/.test(l)) || [])[1] === -IF.INFERNAL.opinion ? pass('other courts think less of a demon-sworn realm') : fail('demon opinion');
+  // Open the Vessels: a fifth become Possessed, and the debt grows
+  const mine = muster(state, A, { men: 2000, dead: 0, guns: 0 });
+  const mana0 = A.stock.mana, ov = MG.castSpell(state, A, 'open_vessels', { army: mine.id });
+  !ov && mine.mix.possessed === 400 && mine.men === 2000 && A.pact.debt === 15 && A.stock.mana === mana0
+    ? pass('Open the Vessels: 400 of 2,000 soldiers become Possessed, for 15 debt and no crystals') : fail(`vessels ${ov} ${JSON.stringify(mine.mix)} ${A.pact.debt}`);
+  // Brimfire: an enemy army burns, and the land turns ashen
+  const host = muster(state, B, { men: 1800, dead: 0, guns: 0 });
+  declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id && p.id !== B.capital).id);
+  host.prov = state.provinces[A.capital].neighbors[0];
+  const bf = MG.castSpell(state, A, 'brimfire', { army: host.id });
+  !bf && host.men === 1500 && IF.taintOf(state.provinces[host.prov]) === MG.MAGIC.brimTaint && A.pact.debt === 25
+    ? pass(`Brimfire: 300 of 1,800 burn, and ${state.provinces[host.prov].name} turns ashen`) : fail(`brimfire ${bf} ${host.men} ${IF.taintOf(state.provinces[host.prov])} ${A.pact.debt}`);
+  const bt = state.provinces.find(p => p.owner === B.id && p.settlement && !MG.warded(state, p.id));
+  bt.stability = 50; MG.castSpell(state, A, 'whispers', { prov: bt.id });
+  bt.stability === 20 && (B.mods || []).some(x => /Whispers/.test(x.src) && x.prov === bt.id) && A.pact.debt === 33 ? pass('Whispers in the Dark: an enemy town loses 30 stability and is wretched for half a year') : fail(`whispers ${bt.stability} ${A.pact.debt}`);
+  // Possessed soldiers deepen the debt every month
+  const d1 = A.pact.debt; IF.monthlyInfernal(state);
+  A.pact.debt > d1 ? pass(`the Possessed are lent, not given: the debt grows each month (${d1} → ${A.pact.debt})`) : fail('possessed debt');
+  // ashen land: its farms fail and its people are miserable; deep taint spreads, light taint heals
+  const town = state.provinces[A.capital];
+  town.taint = 60;
+  IF.monthlyInfernal(state);
+  (A.mods || []).some(x => x.src === 'Ashen land' && x.prov === town.id && x.key === 'b_farm' && x.amt < 0) && (A.mods || []).some(x => x.src === 'Ashen land' && x.key === 'happiness')
+    ? pass('ashen land: its farms fail and its people are miserable') : fail('ashen mods');
+  town.neighbors.some(n => IF.taintOf(state.provinces[n]) > 0) ? pass('deep taint spreads to the land around') : fail('spread');
+  const t0 = IF.taintOf(town); IF.monthlyInfernal(state);
+  IF.taintOf(town) < t0 ? pass('without a source, ashen land slowly heals') : fail(`heal ${t0} ${IF.taintOf(town)}`);
+  // feeding the patron
+  A.stock.essence = 100; const d2 = A.pact.debt;
+  IF.feedPatron(state, A, 'essence', 20);
+  Math.abs(A.pact.debt - (d2 - 10)) < 0.01 && A.stock.essence === 80 ? pass('20 soul essence pays 10 debt') : fail(`feed ${A.pact.debt} ${d2}`);
+  // the patron collects, and at 100 the Veil tears
+  A.pact.debt = 80; let collected = A.pact.collected;
+  for (let i = 0; i < 40 && A.pact.debt < 100 && A.pact.collected === collected; i++) IF.monthlyInfernal(state);
+  A.pact.collected > collected ? pass(`the patron collects (debt ${A.pact.debt} after)`) : fail('collect');
+  A.pact.debt = 100;
+  IF.monthlyInfernal(state);
+  const rift = state.provinces.find(p => p.owner === A.id && p.threat?.kind === 'demons');
+  rift && rift.threat.strength >= IF.INFERNAL.rift && A.pact.debt === IF.INFERNAL.afterTear && IF.taintOf(rift) > 0
+    ? pass(`at 100 debt the Veil tears: a demon rift opens at ${rift.name} (${rift.threat.strength} strong)`) : fail(`tear ${rift?.name} ${A.pact.debt}`);
+  // Exorcism: cleanse the land, drive back the rift, banish the Possessed
+  B.known.exorcism = 1; A.known.exorcism = 1; A.stock.mana = 1000; B.stock.mana = 1000;
+  const s0 = rift.threat.strength, tr = IF.taintOf(rift);
+  const cl = MG.castSpell(state, A, 'cleanse_taint', { prov: rift.id });
+  !cl && rift.threat.strength === Math.round(s0 / 2) && IF.taintOf(rift) < tr ? pass('Cleanse the Taint: the land heals and the rift is driven back to half') : fail(`cleanse ${cl} ${rift.threat.strength} ${IF.taintOf(rift)}`);
+  mine.prov = state.provinces[B.capital].neighbors.find(n => state.provinces[n].owner === B.id) ?? B.capital;
+  const p0 = mine.mix.possessed, men0 = mine.men, bn = MG.castSpell(state, B, 'banish', { army: mine.id });
+  !bn && !mine.mix.possessed && mine.men === men0 - p0 ? pass(`Banish: the ${p0} Possessed fall as their demons are driven out`) : fail(`banish ${bn} ${JSON.stringify(mine.mix)}`);
+  (opinionFactors(state, B, A).find(([l]) => /demons/.test(l)) || [])[1] === -IF.INFERNAL.opinionPious ? pass('exorcists think worse still of the demon-sworn') : fail('pious demon opinion');
+  // renouncing a pact deep in debt: the patron takes it in a rift; the gift is gone
+  A.pact.debt = 60; const rifts0 = A.stats.rifts || 0;
+  IF.renounce(state, A);
+  !A.pact && (A.stats.rifts || 0) === rifts0 + 1 && bonus(A, 'combat') === c0 && IF.whyNotPact(state, A, 'ysmera')?.startsWith('No demon lord will answer')
+    ? pass('renouncing in debt: the patron takes its due in a rift, the gift is gone, and no lord answers for ten years') : fail('renounce');
+  // Gharoth pays in essence; save and load
+  C.known.rift_lore = 1; IF.swearPact(state, C, 'gharoth'); const e0 = C.stock.essence || 0;
+  IF.monthlyInfernal(state);
+  (C.stock.essence || 0) === e0 + PATRONS.gharoth.essence ? pass('Gharoth pays 15 soul essence a month') : fail('gharoth');
+  const s2 = deserialize(serialize(state)).state;
+  s2.civs[C.id].pact?.patron === 'gharoth' && s2.provinces[rift.id].threat?.kind === 'demons' ? pass('pacts, debts and rifts survive a save and load') : fail('save demons');
+  // a rift raids like any lair
+  const { monthlyThreats } = await import('../src/sim/threats.js');
+  rift.threat.strength = 1500; let raided = 0;
+  for (let i = 0; i < 36 && !raided; i++) { for (const c of state.civs) c.lastRaid = null; monthlyThreats(state); if (state.civs.some(c => c.lastRaid && c.lastRaid.from === rift.id)) raided++; }
+  raided > 0 ? pass('demons pour out of the rift and raid the land around') : fail('rift raids');
 }
 
 console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');

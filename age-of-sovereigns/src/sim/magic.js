@@ -31,10 +31,12 @@
 
 import { post, log, settledProvinces } from './sim.js';
 import { atWar, inBattle, killFrom } from './war.js';
+import { syncMix } from './units.js';
 import { rand } from './rng.js';
 import { basins } from './water.js';
 
 import { manaFactor } from './unions.js';
+import { addDebt, addTaint, taintOf, hasPact, aiInfernal } from './infernal.js'; // Demonology
 
 export const SPELLS = {
   verdant_renewal: { label: 'Verdant Renewal', school: 'Druidism', icon: '❦', tech: 'grove_rites', mana: 60, cd: 60, target: 'own_town',
@@ -67,6 +69,18 @@ export const SPELLS = {
     text: 'Sacrifice before the march. Two times in three the omen is good: +15 morale, and for two months the army foresees its enemy (far better scouting in battle). Otherwise it is ill: −10 morale.' },
   great_sacrifice: { label: 'The Great Sacrifice', school: 'Haruspicy', icon: '🜏', tech: 'blood_augury', mana: 0, cd: 360, target: 'own_town',
     text: 'The forbidden rite: one in fifty of a town\'s people are given to the knife. Soul essence and mana from their deaths, and a good omen for every army you have. The town loses 25 stability and is miserable for a year; every other court is horrified for three years.' },
+  // Demonology: brimfire costs no crystals, only debt to the demon lord who lends it (infernal.js)
+  brimfire: { label: 'Brimfire', school: 'Demonology', icon: '🜍', tech: 'rift_lore', mana: 0, debt: 10, cd: 60, target: 'enemy_army',
+    text: 'Green-black fire from beyond the Veil on an enemy army at war, within reach: a sixth of it burns and its morale breaks. The land where it falls turns ashen. Costs no crystals: 10 debt to your patron.' },
+  open_vessels: { label: 'Open the Vessels', school: 'Demonology', icon: '♆', tech: 'rift_lore', mana: 0, debt: 15, cd: 90, target: 'own_army',
+    text: 'A fifth of an army\'s soldiers let a demon in and become Possessed: fearless and burning, but holy light hurts them, and the patron counts each one. 15 debt, and more every month they serve.' },
+  whispers: { label: 'Whispers in the Dark', school: 'Demonology', icon: '☊', tech: 'rift_lore', mana: 0, debt: 8, cd: 90, target: 'enemy_town',
+    text: 'Your patron whispers to the people of an enemy town at war: −30 stability, and for half a year they are wretched (−6 happiness). 8 debt.' },
+  // Exorcism: the answer
+  cleanse_taint: { label: 'Cleanse the Taint', school: 'Exorcism', icon: '✧', tech: 'exorcism', mana: 60, cd: 60, target: 'land',
+    text: 'Exorcists walk the ashen land: the taint of the province and the land around it falls by 40, and a demon rift there is driven back to half its strength.' },
+  banish: { label: 'Banish', school: 'Exorcism', icon: '✠', tech: 'exorcism', mana: 80, cd: 90, target: 'enemy_army',
+    text: 'Drive the demons out of an enemy army at war, within reach: every Possessed soldier in it falls, and its morale breaks (−15).' },
   weave_land: { label: 'Weave the Land', school: 'Transmutation', icon: '✺', tech: 'reality_weaving', mana: 250, cd: 720, target: 'own_town',
     text: 'Reweave a town\'s land at its roots: its farms yield 25% more for good, and curses laid on its fields are undone.' },
 };
@@ -74,7 +88,9 @@ export const SPELL_ORDER = Object.keys(SPELLS);
 export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, raiseShare: 0.25, raiseDays: 120, fireShare: 0.125, fireMorale: 20,
   // Haruspicy
   entrailReach: 2, omenDays: 60, omenGood: 2 / 3, omenGoodBlood: 0.85, omenMorale: 15, omenIll: 10, omenScout: 40,
-  sacrificeShare: 0.02, sacrificeMin: 300, sacrificeMax: 2000, sacrificeEssence: 0.15, sacrificeMana: 0.2, sacrificeStab: 25, sacrificeHappy: 8, sacrificeDays: 365, horrorDays: 1095, horror: 20, horrorPious: 35 };
+  sacrificeShare: 0.02, sacrificeMin: 300, sacrificeMax: 2000, sacrificeEssence: 0.15, sacrificeMana: 0.2, sacrificeStab: 25, sacrificeHappy: 8, sacrificeDays: 365, horrorDays: 1095, horror: 20, horrorPious: 35,
+  // Demonology
+  brimShare: 1 / 6, brimMorale: 25, brimTaint: 15, vesselShare: 0.2 };
 // The altar tithe: the share of each month's harvest given to the altars, and what it yields
 export const TITHES = [0, 0.05, 0.1, 0.2];
 export const TITHE = { foodPerMana: 300, blood: 1.25, ill: 0.5 };
@@ -145,6 +161,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   const mana = manaCost(state, civ, id);
   if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
+  if (S.debt && !hasPact(civ)) return 'Your realm has sworn no pact with a demon lord';
   if (S.food && (civ.stock.food || 0) < S.food) return `Needs ${S.food.toLocaleString('en')} food for the beasts of the sacrifice`;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   switch (S.target) {
@@ -165,6 +182,14 @@ export function whyNotCast(state, civ, id, t = {}) {
     if (!to || to.owner !== civ.id || !to.settlement || to.id === a.prov) return 'Choose another town of yours to open the gate to';
   }
   if (id === 'raise_fallen' && !battlefieldAt(state, a.prov)) return 'No battle was fought here in the last four months';
+  if (id === 'brimfire' || id === 'banish') {
+    if (!inReach(state, civ, a.prov)) return 'Too far: the army must be on or next to your land or one of your armies';
+    if (warded(state, a.prov)) return `${state.provinces[a.prov].name} is warded: the spell is turned aside`;
+  }
+  if (id === 'banish' && !(a.mix?.possessed > 0)) return 'There are no demons in that army';
+  if (id === 'whispers' && warded(state, p.id)) return `${p.name} is warded: the whispers are not heard`;
+  if (id === 'open_vessels' && a.men < 100) return 'Too few soldiers to open';
+  if (id === 'cleanse_taint' && !taintOf(p) && p.threat?.kind !== 'demons' && !p.neighbors.some(n => taintOf(state.provinces[n]))) return 'No taint lies on that land';
   if (id === 'firestorm') {
     if (!inReach(state, civ, a.prov)) return 'Too far: the army must be on or next to your land or one of your armies';
     if (warded(state, a.prov)) return `${state.provinces[a.prov].name} is warded: the fire is turned aside`;
@@ -187,6 +212,7 @@ export function castSpell(state, civ, id, t = {}) {
   post(civ, 'mana', -manaCost(state, civ, id), 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
   if (S.food) post(civ, 'food', -S.food, 'spells');
+  if (S.debt) addDebt(state, civ, S.debt);
   state.fx = (state.fx || []).filter(f => state.day - f.day < 60); // ASP-9: the marks a spell leaves on the map
   state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
@@ -250,6 +276,48 @@ export function castSpell(state, civ, id, t = {}) {
       for (const c of state.civs) if (c.mods) { const n = c.mods.length; c.mods = c.mods.filter(m => !(m.prov === p.id && m.key === 'b_farm' && m.amt < 0)); undone += n - c.mods.length; }
       what = `the land of ${p.name} is rewoven${undone ? ' and the curses on its fields come undone' : ''}`; break;
     }
+    case 'brimfire': {
+      const n = Math.max(1, Math.floor(a.men * MAGIC.brimShare));
+      killFrom(state, a, 'men', Math.min(a.men, n));
+      a.morale = Math.max(0, (a.morale ?? 100) - MAGIC.brimMorale);
+      addTaint(state, a.prov, MAGIC.brimTaint);
+      const foe = state.civs[a.civ];
+      log(state, foe.id, `Green-black fire fell on the ${a.name}: ${n.toLocaleString('en')} soldiers burned, and ${civ.short}'s demon-sworn court is blamed.`, true);
+      what = `brimfire falls on ${foe.short}'s ${a.name}: ${n.toLocaleString('en')} burn, and the land at ${state.provinces[a.prov].name} turns to ash`; break;
+    }
+    case 'open_vessels': {
+      syncMix(state, a);
+      const n = Math.max(1, Math.floor(a.men * MAGIC.vesselShare));
+      const others = Object.keys(a.mix).filter(k => k !== 'possessed').sort();
+      const pool = others.reduce((t, k) => t + a.mix[k], 0);
+      let left = n;
+      others.forEach((k, i) => { const take = i === others.length - 1 ? Math.min(a.mix[k], left) : Math.min(a.mix[k], left, Math.floor(n * a.mix[k] / pool)); a.mix[k] -= take; left -= take; });
+      a.mix.possessed = (a.mix.possessed || 0) + (n - left);
+      syncMix(state, a);
+      what = `${(n - left).toLocaleString('en')} soldiers of the ${a.name} open themselves, and something else looks out of their eyes`; break;
+    }
+    case 'whispers': {
+      const foe = state.civs[p.owner];
+      p.stability = Math.max(0, (p.stability ?? 50) - 30);
+      (foe.mods ||= []).push({ key: 'happiness', amt: -6, until: state.day + 180, prov: p.id, src: `Whispers from ${civ.short}` });
+      log(state, foe.id, `The people of ${p.name} hear voices in the dark. Stability falls by 30.`, true);
+      what = `the people of ${foe.short}'s ${p.name} hear your patron in the dark`; break;
+    }
+    case 'cleanse_taint': {
+      let n = 0;
+      for (const q of [p.id, ...p.neighbors]) if (taintOf(state.provinces[q])) { addTaint(state, q, -(q === p.id ? 40 : 25)); n++; }
+      const rift = p.threat?.kind === 'demons' ? p.threat : null;
+      if (rift) rift.strength = Math.round(rift.strength / 2);
+      what = `the exorcists walk the land around ${p.name}${n ? `: ${n} ${n === 1 ? 'province is' : 'provinces are'} cleansed` : ''}${rift ? ', and the rift there is driven back' : ''}`; break;
+    }
+    case 'banish': {
+      const n = a.mix.possessed || 0;
+      killFrom(state, a, 'men', Math.min(a.men, n));
+      delete a.mix.possessed; syncMix(state, a);
+      a.morale = Math.max(0, (a.morale ?? 100) - 15);
+      log(state, a.civ, `${civ.short}'s exorcists drove the demons out of the ${a.name}: ${n.toLocaleString('en')} of the Possessed fell.`, true);
+      what = `${n.toLocaleString('en')} of the Possessed in ${state.civs[a.civ].short}'s ${a.name} fall as the demons are driven out`; break;
+    }
     case 'read_entrails': {
       const area = within(state, p.id, MAGIC.entrailReach);
       for (const q of area) civ.knowledge[q] = Math.max(civ.knowledge[q] || 0, q === p.id || state.provinces[p.id].neighbors.includes(q) ? 2 : 1);
@@ -276,7 +344,7 @@ export function castSpell(state, civ, id, t = {}) {
       const armies = state.armies.filter(x => x.civ === civ.id);
       for (const x of armies) { x.omen = { until: state.day + MAGIC.omenDays * 1.5, good: true }; x.morale = Math.min(100, (x.morale ?? 100) + MAGIC.omenMorale); }
       civ.sacrificed = state.day;
-      for (const o of state.civs) if (o.id !== civ.id && !o.dead && (o.knowledge?.[p.id] || 0) > 0) log(state, o.id, `Word comes from ${p.name}: ${civ.short} has given ${n.toLocaleString('en')} of its own people to the knife to read the future in them.`, true);
+      for (const o of state.civs) if (o.id !== civ.id && !o.fallen && (o.knowledge?.[p.id] || 0) > 0) log(state, o.id, `Word comes from ${p.name}: ${civ.short} has given ${n.toLocaleString('en')} of its own people to the knife to read the future in them.`, true);
       what = `${n.toLocaleString('en')} of the people of ${p.name} are given to the knife; the entrails promise victory to ${armies.length} ${armies.length === 1 ? 'army' : 'armies'}, and every court that hears of it recoils`; break;
     }
     default: break;
@@ -292,8 +360,9 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
+    aiInfernal(state, civ, castSpell); // Demonology: pacts, paying the debt, cleansing ashen land
     if (civ.ai && civ.known.haruspicy) civ.tithe = civ.stock.food > 150000 ? 0.1 : civ.stock.food > 60000 ? 0.05 : 0; // feed the altars from a full granary only
-    if (!civ.ai || civ.stock.mana < (civ.known.haruspicy ? 0 : 60)) continue;
+    if (!civ.ai || civ.stock.mana < (civ.known.haruspicy || civ.pact ? 0 : 60)) continue;
     const known = spellsKnown(civ);
     if (!known.length) continue;
     if (rand(state, 'magic:' + civ.id) > 0.35) continue;
@@ -303,6 +372,8 @@ export function aiMagic(state) {
     if (known.includes('greater_ward')) for (const p of towns) if (state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && p.settlement.tier >= 2) tries.push(['greater_ward', { prov: p.id }]);
     if (known.includes('divine_restoration')) for (const p of towns) if ((p.stability ?? 50) < 40) tries.push(['divine_restoration', { prov: p.id }]);
     if (known.includes('verdant_renewal')) { const p = [...towns].sort((x, y) => y.pop.civilians - x.pop.civilians)[0]; if (p) tries.push(['verdant_renewal', { prov: p.id }]); }
+    if (known.includes('brimfire') && civ.pact && civ.pact.debt < 70) for (const a of state.armies) if (atWar(state, civ.id, a.civ) && a.men >= 1500) tries.push(['brimfire', { army: a.id }]);
+    if (known.includes('banish')) for (const a of state.armies) if (atWar(state, civ.id, a.civ) && (a.mix?.possessed || 0) >= 200) tries.push(['banish', { army: a.id }]);
     if (known.includes('battle_omen') && civ.stock.food > 40000) for (const a of state.armies) if (a.civ === civ.id && a.men >= 1000 && state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && !(a.omen && a.omen.until > state.day)) tries.push(['battle_omen', { army: a.id }]);
     for (const [id, t] of tries) if (!castSpell(state, civ, id, t)) break;
   }
@@ -311,6 +382,6 @@ export function aiMagic(state) {
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
 export const manaCost = (state, civ, id) => Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1));
-export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
+export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
 // can the realm pay for this spell (crystals, essence and beasts)?
-export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0); };
+export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0); };

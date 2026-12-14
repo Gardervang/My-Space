@@ -536,6 +536,9 @@ Object.assign(TECHS, {
   herbalism:         { field: 'nature', cost: 300, label: 'Druidic herbalism', req: ['grove_rites'], branch: 'verdant', path: 'magical', bonus: { growth: 3, happiness: 2 }, effect: 'Druids teach the herb-lore of the groves: +3% population growth and +2 happiness.' },
   living_timber:     { field: 'nature', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10 }, effect: 'Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
   // Divine magic: liturgy, sacred orders and consecrated ground
+  // Demonology: pacts with the demon lords beyond the Veil, and the exorcists who answer them
+  rift_lore:         { field: 'supernatural', cost: 720, label: 'Rift lore', req: ['veil_studies'], branch: 'planar', path: 'magical', effect: 'Something answers from beyond the Veil. A pact with a demon lord: Brimfire, Open the Vessels, Whispers in the Dark, and the Possessed.' },
+  exorcism:          { field: 'supernatural', cost: 720, label: 'Exorcism', req: ['liturgy', 'warding_circles'], branch: 'divine', path: 'magical', bonus: { defence: 3 }, effect: 'The rites that drive demons out: cast Cleanse the Taint and Banish. Ashen land heals faster in your realm.' },
   // Haruspicy: gut magic, the future read in the entrails of the sacrifice
   haruspicy:         { field: 'supernatural', cost: 300, label: 'Haruspicy', req: ['systematic_inquiry', 'horse_breeding'], path: 'magical', effect: 'The haruspices read the future in the livers of sacrificed beasts: cast Read the Entrails and Omen of Battle (paid in food, not crystals).' },
   blood_augury:      { field: 'supernatural', cost: 720, label: 'Blood augury', req: ['haruspicy', 'death_lore'], branch: 'deathly', path: 'magical', effect: 'The forbidden rite: cast The Great Sacrifice. Omens of Battle come out good more often (85%).' },
@@ -729,6 +732,15 @@ Object.assign(TRADITIONS, {
 export const TRADITION_COSTS = { adopt: 50, nodes: [50, 75, 100] };
 
 // ---- Local threats (ch. 7: independent actors obstruct claims) ----
+// Demonology: the demon lords who answer a realm that knows Rift lore. Each grants a gift for as long
+// as the pact holds; every use of their brimfire deepens the debt they will collect (infernal.js).
+export const PATRONS = {
+  vorzhul: { label: 'Vorzhul, the Cinder King', icon: '🜂', bonus: { combat: 10 }, gift: '+10% combat strength', text: 'A lord of burning hosts, who loves a battlefield more than any throne.' },
+  ysmera:  { label: 'Ysmera of the Thousand Whispers', icon: '☽', bonus: { tax: 12, opsDc: 2 }, gift: '+12% taxes, and your agents\' work goes easier', text: 'She knows what every court fears, and sells it for a little of your soul.' },
+  gharoth: { label: 'Gharoth, the Hungering Deep', icon: '◎', bonus: { growth: -4 }, essence: 15, gift: '15 soul essence every month (and 4% slower growth)', text: 'It drinks from the realm\'s dead and pays in what it does not finish.' },
+};
+export const PATRON_ORDER = Object.keys(PATRONS);
+
 export const THREATS = {
   bandits: { label: 'Bandit camp' },
   wolves: { label: 'Dire wolf packs' },
@@ -740,6 +752,8 @@ export const THREATS = {
   wyrm: { label: "Wyrm's roost" },
   // the Deathless Age (reckoning.js)
   deathless: { label: 'Host of the Deathless' },
+  // Demonology (infernal.js): a broken pact tears the Veil
+  demons: { label: 'Demon rift' },
 };
 
 // ---- Environmental influence (ENV-01). Rates are the GDD's provisional fixtures. ----

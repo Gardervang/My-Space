@@ -79,6 +79,7 @@ import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
 import { castSpell, aiMagic, altarTithe, setTithe } from './magic.js';
+import { swearPact, feedPatron, renounce, monthlyInfernal } from './infernal.js'; // Demonology
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { setPattern, aiPatterns } from './patterns.js';
@@ -1380,6 +1381,9 @@ export function applyCommand(state, cmd) {
     case 'ackEvent': why = ackEvent(civ, cmd.id); break;
     case 'chooseEvent': why = chooseEvent(state, civ, cmd.id, cmd.option); break;
     case 'setAsideStory': why = setAsideStory(state, civ, cmd.on !== false); break;
+    case 'pact': why = swearPact(state, civ, cmd.patron); break; // Demonology
+    case 'feedPatron': why = feedPatron(state, civ, cmd.what, cmd.amount); break;
+    case 'renouncePact': why = renounce(state, civ); break;
     case 'tithe': why = setTithe(state, civ, cmd.share); break; // Haruspicy: the altars' share of the harvest
     case 'cast': why = castSpell(state, civ, cmd.spell, { prov: cmd.prov, army: cmd.army, to: cmd.to }); break; // ASP-2
     case 'beginWork': why = beginWork(state, civ, cmd.work, cmd.prov); break; // ASP-3
@@ -2077,6 +2081,7 @@ function monthly(state) {
   monthlyDiffusion(state);
   monthlyOps(state);
   aiMagic(state); // ASP-2: rival courts cast their spells
+  monthlyInfernal(state); // Demonology: patrons collect, rifts burn, ashen land spreads and heals
   aiWorks(state); // ASP-3: rival courts raise great works, and use their doom weapons
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4

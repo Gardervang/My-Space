@@ -215,6 +215,16 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       ctx.fillStyle = 'rgba(190,205,255,.9)'; ctx.font = `${Math.round(ls * 0.55)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < 6; i++) { const a = rot + i * Math.PI / 3; ctx.fillText('ᛟᚱᛉᚦᛊᛞ'[i], x + Math.cos(a) * R, y + Math.sin(a) * R); }
     }
+    if (p.taint >= 10) { // ashen land: grey ash drifting, embers in the deepest
+      const k = Math.min(1, p.taint / 100);
+      ctx.fillStyle = `rgba(35,28,24,${0.18 + 0.3 * k})`; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 5, ls * 2.6, 0, 0, Math.PI * 2); ctx.fill(); // scorched ground
+      for (let i = 0; i < 8 + Math.round(k * 12); i++) { const t = ((now / 2600) + i * 0.29) % 1, ax = x + ((i * 53) % 40 - 20) / 20 * ls * 4.5, ay = y - ls * 1.2 + t * ls * 4; ctx.fillStyle = `rgba(${p.taint >= 60 && i % 3 === 0 ? '230,110,40' : '170,165,158'},${(0.35 + 0.55 * k) * Math.sin(t * Math.PI)})`; ctx.beginPath(); ctx.arc(ax, ay, ls * 0.2, 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (p.threat?.kind === 'demons') { // the torn Veil: a burning green rent
+      const g = 0.6 + 0.4 * Math.sin(now / 300);
+      ctx.strokeStyle = `rgba(110,220,90,${g})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y - ls * 1.2, ls * 0.35, ls * 1.1, 0.2, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = `rgba(30,60,20,${0.5 * g})`; ctx.fill();
+    }
     if (p.rain2 && p.rain2.until > st.day) { // rain called down
       ctx.strokeStyle = 'rgba(160,190,220,.6)'; ctx.lineWidth = 1;
       for (let i = 0; i < 14; i++) { const t = ((now / 700) + i * 0.37) % 1, rx = x + ((i * 37) % 30 - 15) / 15 * ls * 2.2, ry = y - ls * 1.5 + t * ls * 3; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx - ls * 0.2, ry + ls * 0.5); ctx.stroke(); }
@@ -241,6 +251,8 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       for (const id of [f.prov, f.to]) { const q = P[id]; if (!q || !known(id)) continue; const gx = X(map.ax(q)), gy = Y(map.ay(q)) - ls * 2.2; ctx.strokeStyle = `rgba(180,140,255,${fade})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(gx, gy, ls * 0.6 * (1 + 0.1 * Math.sin(now / 200)), ls * 1.0, 0, 0, Math.PI * 2); ctx.stroke(); }
     } else if (f.spell === 'raise_fallen') {
       for (let i = 0; i < 5; i++) { const t = ((now / 1400) + i / 5) % 1; ctx.fillStyle = `rgba(150,230,170,${fade * 0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + (i - 2) * ls * 0.5, y + ls - t * ls * 2.2, ls * 0.18, 0, Math.PI * 2); ctx.fill(); }
+    } else if (f.spell === 'brimfire') { // green-black fire
+      for (let i = 0; i < 9; i++) { const t = ((now / 520) + i / 9) % 1, fx = x + Math.cos(i * 2.4) * ls * 1.4, fy = y + ls * 0.5 - t * ls * 1.8; ctx.fillStyle = `rgba(${60 + t * 30},${200 - t * 140},${50},${fade * 0.8 * (1 - t)})`; ctx.beginPath(); ctx.arc(fx, fy, ls * (0.35 - t * 0.2), 0, Math.PI * 2); ctx.fill(); }
     } else if (f.spell === 'great_sacrifice') { // smoke and a red glow over the altar
       for (let i = 0; i < 7; i++) { const t = ((now / 1800) + i / 7) % 1; ctx.fillStyle = `rgba(${150 - t * 90},${30 + t * 30},${30 + t * 30},${fade * 0.55 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + Math.sin(i * 2.1 + t * 3) * ls * 0.6, y + ls * 0.6 - t * ls * 2.4, ls * (0.25 + t * 0.45), 0, Math.PI * 2); ctx.fill(); }
     } else if (f.spell === 'read_entrails' || f.spell === 'battle_omen') { // altar smoke rising

@@ -1,7 +1,8 @@
 // ASP-2: the Royal Spellbook: every spell the arts can open, what it costs and does, which ones your
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
-import { TECHS } from '../sim/data.js';
+import { TECHS, PATRONS, PATRON_ORDER } from '../sim/data.js';
+import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -26,16 +27,41 @@ export function spellbookPanel(state) {
     if (warded(state, p.id)) work.push(`⛨ ${esc(p.name)} is warded${p.ward.by === m.id ? '' : ` by ${esc(state.civs[p.ward.by]?.short || 'another court')}`} (${p.ward.until - state.day} days)`);
     if (p.rain2 && p.rain2.until > state.day) work.push(`☂ Rain called over ${esc(p.name)} (${p.rain2.until - state.day} days)`);
   }
+  for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && p.threat?.kind === 'demons') work.push(`🜍 A demon rift burns at ${esc(p.name)} (${p.threat.strength} strong)`);
+  for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && taintOf(p) >= INFERNAL.minTaint) work.push(`🜍 ${esc(p.name)} lies ashen (${Math.round(taintOf(p))})`);
+  for (const a of state.armies) if (a.civ === m.id && a.mix?.possessed > 0) work.push(`♆ ${a.mix.possessed.toLocaleString('en')} Possessed march with the ${esc(a.name)}`);
   for (const a of state.armies) if (a.civ === m.id && a.veil > state.day) work.push(`☾ The ${esc(a.name)} is veiled (${a.veil - state.day} days)`);
   for (const a of state.armies) if (a.civ === m.id && a.omen && a.omen.until > state.day) work.push(goodOmen(state, a) ? `☋ The ${esc(a.name)} marches under a good omen (${a.omen.until - state.day} days)` : `☋ An ill omen hangs over the ${esc(a.name)} (${a.omen.until - state.day} days)`);
-  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
+  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice|Whispers/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
     ${tithePanel(state, m)}
+    ${pactPanel(state, m)}
     <h3>Spells</h3>${[...known, ...SPELL_ORDER.filter(k => !known.includes(k))].map(row).join('')}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
     <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, Firestorm and Blight need a war, and Read the Entrails tears a Veil of Shadows. Other courts cast too, and remember who burned their armies.</p>`;
+}
+
+// Demonology: the pact, its debt, and the ways to pay it down
+function pactPanel(state, m) {
+  if (!m.known.rift_lore && !m.pact) return '';
+  if (!m.pact) {
+    const rows = PATRON_ORDER.map(k => { const P = PATRONS[k], why = whyNotPact(state, m, k);
+      return `<div class="spell"><div class="spell__h"><i>${P.icon}</i><b>${esc(P.label)}</b><span class="spell__school">Demon lord</span></div><p>${esc(P.text)} <b>Gift:</b> ${esc(P.gift)}.</p>
+        <div class="spell__f"><span class="small muted">${why ? esc(why) : 'Every brimfire spell, and every Possessed soldier, deepens the debt'}</span><button class="btn btn--retreat" ${act('swearPact', { patron: k })} ${why ? 'disabled' : ''}>Swear the pact</button></div></div>`; }).join('');
+    return `<h3>A pact beyond the Veil</h3><p class="small">Rift lore lets your court bargain with a demon lord. Its brimfire costs no crystals, but the patron keeps count, and collects: soldiers vanish, towns are possessed, fields turn to ash. At ${INFERNAL.tearAt} debt the Veil tears and demons pour into your land. Every other court will think less of you while the pact holds.</p>${rows}`;
+  }
+  const P = PATRONS[m.pact.patron], d = m.pact.debt, pc = Math.min(100, Math.round(d / INFERNAL.tearAt * 100));
+  const ess = Math.min(Math.floor(m.stock.essence || 0), Math.ceil(d * INFERNAL.essencePerDebt)), gold = Math.min(Math.floor(m.stock.gold), Math.ceil(d * INFERNAL.goldPerDebt));
+  const ashen = state.provinces.filter(p => p.owner === m.id && taintOf(p) >= INFERNAL.minTaint).length;
+  return `<h3>${P.icon} The pact with ${esc(P.label)}</h3>
+    <p class="small">Gift: ${esc(P.gift)}. Sworn ${Math.floor((state.day - m.pact.since) / 365)} years ago; the patron has collected ${m.pact.collected || 0} times.${ashen ? ` ${ashen} of your provinces lie ashen.` : ''}</p>
+    <div class="pactdebt"><div class="pactdebt__bar" style="width:${pc}%"></div><span>Debt ${Math.round(d)} of ${INFERNAL.tearAt}</span></div>
+    <p class="small ${d >= INFERNAL.collectAt ? 'down' : 'muted'}">${d >= INFERNAL.collectAt ? `The patron is collecting: about a ${Math.round(Math.min(1, d / INFERNAL.collectPer) * 100)}% chance each month.` : `Below ${INFERNAL.collectAt} the patron waits.`}</p>
+    <div class="tithe"><button class="btn" ${act('feedPatron', { what: 'essence', amount: ess })} ${ess > 0 && d > 0 ? '' : 'disabled'}>Feed ${ess} essence (−${Math.floor(ess / INFERNAL.essencePerDebt)} debt)</button>
+    <button class="btn" ${act('feedPatron', { what: 'gold', amount: gold })} ${gold > 0 && d > 0 ? '' : 'disabled'}>Pay ${gold} gold (−${Math.floor(gold / INFERNAL.goldPerDebt)} debt)</button>
+    <button class="btn btn--retreat" ${act('renouncePact')} title="${d > INFERNAL.renounceFree ? `The patron is owed ${Math.round(d)}: it will take it in a rift` : 'Owing little, the realm walks away'} (−${INFERNAL.renounceLegit} legitimacy, no pact for ten years)">Renounce</button></div>`;
 }
 
 // Haruspicy: the altar tithe, a share of every harvest turned into mana

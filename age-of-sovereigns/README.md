@@ -2223,6 +2223,36 @@ The oldest magic does not need crystals at all. Its seers, the **haruspices**, r
 
 Rival courts at war sacrifice before their armies march. Omens show under *Magic at work* in the Spellbook, and the sacrifices leave smoke over the altar on the map.
 
+### Demonology: pacts beyond the Veil
+
+Some courts bargain with what lives past the Veil. **Rift lore** (supernatural; needs Veil studies) lets your realm swear a **pact** with one of three demon lords. You make the pact in the Spellbook. The lord grants a gift for as long as the pact holds:
+
+| Demon lord | Gift |
+|---|---|
+| Vorzhul, the Cinder King | +10% combat strength |
+| Ysmera of the Thousand Whispers | +12% taxes, and your agents' work goes easier |
+| Gharoth, the Hungering Deep | 15 soul essence every month (but 4% slower growth) |
+
+The pact opens **brimfire**: spells that cost no mana crystals at all. Each one adds **debt** to your patron instead.
+
+| Spell | Debt | Target | Effect |
+|---|---|---|---|
+| Brimfire | 10 | an enemy army at war, within reach | a sixth of it burns and its morale drops by 25. The land where it falls turns **ashen** |
+| Open the Vessels | 15 | your army | a fifth of its soldiers let a demon in and become **Possessed** |
+| Whispers in the Dark | 8 | an enemy town at war | −30 stability, and −6 happiness for half a year |
+
+**The Possessed** are a new kind of regiment (family *Infernal*). They hit hard with burning blows and know no fear, but holy (radiant) damage burns them. Possessed soldiers can also be recruited (gold and a little soul essence). Every Possessed soldier adds debt each month (1 for every 400).
+
+**The patron collects.** From 30 debt, each month there is a chance (debt ÷ 250) that the patron takes something, and the debt eases by 12. It may take soldiers, who vanish from your largest army. It may possess a town, which loses 20 stability. Or it may turn the fields around a town to ash. **At 100 debt the Veil tears**: a **demon rift** opens in one of your towns, the most ashen first. It raids the land around like any lair, spreads, and burns the land. Clear it with an army. You can pay the debt down in the Spellbook with **soul essence** (2 for each point) or **gold** (12 for each). You can also **renounce** the pact: you lose the gift and 10 legitimacy, and no demon lord will answer you for ten years. If you owe more than 20 when you renounce, the patron takes its due as a rift.
+
+**Ashen land.** Brimfire and rifts scorch the land (0–100, shown as drifting ash on the map and in the province survey). Ashen farms yield less (0.6% less for each point), and the people there are miserable, so they move away. Deep ash (40+) spreads to the land around. Without a source it heals by a point a month.
+
+**The world's answer.** Every other court thinks less of a demon-sworn realm (−15, or −30 for realms that know Liturgy or Exorcism). **Exorcism** (supernatural; needs Liturgy and Warding circles) heals ashen land three times as fast, and opens two spells:
+- **Cleanse the Taint** (60 mana): the ash of a province and the land around it falls, and a rift there is driven back to half its strength.
+- **Banish** (80 mana): every Possessed soldier in an enemy army falls.
+
+Greater Ward turns aside Brimfire and Whispers. Rival courts at war may swear pacts. They pay their patrons down when the debt runs high, and their exorcists cleanse their own ashen land.
+
 ## Great works and doom weapons (ASP-3)
 
 Some works take years, and the whole world watches them. Open **Great works** (Economy window, key **V**), or right-click one of your towns, to begin one. A great work is raised in three stages in a town or larger. Beginning each stage costs goods, and every month of building costs more. The month does not count while the town is occupied or besieged, while the realm cannot pay, or while inspectors are on the site. The work in hand shows in the outliner with the months still to go. Your builders raise one great work at a time, and you can give one up for half the stone and timber laid down.

@@ -948,7 +948,9 @@ function provOverview(p) {
     else if (p.deposits.tin) facts.push(['⛏', 'Tin: bronze for the whole realm']);
     if (p.deposits.iron) facts.push(['⛏', `Iron ore: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}${has(me(), 'ironworking') ? '' : ' (needs Ironworking)'}`]);
     if (p.deposits.stone) facts.push(['🪨', 'Good building stone']);
-    if (p.envActor) facts.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? 'An ancient grove' : 'A barrow field']);
+    if (p.taint >= 1) facts.push(`Ashen land (${Math.round(p.taint)}): demon-fire has scorched it; farms yield ${Math.round(p.taint * 0.6)}% less and its people are miserable`); // Demonology
+  if (p.threat?.kind === 'demons') facts.push('A demon rift: the Veil is torn here. Clear it with an army, or cleanse it (Exorcism)');
+  if (p.envActor) facts.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? 'An ancient grove' : 'A barrow field']);
     if (p.threat) facts.push(['⚔', `${THREATS[p.threat.kind].label}, about ${roundStrength(p.threat.strength)} strong <button class="linkbtn" ${act('itab', { tab: 'land' })}>deal with it</button>`]);
     if (p.site) {
       const mineExp = state.expeditions.find(e => e.civ === m.id && e.site === p.id && e.phase !== 'done');
@@ -2352,6 +2354,9 @@ function handle(a, arg) {
       break;
     }
     case 'evAck': eventAck(arg); break;
+    case 'swearPact': if (cmd({ type: 'pact', patron: arg.patron })) { panelDirty = hudDirty = true; toast('The pact is sworn.'); } break; // Demonology
+    case 'feedPatron': if (cmd({ type: 'feedPatron', what: arg.what, amount: arg.amount })) { panelDirty = hudDirty = true; toast('The patron is fed.'); } break;
+    case 'renouncePact': if (cmd({ type: 'renouncePact' })) { panelDirty = hudDirty = true; toast('The pact is renounced.', true); } break;
     case 'setTithe': if (cmd({ type: 'tithe', share: arg.share })) { toast(arg.share ? `The altars take ${Math.round(arg.share * 100)}% of every harvest.` : 'The altars take nothing.'); panelDirty = hudDirty = true; } break; // Haruspicy
     case 'castSpell': closeTop(); setTool({ kind: 'spell', spell: arg.spell, army: null }); break; // ASP-2
     case 'beginWork': if (cmd({ type: 'beginWork', work: arg.work, prov: arg.prov })) { toast(`${GREAT_WORKS[arg.work].label}: the first stones are laid.`); panelDirty = alertsDirty = true; } break; // ASP-3

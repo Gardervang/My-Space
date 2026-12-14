@@ -25,6 +25,7 @@ import { accordBetween, accordName, accordsOf } from './accords.js';
 import { worksOpinion, sanctionedBy } from './legend.js'; // ASP-3
 import { minorOpinion } from './minors.js'; // ASP-4
 import { horrorOf } from './magic.js'; // Haruspicy
+import { demonOpinion } from './infernal.js'; // Demonology
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -80,6 +81,7 @@ export function opinionFactors(state, civ, other) {
   f.push(...compatibility(state, civ, other));
   f.push(...faithOpinion(state, civ, other)); // ASP-8: shared faith, heresy, holy sites
   const hor = horrorOf(state, civ, other); if (hor) f.push(['Gave its people to the knife', -hor]); // Haruspicy: the Great Sacrifice
+  const dem = demonOpinion(state, civ, other); if (dem) f.push(['Consorts with demons', -dem]); // Demonology
   const t = trustOf(civ, b);
   if (t) f.push(['Trust', Math.round(t / 2)]);
   if (other.breaches) f.push(['Broke its word', -10 * Math.min(3, other.breaches)]);
