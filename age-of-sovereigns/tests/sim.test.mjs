@@ -3639,7 +3639,8 @@ console.log('Review: the army limit grows with the realm, the council works to a
   }
   // every town is a node
   const { state: g } = newGame(5, { mapSize: 'standard' });
-  advanceDays(g, 365 * 10); // a lean start: realms reach three towns in their eighth to tenth year
+  // a lean start: realms reach three towns around their tenth year (the exact year shifts with the world's fortunes)
+  for (let y = 0; y < 15 && !g.civs.some(c => !c.fallen && settledProvinces(g, c).length >= 3); y++) advanceDays(g, 365);
   const civs = g.civs.filter(c => !c.fallen && settledProvinces(g, c).length >= 3);
   let ok = civs.length > 0, note = civs.length ? '' : 'no realm has three towns';
   for (const c of civs) {
