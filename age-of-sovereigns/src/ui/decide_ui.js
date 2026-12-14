@@ -19,10 +19,13 @@ export const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a
   'a_haunted_mill', 'a_shrine', 'a_grove', 'a_echo_canyon', 'a_battlefield', 'a_cave_library', 'a_strata', 'a_barrow', 'a_lost_village',
   'a_eldest', 'a_valley', 'a_migration', 'a_mirage', 'a_geysers', 'a_springs', 'a_glacier', 'a_mangrove',
   'a_camp', 'a_hermit', 'a_lair', 'a_wild_grain', 'a_tar_pit',
-  'a_amber', 'a_wreck', 'a_salt_pans', 'a_bee_trees', 'a_old_road', 'a_cave', 'a_ore_vein', 'a_herd', 'a_seahall']);
+  'a_amber', 'a_wreck', 'a_salt_pans', 'a_bee_trees', 'a_old_road', 'a_cave', 'a_ore_vein', 'a_herd', 'a_seahall',
+  // society events
+  'great_fire', 'inventor', 'heresy', 'guild_dispute', 'bandits', 'comet', 'intrigue', 'plague', 'harvest_festival']);
 // anomalies that share a scene, and those with more than one (chosen by the province, so a place keeps its look)
 const SAME_SCENE = { a_bones: 'a_strata' };
-const VARIANTS = { a_lost_village: ['a_lost_village', 'a_lost_village_2'] };
+const VARIANTS = { a_lost_village: ['a_lost_village', 'a_lost_village_2'],
+  guild_dispute: ['guild_dispute', 'guild_dispute_2', 'guild_dispute_3'] };
 const CHAIN_IMAGE = { dread_well: 'a_answering_well', dread_lake: 'a_lake_footprints', dread_field: 'a_hungry_field', dread_rows: 'a_grave_rows',
   dread_sleep: 'a_sleeping_town', dread_portrait: 'a_ageing_portrait', dread_hollow: 'a_hollow_return', dread_dark: 'a_counting_dark',
   dread_names: 'a_book_of_names', dread_watch: 'a_silent_watch' };

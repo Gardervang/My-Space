@@ -8032,8 +8032,13 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const fsx = await import('node:fs');
   const steps = Object.keys(Dd).filter(k => Dd[k].dread || Dd[k].chainId?.startsWith('dread'));
   const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
-  !missing.length && eventImage('harvest_festival') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
+  !missing.length && eventImage('drought') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
     ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; a return without its own would reuse its story's first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
+  const society = ['great_fire', 'inventor', 'heresy', 'guild_dispute', 'bandits', 'comet', 'intrigue', 'plague', 'harvest_festival'];
+  const sPics = society.map(k => eventImage(k, 0)), guilds = new Set([0, 1, 2, 3].map(n => eventImage('guild_dispute', n)));
+  society.every(k => Dd[k]) && sPics.every(f => f && fsx.existsSync(new URL('../' + f, import.meta.url))) && guilds.size === 3
+    && [...guilds].every(f => fsx.existsSync(new URL('../' + f, import.meta.url))) && eventImage('guild_dispute', 4) === eventImage('guild_dispute', 1)
+    ? pass(`${society.length} society events show a painted scene; a guild dispute has ${guilds.size} scenes, chosen by the town`) : fail(`society art ${sPics} ${[...guilds]}`);
   const { ageImage, dawnView } = await import('../src/ui/world_ui.js');
   const ageless = [1, 2, 3, 4, 5].filter(n => !fsx.existsSync(new URL('../' + ageImage(n), import.meta.url)));
   const dv = dawnView(5);
