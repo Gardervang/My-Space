@@ -1384,7 +1384,7 @@ Not every class is available from the start. Professions now evolve with the rea
 
 **How it fits the existing systems.** The older classes keep their ids and meanings.
 - Older checks read lines: a Knight counts as a warrior for a court post, and a Monk does not count as a priest.
-- Ruler classes and AI talent builds use the nearest older class.
+- Ruler classes and AI talent builds use the nearest older class. The storyteller's calling, open to every people, does not by itself put bards on thrones: heirs follow the callings a realm has opened beyond it. Without that rule, AI worlds fought markedly fewer wars.
 - AI realms train their own people as their knowledge grows. In a 60-year test about six people per world change profession and found traditions, while most stay in their foundational callings.
 
 ## QA fixes (after LOR-01)

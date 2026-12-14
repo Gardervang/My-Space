@@ -3701,7 +3701,7 @@ console.log('Classes and peoples: every people begins with two of the three basi
   cb('mage') === cb('warrior') + 1 ? pass(`a ruler's class lends the realm its bonus (mage: +1 research; ${Object.keys(RULER_CLASS).length} classes)`) : fail('ruler class bonus');
   R.rulerClass = 'warrior';
   const heirs = new Set(); for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
-  [...heirs].every(h => [...Sx.startClasses(R.ancestry), 'storyteller'].map(legacyOfP).includes(h)) ? pass(`with nothing more opened, heirs follow the people's two callings or the storyteller's line (${[...heirs].join(', ')})`) : fail(`heirs ${[...heirs]}`);
+  [...heirs].every(h => Sx.startClasses(R.ancestry).map(legacyOfP).includes(h)) ? pass(`with nothing more opened, heirs follow the people's two callings (${[...heirs].join(', ')})`) : fail(`heirs ${[...heirs]}`);
   R.known.arcane_theory = 1; R.known.liturgy = 1;
   for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);

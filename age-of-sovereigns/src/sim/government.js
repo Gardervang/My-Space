@@ -125,9 +125,12 @@ export function successorName(state, civ) {
   const used = (civ.rulers || []).filter(r => r.name === base || r.name.startsWith(base + ' ')).length;
   return used ? `${base} ${['', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'][Math.min(7, used)] || used + 1}` : base;
 }
+// CLS-01: the ruling styles a realm's heirs may take: each opened profession's line (the storyteller's
+// calling, open to every people from the start, does not of itself put bards on thrones).
+export const rulerClasses = (civ) => [...new Set(openClasses(civ).filter(k => k !== 'storyteller' || (civ.classesOpen || []).includes('bard')).map(legacyOf))].filter(k => RULER_CLASS[k]);
 // The heir's calling: any class the realm has opened (its own stream, so reign timing is unchanged).
 export function successorClass(state, civ) {
-  const open = [...new Set(openClasses(civ).map(legacyOf))].filter(k => RULER_CLASS[k]); // CLS-01: a line's ruling style
+  const open = rulerClasses(civ);
   return open[Math.floor(rand(state, `rulerClass:${civ.id}`) * open.length)] || open[0] || 'warrior';
 }
 const clsWord = (civ) => { const l = RULER_CLASS[rulerClassOf(civ)].label.toLowerCase(); return `${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l}`; };
