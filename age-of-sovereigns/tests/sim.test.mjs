@@ -4024,6 +4024,7 @@ console.log('New forms of rule (warchief, cartel, hivemind) and origins (fallen 
   {
     const st = start(null, 'hivemind'), m = st.civs[0];
     const l0 = m.legitimacy, u0 = m.unity; G.succeed(st, m, 'death');
+    m.rulerClass = 'warrior'; // the form of rule alone (a bard heir would add its own opinion bonus)
     m.legitimacy === l0 && m.unity === u0 && Bx.bonus(m, 'opinion') <= -10 && Bx.bonus(m, 'diploCap') === -1 && m.ruler.startsWith('Overmind')
       ? pass('Hivemind: a new mind wakes with no loss of legitimacy or Unity; other realms find it alien (opinion −10, one treaty fewer)') : fail('hivemind');
   }
@@ -4142,7 +4143,7 @@ console.log('INS-01 institutions, LEG-01 national chronicle, MAT-01 conventional
     back.characters.find(x => x.id === ch.id).profession === 'engineer' && oldBack.characters.find(x => x.id === ch.id).profession === 'rogue'
       ? pass('engineers survive save and load; saves from before v1.6 still read the old engineer calling as rogue') : fail('engineer migration');
     // Mechanical obstacles: engineers bring full skill, like artificers
-    Si.profFor(ch, { prof: 'rogue', tag: 'Mechanical' }) === ch.prof.engineer ? pass('engineers use their full proficiency on mechanical obstacles') : fail('profFor engineer');
+    Si.profFor(ch, { prof: 'rogue', tag: 'Mechanical' }) === Math.max(ch.prof.engineer, ch.prof.craftsman || 0) && Si.profFor(ch, { prof: 'rogue', tag: 'Mechanical' }) > (ch.prof.rogue || 0) ? pass('engineers use their full proficiency on mechanical obstacles (their craftsman ranks count too, CLS-01)') : fail('profFor engineer');
   }
   // court offices: Master of works shortens construction; the Court alchemist cuts spoilage
   {
