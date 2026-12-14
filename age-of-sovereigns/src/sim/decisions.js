@@ -8,7 +8,10 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
-import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES } from './data.js';
+import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES, THREATS } from './data.js';
+import { KEEPERS_OF_THE_DEAD, isAny } from './professions.js';
+import { atHome } from './training.js';
+import { EPOCH } from './ages.js';
 import { endStory } from './origins.js';
 import { answerDemand, projectOf } from './legend.js';
 import { bonus } from './bonus.js';
@@ -26,7 +29,8 @@ export const DECIDE = {
 // pop (share of the province's people, + or −), troops (+ joins from the people / − lost),
 // deposit ('iron' | 'stone'), reveal (neighbouring land becomes known), threat (a camp appears nearby),
 // risk {p, good, bad}: one of two outcomes, tech (a technique learned outright), classOpen (a calling
-// opens to the hall), next {ev, days}: the story goes on (a chain step is raised after that many days).
+// opens to the hall), next {ev, days}: the story goes on (a chain step is raised after that many days),
+// blight (years: the place turns Deathly, whoever holds it later; DRD-01). threat takes any THREATS kind.
 const M = (key, amt, months, realm = false) => ({ key, amt, months, realm });
 
 export const DECISIONS = {
@@ -634,6 +638,223 @@ export const DECISIONS = {
     ],
   },
 
+  // ---- DRD-01: dread. Found only once the world has begun to age (ages.js stirDread); each one
+  // costs something real, lingers or comes back if mishandled, and a keeper of the dead or an
+  // inquisitor at home opens a safer way. The later the age, the worse what is found. ----
+  a_answering_well: { age: 2, dread: true,
+    title: 'The well that answers', glyph: '🕳', anomaly: true, danger: true, terrain: ['plains', 'hills', 'forest'],
+    text: 'A dry well stands alone in {prov}. When the surveyors called down it, it called back each of their names, and then one more name that none of them had spoken.',
+    options: [
+      { label: 'A keeper of the dead speaks to it', eff: { research: { supernatural: 25 }, legitimacy: 2 }, need: keeper, ai: 4 },
+      { label: 'Fill it with stone', eff: { stone: -25, unity: 3 }, ai: 2 },
+      { label: 'Lower someone on a rope', eff: { risk: { p: 0.4, good: { research: { supernatural: 40 }, essence: 10 }, bad: { troops: -15, next: { ev: 'dr_well', days: 120 } } } }, ai: 1 },
+      { label: 'Leave it be', eff: { next: { ev: 'dr_well', days: 180 } }, ai: 1, auto: true },
+    ],
+  },
+  dr_well: {
+    title: 'The voice in the ground', glyph: '🕳', chain: true, chainId: 'dread_well', danger: true,
+    text: 'Word comes from {prov}: children answer a voice that calls from under the fields. Three have walked out at night and not come back.',
+    options: [
+      { label: 'A keeper of the dead sings it silent', eff: { unity: 8, legitimacy: 2 }, need: keeper, ai: 4 },
+      { label: 'Fill the well and burn the paths to it', eff: { gold: -40, pop: -0.005, unity: -4 }, ai: 2 },
+      { label: 'Bar the doors at night and hope', eff: { pop: -0.015, blight: 20, mod: M('happiness', -6, 24, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_lake_footprints: { age: 2, dread: true,
+    title: 'Footprints into the lake', glyph: '👣', anomaly: true, danger: true, terrain: ['marsh', 'forest', 'plains'],
+    text: 'In the mud of {prov} the surveyors found bare footprints, dozens of them, walking out of the trees and straight into a black lake. None come out.',
+    options: [
+      { label: 'An inquisitor keeps watch on the shore', eff: { research: { supernatural: 20 }, next: { ev: 'dr_lake_warned', days: 360 } }, need: inquisitor, ai: 4 },
+      { label: 'Drag the lake', eff: { risk: { p: 0.5, good: { gold: 40, research: { nature: 15 } }, bad: { troops: -20 } } }, ai: 2 },
+      { label: 'Mark the shore and move on', eff: { next: { ev: 'dr_lake', days: 360 } }, ai: 1, auto: true },
+    ],
+  },
+  dr_lake: {
+    title: 'Out of the lake', glyph: '👣', chain: true, chainId: 'dread_lake', danger: true,
+    text: 'A year to the day, wet footprints come up out of the lake of {prov} and walk to the nearest town. Someone is knocking at the gates, and they know the names of the people inside.',
+    options: [
+      { label: 'A keeper of the dead goes out to meet them', eff: { research: { supernatural: 30 }, unity: 5 }, need: keeper, ai: 4 },
+      { label: 'Open the gates', eff: { risk: { p: 0.4, good: { popAdd: 60, research: { supernatural: 20 } }, bad: { pop: -0.02, blight: 15 } } }, ai: 1 },
+      { label: 'Keep the gates shut until dawn', eff: { unity: -4, threat: 'haunting' }, ai: 2, auto: true },
+    ],
+  },
+  dr_lake_warned: {
+    title: 'Out of the lake', glyph: '👣', chain: true, chainId: 'dread_lake',
+    text: 'A year to the day, the watchers on the shore of {prov} saw footprints come up out of the water. The inquisitor was waiting, and wrote down every word the walkers said.',
+    options: [
+      { label: 'Keep the record sealed', eff: { research: { supernatural: 35 }, legitimacy: 2 }, ai: 2, auto: true },
+      { label: 'Read it aloud to the court', eff: { research: { supernatural: 50 }, mod: M('happiness', -3, 12, true) }, ai: 1 },
+    ],
+  },
+  a_hungry_field: { age: 2, dread: true,
+    title: 'The hungry field', glyph: '🌾', anomaly: true, danger: true, terrain: ['plains', 'hills'],
+    text: 'A field in {prov} grows tall overnight, heavy with grain, around a ring of bare earth where the surveyors\' dog lay down and did not get up.',
+    options: [
+      { label: 'A keeper of the dead blesses the harvest', eff: { food: 0.08, unity: 3 }, need: keeper, ai: 4 },
+      { label: 'Harvest it', eff: { food: 0.15, next: { ev: 'dr_field', days: 180 } }, ai: 2 },
+      { label: 'Salt the earth', eff: { gold: -15, unity: 2 }, ai: 1, auto: true },
+    ],
+  },
+  dr_field: {
+    title: 'The field wants paying', glyph: '🌾', chain: true, chainId: 'dread_field', danger: true,
+    text: 'The grain from {prov} was eaten across the realm. Now those who ate it dream of the field, and in the dream it asks for something back.',
+    options: [
+      { label: 'A keeper of the dead binds it', eff: { unity: 6 }, need: keeper, ai: 4 },
+      { label: 'Give it what it asks', eff: { pop: -0.01, food: 0.1 }, ai: 1 },
+      { label: 'Refuse it', eff: { blight: 25, mod: M('growth', -8, 24, true) }, ai: 2, auto: true },
+    ],
+  },
+  a_grave_rows: { age: 2, dread: true,
+    title: 'The rows of the dead', glyph: '💀', anomaly: true, danger: true,
+    text: 'Under a field in {prov} the surveyors\' spades struck bones: hundreds, laid in neat rows, every skull turned the same way. Toward your capital.',
+    options: [
+      { label: 'A keeper of the dead lays them to rest', eff: { legitimacy: 3, unity: 6 }, need: keeper, ai: 4 },
+      { label: 'Rebury them with rites', eff: { gold: -30, unity: 3 }, ai: 2, auto: true },
+      { label: 'Take the bones for the ossuaries', eff: { essence: 25, unity: -8, blight: 15 }, ai: 1 },
+      { label: 'Cover them over and say nothing', eff: { next: { ev: 'dr_rows', days: 300 } }, ai: 1 },
+    ],
+  },
+  dr_rows: {
+    title: 'The rows are empty', glyph: '💀', chain: true, chainId: 'dread_rows', danger: true,
+    text: 'Shepherds in {prov} say the grave field has been opened from below. The rows are empty, and the tracks lead toward your towns.',
+    options: [
+      { label: 'A keeper of the dead follows the tracks', eff: { unity: 6, legitimacy: 2 }, need: keeper, ai: 4 },
+      { label: 'Send soldiers after them', eff: { risk: { p: 0.5, good: { legitimacy: 3 }, bad: { troops: -60 } } }, need: (s, c) => c.troops >= 200 ? null : 'Needs 200 troops at home', ai: 2 },
+      { label: 'Warn the villages', eff: { threat: 'haunting', mod: M('happiness', -4, 12, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_sleeping_town: { age: 3, dread: true,
+    title: 'The sleeping town', glyph: '💤', anomaly: true, danger: true, terrain: ['plains', 'hills', 'forest', 'marsh'],
+    text: 'In {prov} lies a village where everyone is asleep. They breathe. They do not wake. The two surveyors who stayed the night are sleeping now too.',
+    options: [
+      { label: 'A keeper of the dead wakes them', eff: { popAdd: 120, legitimacy: 2 }, need: keeper, ai: 4 },
+      { label: 'Carry the sleepers out', eff: { risk: { p: 0.5, good: { popAdd: 80, unity: 4 }, bad: { next: { ev: 'dr_sleep', days: 90 } } } }, ai: 2 },
+      { label: 'Burn the village with the sleepers in it', eff: { unity: -12, legitimacy: -3 }, ai: 1 },
+      { label: 'Close the roads and leave them', eff: { troops: -10, next: { ev: 'dr_sleep', days: 240 } }, ai: 1, auto: true },
+    ],
+  },
+  dr_sleep: {
+    title: 'The sleep spreads', glyph: '💤', chain: true, chainId: 'dread_sleep', danger: true,
+    text: 'The sleep from {prov} has reached your towns. A weaver dozed at the loom and did not wake; then the weaver\'s street; then the next.',
+    options: [
+      { label: 'A keeper of the dead keeps vigil', eff: { unity: 6 }, need: keeper, ai: 4 },
+      { label: 'Close the roads and markets', eff: { gold: -40, mod: M('tax', -15, 12, true) }, ai: 2 },
+      { label: 'Let it run its course', eff: { pop: -0.03, mod: M('growth', -10, 24, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_ageing_portrait: { age: 3, dread: true,
+    title: 'The ageing portrait', glyph: '🖼', anomaly: true, danger: true,
+    text: 'In a ruined hall in {prov} hangs a portrait of {ruler}, painted long before {ruler} was born. As the surveyors watched, its face grew older.',
+    options: [
+      { label: 'A keeper of the dead unbinds it', eff: { legitimacy: 3 }, need: keeper, ai: 4 },
+      { label: 'Burn it where it hangs', eff: { risk: { p: 0.6, good: { unity: 5 }, bad: { legitimacy: -5, authority: -20 } } }, ai: 2 },
+      { label: 'Bring it to court to be studied', eff: { research: { supernatural: 30 }, next: { ev: 'dr_portrait', days: 360 } }, ai: 1 },
+      { label: 'Leave it hanging', eff: { legitimacy: -2, next: { ev: 'dr_portrait', days: 720 } }, ai: 1, auto: true },
+    ],
+  },
+  dr_portrait: {
+    title: 'The portrait is finished', glyph: '🖼', chain: true, chainId: 'dread_portrait', danger: true,
+    text: 'The portrait from {prov} now shows {ruler} dead, and the court has seen it. Servants whisper that the day is near.',
+    options: [
+      { label: 'A keeper of the dead takes it away', eff: { legitimacy: 4 }, need: keeper, ai: 4 },
+      { label: 'Destroy it at any price', eff: { gold: -80, unity: -5 }, ai: 2 },
+      { label: 'Let the court talk', eff: { legitimacy: -5, authority: -30, mod: M('happiness', -5, 12, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_bell_below: { age: 3, dread: true,
+    title: 'The bell below', glyph: '🔔', anomaly: true, danger: true, terrain: ['hills', 'mountains', 'marsh'],
+    text: 'Under the ground of {prov} a bell tolls. The surveyors counted the strokes for a month: one for every death in {realm}, rung before the news arrived.',
+    options: [
+      { label: 'A keeper of the dead silences it', eff: { unity: 6 }, need: keeper, ai: 4 },
+      { label: 'Dig for the bell', eff: { risk: { p: 0.4, good: { iron: 40, essence: 20 }, bad: { troops: -40, threat: 'haunting' } } }, ai: 1 },
+      { label: 'Count the deaths it rings', eff: { research: { society: 15 }, mod: M('happiness', -3, 18, true) }, ai: 2, auto: true },
+    ],
+  },
+  a_hollow_return: { age: 4, dread: true,
+    title: 'The surveyors come home', glyph: '🚶', anomaly: true, danger: true, terrain: ['forest', 'marsh', 'mountains'],
+    text: 'The surveyors who mapped {prov} came home a season late. They answer to their names and remember their children. Their dogs will not go near them.',
+    options: [
+      { label: 'An inquisitor questions them', eff: { research: { supernatural: 40 }, legitimacy: 2 }, need: inquisitor, ai: 4 },
+      { label: 'Lock them away', eff: { unity: -5, authority: -10 }, ai: 2 },
+      { label: 'Drive them back into the wild', eff: { unity: -3, threat: 'haunting' }, ai: 1 },
+      { label: 'Welcome them home', eff: { risk: { p: 0.4, good: { research: { supernatural: 25 } }, bad: { pop: -0.005, next: { ev: 'dr_hollow', days: 120 } } } }, ai: 1, auto: true },
+    ],
+  },
+  dr_hollow: {
+    title: 'The quiet spreads', glyph: '🚶', chain: true, chainId: 'dread_hollow', danger: true,
+    text: 'Others now share the quiet of the surveyors from {prov}. Families in your towns say a parent, a sibling, a child came back from the fields not quite the same.',
+    options: [
+      { label: 'A keeper of the dead tells the true from the false', eff: { unity: 6 }, need: keeper, ai: 4 },
+      { label: 'Purge the changed', eff: { pop: -0.02, authority: 20, unity: -10 }, ai: 1 },
+      { label: 'Pretend nothing is wrong', eff: { pop: -0.03, blight: 25, mod: M('happiness', -8, 24, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_counting_dark: { age: 4, dread: true,
+    title: 'The counting dark', glyph: '🕯', anomaly: true, danger: true, terrain: ['mountains', 'hills'],
+    text: 'In a cave of {prov} torches gutter out, and something in the dark counts the surveyors aloud as they pass. Always one fewer than went in.',
+    options: [
+      { label: 'An inquisitor walks in with a lamp', eff: { research: { supernatural: 35 }, iron: 20 }, need: inquisitor, ai: 4 },
+      { label: 'Map it anyway', eff: { risk: { p: 0.5, good: { iron: 40, research: { engineering: 20 }, reveal: true }, bad: { troops: -40 } } }, ai: 2 },
+      { label: 'Wall it up', eff: { stone: -30, unity: 2 }, ai: 2, auto: true },
+      { label: 'Leave it open', eff: { next: { ev: 'dr_dark', days: 360 } }, ai: 1 },
+    ],
+  },
+  dr_dark: {
+    title: 'Out of the dark', glyph: '🕯', chain: true, chainId: 'dread_dark', danger: true,
+    text: 'Something came up out of the counting cave of {prov} on a moonless night. The herds nearby are gone, and it is still counting.',
+    options: [
+      { label: 'Hunt it in its den', eff: { risk: { p: 0.5, good: { legitimacy: 4, essence: 15 }, bad: { troops: -80 } } }, need: (s, c) => c.troops >= 300 ? null : 'Needs 300 troops at home', ai: 2 },
+      { label: 'Warn the settlers and stay away', eff: { threat: 'beasts', mod: M('happiness', -4, 12, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_book_of_names: { age: 4, dread: true,
+    title: 'A book of names', glyph: '📕', anomaly: true, danger: true, terrain: ['forest', 'marsh', 'hills'],
+    text: 'At a cold altar in {prov} the surveyors found a book bound in hide. It holds names: the names of {realm}\'s people, page after page, and some are crossed out.',
+    options: [
+      { label: 'An inquisitor hunts the coven down', eff: { authority: 20, legitimacy: 3 }, need: inquisitor, ai: 4 },
+      { label: 'Read the book', eff: { research: { supernatural: 50 }, essence: 15, legitimacy: -3, mod: M('happiness', -6, 12, true) }, ai: 1 },
+      { label: 'Burn it', eff: { unity: 4, next: { ev: 'dr_names', days: 240 } }, ai: 2, auto: true },
+    ],
+  },
+  dr_names: {
+    title: 'The names are dying', glyph: '📕', chain: true, chainId: 'dread_names', danger: true,
+    text: 'The book burned, but the coven of {prov} kept a copy. The people whose names were crossed out have begun to die in their sleep.',
+    options: [
+      { label: 'An inquisitor hunts the coven down', eff: { authority: 15, legitimacy: 2 }, need: inquisitor, ai: 4 },
+      { label: 'Pay hedge-witches to ward every door', eff: { gold: -70 }, ai: 2 },
+      { label: 'Bury the dead and wait', eff: { pop: -0.01, authority: -20, threat: 'coven' }, ai: 1, auto: true },
+    ],
+  },
+  a_silent_watch: { age: 5, dread: true,
+    title: 'The silent watch', glyph: '🛡', anomaly: true, danger: true,
+    text: 'On a hill in {prov} stand ranks of soldiers in armour of no realm. They have stood there since before the first map was drawn. Today, as the surveyors passed, they turned their heads.',
+    options: [
+      { label: 'A keeper of the dead tells them their war is over', eff: { unity: 8, legitimacy: 3, equipment: 30 }, need: keeper, ai: 4 },
+      { label: 'Challenge them', eff: { risk: { p: 0.5, good: { equipment: 60, legitimacy: 4 }, bad: { troops: -150, threat: 'deathless' } } }, need: (s, c) => c.troops >= 400 ? null : 'Needs 400 troops at home', ai: 1 },
+      { label: 'Wall the hill and post a guard', eff: { gold: -40, stone: -30, next: { ev: 'dr_watch', days: 720 } }, ai: 2 },
+      { label: 'Walk away quietly', eff: { next: { ev: 'dr_watch', days: 360 } }, ai: 1, auto: true },
+    ],
+  },
+  dr_watch: {
+    title: 'The watch marches', glyph: '🛡', chain: true, chainId: 'dread_watch', danger: true,
+    text: 'The silent soldiers of {prov} have come down from their hill. They march in step, without a sound, and the land they cross goes grey.',
+    options: [
+      { label: 'A keeper of the dead stands in their road', eff: { unity: 8, legitimacy: 2 }, need: keeper, ai: 4 },
+      { label: 'Muster the realm against them', eff: { troops: -100, equipment: -20, legitimacy: 3 }, ai: 2 },
+      { label: 'Let them pass and pray', eff: { threat: 'deathless', blight: 30, mod: M('happiness', -6, 24, true) }, ai: 1, auto: true },
+    ],
+  },
+  a_door_in_hill: { age: 5, dread: true,
+    title: 'A door in the hill', glyph: '🚪', anomaly: true, danger: true, terrain: ['hills', 'mountains', 'forest'],
+    text: 'In {prov} there is a door in the hillside that was not there yesterday. Through the keyhole the surveyors saw the streets of your own capital, empty, under a black sky.',
+    options: [
+      { label: 'An inquisitor bricks it up with the proper words', eff: { legitimacy: 3, research: { supernatural: 20 } }, need: inquisitor, ai: 4 },
+      { label: 'Go through', eff: { risk: { p: 0.3, good: { research: { supernatural: 80 }, mana: 20 }, bad: { troops: -60, pop: -0.02, blight: 30 } } }, ai: 1 },
+      { label: 'Bury the hill', eff: { gold: -30, stone: -40, unity: 3 }, ai: 2, auto: true },
+      { label: 'Mark it and keep away', eff: { mod: M('happiness', -4, 12, true) }, ai: 1 },
+    ],
+  },
+
   // ---- ASP-1: the concluding decisions of the story origins (raised by origins.js, never at random) ----
   story_first_kingdom: {
     title: 'What the kingdom stands for', glyph: '👑', scope: 'capital', chain: true, story: true, wait: 180,
@@ -711,8 +932,13 @@ export const DECISIONS = {
 };
 
 function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
+// DRD-01: the safer ways through dread need the right person at home (masters of their lines count).
+const hasAtHome = (s, c, ks) => s.characters.some(x => x.civ === c.id && atHome(x) && isAny(x, ks));
+function keeper(s, c) { return hasAtHome(s, c, KEEPERS_OF_THE_DEAD) ? null : 'Needs a keeper of the dead at home: a priest, cleric, paladin, inquisitor, archmage or soulbinder'; }
+function inquisitor(s, c) { return hasAtHome(s, c, ['inquisitor']) ? null : 'Needs an inquisitor at home'; }
 
-export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly && !DECISIONS[k].biomes);
+export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly && !DECISIONS[k].biomes && !DECISIONS[k].dread);
+export const DREAD_ANOMALIES = Object.keys(DECISIONS).filter(k => DECISIONS[k].dread); // DRD-01: stirred by the ages
 export const LAND_ANOMALIES = Object.keys(DECISIONS).filter(k => DECISIONS[k].biomes); // LOR-01
 export const CHAINS = [...new Set(Object.values(DECISIONS).map(d => d.chainId).filter(Boolean))];
 
@@ -838,6 +1064,7 @@ function resolve(state, civ, pe, idx) {
   log(state, civ.id, `${d.title}${p ? ` (${p.name})` : ''}: ${o.label.toLowerCase()}${note ? '. ' + note : ''}.`);
 }
 
+const THREAT_STRENGTH = { wolves: 250, haunting: 300, beasts: 300, coven: 350, deathless: 450 };
 function apply(state, civ, e, p, d) {
   const notes = [];
   for (const k of ['gold', 'timber', 'stone', 'iron', 'civgoods', 'equipment', 'horses', 'mana', 'essence']) {
@@ -881,9 +1108,19 @@ function apply(state, civ, e, p, d) {
     for (const q of p.neighbors) for (const r of [q, ...state.provinces[q].neighbors]) if (civ.knowledge[r] === 0) { civ.knowledge[r] = 1; n++; }
     notes.push(n ? `${n} unknown lands come into view` : 'nothing new beyond');
   }
-  if (e.threat && p && !p.threat && !p.settlement) {
-    p.threat = { kind: e.threat, strength: 250 };
-    notes.push(`the pack keeps ${p.name}`);
+  if (e.threat && p) {
+    // the place itself if it is open wild land, else the nearest open land beside it
+    const q = [p, ...p.neighbors.map(n => state.provinces[n])].find(x => !x.threat && !x.settlement);
+    if (q) {
+      const base = THREAT_STRENGTH[e.threat] || 250;
+      q.threat = { kind: e.threat, strength: d.dread || d.chainId?.startsWith('dread') ? Math.round(base * (EPOCH.threatCap[state.age || 1] || 1)) : base };
+      notes.push(e.threat === 'wolves' ? `the pack keeps ${q.name}` : `${THREATS[e.threat].label.toLowerCase()} now haunt ${q.name}`);
+    }
+  }
+  if (e.blight && p && (p.owner == null || p.owner === civ.id)) {
+    const until = state.day + e.blight * 365;
+    p.blight = { until: Math.max(until, p.blight?.until || 0), label: d.title };
+    notes.push(`${p.name} turns deathly for ${e.blight} years`);
   }
   if (e.tech && TECHS[e.tech] && !civ.known[e.tech]) {
     civ.known[e.tech] = state.day || 1;
@@ -966,7 +1203,8 @@ export function effectText(eff, civ) {
   if (eff.troops) t.push(`${sg(eff.troops)} troops`);
   if (eff.deposit) t.push(`a new ${eff.deposit} deposit`);
   if (eff.reveal) t.push('reveals the land beyond');
-  if (eff.threat) t.push('a beast pack makes its lair here');
+  if (eff.threat) t.push(eff.threat === 'wolves' ? 'a beast pack makes its lair here' : `${(THREATS[eff.threat]?.label || eff.threat).toLowerCase()} take hold nearby`);
+  if (eff.blight) t.push(`the land here turns deathly for ${eff.blight} years`);
   if (eff.tech) t.push(`learn ${TECHS[eff.tech] ? TECHS[eff.tech].label : eff.tech}`);
   if (eff.classOpen) t.push(`${eff.classOpen.replace(/_/g, ' ')}s may join the hall`);
   if (eff.doom) t.push({ halt: 'the doom weapon is given up (half its stone and timber back); the courts think better of you for years', inspect: 'a year without progress; the courts\' anger halves meanwhile', refuse: 'the work goes on; the angry courts cut their trade and may make war on the site' }[eff.doom]);

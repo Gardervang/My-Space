@@ -36,6 +36,7 @@ export function envSources(state, p) {
     const kind = { deathless: 'deathly', reclaimed: 'verdant' }[wc.kind];
     if (kind && (wc.sources.some(x => x.prov === p.id) || wc.taint.includes(p.id))) out.push({ kind, pressure: wc.sources.some(x => x.prov === p.id) ? 4 : 2, label: 'The Reckoning', owner: null });
   }
+  if (p.blight && p.blight.until > state.day) out.push({ kind: 'deathly', pressure: 2, label: `A cursed place (${p.blight.label})`, owner: null }); // DRD-01
   if (longNightAt(state, p.id)) out.push({ kind: 'deathly', pressure: MORTALITY.pressure, label: 'The Long Night', owner: null });
   if (p.settlement) {
     const st = staffing(p);

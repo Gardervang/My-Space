@@ -7446,6 +7446,99 @@ console.log('Class evolution (CLS-01): professions grow with the civilisation');
   careers > 0 && adv > 0 && founders > 0 ? pass(`60 AI years: ${careers} people trained into new professions, ${adv} serving in advanced ones, ${founders} traditions founded; ${alive.length - adv} still follow a foundational calling`) : fail(`ai careers ${careers} adv ${adv} founders ${founders}`);
 }
 
+console.log('Dread (DRD-01): anomalies that cost something and come back');
+{
+  const DD = await import('../src/sim/decisions.js');
+  const AG = await import('../src/sim/ages.js');
+  const PR = await import('../src/sim/professions.js');
+  const K = DD.DREAD_ANOMALIES, Dd = DD.DECISIONS;
+  const gated = (k) => Dd[k].options.some(o => o.need && /keeper|inquisitor/.test(o.need.name));
+  const nexts = K.flatMap(k => Dd[k].options.flatMap(o => [o.eff.next, o.eff.risk?.bad?.next, o.eff.risk?.good?.next])).filter(Boolean);
+  const ages = [2, 3, 4, 5].map(n => K.filter(k => Dd[k].age === n).length);
+  K.length === 12 && K.every(k => Dd[k].danger && Dd[k].anomaly && Dd[k].age >= 2 && Dd[k].options.some(o => o.auto) && gated(k))
+    && nexts.length >= 10 && nexts.every(x => Dd[x.ev] && Dd[x.ev].chain) && ages.every(n => n >= 2) && DD.ANOMALY_KINDS.length === 30 && !K.some(k => DD.ANOMALY_KINDS.includes(k))
+    ? pass(`twelve dread anomalies (by age II–V: ${ages.join(' / ')}), each dangerous, each with a quiet default, each with a safer way for a keeper of the dead or an inquisitor; ${nexts.length} ways for them to come back`) : fail(`dread ${K.length} ages ${ages} nexts ${nexts.length}`);
+
+  const { state } = newGame(42);
+  state.provinces.every(p => !(p.anomalies || []).some(k => K.includes(k)))
+    ? pass('the first age is free of them: a new world holds no dread anomaly, and the wonders lie where they always did') : fail('dread at start');
+  const s2 = newGame(42).state, perAge = [];
+  for (const n of [2, 3, 4, 5]) {
+    const had = new Set(s2.provinces.flatMap(p => (p.anomalies || []).map((k, i) => p.id + ':' + i)));
+    s2.age = n; AG.stirDread(s2, n);
+    const fresh = s2.provinces.flatMap(p => (p.anomalies || []).map((k, i) => [p.id + ':' + i, k])).filter(([id]) => !had.has(id)).map(x => x[1]);
+    perAge.push([n, fresh.length, fresh.every(k => K.includes(k) && Dd[k].age <= n)]);
+  }
+  perAge.every(x => x[1] > 0 && x[2]) && s2.provinces.every(p => p.anomalies.length <= AG.AGE_WAVE.maxPerProvince) && AG.DREAD_WAVE[5] > AG.DREAD_WAVE[2]
+    ? pass(`each new age stirs dread in more places (${perAge.map(x => `${['', 'I', 'II', 'III', 'IV', 'V'][x[0]]} ${x[1]}`).join(', ')}), only of kinds whose age has come`) : fail(`stir ${JSON.stringify(perAge)}`);
+
+  const civ = state.civs[state.playerCiv];
+  for (const c of state.characters) if (c.civ === civ.id && PR.isAny(c, PR.KEEPERS_OF_THE_DEAD)) c.status = 'dead';
+  state.characters = state.characters.filter(c => !(c.civ === civ.id && PR.isAny(c, PR.KEEPERS_OF_THE_DEAD)));
+  const wild = state.provinces.find(p => !p.settlement && p.owner == null && !p.threat && p.neighbors.every(n => !state.provinces[n].settlement));
+  wild.anomalies = ['a_answering_well']; civ.knowledge[wild.id] = 2; (civ.anomFound ||= {})[wild.id] = 0;
+  DD.surveyAnomaly(state, civ, wild);
+  const pe = civ.pending.find(e => e.ev === 'a_answering_well');
+  const noKeeper = DD.whyNotOption(state, civ, pe, 0);
+  const pr = makeCharacter(state, civ.id, civ.ancestry, 'priest', 'drdfix', 5); pr.id = state.nextId++; state.characters.push(pr);
+  const withKeeper = DD.whyNotOption(state, civ, pe, 0);
+  pr.status = 'abroad';
+  const away = DD.whyNotOption(state, civ, pe, 0);
+  pr.status = 'home';
+  /keeper of the dead/.test(noKeeper || '') && withKeeper === null && /keeper/.test(away || '')
+    ? pass(`a priest at home opens the safer way ("${Dd.a_answering_well.options[0].label}"); without one, or with the priest away: ${noKeeper}`) : fail(`keeper ${noKeeper} | ${withKeeper} | ${away}`);
+
+  DD.chooseEvent(state, civ, pe.id, 3); // leave it be
+  const queued = (civ.chainQ || []).some(q => q.ev === 'dr_well' && q.prov === wild.id);
+  state.day += 200; DD.monthlyDecisions(state, 1);
+  const back = civ.pending.find(e => e.ev === 'dr_well');
+  const cap = state.provinces[civ.capital], pop0 = cap.pop.civilians;
+  const autoIdx = Dd.dr_well.options.findIndex(o => o.auto);
+  DD.chooseEvent(state, civ, back.id, autoIdx);
+  const src = envSources(state, wild).find(x => x.kind === 'deathly' && /cursed/i.test(x.label));
+  queued && back && cap.pop.civilians < pop0 && wild.blight && wild.blight.until >= state.day + 19 * 365 && src && DD.modSum(civ, 'happiness', civ.capital) < 0
+    ? pass(`ignore the well and it comes back half a year later: the children of ${civ.short} vanish (${pop0 - cap.pop.civilians} people), ${wild.name} turns deathly for twenty years ("${src.label}") and the realm is afraid`) : fail(`well ${queued} ${!!back} ${pop0 - cap.pop.civilians} ${JSON.stringify(wild.blight)} ${!!src}`);
+
+  state.age = 4;
+  const wild2 = state.provinces.find(p => p !== wild && !p.settlement && p.owner == null && !p.threat && p.neighbors.every(n => !state.provinces[n].settlement));
+  wild2.anomalies = ['a_lake_footprints']; civ.knowledge[wild2.id] = 2; civ.anomFound[wild2.id] = 0;
+  DD.surveyAnomaly(state, civ, wild2);
+  const lk = civ.pending.find(e => e.ev === 'a_lake_footprints');
+  const noInq = DD.whyNotOption(state, civ, lk, 0);
+  DD.chooseEvent(state, civ, lk.id, 2); // mark the shore and move on
+  state.day += 370; DD.monthlyDecisions(state, 1);
+  const out = civ.pending.find(e => e.ev === 'dr_lake');
+  DD.chooseEvent(state, civ, out.id, Dd.dr_lake.options.findIndex(o => o.auto));
+  const t = wild2.threat;
+  /inquisitor/.test(noInq || '') && out && t && t.kind === 'haunting' && t.strength > 300
+    ? pass(`footprints walk into a lake in ${wild2.name} and, a year later, out again; with the gates shut, restless spirits take the shore (${t.strength} strong in the fourth age, darker than the first)`) : fail(`lake ${noInq} ${!!out} ${JSON.stringify(t)}`);
+
+  const inq = makeCharacter(state, civ.id, civ.ancestry, 'priest', 'drdinq', 9); inq.id = state.nextId++; inq.profession = 'inquisitor'; state.characters.push(inq);
+  const wild3 = state.provinces.find(p => p !== wild && p !== wild2 && !p.settlement && p.owner == null && !p.threat);
+  wild3.anomalies = ['a_lake_footprints']; civ.knowledge[wild3.id] = 2; civ.anomFound[wild3.id] = 0;
+  DD.surveyAnomaly(state, civ, wild3);
+  const lk2 = civ.pending.find(e => e.ev === 'a_lake_footprints');
+  const r = DD.chooseEvent(state, civ, lk2.id, 0);
+  state.day += 370; DD.monthlyDecisions(state, 1);
+  const warned = civ.pending.find(e => e.ev === 'dr_lake_warned' && e.prov === wild3.id);
+  r === null && warned && !civ.pending.some(e => e.ev === 'dr_lake' && e.prov === wild3.id) && !wild3.threat && PR.isAny(inq, PR.KEEPERS_OF_THE_DEAD)
+    ? pass('with an inquisitor on the shore the same walkers come out to be questioned, not to knock at the gates') : fail(`inq ${r} ${!!warned}`);
+
+  const AI = newGame(9).state;
+  let found = 0, bad = 0;
+  for (const c of AI.civs) c.ai = true;
+  for (const c of AI.civs) for (const k of K) {
+    const p = AI.provinces.find(q => !q.settlement && (!Dd[k].terrain || Dd[k].terrain.includes(q.terrain)));
+    p.anomalies = [k]; c.knowledge[p.id] = 2; (c.anomFound ||= {})[p.id] = 0;
+    if (DD.surveyAnomaly(AI, c, p)) found++;
+    if (c.stock.gold < 0 || c.troops < 0 || c.unity < 0) bad++;
+  }
+  AI.day += 800; DD.monthlyDecisions(AI, 1); AI.day += 800; DD.monthlyDecisions(AI, 1);
+  const lingering = AI.civs.reduce((s, c) => s + (c.chainQ || []).length + (c.pending || []).length, 0);
+  found === AI.civs.length * 12 && !bad && AI.civs.every(c => c.decided > 0)
+    ? pass(`every rival met all twelve and chose without breaking anything (${lingering} stories still waiting)`) : fail(`ai found ${found} bad ${bad}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

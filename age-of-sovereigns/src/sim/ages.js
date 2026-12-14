@@ -19,7 +19,7 @@
 import { isAny, PROFESSIONS } from './professions.js';
 import { chronicleAll } from './legacy.js';
 import { makeLocalRng, hashString } from './rng.js';
-import { DECISIONS, ANOMALY_KINDS } from './decisions.js';
+import { DECISIONS, ANOMALY_KINDS, DREAD_ANOMALIES } from './decisions.js';
 import { TECHS } from './data.js';
 import { log, settledProvinces } from './sim.js';
 import { notify } from './events.js';
@@ -42,6 +42,8 @@ export const AGES = [null,
 ];
 // a wave: the share of provinces that gain an anomaly when an age begins (at most 4 each, ANO-01)
 export const AGE_WAVE = { share: 0.15, maxPerProvince: 4, ownAge: 3, pastAge: 1.5 };
+// DRD-01: the share of provinces where something dreadful stirs as each age begins; the world darkens
+export const DREAD_WAVE = { 2: 0.05, 3: 0.07, 4: 0.09, 5: 0.11 };
 export const EPOCH = {
   floor: 0.6, deadline: 1.35, lastShare: 0.85, dwell: 0.06, // fractions of the reference year / of the campaign
   need: 4, breadth: { min: 2, share: 0.25 },
@@ -159,7 +161,7 @@ function beginAge(state, n, why = 'signs') {
   log(state, null, `The ${A.name} begins (${A.genre.toLowerCase()}): ${A.text}${cause}`, true);
   chronicleAll(state, 'age', `The ${A.name}`, `The ${A.name} begins: ${A.text}${cause}`, { age: n }); // LEG-01
   if (state.civs[state.playerCiv]) notify(state, state.playerCiv, { kind: 'age', age: n, why });
-  if (!(state.rules && state.rules.noEvents)) { emergeAnomalies(state, n); wakeLairs(state, n); }
+  if (!(state.rules && state.rules.noEvents)) { emergeAnomalies(state, n); stirDread(state, n); wakeLairs(state, n); }
   crisisOnAge(state, n); // the regional crisis wakes with the Awakening
   reckoningOnAge(state, n, why);
 }
@@ -215,6 +217,27 @@ export function emergeAnomalies(state, n) {
     const k = pickAnomaly(rng, p, n);
     if (k) { p.anomalies.push(k); added++; }
   }
+  return added;
+}
+
+// DRD-01: with each age something dreadful wakes in a few places (own stream, so the wonders stay
+// where they were). Only kinds whose age has come; the newest age's kinds are the likeliest.
+export function stirDread(state, n) {
+  const share = DREAD_WAVE[n];
+  if (!share) return 0;
+  const rng = makeLocalRng(hashString(`dread:${state.seed}:${n}`));
+  let added = 0;
+  for (const p of state.provinces) {
+    const roll = rng(), pick = rng();
+    if (roll >= share || !room(state, p)) continue;
+    const pool = DREAD_ANOMALIES.filter(k => (DECISIONS[k].age || 1) <= n && (!DECISIONS[k].terrain || DECISIONS[k].terrain.includes(p.terrain)) && !(p.anomalies ||= []).includes(k));
+    if (!pool.length) continue;
+    const w = (k) => (DECISIONS[k].age === n ? 3 : 1), total = pool.reduce((s, k) => s + w(k), 0);
+    let x = pick * total, k = pool[pool.length - 1];
+    for (const c of pool) { x -= w(c); if (x <= 0) { k = c; break; } }
+    p.anomalies.push(k); added++;
+  }
+  if (added) log(state, null, `Something stirs in ${added} provinces as the age turns; surveyors will find it.`, true);
   return added;
 }
 

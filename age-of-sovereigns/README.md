@@ -921,6 +921,23 @@ and never earlier. The *Ages* screen (G, or click the age in the top bar) shows 
 the five ages with their windows, and each sign of the next with the realms that share it and
 whether yours does. Older saves read their age from the calendar with no retroactive wave.
 
+**Dread** (DRD-01, `src/sim/decisions.js`, placed by `stirDread` in `src/sim/ages.js`). The first age
+holds none. As each later age begins, something dreadful stirs in a few more places (5% of provinces in
+the Awakening, then 7%, 9% and 11%), on its own stream so the wonders stay where they were, and only
+of kinds whose age has come. Twelve kinds: in the Awakening *the well that answers*, *footprints into
+the lake*, *the hungry field* and *the rows of the dead*; in Wonders *the sleeping town*, *the ageing
+portrait* and *the bell below*; in the Ascendancy *the surveyors come home* (changed), *the counting
+dark* and *a book of names*; in the Reckoning *the silent watch* and *a door in the hill*. Each one costs
+something real, and most come back if they are left alone or handled badly: half a year or a year later a
+second event follows, worse than the first. Children vanish, the sleep spreads to your towns, the
+portrait shows your ruler dead, the silent soldiers march. Consequences last. A place can turn
+**Deathly for 20–30 years** (a cursed place is a source of Deathly influence whoever holds it later),
+restless spirits, a monster, a coven or a host of the Deathless can take the land nearby (stronger in
+later ages, like the lairs), and fear lowers happiness or growth across the realm for one or two years.
+The quiet default is never the safe one. A **keeper of the dead** at home (a priest, cleric, paladin,
+inquisitor, archmage or soulbinder, or a master of their lines) or an **inquisitor** opens a safer way
+through each of them, and rival realms take it when they can.
+
 **The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
 each with its own pressure (0–100) fed only by causes truly connected to it:
 

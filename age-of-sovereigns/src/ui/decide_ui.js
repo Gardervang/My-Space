@@ -13,12 +13,12 @@ export function decisionView(state, pe) {
   const m = state.civs[state.playerCiv], d = DECISIONS[pe.ev];
   if (!d) return null;
   const p = pe.prov != null ? state.provinces[pe.prov] : null;
-  const kind = d.anomaly ? 'ruin' : d.danger ? 'threat' : 'settled';
+  const kind = d.dread || d.chainId?.startsWith('dread') ? 'threat' : d.anomaly ? 'ruin' : d.danger ? 'threat' : 'settled';
   const left = pe.due - state.day;
   return {
     kind, rarity: null, decision: true,
     art: { kind, seed: pe.id * 31 + state.seed, color: m.color, arms: m.arms },
-    eyebrow: `${formatDate(pe.day)} · ${d.anomaly ? 'Something strange' : d.chainId ? 'A story unfolds' : 'Your realm'}${p ? ' · ' + p.name : ''}`,
+    eyebrow: `${formatDate(pe.day)} · ${d.dread ? 'Something wrong' : d.anomaly ? 'Something strange' : d.chainId?.startsWith('dread') ? 'It comes back' : d.chainId ? 'A story unfolds' : 'Your realm'}${p ? ' · ' + p.name : ''}`,
     title: `${d.glyph} ${d.title}`,
     html: `<p>${esc(eventText(state, m, pe))}</p>${d.anomaly && p ? `<p class="muted">${anomaliesLeft(m, p) ? `Your surveyors believe ${esc(p.name)} hides more. Survey it again.` : `${esc(p.name)} is now fully explored.`}</p>` : ''}
       <p class="muted small">If no choice is made within ${left} days, the court decides for you.</p>`,
