@@ -479,7 +479,7 @@ export const TECHS = {
   star_calendars:      { field: 'nature', cost: 300, label: 'Star calendars', effect: 'Harvest timing halves food spoilage.' },
   ruin_lore:           { field: 'supernatural', cost: 300, label: 'Ruin lore', req: ['systematic_inquiry'], effect: 'Old sites are catalogued: surveyors recognise what kind of ruin they have found.' },
   // Magical path (Prototype C): dormant until the realm finds actual evidence (ch. 12).
-  grove_rites:         { field: 'supernatural', cost: 300, label: 'Grove rites', evidence: 'verdant', path: 'magical', effect: 'Nature communion: build a Druidic grove. Farms on Verdant land (20+) may use Arcane cultivation: 11,000 food.' },
+  grove_rites:         { field: 'supernatural', cost: 300, label: 'Grove rites', evidence: 'verdant', path: 'magical', bonus: { luck: 5 }, effect: 'Nature communion: +5 Fortune. Build a Druidic grove. Farms on Verdant land (20+) may use Arcane cultivation: 11,000 food.' },
   death_lore:          { field: 'supernatural', cost: 300, label: 'Death lore', evidence: 'deathly', path: 'magical', effect: 'Necromancy: build an Ossuary, a house of bones and soul-lore.' },
   reanimation:         { field: 'supernatural', cost: 720, label: 'Reanimation', req: ['death_lore'], path: 'magical', effect: 'The dead can be raised as labourers, if the realm permits it by law. They need no food and never tire.' },
 };
@@ -510,7 +510,7 @@ Object.assign(TECHS, {
   warding_circles:     { field: 'supernatural', cost: 720, label: 'Warding circles', req: ['arcane_theory'], effect: 'Circles of protection: the Weeping Forest can be warded, and your living people resist the rites of the Long Night.' },
   soul_binding:        { field: 'supernatural', cost: 720, label: 'Soul binding', req: ['reanimation'], path: 'magical', effect: 'Bound souls do not fade: ossuaries raise twice as many. A deathless realm may begin the End of Mortality.' },
   alchemy:             { field: 'nature', cost: 300, label: 'Alchemy', req: ['folk_remedies', 'public_archives'], effect: 'Writing turned on strange materials: medicines, preserves, dyes and refining. Alchemists may join your hall and serve at court.' },
-  heartwood_pact:      { field: 'supernatural', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8 }, effect: 'A compact with the old woods: +8% population growth.' },
+  heartwood_pact:      { field: 'supernatural', cost: 720, label: 'Heartwood pact', req: ['grove_rites'], path: 'magical', bonus: { growth: 8, luck: 5 }, effect: 'A compact with the old woods: +8% population growth and +5 Fortune.' },
 });
 
 // ---- Hidden branches of knowledge (EKP). Each branch stays out of sight until the realm finds it
@@ -534,11 +534,11 @@ Object.assign(TECHS, {
   grave_wardens:     { field: 'supernatural', cost: 300, label: 'Grave wardens', req: ['death_lore'], branch: 'deathly', bonus: { defence: 8 }, effect: 'Necromancy learned to unbind the dead: wardens can consecrate a barrow of the Long Night without a temple, and garrisons hold 8% stronger.' },
   // Druidism: the living land, toward living cities
   herbalism:         { field: 'nature', cost: 300, label: 'Druidic herbalism', req: ['grove_rites'], branch: 'verdant', path: 'magical', bonus: { growth: 3, happiness: 2 }, effect: 'Druids teach the herb-lore of the groves: +3% population growth and +2 happiness.' },
-  living_timber:     { field: 'nature', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10 }, effect: 'Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
+  living_timber:     { field: 'nature', cost: 720, label: 'Living timber', req: ['heartwood_pact'], branch: 'verdant', path: 'magical', bonus: { b_forest: 40, buildUpkeep: -10, luck: 3 }, effect: '+3 Fortune. Halls grown rather than built: forest camps yield 40% more and buildings cost 10% less upkeep. The beginning of living cities.' },
   // Divine magic: liturgy, sacred orders and consecrated ground
   // Demonology: pacts with the demon lords beyond the Veil, and the exorcists who answer them
   rift_lore:         { field: 'supernatural', cost: 720, label: 'Rift lore', req: ['veil_studies'], branch: 'planar', path: 'magical', effect: 'Something answers from beyond the Veil. A pact with a demon lord: Brimfire, Open the Vessels, Whispers in the Dark, and the Possessed.' },
-  exorcism:          { field: 'supernatural', cost: 720, label: 'Exorcism', req: ['liturgy', 'warding_circles'], branch: 'divine', path: 'magical', bonus: { defence: 3 }, effect: 'The rites that drive demons out: cast Cleanse the Taint and Banish. Ashen land heals faster in your realm.' },
+  exorcism:          { field: 'supernatural', cost: 720, label: 'Exorcism', req: ['liturgy', 'warding_circles'], branch: 'divine', path: 'magical', bonus: { defence: 3, luck: 2 }, effect: '+2 Fortune. The rites that drive demons out: cast Cleanse the Taint and Banish. Ashen land heals faster in your realm.' },
   // Cryomancy: frost, which answers freely in winter and on cold land
   cryomancy:         { field: 'supernatural', cost: 300, label: 'Cryomancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Frost magic, free in winter and on cold land: Frostbite, Ice Road and Winter Stores.' },
   deep_winter:       { field: 'supernatural', cost: 720, label: 'Deep winter', req: ['cryomancy', 'stormcalling'], branch: 'leyline', path: 'magical', effect: 'Winter out of season: cast Deep Winter on an enemy town and the land around it.' },
@@ -548,9 +548,9 @@ Object.assign(TECHS, {
   // Haruspicy: gut magic, the future read in the entrails of the sacrifice
   haruspicy:         { field: 'supernatural', cost: 300, label: 'Haruspicy', req: ['systematic_inquiry', 'horse_breeding'], path: 'magical', effect: 'The haruspices read the future in the livers of sacrificed beasts: cast Read the Entrails and Omen of Battle (paid in food, not crystals).' },
   blood_augury:      { field: 'supernatural', cost: 720, label: 'Blood augury', req: ['haruspicy', 'death_lore'], branch: 'deathly', path: 'magical', effect: 'The forbidden rite: cast The Great Sacrifice. Omens of Battle come out good more often (85%).' },
-  liturgy:           { field: 'supernatural', cost: 300, label: 'Liturgy of the answered prayer', evidence: 'divine', branch: 'divine', path: 'magical', bonus: { unity: 1, legit: 5 }, effect: 'Prayer that is answered: +1 Unity a month and +5 legitimacy.' },
-  sacred_orders:     { field: 'society', cost: 720, label: 'Sacred orders', req: ['liturgy', 'drill_regulations'], branch: 'divine', path: 'magical', bonus: { combat: 6, recruitExp: 10 }, effect: 'Knightly orders sworn to the faith: +6% combat strength, recruits join with 10 more experience.' },
-  consecration:      { field: 'supernatural', cost: 720, label: 'Consecration', req: ['liturgy'], branch: 'divine', path: 'magical', bonus: { b_temple: 40, happiness: 2 }, effect: 'Ground made holy: temples give 40% more, +2 happiness.' },
+  liturgy:           { field: 'supernatural', cost: 300, label: 'Liturgy of the answered prayer', evidence: 'divine', branch: 'divine', path: 'magical', bonus: { unity: 1, legit: 5, luck: 5 }, effect: 'Prayer that is answered: +1 Unity a month, +5 legitimacy and +5 Fortune.' },
+  sacred_orders:     { field: 'society', cost: 720, label: 'Sacred orders', req: ['liturgy', 'drill_regulations'], branch: 'divine', path: 'magical', bonus: { combat: 6, recruitExp: 10, luck: 3 }, effect: '+3 Fortune. Knightly orders sworn to the faith: +6% combat strength, recruits join with 10 more experience.' },
+  consecration:      { field: 'supernatural', cost: 720, label: 'Consecration', req: ['liturgy'], branch: 'divine', path: 'magical', bonus: { b_temple: 40, happiness: 2, luck: 5 }, effect: '+5 Fortune. Ground made holy: temples give 40% more, +2 happiness.' },
   // Ancient machinery: from precursor gearing to automata
   clockwork:         { field: 'engineering', cost: 300, label: 'Clockwork', evidence: 'machine', branch: 'machine', path: 'industrial', bonus: { b_workshop: 20 }, effect: 'The precursors\' gearing understood and copied: workshops yield 20% more.' },
   automata:          { field: 'engineering', cost: 720, label: 'Automata', req: ['clockwork', 'mechanical_principles'], branch: 'machine', path: 'industrial', bonus: { b_mine: 25, b_smithy: 15 }, effect: 'Bronze automata work the deep seams and the bellows: mines yield 25% more, smithies 15%.' },
@@ -1225,9 +1225,9 @@ export const RULER_CLASS = {
   ranger:      { label: 'Ranger', desc: 'A ruler who knows the wild: surveyors and armies move faster.', bonus: { survey: -15, march: -5 } },
   rogue:       { label: 'Rogue', desc: 'A ruler at home in the shadows: your agents\' work is easier.', bonus: { opsDc: -1 } },
   mage:        { label: 'Mage', desc: 'A learned ruler: research quickens in every field.', bonus: { research: 1 } },
-  priest:      { label: 'Priest', desc: 'A holy ruler: the realm stands together.', bonus: { unity: 1, legit: 5 } },
+  priest:      { label: 'Priest', desc: 'A holy ruler: the realm stands together, and the gods smile on it.', bonus: { unity: 1, legit: 5, luck: 3 } },
   paladin:     { label: 'Paladin', desc: 'A crusading ruler: the realm\'s towns are held with zeal and the crown is trusted.', bonus: { defence: 15, legit: 3 } },
-  druid:       { label: 'Druid', desc: 'A ruler of the old ways: the land is kind and the people grow.', bonus: { growth: 5, happiness: 1 } },
+  druid:       { label: 'Druid', desc: 'A ruler of the old ways: the land is kind, the people grow, and the green world smiles on them.', bonus: { growth: 5, happiness: 1, luck: 3 } },
   bard:        { label: 'Bard', desc: 'A beloved ruler: courts abroad think well of you and the people are content.', bonus: { opinion: 5, happiness: 2 } },
   warlock:     { label: 'Warlock', desc: 'A ruler bound by pact: power comes easily, but the people mutter.', bonus: { authority: 1, happiness: -1 } },
   monk:        { label: 'Monk', desc: 'A disciplined ruler: recruits are trained hard and the people are at peace.', bonus: { recruitExp: 10, happiness: 1 } },

@@ -19,7 +19,7 @@ const KEY = {
   defence: (v) => `${v > 0 ? '+' : ''}${v}% garrison defence`, march: (v) => `${v > 0 ? '+' : ''}${v}% march speed`, survey: (v) => `${v}% survey time`,
   control: (v) => `+${v} frontier control`, opinion: (v) => `${v > 0 ? '+' : ''}${v} opinion abroad`, diploCap: (v) => `+${v} diplomatic capacity`,
   siege: (v) => `+${v}% siege progress`, legit: (v) => `${v > 0 ? '+' : ''}${v} legitimacy`, recruitCost: (v) => `${v}% recruit cost`, recruitDays: (v) => `${v}% training time`,
-  charter: (v) => `${v}% charter cost`, buildUpkeep: (v) => `${v}% building upkeep`, portGold: (v) => `+${v} gold a month per port`, opsDc: (v) => `${v} DC for your operations`,
+  charter: (v) => `${v}% charter cost`, buildUpkeep: (v) => `${v}% building upkeep`, portGold: (v) => `+${v} gold a month per port`, opsDc: (v) => `${v} DC for your operations`, luck: (v) => `${v > 0 ? '+' : ''}${v} Fortune`,
 };
 export function effectText(b) {
   return Object.entries(b || {}).map(([k, v]) => k.startsWith('b_') ? `+${v}% ${k.slice(2)} output` : KEY[k] ? KEY[k](v) : `${k} ${v}`).join(' · ');

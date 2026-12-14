@@ -6297,6 +6297,54 @@ console.log('Cryomancy: frost, which answers freely in winter and on cold land')
   FR.frozen(ai, inv) ? pass('rival courts lock invaders in ice') : fail('ai frost');
 }
 
+console.log('Fortune: divine and druidic favour that leans the dice');
+{
+  const F = await import('../src/sim/fortune.js');
+  const FR = await import('../src/sim/frost.js');
+  const PY = await import('../src/sim/pyro.js');
+  const MG = await import('../src/sim/magic.js');
+  const { spellbookPanel } = await import('../src/ui/magic_ui.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  A.rulerClass = 'warrior'; B.rulerClass = 'warrior';
+  F.fortune(A) === 0 && F.shelter(A) === 1 && F.d20Luck(A) === 0 && F.gambleOdds(A, 0.65) === 0.65 ? pass('a realm without divine or druidic arts has no Fortune: every roll as it falls') : fail('base fortune');
+  A.known.liturgy = 1;
+  const holy = F.fortune(A);
+  A.known.grove_rites = 1; A.rulerClass = 'druid';
+  const both = F.fortune(A);
+  for (const k of ['consecration', 'sacred_orders', 'exorcism', 'heartwood_pact', 'living_timber']) A.known[k] = 1;
+  holy === 5 && both === 13 && F.fortune(A) === F.FORTUNE.cap ? pass(`Liturgy gives ${holy} Fortune, Grove rites and a druid ruler bring it to ${both}, and it stops at ${F.FORTUNE.cap}`) : fail(`fortune sum ${holy} ${both} ${F.fortune(A)}`);
+  F.d20Luck(A) === 3 && F.gambleOdds(A, 0.65) === 0.95 && Math.abs(F.luckyRoll(A, 0.5) - 0.65) < 1e-9 && F.shelter(A) === 0.4 && F.woundShare(A) === 0.4
+    ? pass('at full Fortune: +3 on expedition checks, gambles 65% → 95%, the battle roll leans 15 points, misfortune and wounds strike 60% less') : fail('fortune effects');
+  // misfortune on the land: wildfire and killing frost reach a blessed realm less often
+  const wood = state.provinces.find(p => p.owner === A.id && PY.fireChance(state, p) > 0) || state.provinces.find(p => p.owner === A.id);
+  const prior = wood.terrain; wood.terrain = 'forest';
+  const fc = PY.fireChance(state, wood); A.known = { ...A.known }; const save = A.known; A.known = {}; A.rulerClass = 'warrior';
+  const fc0 = PY.fireChance(state, wood); A.known = save; A.rulerClass = 'druid';
+  wood.terrain = prior;
+  Math.abs(fc - fc0 * 0.4) < 1e-9 && fc0 > 0 ? pass(`wildfire takes a blessed forest ${Math.round(fc * 100)}% of the time, not ${Math.round(fc0 * 100)}%`) : fail(`fire shelter ${fc} ${fc0}`);
+  const hits = (civ) => { let n = 0; for (let i = 0; i < 300; i++) n += FR.killingFrost(state, state.provinces[civ.capital].neighbors.find(q => state.provinces[q].owner === civ.id) ?? civ.capital).filter(pid => state.provinces[pid].owner === civ.id).length; return n; };
+  for (const c of state.civs) c.mods = [];
+  const hA = hits(A), hB = hits(B);
+  hA < hB ? pass(`killing frost: ${hA} blights on the blessed realm's fields against ${hB} on its rival's in 300 frosts`) : fail(`frost shelter ${hA} ${hB}`);
+  // omens speak kindly more often
+  const omens = (civ) => { let g = 0; const a = muster(state, civ, { men: 300, dead: 0, guns: 0 }); civ.stock.food = 1e9; civ.known.haruspicy = 1; for (let i = 0; i < 200; i++) { delete civ.spellCd?.battle_omen; delete a.omen; MG.castSpell(state, civ, 'battle_omen', { army: a.id }); g += MG.goodOmen(state, a) ? 1 : 0; } return g; };
+  const gA = omens(A), gB = omens(B);
+  gA > gB && gA >= 170 ? pass(`omens of battle: ${gA} of 200 good for the blessed realm, ${gB} for its rival`) : fail(`omens ${gA} ${gB}`);
+  // event gambles come good more often
+  const { DECISIONS } = await import('../src/sim/decisions.js');
+  const gid = Object.keys(DECISIONS).find(k => DECISIONS[k].options.some(o => o.eff.risk && o.eff.risk.good.gold));
+  if (gid) {
+    const D = await import('../src/sim/decisions.js'); const oi = DECISIONS[gid].options.findIndex(o => o.eff.risk && o.eff.risk.good.gold);
+    const play = (civ) => { let w = 0; for (let i = 0; i < 200; i++) { const g0 = civ.stock.gold; civ.pending = [{ id: 'x' + i, ev: gid, prov: civ.capital, due: state.day + 60 }]; D.chooseEvent(state, civ, 'x' + i, oi); if (civ.stock.gold - g0 > DECISIONS[gid].options[oi].eff.risk.bad.gold) w++; } return w; };
+    const wA = play(A), wB = play(B);
+    wA > wB ? pass(`a gamble in "${DECISIONS[gid].title}": ${wA} of 200 come good for the blessed realm, ${wB} for its rival`) : fail(`gamble ${wA} ${wB}`);
+  }
+  const html = spellbookPanel({ ...state, playerCiv: A.id });
+  /✧ Fortune 30/.test(html) && /Liturgy/.test(html) && /Druid ruler \+3/.test(html) ? pass('the Spellbook shows Fortune, what it does and where it comes from') : fail('fortune panel');
+  !/✧ Fortune/.test(spellbookPanel({ ...state, playerCiv: B.id })) ? pass('…and stays out of the way for a realm without it') : fail('fortune panel hidden');
+}
+
 console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');
 {
   const LG = await import('../src/sim/legend.js');

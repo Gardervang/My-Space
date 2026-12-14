@@ -2249,6 +2249,31 @@ Frost costs mana, but in winter (December to February), or cast on tundra or mou
 
 **Killing frost: the price of cold.** Frostbite and Deep Winter can send a killing frost onto the fields next door, whoever owns them, your own included: each has about a one-in-three chance of a quarter less harvest for three months. Rival courts lock invaders in ice, call winter down on enemy towns, and frost their granaries when they hold great stores.
 
+### Fortune: the favour of gods and green things
+
+**Fortune** is a realm stat (0 to 30) that only divine and druidic magic raise. It never decides anything by itself. It tilts dice the game already throws, always in the realm's favour (`fortune.js`).
+
+| Source | Fortune |
+|---|---|
+| Liturgy of the answered prayer, Consecration | +5 each |
+| Sacred orders | +3 |
+| Exorcism | +2 |
+| Grove rites, Heartwood pact | +5 each |
+| Living timber | +3 |
+| A priest or druid ruler | +3 |
+
+| Where it shows | At Fortune 30 |
+|---|---|
+| Battle: the day's chance roll leans your way | about +3% strength on an average day |
+| A beaten commander falls wounded | 60% less often |
+| Risky event choices come good | +30 points (at most 95%) |
+| Expedition checks (d20) | +1 per 10 Fortune |
+| Finds along an expedition's way | +15 points |
+| Omen of Battle is good | +30 points (at most 95%) |
+| Wildfire and killing frost reach your land | 60% less often |
+
+Divine realms tend to collect it from their orders and consecrated ground, druidic realms from their groves; a realm that studies both reaches the cap. The Spellbook shows your Fortune, what it does and where it comes from.
+
 ### Demonology: pacts beyond the Veil
 
 Some courts bargain with what lives past the Veil. **Rift lore** (supernatural; needs Veil studies) lets your realm swear a **pact** with one of three demon lords. You make the pact in the Spellbook. The lord grants a gift for as long as the pact holds:

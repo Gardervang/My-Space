@@ -16,6 +16,7 @@ import { log, dateOf } from './sim.js';
 import { atWar, killFrom } from './war.js';
 import { rand } from './rng.js';
 import { douse } from './pyro.js';
+import { shelter } from './fortune.js';
 
 export const FROST = {
   cold: ['tundra', 'mountains'],
@@ -40,7 +41,7 @@ export function killingFrost(state, pid) {
   const hit = [];
   for (const q of state.provinces[pid].neighbors) {
     const p = state.provinces[q];
-    if (p.owner == null || R(state) >= FROST.killChance) continue;
+    if (p.owner == null || R(state) >= FROST.killChance * shelter(state.civs[p.owner])) continue;
     const owner = state.civs[p.owner];
     (owner.mods ||= []).push({ key: 'b_farm', amt: FROST.killFarm, until: state.day + FROST.killDays, prov: p.id, src: 'Killing frost' });
     log(state, owner.id, `A killing frost lies on the fields of ${p.name}.`);

@@ -1423,7 +1423,7 @@ function claimBlock(p) {
     <div class="row"><button class="btn solid" ${act('claim', { prov: p.id })} ${why ? 'disabled' : ''}>Open charter</button><span class="small muted">${charterCost(state, m)} Authority · 12 months · load ${adminLoad(state, m)}/${adminCapacity(m)}</span></div>${why ? `<div class="why">${esc(why)}</div>` : ''}`;
 }
 
-const BONUS_WORDS = { combat: 'combat', defence: 'garrisons', tax: 'taxes', research: 'research work per field', legit: 'legitimacy', upkeep: 'military upkeep', buildUpkeep: 'building upkeep', happiness: 'happiness', unity: 'Unity a month', growth: 'growth', march: 'march time', survey: 'survey time', opinion: 'opinion of you' };
+const BONUS_WORDS = { combat: 'combat', defence: 'garrisons', tax: 'taxes', research: 'research work per field', legit: 'legitimacy', upkeep: 'military upkeep', buildUpkeep: 'building upkeep', happiness: 'happiness', unity: 'Unity a month', growth: 'growth', march: 'march time', survey: 'survey time', opinion: 'opinion of you', luck: 'Fortune' };
 const PCT_KEYS = ['combat', 'defence', 'tax', 'upkeep', 'buildUpkeep', 'growth', 'march', 'survey'];
 function bonusWords(b, v) {
   const sign = v > 0 ? '+' : '';

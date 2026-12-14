@@ -29,6 +29,7 @@
 // and the hostile spells are acts of war, so they need a war. Rival courts cast too (aiMagic).
 // State: civ.spellCd {spell: day}, p.ward / p.rain {until}, a.veil (day), civ.mods for yields.
 
+import { fortune, FORTUNE } from './fortune.js'; // Fortune
 import { post, log, settledProvinces } from './sim.js';
 import { atWar, inBattle, killFrom } from './war.js';
 import { syncMix } from './units.js';
@@ -422,7 +423,7 @@ export function castSpell(state, civ, id, t = {}) {
       what = `the liver speaks of the land around ${p.name}: ${seen.length ? `${seen.length} foreign ${seen.length > 1 ? 'armies' : 'army'} (${men.toLocaleString('en')} strong)` : 'no foreign army'} within two days' march${torn ? `, ${torn} of them hidden by a veil that is now torn` : ''}`; break;
     }
     case 'battle_omen': {
-      const good = rand(state, 'omen:' + civ.id) < (civ.known.blood_augury ? MAGIC.omenGoodBlood : MAGIC.omenGood);
+      const good = rand(state, 'omen:' + civ.id) < Math.min(FORTUNE.omenMax, (civ.known.blood_augury ? MAGIC.omenGoodBlood : MAGIC.omenGood) + fortune(civ) * FORTUNE.omen);
       a.omen = { until: state.day + MAGIC.omenDays, good };
       a.morale = Math.max(0, Math.min(100, (a.morale ?? 100) + (good ? MAGIC.omenMorale : -MAGIC.omenIll)));
       what = good ? `the signs are good for the ${a.name}: the soldiers march with confidence, and its scouts will see the enemy coming` : `the omen is ill for the ${a.name}, and the soldiers mutter`; break;

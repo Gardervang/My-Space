@@ -11,6 +11,7 @@
 // separate and affects willingness to negotiate and happiness, never score.
 
 import { fireBars } from './pyro.js'; // Pyromancy
+import { luckyRoll, woundShare } from './fortune.js'; // Fortune
 import { frozen, iceRoad, FROST } from './frost.js'; // Cryomancy
 import { claimOn, personalUnion } from './dynasty.js';
 import { unionForbidsWar, vassalCallers, noteUnionWar, overlordUnion, makeUnion, UNION } from './unions.js';
@@ -542,7 +543,7 @@ export function fightDay(state, b) {
     cmd: { att: commandEffects(state, arm.att), def: commandEffects(state, arm.def) } };
   for (const X of ['att', 'def']) {
     formationNotes(state, b, X, M[X], M[Y_(X)], p);
-    ctx.rnd[X] = 1 + (rand(state, 'battle:' + b.id) * 2 - 1) * WAR.variation;
+    ctx.rnd[X] = 1 + (luckyRoll(state.civs[arm[X][0].civ], rand(state, 'battle:' + b.id)) * 2 - 1) * WAR.variation; // Fortune leans the roll
   }
   // a plan taken up after the command delay changes the standing modifiers mid-day
   ctx.refresh = () => { for (const X of ['att', 'def']) S[X] = sideStats(state, arm[X]); setMods(); };
@@ -696,7 +697,7 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
     rec.cmd[s] ||= c.name;
     grantXp(c, winner === s ? COMMAND.battleXp.win : COMMAND.battleXp.other, `battle:${b.id}:${c.id}`);
     // a beaten commander may fall wounded in the rout and leave the command
-    if (winner && winner !== s && rand(state, 'battle:' + b.id) < COMMAND.woundRisk) {
+    if (winner && winner !== s && rand(state, 'battle:' + b.id) < COMMAND.woundRisk * woundShare(state.civs[a.civ])) {
       c.health = 'injured'; c.healDays = 90;
       a.commander = null; c.status = 'home';
       log(state, c.civ, `${c.name} was wounded in the rout at ${p.name} and carried from the field.`, true);

@@ -16,6 +16,7 @@ import { hallTrained, foreignTrainers, tickTraining } from './training.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
 import { log, post, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
+import { d20Luck, fortune, FORTUNE } from './fortune.js';
 import { approachCap, hasCap, groupCaps, needText, CAPS } from './capabilities.js';
 import { expeditionRoute } from './voyages.js';
 import { initMortal, markItems, markAffinity, xpFactor, hireCostOf, recordDeath, payWages, keepHall, yearlyMortal, monthlyMortal, MARKS } from './mortal.js';
@@ -677,7 +678,7 @@ export function injure(state, exp, c, severity) {
   const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy').map(m => [m, healer(m)])
     .filter(([, h]) => h > 0).sort((a, b) => b[1] - a[1])[0]?.[0];
   if (doc) {
-    const mod = attrMod(doc.attrs.wis) + Math.floor(healer(doc) / 2);
+    const mod = attrMod(doc.attrs.wis) + Math.floor(healer(doc) / 2) + d20Luck(state.civs[exp.civ]);
     const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
     if (roll + mod >= 12) {
       c.health = c.health === 'grave' ? 'injured' : 'healthy';
@@ -712,7 +713,7 @@ function resolveCheck(state, exp) {
   if (!actor || actor.health === 'dead' || actor.health === 'grave') { exp.decision = exp.node; elog(state, exp, 'The attempt never happens.'); return; }
   const dc = approachDc(site, ap);
   const sit = situational(state, exp, actor, ap);
-  const mod = attrMod(effectiveAttr(actor, ap.attr)) + Math.floor(profFor(actor, ap) / 2) + sit.total;
+  const mod = attrMod(effectiveAttr(actor, ap.attr)) + Math.floor(profFor(actor, ap) / 2) + sit.total + d20Luck(state.civs[exp.civ]); // Fortune
   const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
   let margin = roll + mod - dc;
   if (margin <= -10 && ap.id === 'fight' && hasTalent(actor, 'offence_e')) margin = -9;
@@ -764,7 +765,7 @@ function resolveCheck(state, exp) {
 // Something of value turns up along the way (its own random stream: finds never change the odds of anything else).
 // An exceptional success makes a find likelier and finer.
 function findTreasure(state, exp, actor, margin) {
-  if (rand(state, 'loot') >= TREASURE.chance + (margin >= 5 ? 0.15 : 0)) return;
+  if (rand(state, 'loot') >= TREASURE.chance + (margin >= 5 ? 0.15 : 0) + fortune(state.civs[exp.civ]) * FORTUNE.treasure) return;
   const W = TREASURE.weights, total = RARITY_ORDER.reduce((s, r) => s + W[r], 0);
   let x = rand(state, 'loot') * total, rarity = 'common';
   for (const r of RARITY_ORDER) { if (x < W[r]) { rarity = r; break; } x -= W[r]; }
@@ -818,7 +819,7 @@ function sanctumChoice(state, exp, choiceId) {
       elog(state, exp, 'The vault begins to flood as the mechanism stops. The party runs for the door.');
       for (const m of members) {
         const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
-        if (roll + attrMod(m.attrs.sta) < 12) { elog(state, exp, `${m.name} is caught by the water (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 12).`); injure(state, exp, m, 'injured'); }
+        if (roll + d20Luck(state.civs[exp.civ]) + attrMod(m.attrs.sta) < 12) { elog(state, exp, `${m.name} is caught by the water (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 12).`); injure(state, exp, m, 'injured'); }
       }
       site.flooded = true;
     } else if (site.variant === 'archivists') {
@@ -832,7 +833,7 @@ function sanctumChoice(state, exp, choiceId) {
       elog(state, exp, 'Behind the party, the sleeping wards breathe out. A grey fever rides home with them.');
       for (const m of members) {
         const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
-        if (roll + attrMod(m.attrs.sta) < 10) { elog(state, exp, `${m.name} falls to the fever (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 10).`); injure(state, exp, m, 'injured'); }
+        if (roll + d20Luck(state.civs[exp.civ]) + attrMod(m.attrs.sta) < 10) { elog(state, exp, `${m.name} falls to the fever (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 10).`); injure(state, exp, m, 'injured'); }
       }
     } else if (site.variant === 'forgewrights') {
       elog(state, exp, 'The deep fire rises as the anvil leaves. The lower halls fall in, and a seam of red ore glows in the broken rock.');

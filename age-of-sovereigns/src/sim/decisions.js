@@ -15,6 +15,7 @@ import { EPOCH } from './ages.js';
 import { endStory } from './origins.js';
 import { answerDemand, projectOf } from './legend.js';
 import { bonus } from './bonus.js';
+import { gambleOdds } from './fortune.js';
 
 export const DECIDE = {
   monthlyChance: 0.12,  // a realm meets a society event about once or twice a year
@@ -1058,7 +1059,7 @@ function resolve(state, civ, pe, idx) {
   const d = DECISIONS[pe.ev], o = d.options[idx];
   const p = pe.prov != null ? state.provinces[pe.prov] : null;
   let eff = o.eff;
-  if (eff.risk) eff = rand(state, 'decisions') < eff.risk.p ? eff.risk.good : eff.risk.bad;
+  if (eff.risk) eff = rand(state, 'decisions') < gambleOdds(civ, eff.risk.p) ? eff.risk.good : eff.risk.bad;
   const note = apply(state, civ, eff, p, d);
   civ.decided = (civ.decided || 0) + 1;
   log(state, civ.id, `${d.title}${p ? ` (${p.name})` : ''}: ${o.label.toLowerCase()}${note ? '. ' + note : ''}.`);

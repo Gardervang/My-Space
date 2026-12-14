@@ -20,6 +20,7 @@ import { atWar, killFrom } from './war.js';
 import { rand } from './rng.js';
 import { basins } from './water.js';
 import { TECHS } from './data.js';
+import { shelter } from './fortune.js';
 
 export const PYRO = {
   flammable: { forest: 0.3, plains: 0.12, hills: 0.08, desert: 0.04, marsh: 0, mountains: 0, tundra: 0 },
@@ -43,7 +44,7 @@ export const timberFactor = (civ) => (civ?.ancestry === 'drakari' ? PYRO.drakari
 // the chance a fire spell sets this land alight
 export function fireChance(state, p, civ = null) {
   if (!p || (p.rain2 && p.rain2.until > state.day) || (p.burnt && p.burnt > state.day)) return 0;
-  return (PYRO.flammable[p.terrain] || 0) * (inDrought(state, p.id) ? PYRO.drought : 1) * (civ?.ancestry === 'drakari' ? PYRO.drakari : 1);
+  return (PYRO.flammable[p.terrain] || 0) * (inDrought(state, p.id) ? PYRO.drought : 1) * (civ?.ancestry === 'drakari' ? PYRO.drakari : 1) * (p.owner != null ? shelter(state.civs[p.owner]) : 1); // Fortune shelters a blessed land
 }
 export function setFire(state, pid, by) {
   const p = state.provinces[pid];

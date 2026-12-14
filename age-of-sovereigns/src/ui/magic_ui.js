@@ -1,7 +1,8 @@
 // ASP-2: the Royal Spellbook: every spell the arts can open, what it costs and does, which ones your
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
-import { TECHS, PATRONS, PATRON_ORDER } from '../sim/data.js';
+import { TECHS, PATRONS, PATRON_ORDER, RULER_CLASS } from '../sim/data.js';
+import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
 import { deepWinter, frozen, iceRoad, isWinter } from '../sim/frost.js';
@@ -51,6 +52,7 @@ export function spellbookPanel(state) {
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
     ${tithePanel(state, m)}
     ${pactPanel(state, m)}
+    ${fortunePanel(m)}
     <h3>Spells</h3>${[...known, ...SPELL_ORDER.filter(k => !known.includes(k))].map(row).join('')}
     ${m.scry && state.day - m.scry.day < 365 ? `<h3>☲ What the flames showed</h3><p class="small"><b>${esc(state.civs[m.scry.civ]?.name || '')}</b>, ${Math.floor((state.day - m.scry.day) / 30)} months ago:</p><ul class="small">${m.scry.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
@@ -116,4 +118,28 @@ export function spellActs(state, civ, t) {
     out.push({ key: 'spell:' + k, label: `Cast ${S.label} (${costText(k)})`, icon: S.icon, ok: !why, why, cmds: why ? [] : [{ type: 'cast', spell: k, ...tt }], alt: true });
   }
   return out;
+}
+
+// Fortune: what the gods and the green world grant, and where it shows
+export function fortuneSources(m) {
+  const src = Object.keys(m.known).filter(k => TECHS[k]?.bonus?.luck).map(k => [TECHS[k].label, TECHS[k].bonus.luck]);
+  const rc = RULER_CLASS[m.rulerClass || 'warrior'];
+  if (rc?.bonus?.luck) src.push([`${rc.label} ruler`, rc.bonus.luck]);
+  return src;
+}
+function fortunePanel(m) {
+  const f = fortune(m), src = fortuneSources(m);
+  if (!f && !src.length) return '';
+  const pc = (x) => Math.round(x * 100);
+  return `<h3>✧ Fortune ${f}</h3>
+    <p class="small">The favour of the gods and of the green world. It decides nothing by itself; it leans the dice the realm already throws, always your way.${f >= FORTUNE.cap ? ` <span class="muted">(Fortune cannot rise above ${FORTUNE.cap}.)</span>` : ''}</p>
+    <ul class="small">
+      <li>Battles: the day's chance leans your way (+${(f * FORTUNE.battle * 2 * 10).toFixed(1)}% strength on an average day)</li>
+      <li>Beaten commanders fall wounded ${pc(1 - woundShare(m))}% less often</li>
+      <li>Risky choices in events come good ${pc(f * FORTUNE.gamble)} points more often</li>
+      <li>Expeditions: +${d20Luck(m)} to every check${d20Luck(m) ? '' : ` (+1 at ${FORTUNE.d20Per} Fortune)`}, and finds along the way ${pc(f * FORTUNE.treasure)} points likelier</li>
+      <li>Omens of battle speak kindly ${pc(f * FORTUNE.omen)} points more often</li>
+      <li>Wildfire and killing frost reach your land ${pc(1 - shelter(m))}% less often</li>
+    </ul>
+    <p class="small muted">From ${src.map(([l, v]) => `${esc(l)} +${v}`).join(', ')}.</p>`;
 }
