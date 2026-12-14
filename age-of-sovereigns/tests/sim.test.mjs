@@ -5307,7 +5307,7 @@ console.log('Emergent knowledge: activity-weighted offers, directed research, se
     const id = K.directable(state, m, 'engineering')[0];
     const hidden = K.whyNotDirect(state, m, 'supernatural', 'death_lore');
     const res = applyCommand(state, { civ: m.id, type: 'directResearch', field: 'engineering', tech: id });
-    id && res.ok && r.active === id && r.cost === Math.round(D.TECHS[id].cost * K.DIRECT_MULT) && /not been found/.test(hidden || '')
+    id && res.ok && r.active === id && r.cost === Math.round(D.TECHS[id].cost * K.DIRECT_MULT) && /not been found|not found the lore/.test(hidden || '')
       ? pass(`${D.TECHS[id].label} pursued deliberately for ${r.cost} work instead of ${D.TECHS[id].cost}; necromancy cannot be directed before it is found (“${hidden}”)`) : fail(`direct ${id} ${JSON.stringify(res)} ${r.cost} ${hidden}`);
   }
   // setting an offer aside: a new one is drawn, the old one is not offered again but can still be directed
@@ -5337,8 +5337,9 @@ console.log('Emergent knowledge: activity-weighted offers, directed research, se
       ? pass(`Ancient machinery stays hidden until precursor gearing is found, then Clockwork is offered; a realm already studying two other branches pays ×${1 + 2 * K.BREADTH} for Liturgy (${c0} → ${c1})`) : fail(`branch ${before} ${avail0} ${avail1} ${offered} ${c0} ${c1}`);
     // papers on a hidden branch do not reach a realm that has not found it
     const o = state.civs[1]; o.magic = {};
-    !DF.absorbable(o, 'liturgy') && (o.magic.divine = 1, DF.absorbable(o, 'liturgy'))
-      ? pass('foreign knowledge of a hidden branch reaches only realms that have found the branch') : fail('diffusion gate');
+    const noLore = (o.magic.divine = 1, DF.absorbable(o, 'liturgy')); o.magic = {};
+    !DF.absorbable(o, 'liturgy') && !noLore && (o.magic.divine = 1, SCH.gainLore(state, o, 'divine', 'Test'), DF.absorbable(o, 'liturgy'))
+      ? pass('foreign knowledge of a hidden art reaches only realms that have found the branch and its lore (MSC-01)') : fail('diffusion gate');
   }
   // over a long campaign realms deepen different branches, by identity
   {
