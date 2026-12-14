@@ -81,7 +81,7 @@ import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { setPattern, aiPatterns } from './patterns.js';
 import { placeMinors, monthlyMinors, aiMinors, minorById, courtMinor, answerQuest, hire, integrate, subdue } from './minors.js';
-import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
+import { monthlyDecisions, expireMods, chooseEvent, surveyAnomaly, placeAnomalies, placeLandAnomalies, modSum, anomaliesLeft, DECISIONS } from './decisions.js';
 import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js';
 import { settleMages, scholarFactor } from './specialists.js';
 import { whyNotAscend, ascend, monthlyAscension } from './ascension.js';
@@ -277,6 +277,7 @@ export function newGame(seed, opts = {}) {
   initLinks(state);
   ensureFaith(state); // ASP-8: every realm founds a faith and a culture
   initLand(state); // LGS-01: families, environmental regions, biomes, features, blockers and the old world
+  placeLandAnomalies(state); // LOR-01: what only one kind of land hides
   placeSeaFinds(state); // VOY-01: the far isles and the ancient wrecks, from their own seed
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);

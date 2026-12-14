@@ -47,6 +47,31 @@ function broadleaf(g, x, y, r, v) {
   g.beginPath(); g.arc(x - r * 0.35, y - r * 1.15, r * 0.32, 0, Math.PI * 2); g.arc(x - r * 0.7, y - r * 0.7, r * 0.22, 0, Math.PI * 2); g.fill();
 }
 
+// LOR-01: a flat-topped acacia of the savanna, and the butte of the mesa country
+function acacia(g, x, y, r, v) {
+  g.fillStyle = 'rgba(20,16,10,.28)';
+  g.beginPath(); g.ellipse(x + r * 0.6, y + r * 0.05, r * 1.2, r * 0.22, 0, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = 'rgba(40,28,16,.85)'; g.lineWidth = Math.max(0.5, r * 0.14); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x, y); g.lineTo(x - r * 0.1, y - r * 0.9); g.moveTo(x - r * 0.05, y - r * 0.6); g.lineTo(x + r * 0.45, y - r * 1.0); g.stroke();
+  g.fillStyle = v < 0.5 ? '#2a2f1c' : '#323520';
+  g.beginPath(); g.ellipse(x + r * 0.15, y - r * 1.12, r * 1.1, r * 0.3, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(140,140,86,.45)';
+  g.beginPath(); g.ellipse(x - r * 0.15, y - r * 1.22, r * 0.6, r * 0.14, 0, 0, Math.PI * 2); g.fill();
+}
+function butte(g, x, y, wd, v) {
+  const ht = wd * (0.32 + v * 0.18), top = wd * 0.55;
+  g.fillStyle = 'rgba(20,16,10,.3)';
+  g.beginPath(); g.ellipse(x + wd * 0.3, y + 1, wd * 0.6, ht * 0.18, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.moveTo(x - wd / 2, y); g.lineTo(x - top / 2, y - ht); g.lineTo(x + top / 2, y - ht); g.lineTo(x + wd / 2, y); g.closePath();
+  g.fillStyle = '#9a5f40'; g.fill();
+  g.beginPath(); g.moveTo(x + top * 0.1, y - ht); g.lineTo(x + top / 2, y - ht); g.lineTo(x + wd / 2, y); g.lineTo(x + wd * 0.15, y); g.closePath();
+  g.fillStyle = 'rgba(40,22,14,.55)'; g.fill();
+  g.strokeStyle = 'rgba(232,196,150,.45)'; g.lineWidth = Math.max(0.5, wd * 0.025);
+  for (const f of [0.35, 0.62]) { g.beginPath(); g.moveTo(x - wd / 2 + (wd - top) / 2 * f, y - ht * (1 - f)); g.lineTo(x + top * 0.1, y - ht * (1 - f)); g.stroke(); }
+  g.beginPath(); g.moveTo(x - wd / 2, y); g.lineTo(x - top / 2, y - ht); g.lineTo(x + top / 2, y - ht); g.lineTo(x + wd / 2, y);
+  g.strokeStyle = INKC; g.lineWidth = Math.max(0.6, wd * 0.03); g.lineJoin = 'round'; g.stroke();
+}
+
 function mountain(g, x, y, wd, ht, k, snow, red) {
   const r = (i) => hash(Math.round(x * 13), Math.round(y * 7), k * 31 + i);
   const ax = x + (r(1) - 0.5) * wd * 0.25, ay = y - ht;
@@ -158,7 +183,11 @@ export function buildInk(geo, provinces, relief, biome, pix) {
     const t = provinces[p].terrain, b = biome[p], v = hash(gx * 10, gy * 10, 3);
     const cl = fbm(jx / 9, jy / 9, 101, 3); // copses and glades
     let kind = null;
-    if (t === 'forest') kind = cl > 0.34 ? (b === 'broadleaf' && v > 0.35 ? 'broad' : 'pine') : null;
+    const wet = b === 'jungle' || b === 'rainwood' || b === 'mangrove' || b === 'bamboo';
+    if (b === 'glacier' || b === 'saltflat' || b === 'deadland') kind = null; // nothing grows
+    else if (wet && t !== 'mountains') kind = cl > (b === 'mangrove' ? 0.45 : 0.26) ? 'broad' : null; // dense evergreen canopy
+    else if (b === 'savanna') kind = cl > 0.55 && v < 0.35 ? 'acacia' : null;
+    else if (t === 'forest') kind = cl > 0.34 ? (b === 'broadleaf' && v > 0.35 ? 'broad' : 'pine') : null;
     else if (t === 'plains') kind = (b === 'steppe' ? cl > 0.74 : cl > 0.63) && v < 0.8 ? (b === 'grassland' && v > 0.6 ? 'broad' : 'pine') : null;
     else if (t === 'hills') kind = cl > 0.58 && v < 0.85 ? 'pine' : null;
     else if (t === 'marsh') kind = v < 0.35 ? 'reed' : cl > 0.7 ? 'pine' : null;
@@ -176,9 +205,10 @@ export function buildInk(geo, provinces, relief, biome, pix) {
       if (v < 0.35 && hh < 0.75) continue; // rocky ground between the peaks
       const big = Math.min(1, Math.max(0, hh - 0.35) * 1.4);
       const wd = 9 + big * 13 + v * 6;
-      stamps.push({ kind: 'peak', x: jx, y: jy, v, wd, ht: wd * (0.55 + hash(gx, gy, 8) * 0.35 + big * 0.2), snow: b === 'snowpeaks' || hh > 1.05, red: b === 'redrock' });
-    } else if (t === 'hills' && v < 0.55) stamps.push({ kind: 'mound', x: jx, y: jy, v, wd: 4 + v * 3, tone: b === 'dryhills' ? '#8d7a52' : b === 'heath' ? '#6e5a5a' : '#6f7448' });
-    else if (t === 'desert' && v < 0.5 && biome[p] !== 'oasis') stamps.push({ kind: 'dune', x: jx, y: jy, v, s: 1.6 + v * 1.5 });
+      stamps.push({ kind: 'peak', x: jx, y: jy, v, wd, ht: wd * (0.55 + hash(gx, gy, 8) * 0.35 + big * 0.2), snow: b === 'snowpeaks' || b === 'glacier' || hh > 1.05, red: b === 'redrock' || b === 'volcanic' });
+    } else if (t === 'hills' && v < 0.55) stamps.push({ kind: 'mound', x: jx, y: jy, v, wd: 4 + v * 3, tone: b === 'dryhills' ? '#8d7a52' : b === 'heath' ? '#6e5a5a' : b === 'badlands' ? '#8e5a42' : b === 'karst' ? '#8a8874' : b === 'fjord' ? '#5c665e' : b === 'volcanic' ? '#3e3430' : '#6f7448' });
+    else if (b === 'mesa' && v < 0.4) stamps.push({ kind: 'butte', x: jx, y: jy, v, wd: 6 + v * 8 });
+    else if (t === 'desert' && v < 0.5 && b !== 'oasis' && b !== 'saltflat' && b !== 'mesa') stamps.push({ kind: 'dune', x: jx, y: jy, v, s: 1.6 + v * 1.5 });
   }
   stamps.sort((a, b) => a.y - b.y || a.x - b.x);
   drawStamps(g, stamps, 0, stamps.length);
@@ -197,5 +227,7 @@ export function drawStamps(g, stamps, from, to) {
     else if (s.kind === 'peak') mountain(g, x, y, s.wd * K, s.ht * K, Math.round(s.x * 7 + s.y), s.snow, s.red);
     else if (s.kind === 'mound') mound(g, x, y, s.wd * K, s.v, s.tone);
     else if (s.kind === 'dune') dune(g, x, y, s.s * K);
+    else if (s.kind === 'acacia') acacia(g, x, y, s.s * K * 0.7, s.v);
+    else if (s.kind === 'butte') butte(g, x, y, s.wd * K, s.v);
   }
 }

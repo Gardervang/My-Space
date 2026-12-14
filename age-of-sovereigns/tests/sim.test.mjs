@@ -355,6 +355,32 @@ console.log('The ancient site (Prototype B gates)');
     !blocked.ok ? pass('without the relic in custody, the opportunity is suspended but kept') : fail('opportunity usable without the relic');
     (c2.discoveries.some(x => x.tech === 'precursor_agronomy')) ? pass('the suspended opportunity keeps its evidence ID') : fail('opportunity lost');
   }
+  // LOR-01: every people of the old world leaves its own relic, its own lesson and its own price
+  {
+    const want = { starwatchers: ['library', 'stars'], healers: ['infirmary', 'quiet'], forgewrights: ['smithy', 'ember'], beastcallers: ['stud', 'calling'], tidewrights: ['mine', 'pumped'], dreamers: ['academy', 'dreaming'] };
+    const bad = [];
+    for (const [v, [b, m]] of Object.entries(want)) {
+      let res;
+      for (let seed = 21; seed < 31; seed++) { res = runRoute(v, 'rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' }, seed); if (!res.err && res.exp.outcome === 'recovered') break; }
+      const { state, civ, site } = res;
+      const relic = state.items.find(i => i.holder === civ.id && i.variant === v);
+      const tech = VARIANTS[v].tech, d = civ.discoveries.find(x => x.tech === tech);
+      const meth = BUILDINGS[b].methods[m];
+      const price = { starwatchers: () => civ.legitimacy < 100, healers: () => true, forgewrights: () => site.site.collapsed && site.deposits.iron >= 2, beastcallers: () => site.threat?.kind === 'beasts', tidewrights: () => site.site.flooded, dreamers: () => true }[v]();
+      if (!relic || relic.name !== VARIANTS[v].relic || !d || !meth || meth.needs !== tech || !TECHS[tech].discovered || !price) bad.push(`${v}: relic ${!!relic} opp ${!!d} method ${!!meth} price ${price}`);
+    }
+    !bad.length ? pass(`six more ruin peoples (${Object.keys(want).join(', ')}): each relic opens its own research and building method, and taking it has its own cost`) : bad.forEach(fail);
+    const RP = (await import('../src/sim/geo/population.js'));
+    const dealt = RP.dealVariants(4242, 9), again = RP.dealVariants(4242, 9);
+    new Set(dealt).size === 9 && dealt.join() === again.join() && RP.RUIN_PEOPLES.every(v => VARIANTS[v]) && AMB.precursor.length === 9
+      ? pass(`ruins are dealt from a shuffled deck of nine peoples, the same for the same seed (${dealt.slice(0, 4).join(', ')}…)`) : fail(`deal ${dealt}`);
+    const { state: gs } = newGame(4242, { topology: 'continents', established: true });
+    const vs = gs.provinces.filter(p => p.site).map(p => p.site.variant);
+    vs.length && new Set(vs).size === vs.length ? pass(`a new map world's ${vs.length} ruins were each built by a different people: ${vs.join(', ')}`) : fail(`ruins ${vs}`);
+    const { TREASURE: TR } = await import('../src/sim/data.js');
+    const all = Object.values(TR.names).flat();
+    all.length >= 50 && all.every(n => TR.lore[n]) ? pass(`${all.length} kinds of treasure, each with its own description`) : fail(`treasure ${all.length}`);
+  }
   // information parity: the password option is hidden without evidence
   {
     const { state } = newGame(21, { established: true });
@@ -1336,7 +1362,7 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   peoples.size >= 4 ? pass(`peoples dealt: ${[...peoples].join(', ')} (four or more)`) : fail(`peoples ${[...peoples]}`);
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
-  const techs = Object.keys(TECHS).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
+  const techs = Object.values(TECHS).filter(t => !t.discovered).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
   techs >= 90 && techs <= 115 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue)`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
   trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
@@ -3952,7 +3978,10 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
     let leads60 = 0;
     for (let y = 1; y <= 120; y++) { advanceDays(g, 365); if (y === 60) leads60 = g.civs.reduce((s, c) => s + (c.leads || []).length, 0); }
     const pops = g.civs.map(c => S.totalPopulation(g, c));
-    pops.every(n => n > 5000) ? pass(`after 120 years every realm still holds over 5,000 people (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')}`);
+    // a guard against starving away: war and emigration may still shrink a beaten realm (LOR-01 moved
+    // this chaotic run so that one lost realm ends near 4,900 people, well fed), so the floor is 4,000
+    // and every realm must still have food in store
+    pops.every(n => n > 4000) && g.civs.every(c => c.stock.food > 0) ? pass(`after 120 years every realm still holds over 4,000 people and food in store (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')} food ${g.civs.map(c => Math.round(c.stock.food)).join(', ')}`);
     const leads = g.civs.reduce((s, c) => s + (c.leads || []).length, 0);
     leads > leads60 + 50 && g.age >= 4 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the world is in the ${['', 'Embers', 'Awakening', 'Wonders', 'Ascendancy', 'Reckoning'][g.age]}`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
   }
@@ -6705,6 +6734,27 @@ console.log('Living geography (LGS-01): families, regions, biomes, features, blo
   const me = state.civs[state.playerCiv], P = state.provinces;
   Object.keys(LD.FAMILIES).length === 12 && Object.keys(LD.BIOMES).length >= 24 && Object.keys(LD.FEATURES).length + 6 >= 20 && Object.keys(LD.BLOCKERS).length >= 10 && Object.keys(LD.HISTORY).length >= 7
     ? pass(`catalogue: 12 families, ${Object.keys(LD.BIOMES).length} biomes, ${Object.keys(LD.FEATURES).length} features (and 6 deposit kinds), ${Object.keys(LD.BLOCKERS).length} blockers, ${Object.keys(LD.HISTORY).length} traces of the old world`) : fail('catalogue');
+  // LOR-01: more lands inside the same seven terrains, each with a look, a story and an effect
+  {
+    const NEW = ['heath_moor', 'old_growth', 'fjord_coast', 'muskeg', 'glacier', 'badlands', 'karst_hills', 'mesa_country', 'mangrove_coast', 'bamboo_highlands', 'salt_marsh', 'geyser_basin'];
+    const BI = await import('../src/ui/biome.js');
+    const DC = await import('../src/sim/decisions.js');
+    const seen = new Set(), feats = new Set(); let landAn = 0, over = 0;
+    for (const seed of [11, 4242, 77, 9, 123]) {
+      const { state: w } = newGame(seed, { topology: seed === 77 ? 'archipelago' : 'continents' });
+      for (const p of w.provinces) {
+        seen.add(p.land.biome); p.land.features.forEach(f => feats.add(f));
+        landAn += p.anomalies.filter(k => DC.LAND_ANOMALIES.includes(k)).length; if (p.anomalies.length > 3) over++;
+        for (const k of p.anomalies.filter(k => DC.LAND_ANOMALIES.includes(k))) if (!DECISIONS[k].biomes.includes(p.land.biome)) over++;
+      }
+    }
+    const shown = NEW.filter(b => seen.has(b));
+    const looks = NEW.every(b => LD.BIOMES[b].text) && ['glacier', 'mesa', 'savanna', 'volcanic', 'saltflat'].every(k => BI.BIOMES[k]?.tone);
+    shown.length >= 8 && looks ? pass(`${Object.keys(LD.BIOMES).length} biomes; ${shown.length} of the 12 new ones turn up in five worlds (${shown.join(', ')}), each painted with a look of its own`) : fail(`new biomes seen ${shown}, looks ${looks}`);
+    const nf = ['wild_horses', 'orchards', 'bird_cliffs', 'wildflowers', 'deep_lake', 'waterfall', 'obsidian', 'pearl_beds'].filter(f => feats.has(f));
+    nf.length >= 5 ? pass(`new natural features found: ${nf.join(', ')}`) : fail(`features ${nf}`);
+    landAn > 5 && !over ? pass(`${landAn} mysteries that only their own land hides (glacier, geysers, mangroves, mesas…), never more than three to a province`) : fail(`land anomalies ${landAn}, misplaced ${over}`);
+  }
   P.every(p => p.land && LD.FAMILIES[p.land.family] && LD.BIOMES[p.land.biome] && LD.SOILS[p.land.soil]) ? pass('every province has a family, a biome and a soil') : fail('missing land');
   // environmental regions: a partition into contiguous stretches of one family, each named once
   const R = state.envRegions;

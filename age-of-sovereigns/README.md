@@ -1268,6 +1268,51 @@ Events, research and the treasury no longer show item-game rarity labels (Common
 - The tiers remain behind the scenes, setting treasure value and how the treasury is ordered.
 - The Land screen's own rarity (ordinary to exceptional land) is unchanged.
 
+## More of the old world and the land (LOR-01)
+
+**Ruins.** Nine peoples of the old world now build ruins, up from three. A new map world deals them out from a shuffled deck, so the ruins of a small world are all different. Classic worlds keep the original three.
+
+Each new people has its own hint, guardian, relic, research lead and price for taking the relic:
+
+| People | Relic | Research lead (building method) | Taking the relic |
+|---|---|---|---|
+| Star-watchers | Orrery of the First Sky | Star tables: libraries make 18 scholars from 6 goods, with no mana | The rings stop; astrologers foretell ill (−5 legitimacy) |
+| Healers of the sleeping wards | Vessel of Quiet Blood | Quiet-blood physic: infirmaries turn 3 goods into 2 Unity | A grey fever: each member may fall injured |
+| Forge-wrights | The Ember Anvil | Ember forging: smithies make 24 equipment from 12 iron and 2 timber | The lower halls fall in, laying bare a rich iron seam |
+| Beast-callers | Horn of the Herds | Beast-calling: studs make 24 horses from 1,500 food | The beasts run wild: a monster lair at the ruin |
+| Tide-wrights | The Tide Compass | Tide-wright pumps: mines make 62 iron from 12 timber | The channels spill over and the ruin floods |
+| Dreamers | Mirror of Far Sleep | Dream lore: academies make 9 supernatural research from 6 goods | The realm dreams of the same door (−30 Unity) |
+
+All nine count toward the Great Restoration, which still needs two.
+
+**Treasures.** There are now 54 kinds of treasure, up from 18. Each has its own description, from a bone flute that still plays three notes to the seed of the world-tree.
+
+**Land.** There are 12 new local biomes within the same seven terrains:
+
+- heather moorland, temperate rainforest, fjord coast, muskeg, glacier, badlands, karst hills, mesa country, mangrove coast, bamboo highlands, salt marsh and geyser basin.
+- Each has a soil, a description and a modest effect: one more forest or quarry, grazing, or habitation for the peoples who like it.
+- Farm capacity across a world is unchanged: 307 farm slots on the vertical reference world both before and after.
+
+There are also 8 new natural features:
+
+- wild horses, wild orchards, bird cliffs, wildflower meadows, a deep lake, great falls, obsidian flows, and a pearl and amber shore.
+- Each touches one lever, as the others do.
+
+**On the map.** The map now paints the land's own biome where it has a look of its own:
+
+- glacier ice with blue crevasses, white salt crust in cracked plates, and the banded strata of mesas and badlands;
+- dark volcanic ash with fire in its fissures, grey cracked dead land, standing water among mangrove roots, and pale karst limestone;
+- dense evergreen canopy in jungles and rainforests, flat-topped acacias on the savanna, buttes in mesa country, and red peaks over volcanoes.
+
+**Events.** Eight new survey mysteries can only be found in their own kind of land:
+
+- something frozen in a glacier, singing geysers, a village among the mangrove roots, bones in a mesa cliff;
+- the city on the salt, the great migration, the eldest tree, and a hall in a fjord's sea-cave.
+
+They are placed from a stream of their own after the land is known, so every other mystery stays where it was, and no province holds more than three.
+
+**One test adjusted.** A 120-year all-AI check on the vertical world required every realm to keep over 5,000 people. With the new land, that chaotic run now ends with one realm, beaten in war, at about 4,900 people. That realm still had food in store; it lost provinces in wars and people to emigration. The check now asks for over 4,000 people and food in store for every realm.
+
 ## A sharper map (MAP-HD)
 
 The map stays crisp when you zoom in.

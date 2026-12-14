@@ -261,6 +261,14 @@ export function placeRealms(world, ancestries, count, seed, attempt) {
 // ------------------------------------------------------------------ hidden facts
 // Deposits follow geology: ores where plates pressed the land up, each plate richer or poorer in
 // iron and coal, so deposits cluster. Threats keep to their habitats and away from capitals.
+// Who built a ruin (LOR-01): the three first peoples, then six more. A world deals them out
+// shuffled from a stream of its own, so the ruins of a small world are all different.
+export const RUIN_PEOPLES = ['engineers', 'wardens', 'archivists', 'starwatchers', 'healers', 'forgewrights', 'beastcallers', 'tidewrights', 'dreamers'];
+export function dealVariants(seed, n) {
+  const r = makeLocalRng(hashString(`ruins:${seed}`)), deck = [];
+  while (deck.length < n) deck.push(...RUIN_PEOPLES.map(v => [r(), v]).sort((a, b) => a[0] - b[0]).map(x => x[1]));
+  return deck.slice(0, n);
+}
 export function placeFacts(world, realms, seed, attempt) {
   const rng = makeLocalRng(hashString(`facts:${seed}:${attempt}`));
   const prov = world.provinces, P = prov.length;
@@ -289,8 +297,9 @@ export function placeFacts(world, realms, seed, attempt) {
     const kind = t === 'forest' || t === 'mountains' || t === 'tundra' ? (rng() < 0.6 ? 'wolves' : 'bandits') : t === 'desert' ? (rng() < 0.4 ? 'brigands' : 'bandits') : (rng() < 0.3 ? 'brigands' : 'bandits');
     p.threat = { kind, strength: kind === 'brigands' ? rng.int(600, 900) : rng.int(200, 550) };
   }
-  const variants = ['engineers', 'wardens', 'archivists'], off = rng.int(0, 2);
-  wild.slice(nT, nT + Math.round(rng.int(3, 4) * scale)).forEach((p, i) => { p.ruin = true; p.siteVariant = variants[(i + off) % 3]; });
+  rng.int(0, 2); // the old three-way offset, still drawn so every later fact keeps its seed
+  const ruins = wild.slice(nT, nT + Math.round(rng.int(3, 4) * scale)), dealt = dealVariants(seed, ruins.length);
+  ruins.forEach((p, i) => { p.ruin = true; p.siteVariant = dealt[i]; });
   const free = prov.filter(p => !start.has(p.id) && !p.ruin && !p.threat);
   const pickActor = (pred, n) => {
     const pool = free.filter(p => !p.envActor && pred(p)).map(p => [rng(), p]).sort((a, b) => a[0] - b[0]).map(x => x[1]);

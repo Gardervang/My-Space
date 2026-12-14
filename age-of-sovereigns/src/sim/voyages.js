@@ -892,7 +892,8 @@ function salvage(state, v, actor, margin) {
   } else {
     const rarity = margin >= 5 && w.rarity === 'rare' ? 'epic' : w.rarity;
     const names = TREASURE.names[rarity];
-    find(state, v, actor, names[Math.floor(rand(state, 'loot') * names.length)], rarity, TREASURE.value[rarity], TREASURE.desc[rarity]);
+    const tname = names[Math.floor(rand(state, 'loot') * names.length)];
+    find(state, v, actor, tname, rarity, TREASURE.value[rarity], TREASURE.lore[tname] || TREASURE.desc[rarity]);
     if (w.chart != null) {
       const i = isleById(state, w.chart);
       if (i && i.known[civ.id] == null) { i.known[civ.id] = state.day; vlog(state, v, `In the captain's cabin, a sealed chart: the way to ${i.name}, past the edge of the known sea.`); log(state, civ.id, `A chart from ${w.name.replace(/^The /, 'the ')} shows the way to ${i.name}.`); }

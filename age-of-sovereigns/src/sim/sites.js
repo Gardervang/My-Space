@@ -155,18 +155,86 @@ export const VARIANTS = {
     tech: 'precursor_agronomy',
     recoverWarning: 'Some of its text contradicts what your priests teach.',
   },
+  // LOR-01: six more peoples of the old world, each with its own relic and lesson
+  starwatchers: {
+    people: 'star-watchers who charted the old sky',
+    hint: 'Bronze rings and sighting-holes are set into the roof. On clear nights starlight falls on marked stones in the floor.',
+    guardian: 'a great armillary of bronze rings that sweeps the hall with blades of light',
+    relic: 'Orrery of the First Sky',
+    relicDesc: 'Nested rings of bronze and crystal that turn on their own, keeping the sky as it stood before the Sundering. Its tables give the seasons to the day.',
+    tech: 'precursor_astronomy',
+    recoverWarning: 'The rings of the hall turn only while the orrery sits at their centre. Nobody knows what they are counting down to.',
+  },
+  healers: {
+    people: 'healers of the sleeping wards',
+    hint: 'Rows of stone beds line the entrance, and the air smells of herbs that grow nowhere near.',
+    guardian: 'a tall figure of white porcelain with too many careful hands',
+    relic: 'Vessel of Quiet Blood',
+    relicDesc: 'A flask of white glass that never runs dry of a clear, bitter draught. A drop closes a wound; a cup is said to break a fever.',
+    tech: 'precursor_medicine',
+    recoverWarning: 'The wards were sealed for a reason. Whatever the healers could not cure may still sleep in them.',
+  },
+  forgewrights: {
+    people: 'forge-wrights who worked the mountain\'s fire',
+    hint: 'The stones are warm to the touch, and old slag spills from the vents like black glass.',
+    guardian: 'a hulk of riveted iron plates with a furnace for a heart',
+    relic: 'The Ember Anvil',
+    relicDesc: 'A small anvil of dark metal that glows when struck and never cools. Blades made on it keep their edge for years.',
+    tech: 'precursor_metallurgy',
+    recoverWarning: 'The anvil draws the deep fire upward. Take it, and the fire may go elsewhere.',
+  },
+  beastcallers: {
+    people: 'beast-callers who tamed the wild herds',
+    hint: 'Carved herds of horned beasts run along every wall, and animal tracks lead in but never out.',
+    guardian: 'a horned beast of stone and moss that still breathes',
+    relic: 'Horn of the Herds',
+    relicDesc: 'A spiral horn banded in old silver. Every beast that hears it lifts its head and waits.',
+    tech: 'beast_lore',
+    recoverWarning: 'The horn has kept the beasts of these hills quiet for a thousand years.',
+  },
+  tidewrights: {
+    people: 'tide-wrights who ruled the waters',
+    hint: 'Water runs uphill in narrow stone channels and vanishes into the walls.',
+    guardian: 'a coiled serpent of green bronze in a basin that never drains',
+    relic: 'The Tide Compass',
+    relicDesc: 'A bowl of green bronze with a floating needle that points not north but to the nearest water, above ground or below.',
+    tech: 'precursor_hydraulics',
+    recoverWarning: 'Every channel in the ruin runs toward the compass. Without it, the water will find its own way.',
+  },
+  dreamers: {
+    people: 'dreamers who walked between worlds in their sleep',
+    hint: 'Everyone who sleeps near the entrance dreams of the same door.',
+    guardian: 'a shape that is only there when nobody looks at it',
+    relic: 'Mirror of Far Sleep',
+    relicDesc: 'A disc of black glass. Those who sleep beside it dream of distant places, and wake knowing true things about them.',
+    tech: 'dream_lore',
+    recoverWarning: 'The dreams of this place are held in the mirror. Carried home, they will be dreamed by others.',
+  },
 };
+export { RUIN_PEOPLES } from './geo/population.js';
 
 // Discovered knowledge (RES-01 "discovered" route): only offered with evidence.
 export const DISCOVERED_TECHS = {
   precursor_mechanics: { field: 'engineering', cost: 300, label: 'Precursor gearing', effect: 'Artisan workshops may use Precursor gearing: 70 civilian goods from 10 timber and 8 iron.', discovered: true },
   ward_lore: { field: 'supernatural', cost: 300, label: 'Ward lore', effect: 'Temples may perform Warding rites: 7 Unity from 4 goods, and wards calm nearby threats.', discovered: true },
   precursor_agronomy: { field: 'nature', cost: 300, label: 'Precursor agronomy', effect: 'Farms may use Precursor rotation: 8,400 food with no tools.', discovered: true },
+  precursor_astronomy: { field: 'society', cost: 300, label: 'Star tables', effect: 'Libraries may keep Star tables: 18 scholars from 6 goods, with no mana.', discovered: true },
+  precursor_medicine: { field: 'nature', cost: 300, label: 'Quiet-blood physic', effect: 'Infirmaries may brew Quiet blood: 3 goods make 2 Unity as the sick recover.', discovered: true },
+  precursor_metallurgy: { field: 'engineering', cost: 300, label: 'Ember forging', effect: 'Smithies may use Ember forging: 24 equipment from 12 iron and 2 timber.', discovered: true },
+  beast_lore: { field: 'nature', cost: 300, label: 'Beast-calling', effect: 'Studs may call the wild herds: 24 horses from 1,500 food.', discovered: true },
+  precursor_hydraulics: { field: 'engineering', cost: 300, label: 'Tide-wright pumps', effect: 'Mines may use Tide-wright pumps: 62 iron from 12 timber, the deep water drained.', discovered: true },
+  dream_lore: { field: 'supernatural', cost: 300, label: 'Dream lore', effect: 'Academies may keep a Dreaming hall: 9 supernatural research from 6 goods.', discovered: true },
 };
 Object.assign(TECHS, DISCOVERED_TECHS);
 BUILDINGS.workshop.methods.precursor = { label: 'Precursor gearing', in: { timber: 10, iron: 8 }, out: { civgoods: 70 }, needs: 'precursor_mechanics' };
 BUILDINGS.temple.methods.warding = { label: 'Warding rites', in: { civgoods: 4 }, out: { unity: 7 }, needs: 'ward_lore' };
 BUILDINGS.farm.methods.precursor = { label: 'Precursor rotation', in: {}, out: { food: 8400 }, needs: 'precursor_agronomy' };
+BUILDINGS.library.methods.stars = { label: 'Star tables', in: { civgoods: 6 }, out: { scholars: 18 }, needs: 'precursor_astronomy' };
+BUILDINGS.infirmary.methods.quiet = { label: 'Quiet blood', in: { civgoods: 3 }, out: { unity: 2 }, needs: 'precursor_medicine' };
+BUILDINGS.smithy.methods.ember = { label: 'Ember forging', in: { iron: 12, timber: 2 }, out: { equipment: 24 }, needs: 'precursor_metallurgy' };
+BUILDINGS.stud.methods.calling = { label: 'Beast-calling', in: { food: 1500 }, out: { horses: 24 }, needs: 'beast_lore' };
+BUILDINGS.mine.methods.pumped = { label: 'Tide-wright pumps', in: { timber: 12 }, out: { iron: 62 }, needs: 'precursor_hydraulics' };
+BUILDINGS.academy.methods.dreaming = { label: 'Dreaming hall', in: { civgoods: 6 }, out: { supernatural: 9 }, needs: 'dream_lore' };
 
 // Authored node graph. `requires` = hard prerequisite; `lethal` marks known deadly risk.
 export const NODES = {
@@ -717,7 +785,7 @@ function findTreasure(state, exp, actor, margin) {
   const names = TREASURE.names[rarity];
   const name = names[Math.floor(rand(state, 'loot') * names.length)];
   const p = state.provinces[exp.site];
-  const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, owner: exp.company ?? null, day: state.day };
+  const f = { id: state.nextId++, kind: 'treasure', name, rarity, value: TREASURE.value[rarity], desc: TREASURE.lore[name] || TREASURE.desc[rarity], origin: p.id, holder: exp.civ, finder: actor.id, company: exp.company ?? null, owner: exp.company ?? null, day: state.day };
   (state.finds ||= []).push(f);
   elog(state, exp, `${actor.name} finds something: ${name}.`);
   actor.deeds.push(`Found the ${name} in ${p.name}`);
@@ -769,6 +837,31 @@ function sanctumChoice(state, exp, choiceId) {
     } else if (site.variant === 'archivists') {
       civ.legitimacy = Math.max(0, civ.legitimacy - 10);
       log(state, civ.id, `The Codex's commentary on the gods causes uproar among the clergy. Legitimacy falls.`);
+    } else if (site.variant === 'starwatchers') {
+      elog(state, exp, 'One by one the great rings of the hall stop turning. The light-blades go dark.');
+      civ.legitimacy = Math.max(0, civ.legitimacy - 5);
+      log(state, civ.id, `Astrologers say the stilled rings of ${p.name} foretell ill. Legitimacy falls.`);
+    } else if (site.variant === 'healers') {
+      elog(state, exp, 'Behind the party, the sleeping wards breathe out. A grey fever rides home with them.');
+      for (const m of members) {
+        const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
+        if (roll + attrMod(m.attrs.sta) < 10) { elog(state, exp, `${m.name} falls to the fever (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 10).`); injure(state, exp, m, 'injured'); }
+      }
+    } else if (site.variant === 'forgewrights') {
+      elog(state, exp, 'The deep fire rises as the anvil leaves. The lower halls fall in, and a seam of red ore glows in the broken rock.');
+      site.collapsed = true;
+      p.deposits.iron = Math.max(p.deposits.iron || 0, 2);
+      log(state, null, `The fall of the old forges at ${p.name} has laid bare a rich iron seam.`, true);
+    } else if (site.variant === 'beastcallers') {
+      p.threat = { kind: 'beasts', strength: 500 };
+      elog(state, exp, 'Out on the hills, a thousand heads lift at once. The herds are no longer waiting.');
+      log(state, null, `Without the horn, the beasts around ${p.name} run wild.`, true);
+    } else if (site.variant === 'tidewrights') {
+      elog(state, exp, 'The channels spill over as the compass is lifted. The party wades out through rising water.');
+      site.flooded = true;
+    } else if (site.variant === 'dreamers') {
+      post(civ, 'unity', -Math.min(30, civ.unity), 'shared dreams');
+      log(state, civ.id, `For a season, the people of ${civ.short} dream of the same door. The priests cannot agree what it means. Unity falls.`);
     }
   } else if (choiceId === 'document') {
     if (ev.documented) return 'Already documented';

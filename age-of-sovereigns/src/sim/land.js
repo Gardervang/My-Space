@@ -91,6 +91,19 @@ export const BIOMES = {
   // dead zones
   ash_waste:       { family: 'dead', label: 'Ash waste',                soil: 'sterile', hab: -15, text: 'Grey dust where the old world burned.' },
   glass_scar:      { family: 'dead', label: 'Glassed scar',             soil: 'sterile', hab: -20, text: 'Ground melted to glass by something no one remembers.' },
+  // LOR-01: more lands within the same seven terrains
+  heath_moor:      { family: 'temperate', label: 'Heather moorland',    soil: 'thin', graze: true, text: 'Wet upland of heather and bog-cotton under a low sky.' },
+  old_growth:      { family: 'temperate', label: 'Temperate rainforest', soil: 'fair', forest: 1, habBy: { elf: 15 }, text: 'Moss-hung giants in endless rain: the greatest trees in the world.' },
+  fjord_coast:     { family: 'boreal', label: 'Fjord coast',            soil: 'thin', quarry: 1, habBy: { dwarf: 5 }, text: 'Deep sea-lochs between sheer walls of rock.' },
+  muskeg:          { family: 'boreal', label: 'Muskeg',                 soil: 'thin', hab: -5, habBy: { goblin: 5 }, text: 'Sodden moss over frozen ground, black spruce leaning every way.' },
+  glacier:         { family: 'mountain', label: 'Glacier',              soil: 'sterile', quarry: 1, hab: -10, text: 'A river of ice grinding down from the peaks, leaving cut stone behind it.' },
+  badlands:        { family: 'dry', label: 'Badlands',                  soil: 'thin', quarry: 1, hab: -5, text: 'Gullied clay ridges, red and grey, where rain falls seldom and hard.' },
+  karst_hills:     { family: 'dry', label: 'Karst hills',               soil: 'thin', quarry: 1, habBy: { gnome: 10, goblin: 5 }, text: 'Limestone riddled with sinkholes, caves and vanishing streams.' },
+  mesa_country:    { family: 'desert', label: 'Mesa country',           soil: 'thin', quarry: 1, hab: -5, habBy: { minotaur: 10 }, text: 'Flat-topped buttes of banded rock above dry washes.' },
+  mangrove_coast:  { family: 'tropical', label: 'Mangrove coast',       soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15 }, text: 'Trees standing in salt water; fish and crabs among the roots.' },
+  bamboo_highlands:{ family: 'tropical', label: 'Bamboo highlands',     soil: 'fair', forest: 1, habBy: { halfling: 5 }, text: 'Misty slopes of bamboo that grows a hand\'s breadth a day.' },
+  salt_marsh:      { family: 'wetland', label: 'Salt marsh',            soil: 'fair', graze: true, text: 'Tidal grass where the sea comes in twice a day. Sheep thrive on it.' },
+  geyser_basin:    { family: 'volcanic', label: 'Geyser basin',         soil: 'thin', hab: 5, habBy: { gnome: 10 }, text: 'Boiling springs and steaming vents in coloured rock. Warm all winter.' },
 };
 
 // Natural features: opportunities, not percentages. Each opens or widens one lever.
@@ -111,6 +124,15 @@ export const FEATURES = {
   caverns:        { label: 'Great caverns',     tier: 2, hab: 5, habBy: { dwarf: 15, gnome: 10, goblin: 10 }, text: 'Dry caves to live in: +5 habitation, more for the deep peoples.' },
   precious_metal: { label: 'Gold-bearing gravels', tier: 2, income: { gold: 3, needs: 'mine' }, text: 'Gold in the stream beds: 3 gold a month once a mine works here.' },
   sacred_spring:  { label: 'Sacred spring',     tier: 3, mood: 4, text: 'A spring the old peoples held holy: townsfolk +4.' },
+  // LOR-01
+  wild_horses:    { label: 'Wild horses',       tier: 1, stud: 1, habBy: { centaur: 10 }, text: 'Free herds to catch and break: one more stud.' },
+  orchards:       { label: 'Wild orchards',     tier: 1, farm: 1, text: 'Old fruit trees gone wild: one more field\'s worth of food.' },
+  bird_cliffs:    { label: 'Bird cliffs',       tier: 1, farm: 1, text: 'Seabirds by the hundred thousand: eggs and fowl, one more field\'s worth.' },
+  wildflowers:    { label: 'Wildflower meadows', tier: 1, mood: 1, habBy: { halfling: 5 }, text: 'Bees and blossom from spring to autumn: townsfolk +1.' },
+  deep_lake:      { label: 'Deep lake',         tier: 2, farm: 1, hab: 5, text: 'A cold, deep lake: fish for one more field, and water for all (+5 habitation).' },
+  waterfall:      { label: 'Great falls',       tier: 2, mood: 2, hab: 5, text: 'A river leaping from the heights: mill-races and wonder, +5 habitation, townsfolk +2.' },
+  obsidian:       { label: 'Obsidian flows',    tier: 2, quarry: 1, income: { gold: 1, needs: 'quarry' }, text: 'Black volcanic glass for blades and mirrors: one more quarry, 1 gold a month once one works.' },
+  pearl_beds:     { label: 'Pearl and amber shore', tier: 2, income: { gold: 2, needs: 'market' }, text: 'Pearls in the warm shallows, amber on the cold strand: 2 gold a month once a market trades them.' },
 };
 
 // Development blockers: each has a different answer, and clearing is not always right.
@@ -220,21 +242,35 @@ function biomeOf(state, p, fam, c) {
   const t = p.terrain;
   switch (fam) {
     case 'temperate':
-      if (t === 'forest') return 'broadleaf';
+      if (t === 'forest') return c.rain > 86 && r < 0.5 ? 'old_growth' : 'broadleaf';
       if (p.river && (r < 0.6 || p.feature === 'floodplain' || p.feature === 'valley')) return 'river_vale';
+      if (t === 'hills' && c.temp < 45 && c.rain > 55 && r < 0.6) return 'heath_moor';
       return t === 'hills' ? 'downs' : 'meadowland';
-    case 'boreal': return t === 'forest' ? 'taiga' : 'birch_barrens';
+    case 'boreal':
+      if (p.coastal && t === 'hills' && r < 0.7) return 'fjord_coast';
+      if (t !== 'forest' && c.rain > 60 && r < 0.6) return 'muskeg';
+      return t === 'forest' ? 'taiga' : 'birch_barrens';
     case 'polar': return c.temp < 10 && !p.river && r < 0.6 ? 'ice_waste' : 'tundra_steppe';
-    case 'dry': return t === 'hills' || r < 0.35 ? 'chalk_downs' : 'scrubland';
+    case 'dry':
+      if (t === 'hills') return c.rain < 22 && r < 0.6 ? 'badlands' : r < 0.35 ? 'karst_hills' : 'chalk_downs';
+      return r < 0.3 ? 'chalk_downs' : r < 0.4 ? 'karst_hills' : 'scrubland';
     case 'steppe': return c.rain < 22 && r < 0.6 ? 'salt_steppe' : 'grass_steppe';
     case 'desert':
       if (p.river || p.feature === 'oasis') return 'oasis_basin';
+      if (c.elev > 60 && r < 0.6) return 'mesa_country';
       return r < 0.45 ? 'dune_sea' : r < 0.85 ? 'stony_desert' : 'salt_flats';
-    case 'tropical': return t === 'forest' ? 'monsoon_forest' : 'savanna';
+    case 'tropical':
+      if (p.coastal && c.rain > 50 && r < 0.45) return 'mangrove_coast';
+      if (c.elev > 50 && r < 0.6 && (t === 'forest' || t === 'hills')) return 'bamboo_highlands';
+      return t === 'forest' ? 'monsoon_forest' : 'savanna';
     case 'rainforest': return c.elev > 45 ? 'cloud_forest' : 'lowland_jungle';
-    case 'wetland': return p.river ? 'flood_meadow' : c.temp < 35 ? 'peat_bog' : 'reed_fen';
-    case 'mountain': return c.rain < 30 ? 'canyon_lands' : c.elev > 88 || c.temp < 22 || r < 0.4 ? 'alpine_peaks' : 'high_pasture';
-    case 'volcanic': return r < 0.65 ? 'ash_slopes' : 'lava_fields';
+    case 'wetland':
+      if (p.coastal && !p.river && r < 0.6) return c.temp > 68 ? 'mangrove_coast' : 'salt_marsh';
+      return p.river ? 'flood_meadow' : c.temp < 35 ? 'peat_bog' : 'reed_fen';
+    case 'mountain':
+      if (c.temp < 12 && c.elev > 70 && r < 0.7) return 'glacier';
+      return c.rain < 30 ? 'canyon_lands' : c.elev > 88 || c.temp < 22 || r < 0.4 ? 'alpine_peaks' : 'high_pasture';
+    case 'volcanic': return r < 0.5 ? 'ash_slopes' : r < 0.78 ? 'lava_fields' : 'geyser_basin';
     case 'dead': return r < 0.5 ? 'ash_waste' : 'glass_scar';
     default: return 'meadowland';
   }
@@ -257,6 +293,14 @@ const FEATURE_WHERE = {
   caverns: (p) => p.terrain === 'hills' || p.terrain === 'mountains',
   precious_metal: (p) => p.river && (p.terrain === 'hills' || p.terrain === 'mountains'),
   sacred_spring: (p, L) => L.family !== 'dead',
+  wild_horses: (p, L) => ['steppe', 'tropical', 'temperate', 'dry'].includes(L.family) && (p.terrain === 'plains' || p.terrain === 'hills'),
+  orchards: (p, L) => ['temperate', 'tropical', 'dry'].includes(L.family) && p.terrain !== 'mountains' && BIOMES[L.biome].soil !== 'sterile',
+  bird_cliffs: (p) => p.coastal && ['hills', 'mountains', 'tundra'].includes(p.terrain),
+  wildflowers: (p, L) => ['temperate', 'steppe', 'mountain'].includes(L.family) && p.terrain !== 'forest',
+  deep_lake: (p, L) => !p.coastal && !['desert', 'dead', 'steppe'].includes(L.family) && p.terrain !== 'desert',
+  waterfall: (p) => p.river && (p.terrain === 'hills' || p.terrain === 'mountains'),
+  obsidian: (p, L) => L.family === 'volcanic' || (p.terrain === 'mountains' && L.family === 'mountain' && L.c.temp > 40),
+  pearl_beds: (p, L) => p.coastal && L.family !== 'dead' && L.family !== 'polar',
 };
 const BLOCKER_WHERE = {
   dense_thicket: (p, L) => p.terrain === 'forest' && ['rainforest', 'temperate', 'tropical', 'boreal'].includes(L.family),

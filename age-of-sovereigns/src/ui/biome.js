@@ -22,6 +22,30 @@ export const BIOMES = {
   oasis:      { label: 'Oasis',           terrain: 'desert',    tone: [150, 150, 92] },
   frost:      { label: 'Frozen tundra',   terrain: 'tundra',    tone: [150, 152, 146] },
   lichen:     { label: 'Lichen barrens',  terrain: 'tundra',    tone: [128, 130, 112] },
+  // LOR-01: the land's own biome where it has a look of its own
+  rainwood:   { label: 'Temperate rainforest', terrain: 'forest', tone: [30, 62, 40] },
+  jungle:     { label: 'Jungle',          terrain: 'forest',    tone: [36, 80, 34] },
+  mangrove:   { label: 'Mangrove coast',  terrain: 'marsh',     tone: [50, 76, 58] },
+  bamboo:     { label: 'Bamboo highlands', terrain: 'forest',   tone: [96, 118, 50] },
+  savanna:    { label: 'Savanna',         terrain: 'plains',    tone: [168, 142, 72] },
+  fjord:      { label: 'Fjord coast',     terrain: 'hills',     tone: [92, 102, 96] },
+  muskeg:     { label: 'Muskeg',          terrain: 'marsh',     tone: [76, 80, 56] },
+  glacier:    { label: 'Glacier',         terrain: 'mountains', tone: [196, 208, 216] },
+  badlands:   { label: 'Badlands',        terrain: 'hills',     tone: [154, 104, 76] },
+  karst:      { label: 'Karst hills',     terrain: 'hills',     tone: [142, 140, 120] },
+  mesa:       { label: 'Mesa country',    terrain: 'desert',    tone: [180, 116, 76] },
+  saltflat:   { label: 'Salt flats',      terrain: 'desert',    tone: [214, 208, 188] },
+  saltmarsh:  { label: 'Salt marsh',      terrain: 'marsh',     tone: [102, 112, 90] },
+  volcanic:   { label: 'Volcanic land',   terrain: 'mountains', tone: [70, 60, 54] },
+  deadland:   { label: 'Dead land',       terrain: 'plains',    tone: [96, 92, 84] },
+};
+// the land's biome (land.js) -> how it looks; the rest keep the climate's look below
+const LAND_LOOK = {
+  old_growth: 'rainwood', lowland_jungle: 'jungle', cloud_forest: 'jungle', monsoon_forest: 'jungle',
+  mangrove_coast: 'mangrove', bamboo_highlands: 'bamboo', savanna: 'savanna', fjord_coast: 'fjord', muskeg: 'muskeg',
+  glacier: 'glacier', badlands: 'badlands', karst_hills: 'karst', mesa_country: 'mesa', salt_flats: 'saltflat',
+  salt_marsh: 'saltmarsh', heath_moor: 'heath', ash_slopes: 'volcanic', lava_fields: 'volcanic', geyser_basin: 'volcanic',
+  ash_waste: 'deadland', glass_scar: 'deadland',
 };
 
 function hash(a, b) {
@@ -32,6 +56,8 @@ function hash(a, b) {
 
 // t: 0 in the far north, 1 in the far south
 export function biomeOf(p, mapH, seed) {
+  const own = p.land && LAND_LOOK[p.land.biome];
+  if (own) return own;
   // a geography-first world knows its own climate (temp 0 cold … 100 hot)
   const t = p.temp != null ? p.temp / 100 + (hash(seed, p.id) - 0.5) * 0.1 : p.ly / mapH + (hash(seed, p.id) - 0.5) * 0.24;
   switch (p.terrain) {

@@ -339,6 +339,77 @@ export const DECISIONS = {
       { label: 'Bury them again', eff: { unity: 6 }, ai: 1 },
     ],
   },
+  // ---- LOR-01: what only one kind of land hides (placed after the land is known; see placeLandAnomalies) ----
+  a_glacier: {
+    title: 'Something in the ice', glyph: '❄', anomaly: true, biomes: ['glacier'],
+    text: 'Deep in the glacier above {prov}, your surveyors saw a shape frozen in the blue: a beast, a building, or a giant of the old world.',
+    options: [
+      { label: 'Cut it out of the ice', eff: { gold: -30, research: { supernatural: 30, nature: 10 } }, ai: 2, auto: true },
+      { label: 'Quarry the clean stone the ice has cut', eff: { stone: 40 }, ai: 1 },
+      { label: 'Leave it frozen', eff: { unity: 5 }, ai: 1 },
+    ],
+  },
+  a_geysers: {
+    title: 'The singing vents', glyph: '♨', anomaly: true, biomes: ['geyser_basin'],
+    text: 'The geysers of {prov} rise in turn, like a slow song, and the pools around them shine blue, gold and red.',
+    options: [
+      { label: 'Build steam-baths', eff: { gold: -40, stone: -20, mod: M('happiness', 6, 24) }, ai: 2 },
+      { label: 'Study the coloured pools', eff: { research: { nature: 25 } }, ai: 2, auto: true },
+      { label: 'Dig the sulphur for sale', eff: { gold: 30 }, ai: 1 },
+    ],
+  },
+  a_mangrove: {
+    title: 'A village in the roots', glyph: '🌿', anomaly: true, biomes: ['mangrove_coast', 'salt_marsh'],
+    text: 'Among the roots and channels of {prov} stands a village on stilts, empty, its boats still tied up and its fires long cold.',
+    options: [
+      { label: 'Search the houses', eff: { gold: 25, civgoods: 10 }, ai: 2, auto: true },
+      { label: 'Chart the channels', eff: { research: { society: 20 }, reveal: true }, ai: 1 },
+      { label: 'Leave the place to its dead', eff: { unity: 5 }, ai: 1 },
+    ],
+  },
+  a_strata: {
+    title: 'Bones in the cliff', glyph: '🦴', anomaly: true, biomes: ['mesa_country', 'badlands', 'canyon_lands'],
+    text: 'Rain has cut the banded rock of {prov} back to show a skeleton as long as a ship, set into the cliff like a carving.',
+    options: [
+      { label: 'Dig it out for the scholars', eff: { gold: -15, research: { nature: 30 } }, ai: 2, auto: true },
+      { label: 'Sell the bones to collectors', eff: { gold: 35 }, ai: 1 },
+      { label: 'Let the herders keep their shrine', eff: { unity: 6 }, ai: 1 },
+    ],
+  },
+  a_mirage: {
+    title: 'The city on the salt', glyph: '☀', anomaly: true, biomes: ['salt_flats', 'dune_sea'],
+    text: 'At noon a city of white towers stands on the flats of {prov}. By evening it is gone. The guides say it has always been there.',
+    options: [
+      { label: 'Ride for it at noon', eff: { research: { supernatural: 20, society: 5 } }, ai: 2, auto: true },
+      { label: 'Cut salt, not dreams', eff: { gold: 30 }, ai: 1 },
+    ],
+  },
+  a_migration: {
+    title: 'The great migration', glyph: '🐃', anomaly: true, biomes: ['savanna', 'grass_steppe'],
+    text: 'Herds without number cross {prov}, a river of horn and dust that takes three days to pass.',
+    options: [
+      { label: 'Hunt the herds', eff: { food: 0.15 }, ai: 2, auto: true },
+      { label: 'Catch and break the strongest', eff: { horses: 20 }, ai: 1 },
+      { label: 'Follow them and learn their road', eff: { research: { nature: 20 }, reveal: true }, ai: 1 },
+    ],
+  },
+  a_eldest: {
+    title: 'The eldest tree', glyph: '🌳', anomaly: true, biomes: ['old_growth', 'lowland_jungle', 'cloud_forest', 'bamboo_highlands'],
+    text: 'In {prov} stands a tree so broad that a village could live in its roots. The forest around it is silent.',
+    options: [
+      { label: 'Make it a shrine', eff: { unity: 10 }, ai: 2, auto: true },
+      { label: 'Gather its seeds', eff: { research: { nature: 25 } }, ai: 1 },
+      { label: 'Fell it for timber', eff: { timber: 80, unity: -8 }, ai: 1 },
+    ],
+  },
+  a_seahall: {
+    title: 'The sea-cave hall', glyph: '⚓', anomaly: true, biomes: ['fjord_coast'],
+    text: 'At low tide a cave in the fjord of {prov} opens on a long hall, its pillars carved with ships and its benches set for a feast.',
+    options: [
+      { label: 'Salvage what the sea left', eff: { iron: 20, gold: 15 }, ai: 2, auto: true },
+      { label: 'Copy the ship-carvings', eff: { research: { engineering: 15, society: 10 } }, ai: 1 },
+    ],
+  },
   a_valley: {
     title: 'A hidden valley', glyph: '⛰', anomaly: true, terrain: ['hills', 'mountains'],
     text: 'Beyond a narrow pass in {prov} your surveyors found a sheltered valley, with veins of ore showing in the cliffs.',
@@ -641,7 +712,8 @@ export const DECISIONS = {
 
 function owned(s, c, p) { return p && p.owner === c.id && p.settlement ? null : 'Only in a settled province of yours'; }
 
-export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly);
+export const ANOMALY_KINDS = Object.keys(DECISIONS).filter(k => DECISIONS[k].anomaly && !DECISIONS[k].biomes);
+export const LAND_ANOMALIES = Object.keys(DECISIONS).filter(k => DECISIONS[k].biomes); // LOR-01
 export const CHAINS = [...new Set(Object.values(DECISIONS).map(d => d.chainId).filter(Boolean))];
 
 // ---- placement: per province, from its own stream ----
@@ -654,6 +726,18 @@ export function placeAnomalies(state) {
     const list = [];
     for (let i = 0; i < n && pool.length; i++) list.push(pool.splice(Math.floor(rng() * pool.length), 1)[0]);
     p.anomalies = list;
+  }
+}
+
+// LOR-01: once the land is known, some places hide what only their kind of land can (own stream,
+// so every other mystery stays where it was; never more than the usual three in one province)
+export function placeLandAnomalies(state) {
+  const rng = makeLocalRng(hashString('land-anomalies:' + state.seed));
+  for (const p of state.provinces) {
+    const b = p.land?.biome, kinds = b ? LAND_ANOMALIES.filter(k => DECISIONS[k].biomes.includes(b)) : [];
+    const roll = rng(), pick = rng();
+    if (!kinds.length || roll >= 0.6 || (p.anomalies ||= []).length >= DECIDE.anomalyMax) continue;
+    p.anomalies.push(kinds[Math.floor(pick * kinds.length)]);
   }
 }
 

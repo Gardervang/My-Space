@@ -21,7 +21,7 @@ import { EMPIRE, MORTALITY, KIND_LABEL, MORTALITY_STAGES, EMPIRE_STAGES, sanctum
 
 export const AMB = {
   label: 'The Great Restoration',
-  precursor: ['precursor_mechanics', 'ward_lore', 'precursor_agronomy'],
+  precursor: ['precursor_mechanics', 'ward_lore', 'precursor_agronomy', 'precursor_astronomy', 'precursor_medicine', 'precursor_metallurgy', 'beast_lore', 'precursor_hydraulics', 'dream_lore'],
   precursorNeeded: 2,
   needsTech: 'mechanical_principles',
   proclaim: { authority: 250, unity: 300 },

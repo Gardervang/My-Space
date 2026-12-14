@@ -215,9 +215,34 @@ export class MapView {
         if (b === 'tundra' || b === 'heath' || b === 'bog') {
           const fr = fbm(X / (3 * q), Y / (3 * q), 83, 1);
           if (fr > 0.62) c = mix(c, b === 'heath' ? [132, 96, 112] : [206, 206, 196], Math.min(0.5, (fr - 0.62) * 3));
-        } else if (b === 'steppe' || b === 'dryhills') {
+        } else if (b === 'steppe' || b === 'dryhills' || b === 'savanna') {
           const dr = up(N.dry, X, Y);
-          c = mix(c, [190, 170, 116], Math.max(0, dr - 0.4) * 0.9);
+          c = mix(c, b === 'savanna' ? [196, 168, 96] : [190, 170, 116], Math.max(0, dr - 0.4) * 0.9);
+        } else if (b === 'glacier') { // LOR-01: ice with blue crevasses
+          const cr = fbm(X / (2.5 * q), Y / (7 * q), 131, 2);
+          c = mix(c, [226, 232, 236], 0.55);
+          if (Math.abs(cr - 0.5) < 0.035) c = mix(c, [120, 150, 170], 0.6);
+        } else if (b === 'saltflat') { // a white crust in cracked plates
+          const cr = fbm(X / (3 * q), Y / (3 * q), 133, 2);
+          c = mix(c, [236, 232, 218], 0.6);
+          if (Math.abs(cr - 0.5) < 0.03) c = mix(c, [150, 140, 120], 0.5);
+        } else if (b === 'mesa' || b === 'badlands') { // banded strata
+          const band = Math.sin((Y / q) * 0.9 + fbm(X / (8 * q), Y / (8 * q), 135, 2) * 9);
+          c = mix(c, band > 0 ? [200, 150, 104] : [120, 78, 60], Math.abs(band) * 0.35);
+        } else if (b === 'volcanic') { // dark ash, a glint of fire in the fissures
+          const fz = fbm(X / (4 * q), Y / (4 * q), 137, 3);
+          c = mix(c, [44, 38, 36], 0.35);
+          if (fz > 0.66) c = mix(c, [150, 64, 34], Math.min(0.7, (fz - 0.66) * 5));
+        } else if (b === 'deadland') { // grey ash, cracked, nothing green left in it
+          const g = (c[0] + c[1] + c[2]) / 3 * 0.72, cr = fbm(X / (2.2 * q), Y / (2.2 * q), 143, 2);
+          c = mix(c, [g * 1.02, g * 0.97, g * 0.9], 0.85);
+          if (Math.abs(cr - 0.5) < 0.03) c = mix(c, [40, 36, 32], 0.6);
+        } else if (b === 'mangrove' || b === 'saltmarsh' || b === 'muskeg') { // standing water between the roots
+          const pool = fbm(X / (3.5 * q), Y / (3.5 * q), 139, 3);
+          if (pool > 0.58) c = mix(c, b === 'muskeg' ? [70, 74, 60] : [84, 106, 104], Math.min(0.8, (pool - 0.58) * 7));
+        } else if (b === 'karst') { // pale limestone breaking through
+          const rk = fbm(X / (2.5 * q), Y / (2.5 * q), 141, 2);
+          if (rk > 0.6) c = mix(c, [196, 192, 172], Math.min(0.6, (rk - 0.6) * 4));
         }
         c = [c[0] * sh, c[1] * sh, c[2] * sh];
         // an inked shoreline, then a strip of sand (or shingle under the heights)
