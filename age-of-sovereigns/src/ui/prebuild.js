@@ -44,7 +44,7 @@ export async function prebuildWorld(seed, size, topology, onProgress) {
   try {
     while (valid < GEO_CANDIDATES && attempt < GEO_ATTEMPTS) {
       const batch = [];
-      for (const w of ws) if (attempt < GEO_ATTEMPTS) batch.push(run(w, { seed, size, topology, attempt: attempt++, gen: 2 }));
+      for (const w of ws) if (attempt < GEO_ATTEMPTS) batch.push(run(w, { seed, size, topology, attempt: attempt++, gen: WORLD_GEN }));
       for (const out of await Promise.all(batch)) { putBuilt(out.key, out.result); if (out.valid) valid++; }
       onProgress?.(attempt, valid);
     }

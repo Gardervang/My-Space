@@ -158,6 +158,16 @@ export function eventView(state, ev) {
       const o = state.offers.find(x => x.id === ev.offer);
       if (!o) return null;
       const from = state.civs[o.from];
+      // a loan, an accord or a union is answered with its full terms on the Diplomacy screen (QA:
+      // the envoy's letter only knows how to word a treaty or a peace)
+      if (o.kind !== 'peace' && o.kind !== 'treaty') {
+        const what = o.kind === 'loan' ? `asks to borrow ${o.amount} gold` : o.kind === 'union' ? 'proposes a union of your realms' : 'proposes an accord';
+        return { ...base, art: { ...base.art, otherColor: from.color, otherArms: from.arms },
+          eyebrow: `${when} · Envoy from ${from.short}`, title: `${from.short} ${what}`,
+          html: `<p>An envoy of ${esc(from.name)} waits in your hall with a sealed letter. Its terms are set out on the Diplomacy screen.</p>
+            <p class="muted">The envoy will wait until ${formatDate(o.expires)}.</p>`,
+          buttons: [go('Read the terms', { screen: 'diplomacy' }), ok('Later')] };
+      }
       const peace = o.kind === 'peace';
       return { ...base, art: { ...base.art, otherColor: from.color, otherArms: from.arms },
         eyebrow: `${when} · Envoy from ${from.short}`, title: peace ? `${from.short} sues for peace` : `${from.short} proposes an agreement`,

@@ -1313,6 +1313,15 @@ They are placed from a stream of their own after the land is known, so every oth
 
 **One test adjusted.** A 120-year all-AI check on the vertical world required every realm to keep over 5,000 people. With the new land, that chaotic run now ends with one realm, beaten in war, at about 4,900 people. That realm still had food in store; it lost provinces in wars and people to emigration. The check now asks for over 4,000 people and food in store for every realm.
 
+## QA fixes (after LOR-01)
+
+A browser QA scan of a full game (start, build, a year of play, mustering, marching, save and load, phone and small-laptop layouts) found these:
+
+- **New games were slow (about 21 s, now about 5 s).** The background workers still built second-generator worlds, which the game then threw away and rebuilt on the main thread. They now build with the current generator.
+- **Envoy letters could crash the event panel.** A loan request, accord or union proposal reached a letter that only knew treaties and peace. Those letters now name the request and send you to the Diplomacy screen, where the full terms are answered.
+- **On a phone the outliner covered the map.** A fold set on a wide screen carried over to a narrow one. Phone and desktop widths now keep their own fold, and the outliner starts folded on a phone.
+- **On a phone the selection card overlapped the dock.** The card now sits above the dock.
+
 ## A sharper map (MAP-HD)
 
 The map stays crisp when you zoom in.

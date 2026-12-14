@@ -202,7 +202,7 @@ function start(s, g) {
   news.top = { realm: null, world: null }; news.unread = { realm: 0, world: 0 }; newsDirty = true;
   if (!map) { map = new MapView($('#map'), geo, state); bindMap(); bindNav(); bindOutliner(); }
   else map.setState(state, geo);
-  nav.hist = []; nav.i = -1; renderPins(); toggleOutliner(uiStore().olHidden ?? (window.innerWidth <= 760)); renderOutliner(); // on a phone the outliner starts folded: it would cover the map
+  nav.hist = []; nav.i = -1; renderPins(); olWasPhone = olPhone(); toggleOutliner(uiStore()[olKey()] ?? olWasPhone); renderOutliner(); // on a phone the outliner starts folded: it would cover the map
   map.detail = settings.mapDetail;
   map.resize();
   map.selected = null; map._hlKey = null; ui.selArmy = null; map.selArmy = null;
@@ -2710,11 +2710,20 @@ function bindOutliner() {
   ol.addEventListener('dblclick', (e) => { const r = e.target.closest('[data-olk]'); if (!r || r.dataset.olk.startsWith('advice|')) return; const at = whereOf(olObj(r.dataset.olk)); if (at != null) map.centerOn(at); });
   $('#ol-fold').addEventListener('click', () => toggleOutliner());
 }
+// A phone and a desktop window keep their own fold: an outliner left open on a wide screen
+// would otherwise cover the whole map on a narrow one (QA).
+const olPhone = () => window.innerWidth <= 760;
+const olKey = () => (olPhone() ? 'olHiddenPhone' : 'olHidden');
 function toggleOutliner(force) {
-  const U = uiStore(); U.olHidden = force ?? !U.olHidden;
-  document.body.classList.toggle('ol-hidden', !!U.olHidden);
-  $('#ol-fold').textContent = U.olHidden ? '◂' : '▸';
+  const U = uiStore(), k = olKey(); U[k] = force ?? !U[k];
+  document.body.classList.toggle('ol-hidden', !!U[k]);
+  $('#ol-fold').textContent = U[k] ? '◂' : '▸';
 }
+let olWasPhone = null;
+window.addEventListener('resize', () => {
+  if (olWasPhone === olPhone() || !document.getElementById('ol-fold')) return;
+  olWasPhone = olPhone(); toggleOutliner(uiStore()[olKey()] ?? olWasPhone);
+});
 
 // ------------------------------------------------------------------ UX-01: navigation
 // Back and forward through what you have selected (Backspace / Alt+arrows, or the arrows on the

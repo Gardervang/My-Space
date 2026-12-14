@@ -938,6 +938,7 @@ body.ol-hidden .compass{right:18px}
   body.ol-hidden .outliner{top:8px;right:8px}
   .compass{display:none}
   .toasts{top:64px;bottom:auto}
+  .selcard{bottom:66px} /* above the dock, which runs along the bottom on a phone */
 }
 /* Review: a town's role in the realm's networks, and the council's mandate */
 h3 .badge{font-family:var(--display);font-size:10px;letter-spacing:.12em;text-transform:uppercase;background:var(--brass);color:var(--ink);padding:1px 6px;border-radius:2px;margin-left:6px;vertical-align:2px}
