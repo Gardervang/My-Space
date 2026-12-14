@@ -577,7 +577,7 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
       state.armies.push(a); return a;
     };
     mk(A, o.att, 1); mk(B, o.def, 0);
-    for (let d = 0; d < 40 && !war.battles.length; d++) tickArmies(state);
+    for (let d = 0; d < 40 && !war.battles.length && !(o.stopAt && (state.battles[0]?.day || 0) >= o.stopAt); d++) tickArmies(state);
     return { state, war, b: war.battles[0], A, B, ground };
   };
   const loss = (b, s) => b.lost[s].men + b.lost[s].dead;
@@ -588,6 +588,26 @@ console.log('War: battles, counterplay and peace (WAR-01, ch. 16, 19)');
   const wd = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'withdraw' } });
   loss(wd.b, 'def') < loss(hold.b, 'def') && wd.b.days < hold.b.days ? pass(`a fighting withdrawal disengages sooner and saves men (${loss(wd.b, 'def')} lost vs ${loss(hold.b, 'def')} holding)`) : fail(`withdraw ${loss(wd.b, 'def')}/${wd.b.days}d vs hold ${loss(hold.b, 'def')}/${hold.b.days}d`);
   wd.b.notes.some(n => /no pursuit/.test(n)) ? pass('…and is not pursued') : fail('withdrawal pursued');
+  {
+    // the retreat order: leave the field now; the rear guard pays a lighter pursuit than a rout
+    const live = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'hold' }, stopAt: 2 });
+    for (const n of live.ground.neighbors) live.B.knowledge[n] = Math.max(live.B.knowledge[n] || 0, 2);
+    const lb = live.state.battles[0], esc0 = (await import('../src/sim/war.js')).escapeRoutes(live.state, live.state.armies.find(a => a.civ === live.B.id)).length, before = live.B.troopsAway + live.B.troops;
+    const why0 = applyCommand(live.state, { civ: live.A.id, type: 'retreatBattle', battle: -1 });
+    const r = applyCommand(live.state, { civ: live.B.id, type: 'retreatBattle', battle: lb?.id });
+    const rec = live.war.battles[0], army = live.state.armies.find(a => a.civ === live.B.id);
+    const rout = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'hold' } });
+    const routPursuit = (rout.b.notes.find(n => /Pursuit cost/.test(n)) || '').match(/([\d,]+) more/)?.[1]?.replace(/,/g, '') | 0;
+    lb && !why0.ok && r.ok && r.detail.ended && !live.state.battles.length && rec?.winner === 'att' && /sounded the retreat/.test(rec.why)
+      && army && army.prov !== live.ground.id && army.rest > 0 && rec.days <= 3 && !rec.notes.some(n => /Pursuit cost/.test(n))
+      ? pass(`sounding the retreat on day ${rec.days} ends the battle at once: the army leaves the field (rear guard lost ${r.detail.lost}, a rout's pursuit cost ${routPursuit}) and regroups`) : fail(`retreat ${JSON.stringify(r)} ${rec?.why} ${rec?.days}`);
+    void before;
+    esc0 ? null : fail('the test ground gave the defender no way out');
+    const live2 = fixture({ att: { men: 4000, plan: 'assault' }, def: { men: 2500, plan: 'withdraw' }, stopAt: 1 });
+    const r2 = live2.state.battles[0] ? applyCommand(live2.state, { civ: live2.B.id, type: 'retreatBattle', battle: live2.state.battles[0].id }) : { ok: false };
+    r2.ok && r2.detail.lost <= Math.max(r.detail.lost, 1) ? pass(`from a fighting withdrawal the retreat costs less (${r2.detail.lost} lost)`) : fail(`withdrawal retreat ${JSON.stringify(r2)}`);
+    for (const f of [live, live2]) f.state.violations.length ? fail(`retreat ledger: ${f.state.violations[0]}`) : null;
+  }
   const plains = fixture({ att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
   const mts = fixture({ terrain: 'mountains', att: { men: 3000, plan: 'assault' }, def: { men: 3000 } });
   loss(mts.b, 'att') / Math.max(1, loss(mts.b, 'def')) > loss(plains.b, 'att') / Math.max(1, loss(plains.b, 'def')) ? pass('mountains favour the defender') : fail('terrain did not matter');

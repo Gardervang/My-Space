@@ -662,7 +662,7 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
   if (winner && !war.ended) {
     const L = other(winner);
     const s = sideStats(state, arm[L]);
-    if (!WAR.plans[s.plan].noPursuit) {
+    if (b.retreated === L) { /* an ordered retreat: the rear guard already paid */ } else if (!WAR.plans[s.plan].noPursuit) {
       const chase = mixProfile(state, arm[winner]).pursuit;
       const n = Math.min(s.men, Math.floor(s.men * WAR.pursuit * chase));
       if (chase > 1.15) note(b, 'The victors\' horse rode down the fleeing.');
@@ -727,11 +727,52 @@ export function dropEmpty(state) {
   syncCommanders(state);
 }
 
+// ---- an ordered retreat: the player (or a court) pulls its armies off the field at once.
+export function whyNotRetreat(state, civ, b) {
+  if (!b || !state.battles.includes(b)) return 'There is no battle there';
+  const war = state.wars.find(w => w.id === b.war);
+  if (!war || ![...war.att, ...war.def].includes(civ.id)) return 'Your realm is not in this battle';
+  if (!state.armies.some(a => a.civ === civ.id && a.prov === b.prov && b.armies.includes(a.id))) return 'None of your armies is on this field';
+  return null;
+}
+export function soundRetreat(state, civ, b) {
+  const war = state.wars.find(w => w.id === b.war);
+  const X = war.att.includes(civ.id) ? 'att' : 'def', Y = other(X);
+  const p = state.provinces[b.prov];
+  const mine = sideArmies(state, b, X).filter(a => a.civ === civ.id && b.armies.includes(a.id));
+  const foe = sideArmies(state, b, Y);
+  const R = WAR.retreatOrder;
+  const men = mine.reduce((t, a) => t + a.men, 0);
+  const calm = mine.every(a => a.plan === 'withdraw');
+  const chase = foe.length ? mixProfile(state, foe).pursuit : 0;
+  const n = Math.min(men, Math.floor(men * WAR.pursuit * chase * (calm ? R.inWithdrawal : R.pursuit)));
+  if (n > 0) { applyLosses(state, mine, 'men', n); b.lost[X].men += n; }
+  const who = civ.short;
+  note(b, `${who} sounded the retreat${calm ? ' from a fighting withdrawal' : ''}: ${n > 0 ? `the rear guard lost ${n.toLocaleString('en')} covering it` : 'the army slipped away unpursued'}.`);
+  b.morale[X] = Math.max(0, b.morale[X] - R.morale);
+  for (const a of mine) a.morale = Math.max(0, Math.min(a.morale ?? b.morale[X], b.morale[X]));
+  const stay = sideArmies(state, b, X).filter(a => a.civ !== civ.id);
+  if (!stay.length) {
+    b.retreated = X;
+    endBattle(state, b, war, Y, `${who} sounded the retreat`);
+    return { ended: true, lost: n };
+  }
+  // allies fight on: only this realm's armies leave the field
+  for (const a of mine) {
+    b.armies = b.armies.filter(id => id !== a.id);
+    if (state.armies.includes(a)) retreat(state, a);
+  }
+  dropEmpty(state);
+  log(state, civ.id, `Your armies left the field at ${p.name}; your allies fight on.`, true);
+  return { ended: false, lost: n };
+}
+
 function hostileHere(state, civId, pid) { return armiesIn(state, pid).some(x => atWar(state, x.civ, civId)); }
-export function retreat(state, a) {
+// where a beaten or retreating army can go (best first); empty means it is trapped and would surrender
+export function escapeRoutes(state, a) {
   const civ = state.civs[a.civ];
   const home = state.provinces[civ.capital];
-  const opts = state.provinces[a.prov].neighbors.map(n => state.provinces[n])
+  return state.provinces[a.prov].neighbors.map(n => state.provinces[n])
     .filter(q => canEnter(state, civ, q) && !hostileHere(state, a.civ, q.id))
     .map(q => {
       const ctl = controller(q);
@@ -740,6 +781,10 @@ export function retreat(state, a) {
       return { q, friendly, d: d ? d.length : 99 };
     })
     .sort((x, y) => (y.friendly - x.friendly) || (x.d - y.d) || (x.q.id - y.q.id));
+}
+export function retreat(state, a) {
+  const civ = state.civs[a.civ];
+  const opts = escapeRoutes(state, a);
   if (opts.length) {
     a.prov = opts[0].q.id; a.path = []; a.rest = 10; a.arrived = state.day;
     return true;

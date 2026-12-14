@@ -704,13 +704,15 @@ function armyCardModel(a) {
   const dest = a.path.length ? state.provinces[a.path[a.path.length - 1]] : null;
   const atCap = a.prov === m.capital;
   const supply = Math.round(100 * (1 - su.share));
+  const fight = c.id === m.id ? state.battles.find(b => b.prov === a.prov && (b.armies || []).includes(a.id)) : null;
   return { color: c.color, arms: armsOf(c), title: a.title || a.name,
     sub: `${fmt(a.men + a.dead)} soldiers${cmd0 ? ` · ${cmd0.name}` : ''} · ${dest ? `to ${dest.name}, ${a.daysLeft + pathDays(state, a, a.path)} days` : `at ${p.name}`}${a.queue?.length ? ` · ${a.queue.length} more queued` : ''}${a.task?.kind === 'clear' ? ' · to attack the lair' : ''}${a.stance ? ` · ⚐ ${stanceLine(state, a)}` : ''}`,
     stats: [stat('Strength', fmt(armyPower(state, a)), 'Soldiers weighted by formation, experience, equipment and commander'),
       stat('Morale', Math.round(a.morale), 'Below 25 an army breaks', a.morale < 40 ? 'bad' : ''),
       stat('Supply', supply + '%', `${fmt(su.cap)} for ${fmt(su.need)}: ${su.parts.join(' + ')}${su.connected ? '' : ' · cut off'}`, supply < 100 ? 'bad' : ''),
       stat('Stores', Math.round(su.stores) + ' d', 'Days the army can live on what it carries', su.stores < 15 ? 'bad' : '')],
-    actions: [cact(`${RC} to march`, null, {}, { hint: true }),
+    actions: [...(fight ? [cact('⚑ Sound the retreat', 'battleRetreat', { battle: fight.id }, { title: 'Leave the field now; the enemy rides after your rear guard' }), cact('Watch the battle', 'openBattle', { prov: a.prov })] : []),
+      cact(`${RC} to march`, null, {}, { hint: true }),
       cact(`Return to ${state.provinces[m.capital].name}`, 'armyHome', { army: a.id }, { why: atCap ? 'Already home' : dest && dest.id === m.capital ? 'Already on its way' : null }),
       atCap ? cact('Reinforce', 'details', { tab: 'reinforce' }) : null,
       a.stance ? cact('Release order', 'stance', { army: a.id }, { title: 'The commander stops its standing order and waits for yours' }) : cact('Withdraw', 'stance', { army: a.id, kind: 'withdraw', risk: getRiskPref() }, { title: 'Fighting withdrawal: falls back on the nearest safe town of yours, then defends it' }),
@@ -2405,6 +2407,14 @@ function handle(a, arg) {
       panelDirty = hudDirty = inspDirty = true; break;
     }
     case 'vigil': if (cmd({ type: 'vigil', danger: arg.danger })) toast('The omens quieten for a while.'); break;
+    case 'battleWithdraw': { let ok = 0; for (const id of arg.armies) if (cmd({ type: 'plan', army: id, plan: 'withdraw' })) ok++; if (ok) toast('A fighting withdrawal is ordered: it reaches the line after the command delay.'); panelDirty = true; renderScreen(); break; }
+    case 'battleRetreat': {
+      const res = applyCommand(state, { civ: state.playerCiv, type: 'retreatBattle', battle: arg.battle });
+      if (!res.ok) { toast(res.reason, true); break; }
+      sound('order'); const r = res.detail || {};
+      { toast(r.ended ? `The trumpets sound the retreat. ${r.lost ? `The rear guard lost ${fmt(r.lost)}.` : 'No one gave chase.'}` : 'Your armies leave the field; your allies fight on.', !!r.lost); hudDirty = panelDirty = inspDirty = alertsDirty = true; renderScreen(); }
+      break;
+    }
     case 'battleTab': bui.tab = arg.tab; panelDirty = true; renderScreen(); break;
     case 'openBattle': openBattleFor(arg.prov); if (window.matchMedia('(max-width: 860px)').matches) select(null); openScreen('battle', true); break;
     case 'selArmy': {

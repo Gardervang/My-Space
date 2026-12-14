@@ -9,7 +9,7 @@
 // when each side would break) and the full combat log. Enemy information follows the realm's
 // intelligence: a force not yet identified is shown only as approximate numbers, or not at all.
 import { WAR, TERRAIN } from '../sim/data.js';
-import { battleAt, armiesIn, atWar, stepDays } from '../sim/war.js';
+import { battleAt, armiesIn, atWar, stepDays, escapeRoutes } from '../sim/war.js';
 import { LABELS as CLABELS, SCHOOLS } from '../sim/conditions.js';
 import { SECTIONS, momentum, momentumText, decisiveFactors, DETECT, SECTION_STATES, PRESS } from '../sim/battle.js';
 import { FORMATIONS, commanderOf, delayRounds } from '../sim/command.js';
@@ -67,9 +67,25 @@ export function battleInspector(state) {
   const st = standing(state, b);
   let h = `<p class="small muted">${esc(p.name)} · ${esc(TERRAIN[p.terrain].label)} · day ${b.day + 1}, round ${(b.round || 0) % BATTLE.rounds + 1} of ${BATTLE.rounds}${st.side ? ` · you are with the ${SIDE[st.side].toLowerCase()}` : ' · observed from afar'}</p>`;
   h += `<div class="tabs">${TABS.map(([k, l]) => `<button class="${bui.tab === k ? 'on' : ''}" ${act('battleTab', { tab: k })}>${l}</button>`).join('')}</div>`;
+  h += orders(state, b, st);
   const fn = { overview, formations, damage, conditions, logistics, log: combatLog }[bui.tab] || overview;
   h += `<div class="insp">${fn(state, b, st)}</div>`;
   return h;
+}
+
+// Your orders for the whole field: a fighting withdrawal (after the command delay, no pursuit)
+// or an immediate retreat (now, with the rear guard paying), always in reach on every tab.
+function orders(state, b, st) {
+  if (!st.mine || !st.mine.length) return '';
+  const R = WAR.retreatOrder, wd = st.mine.every(a => a.plan === 'withdraw' || a.planOrder?.plan === 'withdraw');
+  const allies = st.side && (() => { const war = state.wars.find(w => w.id === b.war); return armiesIn(state, b.prov).some(a => war[st.side].includes(a.civ) && a.civ !== state.playerCiv); })();
+  const trapped = st.mine.filter(a => !escapeRoutes(state, a).length);
+  const tipW = WAR.plans.withdraw.desc + ' Reaches the line after the command delay.';
+  const tipR = `Leave the field now. ${allies ? 'Your allies fight on without you.' : 'The enemy holds the field.'} The enemy rides after your rear guard (${Math.round(R.pursuit * 100)}% of a rout's pursuit, ${Math.round(R.inWithdrawal * 100)}% if already withdrawing); morale −${R.morale}.${trapped.length ? ` WARNING: ${trapped.map(a => a.name).join(', ')} has no way out and would surrender (half its soldiers lost).` : ''}`;
+  return `<div class="row battle-orders">
+    <button class="btn" ${act('battleWithdraw', { armies: st.mine.map(a => a.id) })} ${wd ? 'disabled' : ''} title="${esc(tipW)}">${wd ? 'Withdrawing…' : 'Fighting withdrawal'}</button>
+    <button class="btn btn--retreat" ${act('battleRetreat', { battle: b.id })} title="${esc(tipR)}">⚑ Sound the retreat${trapped.length ? ' (no way out!)' : ''}</button>
+  </div>${trapped.length ? `<p class="small down">${esc(trapped.map(a => a.name).join(', '))}: every way out is blocked. Retreating now means surrender.</p>` : ''}`;
 }
 
 // ---------------------------------------------------------------- overview

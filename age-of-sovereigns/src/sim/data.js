@@ -796,6 +796,9 @@ export const WAR = {
   gunTerrain: { plains: 1, hills: 0.8, forest: 0.5, marsh: 0.6, mountains: 0.5, desert: 1, tundra: 0.9 },
   variation: 0.1, maxDays: 20, idleDaysToStalemate: 2,
   moraleLoss: 3, moraleFatigue: 1, outmatched: 4, pursuit: 0.05,
+  // an ordered retreat: the enemy rides after the rear guard at this share of a rout's pursuit (a quarter
+  // of that if the army was already in a fighting withdrawal); the soldiers lose heart
+  retreatOrder: { pursuit: 0.6, inWithdrawal: 0.25, morale: 10 },
   reanimateShare: 0.12,  // share of the day's fallen a deathly host raises, unless denied
   plans: {
     hold:       { label: 'Hold and defend', att: 0.9, held: 1.15, breakAt: 25, siege: 1,

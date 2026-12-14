@@ -1159,3 +1159,7 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .dawn__q{font-style:italic;margin:0 0 6px;color:var(--bone)}
 .agecard__img{display:block;width:calc(100% + 20px);margin:-8px -10px 10px;aspect-ratio:16/6.5;object-fit:cover;border-radius:4px 4px 0 0}
 .settle__img{display:block;width:100%;aspect-ratio:16/7;object-fit:cover;border:1px solid var(--line);border-radius:4px;margin:0 0 8px}
+/* battle orders: always in reach above the battle tabs */
+.battle-orders{gap:8px;margin:6px 0 8px;flex-wrap:wrap}
+.btn--retreat{border-color:var(--oxblood);color:#f0b4a6;font-weight:700}
+.btn--retreat:hover:not(:disabled){background:var(--oxblood);color:var(--bone)}

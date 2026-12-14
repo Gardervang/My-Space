@@ -38,7 +38,7 @@ import { whyNotTalent, learnTalent, hasTalent } from './talents.js';
 import { INFLUENCES, ENV, WAR, DIPLO, DOMAINS, MANDATE } from './data.js';
 import {
   tickArmies, monthlyWar, whyNotMuster, muster, whyNotMove, moveArmy, whyNotDisband, disband, whyNotSplit, splitArmy, whyNotPlan,
-  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle, atWar,
+  whyNotDeclare, declareWar, whyNotPeace, peaceUtility, makePeace, opponentLeader, canEnter, armyPath, inBattle, atWar, whyNotRetreat, soundRetreat,
 } from './war.js';
 import { syncMix } from './units.js';
 import { stanceOrders, whyNotStance, setStance, RISK } from './stances.js';
@@ -927,6 +927,12 @@ export function applyCommand(state, cmd) {
     case 'disbandArmy': {
       why = whyNotDisband(state, civ, army); if (why) break;
       disband(state, army);
+      break;
+    }
+    case 'retreatBattle': {
+      const b = state.battles.find(x => x.id === cmd.battle) || null;
+      why = whyNotRetreat(state, civ, b); if (why) break;
+      detail = soundRetreat(state, civ, b);
       break;
     }
     case 'plan': {
