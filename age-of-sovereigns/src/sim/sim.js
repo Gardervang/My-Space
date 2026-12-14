@@ -7,8 +7,7 @@
 import {
   DATA_VERSION, GOODS, ALL_STOCKS, FIELDS, SCHOLARS, CAPS, MONTH_DAYS, MONTH_NAMES, ANCESTRIES, ANCESTRY_ORDER,
   TERRAIN, TIERS, BUILDINGS, BUILDING_ORDER, ECON, MARKET, FRONTIER, EXPLORE, MILITARY, TECHS,
-  TRADITIONS, TRADITION_COSTS, THREATS, INFRA, METAL, goodName,
-} from './data.js';
+  TRADITIONS, TRADITION_COSTS, THREATS, INFRA, METAL, goodName, REANIMATION } from './data.js';
 import { orderPlan, whyNotCommand, setCommander } from './command.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { generateWorld, geographicGeo, CIV_DEFS, SIZES, civCountFor } from './worldgen.js';
@@ -1612,7 +1611,7 @@ export function applyCommand(state, cmd) {
     }
     case 'law': {
       why = whyNotLaw(state, civ, cmd.value); if (why) break;
-      why = politicalGate(state, civ, { kind: 'law', value: cmd.value }, cmd.force || civ.ai); if (why) break; // GOV-01
+      why = politicalGate(state, civ, { kind: 'law', value: cmd.value, also: { authority: cmd.value === 'permitted' ? REANIMATION.permitAuthority : REANIMATION.repealAuthority } }, cmd.force || civ.ai); if (why) break; // GOV-01
       setLaw(state, civ, cmd.value);
       break;
     }
