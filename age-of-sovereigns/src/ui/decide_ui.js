@@ -20,6 +20,9 @@ export function eventImage(ev) {
   const id = EVENT_IMAGES.has(ev) ? ev : CHAIN_IMAGE[DECISIONS[ev]?.chainId];
   return id ? `assets/events/${id}.webp` : null;
 }
+// A painting for each settlement tier that has one (1 Village … 5 Great City); others show none.
+export const SETTLE_IMAGES = new Set([1]);
+export const settleImage = (tier) => (SETTLE_IMAGES.has(tier) ? `assets/settlements/settle_${tier}.webp` : null);
 
 // A pending decision as an event view (the same frame as the story events).
 export function decisionView(state, pe) {

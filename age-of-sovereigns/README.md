@@ -953,6 +953,10 @@ rulers over colossal works in the Ascendancy, and the dead marching on the walls
 age turns, the world pauses on a full-screen card with its painting, name, question and theme (Escape or
 *Onward* goes on), and the same painting heads the age card in the Chronicle's Ages tab.
 
+**Settlement paintings.** A settled province's Settlement tab opens with a painting of its tier
+(`assets/settlements/settle_N.webp`, 1 Village to 5 Great City). Tiers listed in `SETTLE_IMAGES`
+(`src/ui/decide_ui.js`) have one so far: the Village; the others show no header until theirs is added.
+
 **The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
 each with its own pressure (0–100) fed only by causes truly connected to it:
 

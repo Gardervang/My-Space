@@ -1158,3 +1158,4 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .dawn__body h2{font-family:var(--display);font-weight:800;font-size:clamp(26px,4.6vw,40px);text-transform:uppercase;letter-spacing:.02em;margin:4px 0 4px;line-height:1.05;color:var(--bone)}
 .dawn__q{font-style:italic;margin:0 0 6px;color:var(--bone)}
 .agecard__img{display:block;width:calc(100% + 20px);margin:-8px -10px 10px;aspect-ratio:16/6.5;object-fit:cover;border-radius:4px 4px 0 0}
+.settle__img{display:block;width:100%;aspect-ratio:16/7;object-fit:cover;border:1px solid var(--line);border-radius:4px;margin:0 0 8px}

@@ -68,7 +68,7 @@ import { companiesOf, readyMembers, prisonersOf, companyProfile } from '../sim/o
 import { initFront, showHome, showIntro, frontOpen, busy } from './front.js';
 import { prepareGeo, storeGeo } from './prebuild.js';
 import { clearGeoCache } from '../sim/geocache.js';
-import { decisionView, mysteryLine, dangers } from './decide_ui.js';
+import { decisionView, mysteryLine, dangers, settleImage } from './decide_ui.js';
 import { settings, loadSettings, writeSlot, latestSlot } from './prefs.js';
 import { initMenus, openSlots, openSettings } from './menu.js';
 import { anomaliesLeft } from '../sim/decisions.js';
@@ -1337,7 +1337,8 @@ function settlementBlock(p) {
   const w = workers(p), j = jobs(p);
   const K = housingCap(p);
   const st = staffing(p);
-  let h = `<h3>${tier.name}</h3><dl class="kv">
+  const pic = settleImage(s.tier);
+  let h = `${pic ? `<img class="settle__img" src="${pic}" alt="" onerror="this.remove()">` : ''}<h3>${tier.name}</h3><dl class="kv">
     <dt>Residents</dt><dd>${p.pop.civilians.toLocaleString('en')} ${ANCESTRIES[p.pop.ancestry].plural.toLowerCase()}</dd>
     <dt>Housing</dt><dd>${K.toLocaleString('en')} (habitability ${ANCESTRIES[p.pop.ancestry].hab[p.terrain] + envHabDelta(p) + landHab(p, p.pop.ancestry)}${envHabDelta(p) ? `, ${envHabDelta(p)} from influences` : ''}${landHab(p, p.pop.ancestry) ? `, ${landHab(p, p.pop.ancestry) > 0 ? '+' : ''}${landHab(p, p.pop.ancestry)} from the place` : ''})</dd>
     ${p.pop.undead ? `<dt>Reanimated</dt><dd>${p.pop.undead.toLocaleString('en')} labourers (not citizens)</dd>` : ''}
