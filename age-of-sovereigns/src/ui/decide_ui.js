@@ -15,12 +15,18 @@ export const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a
   'dr_well', 'dr_dark', 'dr_lake', 'dr_watch', 'dr_portrait', 'dr_names',
   'dr_rows', 'dr_sleep', 'dr_field', 'dr_hollow', 'dr_lake_warned',
   // regular anomalies
-  'a_stones', 'a_crater', 'a_dragon_skull', 'a_mirror_lake', 'a_lights', 'a_crystal_cave']);
+  'a_stones', 'a_crater', 'a_dragon_skull', 'a_mirror_lake', 'a_lights', 'a_crystal_cave',
+  'a_haunted_mill', 'a_shrine', 'a_grove', 'a_echo_canyon', 'a_battlefield', 'a_cave_library', 'a_strata', 'a_barrow', 'a_lost_village']);
+// anomalies that share a scene, and those with more than one (chosen by the province, so a place keeps its look)
+const SAME_SCENE = { a_bones: 'a_strata' };
+const VARIANTS = { a_lost_village: ['a_lost_village', 'a_lost_village_2'] };
 const CHAIN_IMAGE = { dread_well: 'a_answering_well', dread_lake: 'a_lake_footprints', dread_field: 'a_hungry_field', dread_rows: 'a_grave_rows',
   dread_sleep: 'a_sleeping_town', dread_portrait: 'a_ageing_portrait', dread_hollow: 'a_hollow_return', dread_dark: 'a_counting_dark',
   dread_names: 'a_book_of_names', dread_watch: 'a_silent_watch' };
-export function eventImage(ev) {
-  const id = EVENT_IMAGES.has(ev) ? ev : CHAIN_IMAGE[DECISIONS[ev]?.chainId];
+export function eventImage(ev, prov = null) {
+  const base = SAME_SCENE[ev] || ev;
+  let id = EVENT_IMAGES.has(base) ? base : CHAIN_IMAGE[DECISIONS[ev]?.chainId];
+  if (id && VARIANTS[id]) id = VARIANTS[id][(prov ?? 0) % VARIANTS[id].length];
   return id ? `assets/events/${id}.webp` : null;
 }
 // A painting for each settlement tier that has one (1 Village … 5 Great City); others show none.
@@ -35,7 +41,7 @@ export function decisionView(state, pe) {
   const kind = d.dread || d.chainId?.startsWith('dread') ? 'threat' : d.anomaly ? 'ruin' : d.danger ? 'threat' : 'settled';
   const left = pe.due - state.day;
   return {
-    kind, rarity: null, decision: true, image: eventImage(pe.ev),
+    kind, rarity: null, decision: true, image: eventImage(pe.ev, pe.prov),
     art: { kind, seed: pe.id * 31 + state.seed, color: m.color, arms: m.arms },
     eyebrow: `${formatDate(pe.day)} · ${d.dread ? 'Something wrong' : d.anomaly ? 'Something strange' : d.chainId?.startsWith('dread') ? 'It comes back' : d.chainId ? 'A story unfolds' : 'Your realm'}${p ? ' · ' + p.name : ''}`,
     title: `${d.glyph} ${d.title}`,

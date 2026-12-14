@@ -8044,6 +8044,9 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const anomArt = [...EVENT_IMAGES].filter(id => Dd[id]?.anomaly && !Dd[id].dread);
   !lostArt.length && anomArt.length >= 6 && anomArt.every(id => eventImage(id))
     ? pass(`every painted event (${EVENT_IMAGES.size}) is a real event with its file, ${anomArt.length} of them regular anomalies`) : fail(`bad art ids ${lostArt}`);
+  const v0 = eventImage('a_lost_village', 0), v1 = eventImage('a_lost_village', 1), shared = eventImage('a_bones', 3);
+  v0 !== v1 && [v0, v1, shared].every(u => fsx.existsSync(new URL('../' + u, import.meta.url))) && shared.endsWith('a_strata.webp') && eventImage('a_lost_village', 2) === v0
+    ? pass('a forgotten village shows one of two scenes, the same one each time for a province; giant bones share the cliff scene') : fail(`variants ${v0} ${v1} ${shared}`);
   const { SETTLE_IMAGES, settleImage } = await import('../src/ui/decide_ui.js');
   const settleMissing = [...SETTLE_IMAGES].filter(t => !fsx.existsSync(new URL('../' + settleImage(t), import.meta.url)));
   !settleMissing.length && settleImage(1).endsWith('settle_1.webp') && [0, 6].every(t => settleImage(t) === null)
