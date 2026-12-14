@@ -6620,10 +6620,13 @@ console.log('Ruler ambitions (ASP-10): each reign an aim, each ruler a name in h
   RG.offerAims(state, me); me.aimOffered = state.day - RG.REIGN.chooseDays; const k = me.aimOffers[0].kind; RG.monthlyReigns(state);
   me.reignAim?.kind === k ? pass('a court that leaves the choice a year takes the first aim') : fail('auto choose');
   // AI over decades
+  // two worlds, so one world's luck (a dread that thins the people, a lost war) does not decide it
   const { state: s2 } = newGame(7, { established: true }); for (const c of s2.civs) c.ai = true;
   advanceDays(s2, 365 * 40);
-  const deeds = s2.civs.flatMap(c => c.deeds || []), done = deeds.filter(d => d.done);
-  done.length >= 2 && !s2.violations.length ? pass(`in forty AI years ${deeds.length} aims ended, ${done.length} fulfilled: ${s2.civs.flatMap(c => (c.rulers || []).filter(r => r.epithet).map(r => RG.rulerTitle(r))).concat(s2.civs.filter(c => c.epithet).map(c => `${c.ruler} ${c.epithet}`)).slice(0, 5).join(', ')}`) : fail(`ai ${deeds.length} ${done.length} ${s2.violations[0]}`);
+  const { state: s2b } = newGame(13, { established: true }); for (const c of s2b.civs) c.ai = true;
+  advanceDays(s2b, 365 * 40);
+  const deeds = [...s2.civs, ...s2b.civs].flatMap(c => c.deeds || []), done = deeds.filter(d => d.done);
+  done.length >= 4 && !s2.violations.length && !s2b.violations.length ? pass(`in forty AI years of two worlds ${deeds.length} aims ended, ${done.length} fulfilled: ${[...s2.civs, ...s2b.civs].flatMap(c => (c.rulers || []).filter(r => r.epithet).map(r => RG.rulerTitle(r))).concat(s2.civs.filter(c => c.epithet).map(c => `${c.ruler} ${c.epithet}`)).slice(0, 5).join(', ')}`) : fail(`ai ${deeds.length} ${done.length} ${s2.violations[0] || s2b.violations[0]}`);
   const s3 = deserialize(serialize(s2)).state;
   s3.civs.every((c, i) => JSON.stringify(c.reignAim) === JSON.stringify(s2.civs[i].reignAim)) ? pass('aims and deeds survive a save') : fail('save');
 }
