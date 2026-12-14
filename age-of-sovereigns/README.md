@@ -944,7 +944,7 @@ The quiet default is never the safe one. A **keeper of the dead** at home (a pri
 inquisitor, archmage or soulbinder, or a master of their lines) or an **inquisitor** opens a safer way
 through each of them, and rival realms take it when they can.
 Each dread event shows a painted scene (`assets/events/<id>.webp`, 1024×576, about 50 KB each), made
-for this game; a story's later steps reuse its first scene, and any event without a painting keeps the
+for this game. All 23 dread events now have their own painting; a later step without one would reuse its story's first, and any event without a painting keeps the
 scene drawn in code (`src/ui/scenes.js`), so art can be added one event at a time.
 
 **A new age dawns.** Each of the five ages has its own painting (`assets/ages/age_N.webp`): settlers ploughing
