@@ -42,10 +42,12 @@ export const MSC = {
   mastery: [null, null, 300, 550, 850],    // research cost of levels II–IV
   advanced: 2,                             // the level that opens a school's advanced spells
   cut: [0, 0, 0, 0.15, 0.3],               // by level: lower spell costs and shorter rests
-  affinity: 3, sign: 3,                    // how much likelier a relic's own arts, and arts with a sign at home
+  affinity: 3, sign: 3, path: 6,                    // how much likelier a relic's own arts, and arts with a sign at home
   treasure: { legendary: 0.4, epic: 0.2 }, // chance a fine treasure carries a written art
   voyage: 1,                               // a recovered far-isle treasure always teaches an art
 };
+// A realm's chosen path inclines its scholars to recognise its own arts
+export const PATH_ARTS = { deathly: ['necromancy'], verdant: ['druidism'] };
 // Which arts each relic of the old world (sites.js VARIANTS) is likeliest to teach
 export const RELIC_ARTS = {
   engineers: ['arcane', 'conjuration', 'transmutation'],
@@ -125,7 +127,7 @@ export function gainLore(state, civ, k, how) {
 export function drawArt(state, civ, relic = null) {
   const opts = SCHOOL_ORDER.filter(k => !hasLore(civ, k));
   if (!opts.length) return null;
-  const w = opts.map(k => (RELIC_ARTS[relic]?.includes(k) ? MSC.affinity : 1) * (SCHOOLS[k].sign && civ.magic?.[SCHOOLS[k].sign] ? MSC.sign : 1));
+  const w = opts.map(k => (RELIC_ARTS[relic]?.includes(k) ? MSC.affinity : 1) * (SCHOOLS[k].sign && civ.magic?.[SCHOOLS[k].sign] ? MSC.sign : 1) * (PATH_ARTS[civ.path]?.includes(k) ? MSC.path : 1));
   let x = rand(state, 'lore') * w.reduce((a, b) => a + b, 0);
   for (let i = 0; i < opts.length; i++) { if (x < w[i]) return opts[i]; x -= w[i]; }
   return opts[opts.length - 1];
