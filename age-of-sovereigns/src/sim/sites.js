@@ -44,7 +44,7 @@ export function whyNotClass(civ, id) {
 }
 export const openClasses = (civ) => Object.keys(PROFS).filter(id => !whyNotClass(civ, id));
 export function openPeoples(state, civ) {
-  const out = [civ.ancestry];
+  const out = [civ.ancestry, ...(civ.welcome || []).filter(a => a !== civ.ancestry)]; // ORG-02: a people without a name takes in many
   for (const t of state.treaties || []) {
     const o = t.a === civ.id ? t.b : t.b === civ.id ? t.a : null;
     if (o === null || o === undefined) continue;

@@ -2205,7 +2205,7 @@ A war lasts three months to a year. Most end with one to three provinces ceded; 
 
 ## Story origins (ASP-1)
 
-An origin can now be a playable opening, not only a starting bonus. When you found a realm, the creator offers seven **story origins** (marked 📜). The old origins remain as **starting traditions**: a bonus, no story. A new realm starts as The First Kingdom unless you choose otherwise.
+An origin can now be a playable opening, not only a starting bonus. When you found a realm, the creator offers fifteen **story origins** (marked 📜; the eight added later are described under *Origins of politics and mysteries* below). The old origins remain as **starting traditions**: a bonus, no story. A new realm starts as The First Kingdom unless you choose otherwise.
 
 | Origin | Starting situation | Legacies to choose from |
 |---|---|---|
@@ -2231,6 +2231,40 @@ Each story origin has five parts:
 - **A lasting legacy.** The legacy you choose is a standing bonus, and some come with a technique (Mechanical principles, Death lore, Grove rites).
 
 The story's current chapter heads the outliner's situations. The **Story** tab (Chronicle window, key Y) shows every chapter, its objectives with their progress, and the legacies still possible. Objectives stay met once met: a company that has come home still delved. The story is optional: **Set it aside** stops tracking it, and you can take it up again. Rival courts take no story origin. The rules live in `src/sim/origins.js`, and the interface in `src/ui/origin_ui.js`.
+
+## Origins of politics and mysteries (ORG-02)
+
+Eight more story origins. They follow one rule: **an origin decides your past, not your future.** Each one sets up a starting situation and three chapters; the legacy at the end is still your choice.
+
+**Political origins**
+
+| Origin | Starting situation | Legacies to choose from |
+|---|---|---|
+| The Shattered Crown | a successor court of a broken empire: −5 legitimacy, +100 authority; the old crown seat lies 2–4 provinces away | Heir of the Whole Crown, Concord of Successors, A Crown of Our Own |
+| Swords into Ploughshares | a disbanded army: +800 troops and +60 equipment, but an empty treasury and −40 Unity | The Legion State, Veterans at the Plough, The Free Companies |
+| A People Without a Name | refugees from three other peoples, who can join your company from the start; −50 Unity, +20000 food | A People of Many Voices, One Name, One People, The Wandering Nation |
+| After the Tyrant | the tyrant is dead: −15 legitimacy, +120 Unity; one chapter asks you to adopt a civic of your own | The Republic of the Square, The Restored Crown, The Iron Peace |
+
+**Mysteries (🔮).** Four origins hide a secret. Each has three possible truths, and **which one is real is decided by the world**: the same seed and realm always give the same truth, another world may give another. You learn a clue when the first chapter ends and the truth when the second ends; both go into the chronicle. The final decision and its three legacies depend on the truth, so the Story tab shows only "depends on what the truth turns out to be" until it is known.
+
+| Origin | Starting situation | Possible truths |
+|---|---|---|
+| Keepers of the Gate | +5 legitimacy; the Sealed Gate 1–2 provinces away | a prison, a road elsewhere, a lie |
+| The Empty Kingdom | a capital that already has a library and a temple, but no history; the sealed undercity next door | a plague, an exodus, sleepers |
+| In the Shadow of Giants | +120 stone; a giant's skull 2–3 provinces away | a beast, a dead god, an engine |
+| The Last Machine | a machine in the capital: craftsmen open and +30 engineering research | a weapon, a source of plenty, a beacon |
+
+Each truth has its own finale and three legacies (36 in all). A realm run by the computer pursues its story too: it builds what the current chapter asks for.
+
+**Five new starting traditions** (no story, a bonus only), making twenty:
+
+- **The Long Winter**: +30000 food and +100 Unity; farms −15%, defence +5%.
+- **The Divided People**: −1 happiness and −1 Unity a month; workshops and farms +10%.
+- **The Crownless Kingdom**: −15 legitimacy target; +2 Unity a month and +1 happiness.
+- **The Eternal Vigil**: +300 troops, defence +10%, recruits start seasoned (+5); tax −5%.
+- **The Forbidden Art**: starts with Arcane theory and 30 research banked in each field; −4 opinion with other courts.
+
+Not built from the design document: the Great Assembly (Under One Banner already covers a union of clans), and the survival and unconventional origins (besieged, poisoned earth, last harvest, beyond the wall, gathering storm, forgotten colony and the like). Mysteries live in `src/sim/origins.js` (`truths`, `drawTruth`, `truthView`).
 
 ## The strategic spellbook (ASP-2)
 

@@ -857,6 +857,151 @@ export const DECISIONS = {
   },
 
   // ---- ASP-1: the concluding decisions of the story origins (raised by origins.js, never at random) ----
+  // ---- ORG-02: the endings of the new origins ----
+  story_shattered_crown: {
+    title: 'One crown or many', glyph: '♛', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'Your banners fly over the old crown lands, and the other successors have sent envoys to {prov}. Each asks the same question of {ruler}: what does {realm} mean to do with the broken crown?',
+    options: [
+      { label: 'Claim the whole of the old kingdom', eff: { authority: 80, troops: 300, legacy: 'reunifier' }, ai: 1, auto: true },
+      { label: 'Make peace among the successors', eff: { legitimacy: 5, gold: 60, legacy: 'successors' }, ai: 1 },
+      { label: 'Let the old kingdom go', eff: { unity: 150, legacy: 'new_crown' }, ai: 1 },
+    ],
+  },
+  story_swords: {
+    title: 'Captains or councillors', glyph: '⚔', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The old captains gather in {prov}. The realm feeds itself and pays its way; the question is whether it is still an army. {ruler} must answer.',
+    options: [
+      { label: 'An army with a country', eff: { troops: 400, equipment: 40, legacy: 'legion' }, ai: 1, auto: true },
+      { label: 'Hang up the swords', eff: { food: 0.5, unity: 80, legacy: 'yeomen' }, ai: 1 },
+      { label: 'Hire out the free companies', eff: { gold: 150, legacy: 'free_companies' }, ai: 1 },
+    ],
+  },
+  story_nameless: {
+    title: 'What we are called', glyph: '✦', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'In the square of {prov}, people of many lands argue over a single word: the name of their people. {ruler} must decide what that name will mean.',
+    options: [
+      { label: 'A people of many voices', eff: { unity: 60, legacy: 'many_voices' }, ai: 1, auto: true },
+      { label: 'One name, one people', eff: { legitimacy: 8, unity: 100, legacy: 'one_name' }, ai: 1 },
+      { label: 'A nation of the road', eff: { gold: 80, legacy: 'wanderers' }, ai: 1 },
+    ],
+  },
+  story_tyrant: {
+    title: 'A new order', glyph: '⚖', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The realm has lived years without the tyrant. In {prov} the movements of the square and the court of {ruler} must agree on what replaces the old order.',
+    options: [
+      { label: 'An assembly of the people', eff: { unity: 120, legacy: 'republic_square' }, ai: 1, auto: true },
+      { label: 'A just crown on the old throne', eff: { legitimacy: 10, authority: 80, legacy: 'restored_crown' }, ai: 1 },
+      { label: 'Order above all', eff: { troops: 300, authority: 60, legacy: 'iron_peace' }, ai: 1 },
+    ],
+  },
+  story_gate_prison: {
+    title: 'The prisoner behind the gate', glyph: '⛓', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The keepers now know what they keep: something vast, asleep in chains that are wearing thin. The elders of {prov} look to {ruler}.',
+    options: [
+      { label: 'Renew the chains', eff: { gold: -60, legitimacy: 8, legacy: 'gate_wardens' }, ai: 2, auto: true },
+      { label: 'Bargain with the prisoner', eff: { risk: { p: 0.6, good: { research: { supernatural: 120 }, mana: 30, legacy: 'gate_bargain' }, bad: { pop: -0.04, research: { supernatural: 60 }, legacy: 'gate_bargain' } } }, ai: 1 },
+      { label: 'Bring the gate down on it', eff: { stone: 150, unity: 60, legacy: 'gate_broken' }, ai: 1 },
+    ],
+  },
+  story_gate_road: {
+    title: 'The road beyond the gate', glyph: '🚪', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'Beyond the gate lies another land under another sky. Traders in {prov} already talk of what might come through. {ruler} must decide.',
+    options: [
+      { label: 'Open the gate', eff: { research: { society: 60, nature: 60 }, legacy: 'gate_opened' }, ai: 1, auto: true },
+      { label: 'Guard the road and tax it', eff: { gold: 120, legacy: 'gate_toll' }, ai: 1 },
+      { label: 'Keep the door shut', eff: { unity: 100, legacy: 'gate_closed' }, ai: 1 },
+    ],
+  },
+  story_gate_lie: {
+    title: 'The gate that guards nothing', glyph: '🗝', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'Behind the door is bare rock. The oath that made your people one was built on a story. Only the court of {prov} knows. What will {ruler} do with that?',
+    options: [
+      { label: 'Keep the secret', eff: { unity: 120, legacy: 'gate_kept' }, ai: 2, auto: true },
+      { label: 'Tell the people the truth', eff: { risk: { p: 0.7, good: { research: { society: 80 }, legacy: 'gate_told' }, bad: { unity: -80, legitimacy: -5, legacy: 'gate_told' } } }, ai: 1 },
+      { label: 'Cut the gate up for stone', eff: { stone: 300, legacy: 'gate_quarried' }, ai: 1 },
+    ],
+  },
+  story_empty_plague: {
+    title: 'The sickness below', glyph: '☠', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The builders of {prov} died of a sickness they sealed below them. It sleeps in the dust of the undercity still. {ruler} must decide what to do with the deep.',
+    options: [
+      { label: 'Wall it up for ever', eff: { stone: -60, unity: 60, legacy: 'empty_sealed' }, ai: 2, auto: true },
+      { label: 'Let the physicians study it', eff: { risk: { p: 0.7, good: { research: { nature: 100 }, legacy: 'empty_physicians' }, bad: { pop: -0.03, research: { nature: 60 }, legacy: 'empty_physicians' } } }, ai: 1 },
+      { label: 'Burn the deep clean', eff: { timber: -80, unity: 100, legacy: 'empty_burned' }, ai: 1 },
+    ],
+  },
+  story_empty_exodus: {
+    title: 'The builders\' road', glyph: '🌠', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The builders of {prov} left together, following a sign in the sky. Their road runs beyond your maps. {ruler} must decide whether to follow, keep, or study.',
+    options: [
+      { label: 'Follow their road', eff: { gold: 60, legacy: 'empty_follow' }, ai: 1, auto: true },
+      { label: 'The city is ours now', eff: { legitimacy: 8, legacy: 'empty_heirs' }, ai: 1 },
+      { label: 'Study the sign they followed', eff: { research: { supernatural: 80 }, legacy: 'empty_signs' }, ai: 1 },
+    ],
+  },
+  story_empty_sleepers: {
+    title: 'The sleepers below', glyph: '💤', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The builders never left {prov}. They sleep below, and one day they will wake in a city full of strangers. {ruler} must decide whether that day comes now.',
+    options: [
+      { label: 'Wake them and share the city', eff: { risk: { p: 0.65, good: { research: { engineering: 100, society: 60 }, legacy: 'empty_wake' }, bad: { unity: -60, troops: -200, legacy: 'empty_wake' } } }, ai: 1 },
+      { label: 'Guard their sleep', eff: { troops: 200, legacy: 'empty_guard' }, ai: 2, auto: true },
+      { label: 'Seal them in for ever', eff: { unity: 100, legacy: 'empty_seal' }, ai: 1 },
+    ],
+  },
+  story_giants_beast: {
+    title: 'The giant\'s kin', glyph: '🦴', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The giant was a beast, and it was not the last of its kind. Its kin walk the far hills of {realm}. {ruler} must decide what to make of them.',
+    options: [
+      { label: 'Hunt them', eff: { troops: 200, equipment: 30, legacy: 'giant_hunters' }, ai: 1, auto: true },
+      { label: 'Make peace with them', eff: { unity: 80, legacy: 'giant_tamers' }, ai: 1 },
+      { label: 'Work the bones', eff: { stone: 150, iron: 40, legacy: 'giant_bonecraft' }, ai: 1 },
+    ],
+  },
+  story_giants_god: {
+    title: 'The dead god', glyph: '☀', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The giant over the roofs of {prov} was a god, slain before your people came. It is dead, but not entirely gone. {ruler} must decide how to live with it.',
+    options: [
+      { label: 'Worship the fallen god', eff: { legitimacy: 8, unity: 60, legacy: 'giant_faith' }, ai: 2, auto: true },
+      { label: 'Claim its power', eff: { risk: { p: 0.6, good: { research: { supernatural: 120 }, mana: 40, legacy: 'giant_heirs' }, bad: { pop: -0.03, legitimacy: -5, legacy: 'giant_heirs' } } }, ai: 1 },
+      { label: 'Lay it to rest', eff: { gold: -60, unity: 120, legacy: 'giant_rest' }, ai: 1 },
+    ],
+  },
+  story_giants_engine: {
+    title: 'The made giant', glyph: '⚙', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The giant was built as a weapon, and it fell over what is now {prov}. Its metal still runs through the bones. {ruler} must decide what to make of it.',
+    options: [
+      { label: 'Learn how it was made', eff: { research: { engineering: 100 }, legacy: 'giant_engineers' }, ai: 2, auto: true },
+      { label: 'Strip it for metal', eff: { iron: 120, equipment: 40, legacy: 'giant_salvage' }, ai: 1 },
+      { label: 'Keep it as a warning', eff: { legitimacy: 5, unity: 60, legacy: 'giant_warning' }, ai: 1 },
+    ],
+  },
+  story_machine_weapon: {
+    title: 'The machine is a weapon', glyph: '💥', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The machine in the hall of {prov} turns, and it is a weapon built to end a war. Envoys already ask {ruler} what it is for.',
+    options: [
+      { label: 'Keep it ready', eff: { troops: 200, equipment: 40, legacy: 'machine_wielded' }, ai: 1, auto: true },
+      { label: 'Take it apart for its lessons', eff: { research: { engineering: 120 }, legacy: 'machine_studied' }, ai: 1 },
+      { label: 'Destroy it before the world', eff: { legitimacy: 8, legacy: 'machine_broken' }, ai: 1 },
+    ],
+  },
+  story_machine_plenty: {
+    title: 'The engine of plenty', glyph: '🌾', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The machine in the hall of {prov} hums and fills the granaries: it is an engine of plenty. {ruler} must decide who it feeds.',
+    options: [
+      { label: 'Let it feed the capital', eff: { food: 1, legacy: 'machine_harvest' }, ai: 2, auto: true },
+      { label: 'Copy it for every town', eff: { research: { engineering: 80 }, legacy: 'machine_copied' }, ai: 1 },
+      { label: 'Share its secret with the world', eff: { unity: 60, legacy: 'machine_shared' }, ai: 1 },
+    ],
+  },
+  story_machine_beacon: {
+    title: 'The beacon', glyph: '📡', scope: 'capital', chain: true, story: true, wait: 180,
+    text: 'The machine in the hall of {prov} is a beacon: lit, it will call whoever built it. {ruler} must decide whether to call, listen, or stay silent.',
+    options: [
+      { label: 'Light the beacon', eff: { risk: { p: 0.6, good: { research: { supernatural: 100, engineering: 60 }, legacy: 'machine_called' }, bad: { pop: -0.03, research: { supernatural: 60 }, legacy: 'machine_called' } } }, ai: 1 },
+      { label: 'Turn it to listen', eff: { research: { society: 60 }, legacy: 'machine_listening' }, ai: 2, auto: true },
+      { label: 'Never light it', eff: { unity: 100, legacy: 'machine_silent' }, ai: 1 },
+    ],
+  },
   story_first_kingdom: {
     title: 'What the kingdom stands for', glyph: '👑', scope: 'capital', chain: true, story: true, wait: 180,
     text: 'The kingdom has grown from one town into a realm that others know. At the great hall in {prov}, {ruler} must say what {realm} will be remembered for.',

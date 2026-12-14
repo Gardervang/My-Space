@@ -26,10 +26,18 @@ export function storyPanel(state) {
   };
   const legacy = v.legacy ? `<div class="story__legacy"><h3>Legacy · ${esc(v.legacy.label)}</h3><p>${esc(v.legacy.desc)}</p></div>` : '';
   const pending = v.awaiting ? `<p class="allow">The opening story has reached its end. The court awaits your decision: answer it in the situations list.</p>` : '';
-  const options = !v.legacy ? `<p class="small muted">Possible legacies: ${Object.values(ORIGIN_LEGACIES).filter(l => l.story === m.origin).map(l => `<b>${esc(l.label)}</b>`).join(', ')}.</p>` : '';
+  // ORG-02: a mystery's legacies depend on its truth, which stays hidden until the second chapter
+  const mv = v.mystery, mine = Object.values(ORIGIN_LEGACIES).filter(l => l.story === m.origin && (!l.truth || (mv && mv.known === 'truth' && l.truth === m.story.truth)));
+  const options = v.legacy ? '' : mv && mv.known !== 'truth'
+    ? `<p class="small muted">The possible legacies depend on what the truth turns out to be.</p>`
+    : `<p class="small muted">Possible legacies: ${mine.map(l => `<b>${esc(l.label)}</b>`).join(', ')}.</p>`;
+  const mystery = !mv ? '' : `<div class="story__mystery"><h3>The mystery</h3>${mv.known === 'none'
+    ? `<p class="small">Nobody knows the truth. There are ${mv.count} possibilities, and in every world it is a different one.</p>`
+    : mv.known === 'clue' ? `<p><b>A clue:</b> ${esc(mv.clue)}</p><p class="small muted">The truth will be known when the second chapter is complete.</p>`
+      : `<p><b>${esc(mv.label)}.</b> ${esc(mv.truth)}</p>`}</div>`;
   const target = v.target != null ? `<p class="small"><button class="linkbtn" ${act('goto', { prov: v.target })}>Show ${esc(state.provinces[v.target].storyName || state.provinces[v.target].name)} on the map →</button></p>` : '';
   const aside = v.finished ? '' : `<p class="small">${v.set ? `The story is set aside; its objectives are not tracked. <button class="btn" ${act('storyAside', { on: false })}>Take it up again</button>` : `The opening story is optional. <button class="btn" ${act('storyAside', { on: true })}>Set it aside</button>`}</p>`;
-  return `<p class="story__title">${esc(S.title)}</p><p class="lore">${esc(S.intro)}</p>${target}${pending}${legacy}${S.chapters.map(chap).join('')}${options}${aside}`;
+  return `<p class="story__title">${esc(S.title)}</p><p class="lore">${esc(S.intro)}</p>${target}${mystery}${pending}${legacy}${S.chapters.map(chap).join('')}${options}${aside}`;
 }
 
 // The current chapter in the outliner's situations (or nothing once done or set aside).

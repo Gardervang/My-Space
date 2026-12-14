@@ -3842,7 +3842,7 @@ console.log('Origins and story chains: fifteen origins, five chains of linked ev
   const { ORIGINS, ECON, TECHS } = await import('../src/sim/data.js');
   const Dx = await import('../src/sim/decisions.js');
   const Sx = await import('../src/sim/sites.js');
-  Object.values(ORIGINS).filter(o => !o.story).length === 15 ? pass(`fifteen starting traditions: ${Object.values(ORIGINS).filter(o => !o.story).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
+  Object.values(ORIGINS).filter(o => !o.story).length === 20 ? pass(`twenty starting traditions: ${Object.values(ORIGINS).filter(o => !o.story).map(o => o.label).join(', ')}`) : fail(`${Object.keys(ORIGINS).length} origins`);
   const start = (origin, seed = 4) => newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'human', color: '#335577', origin }, playerCiv: 0, noEvents: true }).state;
   const base = start(null), b0 = base.civs[0];
   const res = {};
@@ -5919,9 +5919,10 @@ console.log('Story origins (ASP-1): an opening questline, a map situation and a 
   const { ORIGINS: OG, ORIGIN_LEGACIES: OL } = await import('../src/sim/data.js');
   const { bonus: BN } = await import('../src/sim/bonus.js');
   const stories = Object.keys(OG).filter(k => OG[k].story);
-  stories.length === 7 && stories.every(k => OR.STORIES[k] && OR.STORIES[k].chapters.length === 3 && DECISIONS[OR.STORIES[k].finale]
-    && DECISIONS[OR.STORIES[k].finale].options.every(o => OL[o.eff.legacy || o.eff.risk?.good.legacy]?.story === k))
-    ? pass('seven story origins, each with three chapters and a finale of three legacies of its own') : fail('story defs');
+  const finales = (k) => OR.STORIES[k].truths ? Object.keys(OR.STORIES[k].truths).map(t => OR.STORIES[k].finale({ truth: t })) : [OR.STORIES[k].finale];
+  stories.length === 15 && stories.every(k => OR.STORIES[k] && OR.STORIES[k].chapters.length === 3 && finales(k).every(f => DECISIONS[f]
+    && DECISIONS[f].options.length === 3 && DECISIONS[f].options.every(o => OL[o.eff.legacy || o.eff.risk?.good.legacy]?.story === k)))
+    ? pass('fifteen story origins, each with three chapters and a finale of three legacies of its own (one finale per hidden truth for the mysteries)') : fail('story defs');
   const mk = (o) => newGame(11, { faction: { name: 'T', ancestry: 'human', origin: o } }).state;
   const sa = mk('ancients'), ca = sa.civs[0], ta = sa.provinces[ca.story.target];
   ta.ruin && ta.site && ta.owner === null && ca.knowledge[ta.id] === 1 && sa.provinces[ca.capital].neighbors.concat(...sa.provinces[ca.capital].neighbors.map(n => sa.provinces[n].neighbors)).includes(ta.id)
@@ -5969,6 +5970,72 @@ console.log('Story origins (ASP-1): an opening questline, a map situation and a 
   sr.civs.slice(1).every(c => !c.story) ? pass('rival courts take no story origin') : fail('rival story');
   advanceDays(sr, 360 * 12);
   sr.civs[0].legacy && OL[sr.civs[0].legacy].story === 'great_voyage' ? pass(`an AI-run Great Voyage reaches its legacy (${OL[sr.civs[0].legacy].label})`) : fail(`voyage ${JSON.stringify(sr.civs[0].story)}`);
+}
+
+console.log('Origins of politics and mysteries (ORG-02): the past, not the future');
+{
+  const OR = await import('../src/sim/origins.js'), SX = await import('../src/sim/sites.js');
+  const { ORIGINS: OG, ORIGIN_LEGACIES: OL } = await import('../src/sim/data.js');
+  const { bonus: BN } = await import('../src/sim/bonus.js');
+  const mk = (o, seed = 11) => newGame(seed, { faction: { name: 'T', ancestry: 'human', origin: o } }).state;
+  const plain = mk('first_kingdom'), pc = plain.civs[0];
+  // the starting situations
+  const sw = mk('swords_ploughshares'), cw = sw.civs[0];
+  cw.troops >= pc.troops + 800 && cw.stock.gold < pc.stock.gold && cw.unity < pc.unity ? pass(`Swords into Ploughshares: a veteran army (${cw.troops} soldiers against ${pc.troops}), a thin treasury and little Unity`) : fail('swords');
+  const sn = mk('nameless_people'), cn = sn.civs[0], open = SX.openPeoples(sn, cn);
+  cn.welcome.length === 3 && open.length >= 4 && cn.welcome.every(a => open.includes(a) && a !== cn.ancestry)
+    ? pass(`A People Without a Name: the hall takes in three other peoples from the start (${cn.welcome.join(', ')})`) : fail(`nameless ${open}`);
+  const sk = mk('shattered_crown'), ck = sk.civs[0];
+  sk.provinces[ck.story.target].storyName === 'the old crown seat' && ck.legitimacy < pc.legitimacy && ck.authority > pc.authority ? pass('The Shattered Crown: the old crown seat lies empty nearby; more Authority, less legitimacy') : fail('crown');
+  const st = mk('after_tyrant'), ct = st.civs[0];
+  ct.legitimacy <= pc.legitimacy - 15 && Array.isArray(ct.civicsAtStart) ? pass('After the Tyrant: legitimacy broken, the old civics remembered so new ones can be counted') : fail('tyrant');
+  const se = mk('empty_kingdom'), ce = se.civs[0], ecap = se.provinces[ce.capital].settlement.buildings.map(b => b.type);
+  ecap.includes('library') && ecap.includes('temple') && se.provinces[ce.story.target].ruin ? pass('The Empty Kingdom: the capital starts with a library and a temple, and the sealed undercity lies beside it') : fail(`empty ${ecap}`);
+  const sm = mk('last_machine'), cm = sm.civs[0];
+  (cm.classesOpen || []).includes('craftsman') && cm.story.target === cm.capital ? pass('The Last Machine: craftsmen may join the hall from the start; the machine stands in the capital') : fail('machine');
+  const sg = mk('keepers_gate'), cg = sg.civs[0], gp = sg.provinces[cg.story.target];
+  gp.ruin && gp.site && gp.storyName === 'the Sealed Gate' ? pass('Keepers of the Gate: a sealed gate, a ruin the company can enter, within two steps of the capital') : fail('gate');
+  // the hidden truth: fixed by the world, different across worlds, revealed in two steps
+  const truths = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(seed => mk('keepers_gate', seed).civs[0].story.truth));
+  const again = mk('keepers_gate').civs[0].story.truth === cg.story.truth;
+  truths.size === 3 && again ? pass(`the gate's truth is fixed by the world and differs between worlds (${[...truths].join(', ')} in twelve worlds)`) : fail(`truths ${[...truths]}`);
+  const v0 = OR.truthView(cg);
+  cg.story.done['0:survey_gate'] = 1; cg.story.done['0:temple'] = 1; advanceDays(sg, 31);
+  const v1 = OR.truthView(cg);
+  cg.story.done['1:delve'] = 1; cg.story.done['1:learn'] = 1; advanceDays(sg, 31);
+  const v2 = OR.truthView(cg), T = OR.STORIES.keepers_gate.truths[cg.story.truth];
+  v0.known === 'none' && !v0.clue && v1.known === 'clue' && v1.clue === T.clue && !v1.truth && v2.known === 'truth' && v2.truth === T.truth
+    && sg.chronicle.some(l => l.text.includes(T.truth))
+    ? pass(`nothing is known at first; the first chapter brings a clue ("${T.clue.slice(0, 40)}…"), the second the truth (${T.label})`) : fail(`reveal ${JSON.stringify([v0, v1, v2])}`);
+  cg.story.done['2:hold'] = 1; cg.story.done['2:evidence'] = 1; advanceDays(sg, 62);
+  const pe = (cg.pending || []).find(e => e.ev === `story_gate_${cg.story.truth}`);
+  pe && !(cg.pending || []).some(e => e.ev.startsWith('story_gate_') && e.ev !== pe.ev) ? pass(`the finale follows the truth: "${DECISIONS[pe.ev].title}"`) : fail(`gate finale ${JSON.stringify(cg.pending)}`);
+  const opt = DECISIONS[pe.ev].options.findIndex(o => o.eff.legacy);
+  applyCommand(sg, { civ: cg.id, type: 'chooseEvent', id: pe.id, option: opt });
+  OL[cg.legacy]?.truth === cg.story.truth && cg.story.finished ? pass(`its legacy belongs to that truth (${OL[cg.legacy].label})`) : fail(`gate legacy ${cg.legacy}`);
+  const s2 = deserialize(serialize(sg)).state;
+  s2.civs[0].story.truth === cg.story.truth && s2.civs[0].legacy === cg.legacy ? pass('the truth and the legacy survive a save and load') : fail('save truth');
+  // every mystery: three truths, each with its own finale and three legacies of that truth
+  const myst = Object.keys(OG).filter(k => OG[k].mystery);
+  myst.length === 4 && myst.every(k => Object.entries(OR.STORIES[k].truths).every(([t, T]) => T.clue && T.truth && DECISIONS[OR.STORIES[k].finale({ truth: t })].options.every(o => OL[o.eff.legacy || o.eff.risk?.good.legacy]?.truth === t)))
+    ? pass(`four mysteries (${myst.map(k => OG[k].label).join(', ')}), each with three possible truths and a finale for each`) : fail('mysteries');
+  // the new traditions change the realm through standing bonuses
+  const tw = mk('long_winter'), tv = mk('eternal_vigil'), tc = mk('crownless');
+  BN(tw.civs[0], 'b_farm') === BN(pc, 'b_farm') - 15 && BN(tv.civs[0], 'defence') === BN(pc, 'defence') + 10 && BN(tc.civs[0], 'legit') === BN(pc, 'legit') - 15
+    ? pass('new starting traditions: the Long Winter (−15% farms), the Eternal Vigil (+10% defence), the Crownless Kingdom (−15 legitimacy target)') : fail('traditions');
+  // the political origins track their own kind of objective
+  const hire = sn.characters.find(c => c.civ === cn.id); hire.ancestry = cn.welcome[0];
+  advanceDays(sn, 31);
+  cn.story.done['0:foreign'] != null ? pass('a foreign adventurer in service meets the nameless people\'s first objective') : fail('foreign step');
+  const fresh = Object.keys((await import('../src/sim/data.js')).CIVICS).find(k => !(ct.civicsAtStart || []).includes(k));
+  ct.civics = [...(ct.civics || []), fresh];
+  ct.story.chapter = 1; advanceDays(st, 31);
+  ct.story.done['1:civic'] != null ? pass('a newly adopted civic counts toward After the Tyrant') : fail('civic step');
+  // an AI-run mystery reaches its truth's legacy
+  const { state: sr } = newGame(11, { allAI: true, faction: { name: 'T', ancestry: 'human', origin: 'shadow_giants' } });
+  advanceDays(sr, 360 * 14);
+  const lg = OL[sr.civs[0].legacy];
+  lg && lg.story === 'shadow_giants' && lg.truth === sr.civs[0].story.truth ? pass(`an AI-run In the Shadow of Giants learns the truth (${OR.STORIES.shadow_giants.truths[lg.truth].label}) and reaches its legacy (${lg.label})`) : fail(`giants ai ${JSON.stringify(sr.civs[0].story)} ${sr.civs[0].legacy}`);
 }
 
 console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');

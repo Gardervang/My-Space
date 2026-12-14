@@ -112,7 +112,7 @@ function renderCreate() {
       <div class="cards">${Object.entries(ANCESTRIES).map(([k, a]) => `<button class="${d.ancestry === k ? 'on' : ''}" data-anc="${k}"><b>${a.plural}</b><span>${esc(a.note)} Growth ${(a.growth * 100).toFixed(1)}% a year; at home on ${Object.entries(a.hab).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t]) => t).join(' and ')}. First callings: ${(a.classes || ['warrior', 'ranger']).join(' and ')}.</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Origin · a story</h4>
       <p class="sub">An opening questline of three chapters, a starting situation on the map, and a legacy chosen at its end.</p>
-      <div class="cards">${Object.entries(ORIGINS).filter(([, o]) => o.story).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>📜 ${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div>
+      <div class="cards">${Object.entries(ORIGINS).filter(([, o]) => o.story).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${o.mystery ? "🔮" : "📜"} ${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div>
       <p class="sub">Or a starting tradition: a bonus, no story.</p>
       <div class="cards">${Object.entries(ORIGINS).filter(([, o]) => !o.story).map(([k, o]) => `<button class="${d.origin === k ? 'on' : ''}" data-origin="${k}"><b>${esc(o.label)}</b><span>${esc(o.desc)}</span></button>`).join('')}</div></div>
     <div class="fset"><h4>Government</h4>

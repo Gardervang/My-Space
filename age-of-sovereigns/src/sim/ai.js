@@ -51,6 +51,7 @@ import { aiLand, designationWeight } from './land.js';
 import { autoVoyage, aiVoyageChoice, chartTargets, whyNotChartSea, seaRoute } from './voyages.js';
 import { accordHooks } from './diplo.js';
 import { aiSituations } from './situations.js';
+import { storyBuilds } from './origins.js';
 
 export function advance(state) {
   tick(state);
@@ -530,6 +531,7 @@ function buildNeeds(state, civ, lm) {
   need.stud = has_('horse_breeding') && civ.stock.horses < 150 && n('horses') < 10 ? (civ.path === 'martial' ? 1.7 : 0.8) : 0;
   need.crystal = has_('crystal_lore') && civ.stock.mana < 120 ? 1.3 : 0;
   if (civ.path === 'martial') { need.smithy = Math.max(need.smithy, civ.stock.equipment < 200 ? 2.4 : 1.2); need.mine = Math.max(need.mine, 1.8); }
+  for (const t of storyBuilds(state, civ)) need[t] = Math.max(need[t] || 0, 2.5); // the opening story asks for it
   return need;
 }
 
