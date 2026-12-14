@@ -124,11 +124,16 @@ const SCH = await import('../src/sim/schools.js');
 function prepSchools(c) {
   if (!c?.known) return;
   c.lore ||= {}; c.schools ||= {};
-  for (const k of SCH.SCHOOL_ORDER) if (c.known[SCH.SCHOOLS[k].root]) { c.lore[k] ||= { day: 1, how: 'test' }; c.schools[k] ||= { level: 1, seat: c.capital, day: 0 }; c.known[`school_${k}_2`] ||= 1; }
+  for (const S of Object.values(SPELLS_ALL)) {
+    const k = SCH.schoolKey(S.school);
+    if (k && c.known[S.tech]) { c.lore[k] ||= { day: 1, how: 'test' }; c.schools[k] ||= { level: 1, seat: c.capital, day: 0 }; c.known[`school_${k}_2`] ||= 1; }
+  }
 }
+const { SPELLS: SPELLS_ALL } = await import('../src/sim/magic.js');
 async function schooled(p) {
   const MG = await p;
-  return { ...MG, castSpell: (s, c, ...a) => { prepSchools(c); return MG.castSpell(s, c, ...a); }, whyNotCast: (s, c, ...a) => { prepSchools(c); return MG.whyNotCast(s, c, ...a); } };
+  return { ...MG, castSpell: (s, c, ...a) => { prepSchools(c); return MG.castSpell(s, c, ...a); }, whyNotCast: (s, c, ...a) => { prepSchools(c); return MG.whyNotCast(s, c, ...a); },
+    aiMagic: (s, ...a) => { s.civs.forEach(prepSchools); return MG.aiMagic(s, ...a); } };
 }
 
 console.log('Start economy (ch. 29 fixture)');
@@ -6275,9 +6280,10 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const s2 = deserialize(serialize(state)).state;
   s2.armies.find(a => a.id === mine.id).veil === mine.veil ? pass('spells survive a save and load') : fail('save spells');
   const { state: w } = newGame(9, { allAI: true });
-  for (const c of w.civs) { c.known.grove_rites = 1; c.stock.mana = 400; }
+  // MSC-01: they hold the art and its lore, and a temple to seat the school: they found it, then cast
+  for (const c of w.civs) { c.known.grove_rites = 1; c.stock.mana = 400; c.stock.gold += 300; SCH.gainLore(w, c, 'druidism', 'Test'); w.provinces[c.capital].settlement.buildings.push({ id: w.nextId++, type: 'temple', method: 'traditional' }); }
   advanceDays(w, 360);
-  w.civs.some(c => (c.stats?.spells || 0) > 0) ? pass(`rival courts cast their spells (${w.civs.reduce((t, c) => t + (c.stats?.spells || 0), 0)} in a year)`) : fail('ai magic');
+  w.civs.some(c => (c.stats?.spells || 0) > 0) && w.civs.every(c => SCH.schoolOf(c, 'druidism')) ? pass(`rival courts found their school of Druidism and cast its spells (${w.civs.reduce((t, c) => t + (c.stats?.spells || 0), 0)} in a year)`) : fail(`ai magic: schools ${w.civs.map(c => !!SCH.schoolOf(c, 'druidism'))} spells ${w.civs.map(c => c.stats?.spells || 0)}`);
 }
 
 console.log('Haruspicy: gut magic, the future read in the entrails');
