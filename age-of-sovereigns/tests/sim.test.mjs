@@ -3407,6 +3407,21 @@ console.log('UX-02 interaction menus: with nothing commanding selected, a right-
   if (empty) { const ek = keys({ kind: 'prov', id: empty.id }); check(ek.includes('claim') && ek.includes('inspect'), `unclaimed land: claim and inspect (${ek})`); }
   const blind = s.provinces.find(p => !m.knowledge[p.id]);
   if (blind) { m.knowledge[blind.id] = 0; check(keys({ kind: 'prov', id: blind.id })[0] === 'survey', 'unknown land: surveyors first'); }
+  // UX-04: the shortlist, what you most likely came to do, at most five; the rest under More
+  const capT = { kind: 'prov', id: m.capital }, capActs = CX.objectMenu(s, m, capT), sl = CX.shortlist(s, m, capActs);
+  check(sl.top.length <= 5 && sl.top.length >= 3 && (sl.top[0].key === 'construct' || (sl.top[0].key === 'survey' && sl.top[1].key === 'construct')) && sl.inspect && !sl.top.includes(sl.inspect) && sl.top.length + sl.more.length + 1 === capActs.length,
+    `your capital's shortlist: ${sl.top.map(a => a.label).join(' · ')}${sl.more.length ? ` (+${sl.more.length} under More)` : ''}; inspecting is the menu's header`);
+  const spot = s.provinces.find(p => p.owner === m.id && p.settlement) || s.provinces[m.capital];
+  const nowP = (m.pending ||= []).length; m.eventSeq = (m.eventSeq || 0) + 1;
+  m.pending.push({ id: m.eventSeq, ev: 'a_answering_well', prov: spot.id, day: s.day, due: s.day + 60 });
+  m.knowledge[spot.id] = 2; spot.anomalies = [...(spot.anomalies || []), 'a_bones']; (m.anomFound ||= {})[spot.id] = spot.anomalies.length - 1;
+  const sl2 = CX.shortlist(s, m, CX.objectMenu(s, m, { kind: 'prov', id: spot.id })), facts = CX.menuFacts(s, m, { kind: 'prov', id: spot.id });
+  check(sl2.top[0].key === 'decision' && sl2.top[0].open.decision === m.eventSeq && sl2.top[1].key === 'survey' && facts.some(f => /decision/.test(f)) && facts.some(f => /to explore/.test(f)),
+    `a decision waiting on ${spot.name} leads its menu ("${sl2.top[0].label}"), then "${sl2.top[1].label}"; the header says ${facts.join(' · ')}`);
+  m.pending.length = nowP;
+  const fsl = CX.shortlist(s, m, fm);
+  check(fsl.top.every(a => a.ok || !/mana crystals|You are allies/.test(a.why || '')) && fsl.top[0].key !== 'declare',
+    `a foreign province: ${fsl.top.map(a => a.label).join(' · ')}; a war you cannot declare or a spell you cannot pay waits under More`);
 }
 
 console.log('UX-02 causes: the happiness and stability shown in tooltips are the very terms the month sums');

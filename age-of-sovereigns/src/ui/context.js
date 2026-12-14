@@ -24,6 +24,8 @@ import { STANCES, whyNotStance } from '../sim/stances.js';
 import { spellActs } from './magic_ui.js';
 import { worksActs } from './legend_ui.js';
 import { minorActs } from './minors_ui.js';
+import { anomaliesLeft, DECISIONS } from '../sim/decisions.js';
+import { opinionOf } from '../sim/diplo.js';
 
 const n0 = (x) => Math.round(x).toLocaleString('en');
 const name = (state, civ, pid) => civ.knowledge[pid] ? state.provinces[pid].name : 'the unknown land';
@@ -285,6 +287,15 @@ function idleActions(state, civ, t) {
     acts.push({ key: 'claim', label: `Claim ${p.name} (frontier charter)`, icon: '⚐', ok: !cw, why: cw, cmds: cw ? [] : [{ type: 'claim', prov: pid }] });
     acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
   } else acts.push({ key: 'inspect', label: `Inspect ${name(state, civ, pid)}`, icon: '⌕', ok: true, open: { inspect: { kind: 'prov', id: pid } } });
+  // UX-04: more to find here, and decisions waiting on this place (the shortlist puts them first)
+  if (k === 2 && !resurvey && anomaliesLeft(civ, p) > 0) {
+    const n = anomaliesLeft(civ, p), why = !state.explorers.some(e => e.civ === civ.id) ? 'You have no surveyors' : null;
+    acts.push({ key: 'survey', label: `Survey again: ${p.name} hides ${n > 1 ? `${n} more mysteries` : 'one more mystery'}`, icon: '✧', ok: !why, why, cmds: why ? [] : [{ type: 'explore', explorer: null, target: pid }] });
+  }
+  for (const pe of (civ.pending || []).filter(e => e.prov === pid)) {
+    const d = DECISIONS[pe.ev];
+    if (d) acts.push({ key: 'decision', label: `Decide: ${d.title}`, icon: d.danger ? '❗' : '❔', ok: true, open: { decision: pe.id } });
+  }
   acts.push(...spellActs(state, civ, { prov: pid })); // ASP-2: the spells that can be cast here
   acts.push(...worksActs(state, civ, pid)); // ASP-3: great works to begin here, doom weapons to aim here
   acts.push(...minorActs(state, civ, pid)); // ASP-4: a free people living here
@@ -314,6 +325,46 @@ function garrisonMenu(state, civ) {
     { key: 'muster', label: 'Muster an army…', icon: '⚑', ok: civ.troops >= 100, why: civ.troops >= 100 ? null : 'Fewer than 100 soldiers in the garrison', open: { inspect: { kind: 'garrison', id: civ.id } }, alt: true },
   ];
 }
+// The menu's shortlist (UX-04): what the player most likely came to do here, first. Each action is
+// weighed by its kind and by the state of the place (a decision waiting, a threat, a war); what
+// cannot be done drops out of the shortlist unless too little can, and what can never apply here
+// (a spell with no mana in store, war on an ally) waits under "More". Inspect is the menu's header.
+const MENU_W = { decision: 100, threat: 80, survey: 75, settle: 70, expedition: 65, claim: 60, construct: 55, diplo: 50,
+  recruit: 40, accord: 40, gift: 35, site: 30, court: 30, marry: 28, road: 25, trade: 20, declare: 18, invest: 5, inspect: -1 };
+const HOPELESS = /mana crystals|You are allies|no royal house/;
+export function menuWeight(state, civ, a) {
+  let w = MENU_W[a.key] ?? (a.key?.startsWith('spell') ? 22 : 32);
+  if (a.key === 'recruit' && state.civs.some(o => o !== civ && atWar(state, civ.id, o.id))) w += 40;
+  if (!a.ok) w -= HOPELESS.test(a.why || '') ? 200 : 45;
+  return w;
+}
+export function shortlist(state, civ, acts, max = 5) {
+  const ranked = acts.map((a, i) => ({ a, i, w: menuWeight(state, civ, a) })).filter(x => x.a.key !== 'inspect')
+    .sort((x, y) => y.w - x.w || x.i - y.i);
+  const ok = ranked.filter(x => x.a.ok), top = ok.slice(0, max);
+  if (top.length < 3) top.push(...ranked.filter(x => !x.a.ok && x.w > -100).slice(0, 3 - top.length)); // explain the main refusals
+  const inTop = new Set(top.map(x => x.a));
+  return { top: top.map(x => x.a), more: acts.filter(a => !inTop.has(a) && a.key !== 'inspect'), inspect: acts.find(a => a.key === 'inspect') || null };
+}
+// The menu's header line: the few facts that decide what to do here.
+export function menuFacts(state, civ, t) {
+  const pid = targetProvince(state, t);
+  if (pid == null || !civ.knowledge[pid]) return [];
+  const p = state.provinces[pid], k = civ.knowledge[pid], out = [];
+  const o = p.owner != null ? state.civs[p.owner] : null;
+  if (p.settlement && p.pop) out.push(`${n0(p.pop.civilians)} people`);
+  else out.push(TERRAIN[p.terrain]?.label || p.terrain);
+  if (o && o !== civ) {
+    out.push(atWar(state, civ.id, o.id) ? 'at war with you' : hasTreaty(state, 'alliance', civ.id, o.id) ? 'your ally' : `opinion ${Math.round(opinionOf(state, o, civ))}`);
+  }
+  if (p.threat && k >= 2) out.push(`${THREATS[p.threat.kind].label.toLowerCase()} (~${n0(p.threat.strength)})`);
+  if (k === 1) out.push('not surveyed');
+  else if (anomaliesLeft(civ, p)) out.push(`✧ ${anomaliesLeft(civ, p)} to explore`);
+  if (p.blight && p.blight.until > state.day) out.push('cursed ground');
+  const waiting = (civ.pending || []).filter(e => e.prov === pid).length;
+  if (waiting) out.push(`${waiting} decision${waiting > 1 ? 's' : ''} waiting`);
+  return out.slice(0, 4);
+}
 // the interaction menu itself, for a right-click with nothing commanding selected
 export function objectMenu(state, civ, t) { return t ? idleActions(state, civ, t) : []; }
 
@@ -338,4 +389,4 @@ export function contextAction(state, civ, sel, t, queue = false) {
   const out = queue && main.queued ? main.queued : main;
   return { ...out, alts: acts.filter(a => a !== main) };
 }
-void realmPower; void hasTreaty; void inBattle;
+void realmPower; void inBattle;

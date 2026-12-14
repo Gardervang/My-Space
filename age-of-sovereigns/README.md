@@ -50,6 +50,12 @@ guard, secure, relieve, hunt, support). With nothing that takes orders selected,
 the object's interaction menu: for a foreign ruler relations, accords, gifts, marriage, investigating
 their court and war; for your town building, roads, recruiting, trade and private investment; for
 a ruin expeditions and claims; for your army its commander, reinforcing, splitting, sending home.
+The menu is a **shortlist** (UX-04): its header names the place and the few facts that decide what to
+do there (people, relations, a threat, mysteries left, decisions waiting; click it, or press Enter, to
+inspect), then at most five things you most likely came to do, best first, numbered 1–5 on the keyboard.
+A decision waiting on that place leads, then a threat to deal with, a mystery to survey again, a place
+to settle or claim; what cannot be done drops out unless too little can, and what cannot apply here (a
+spell with no mana in store, war on an ally) waits under *More*.
 
 **Automation is per domain.** In Government → Administration each of ten domains (research,
 public construction, trade, credit, private investment, settlement, relief, surveyors, local

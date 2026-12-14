@@ -46,7 +46,7 @@ import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
 import { worldPanel } from './world_ui.js';
 import { orderPanel } from './order_ui.js';
-import { contextAction, contextActions, targetProvince, setRiskPref, getRiskPref } from './context.js';
+import { contextAction, contextActions, targetProvince, setRiskPref, getRiskPref, shortlist, menuFacts } from './context.js';
 import { stanceLine, RISK_LABEL } from '../sim/stances.js';
 import { supplyOf } from '../sim/attrition.js';
 import { fleetReady, inSeaBattle, fleetPower } from '../sim/navy.js';
@@ -2053,6 +2053,8 @@ function bindGlobal() {
   window.addEventListener('keydown', (e) => {
     if (!state || frontOpen()) return;
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
+    if (!$('#ctxmenu').hidden && /^Digit[1-5]$/.test(e.code) && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); const m = $('#ctxmenu'); if (+e.code.slice(5) <= m.querySelectorAll('kbd').length) pickCtx(+e.code.slice(5) - 1); return; }
+    if (!$('#ctxmenu').hidden && e.code === 'Enter') { const ins = $('#ctxmenu .ctxmenu__insp'); if (ins) { e.preventDefault(); pickCtx(+ins.dataset.ctx); return; } }
     if (e.code === 'Escape') { if (closeCtxMenu()) return; if (tool && $('#confirm').hidden) { if (tool.from != null) { tool.from = null; map.preview = null; pvKey = null; updateHint(); } else setTool(null); return; } if (!$('#confirm').hidden) { $('#confirm').hidden = true; return; } if (!closeTop()) { setSpeed(0); $('#gamemenu').hidden = false; } return; }
     if (/^Digit[1-9]$/.test(e.code) && (e.ctrlKey || e.metaKey || e.shiftKey) && !e.altKey) { e.preventDefault(); groupKey(+e.code.slice(5), true); return; } // Shift: browsers keep Ctrl+digit for their tabs
     if (e.altKey && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); navStep(e.code === 'ArrowLeft' ? -1 : 1); renderPins(); return; }
@@ -2528,6 +2530,7 @@ function runAction(act) {
   if (act.open) {
     if (act.open.plan) Object.assign(cui.exp, { company: act.open.plan.company, site: act.open.plan.site, open: true });
     if (act.open.armies) { setArmies(act.open.armies); return true; }
+    if (act.open.decision != null) { decisionOpen = act.open.decision; lookAway = null; renderEvent(); return true; } // UX-04
     if (act.open.spell) { setTool({ kind: 'spell', spell: act.open.spell.id, army: act.open.spell.army ?? null }); updateHint(); return true; } // ASP-2
     if (act.open.tool) { setTool({ kind: act.open.tool.kind }); tool.from = act.open.tool.from; pvKey = null; updateHint(); return true; }
     if (act.open.screen) { openScreen(act.open.screen, true); if (act.open.civ != null) focusCiv(act.open.civ); }
@@ -2549,7 +2552,7 @@ function confirmWar(act) {
   const c = act.cmds && act.cmds[0];
   if (!c) return;
   const m = me(), them = state.civs[c.target];
-  const allies = state.civs.filter(x => x.alive !== false && x.id !== them.id && x.id !== m.id && hasTreaty(state, x.id, them.id, 'alliance'));
+  const allies = state.civs.filter(x => x.alive !== false && x.id !== them.id && x.id !== m.id && hasTreaty(state, 'alliance', x.id, them.id));
   const obj = c.objective != null ? state.provinces[c.objective] : null;
   const box = $('#confirm');
   box.innerHTML = `<div class="confirm__card" role="dialog" aria-modal="true"><h2>Declare war on ${esc(them.name)}?</h2>
@@ -2566,12 +2569,26 @@ function openCtxMenu(x, y) {
   const acts = contextActions(state, me(), s, t);
   if (!acts.length) return;
   const menu = $('#ctxmenu');
-  menu._acts = acts;
-  const title = hasOrders(s) ? '' : menuTitle(t);
-  menu.innerHTML = (title ? `<div class="ctxmenu__h">${esc(title)}</div>` : '') + acts.map((a, i) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? (a.note ? `title="${esc(a.note)}"` : '') : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span>${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span></button>`).join('');
+  // UX-04: with an army or fleet selected the order comes first, as given; otherwise the shortlist
+  const orders = hasOrders(s);
+  const sl = orders ? { top: acts.slice(0, 5), more: acts.slice(5), inspect: null } : shortlist(state, me(), acts);
+  menu._acts = [...sl.top, ...sl.more, ...(sl.inspect ? [sl.inspect] : [])];
+  menu._x = x; menu._y = y;
+  const btn = (a, i, num) => `<button data-ctx="${i}" class="${a.ok ? '' : 'off'}" ${a.ok ? (a.note ? `title="${esc(a.note)}"` : '') : `title="${esc(a.why || '')}"`}><span class="ic">${a.ok ? (a.icon || '•') : '✕'}</span><span class="ctxmenu__l">${esc(a.label)}${a.ok ? '' : `<small>${esc(a.why || '')}</small>`}</span>${num ? `<kbd>${num}</kbd>` : ''}</button>`;
+  const title = orders ? '' : menuTitle(t), facts = orders ? [] : menuFacts(state, me(), t);
+  const head = title ? `<div class="ctxmenu__h">${sl.inspect ? `<button class="ctxmenu__insp" data-ctx="${menu._acts.length - 1}" title="Open the full view (Enter)">⌕ ${esc(title)}</button>` : esc(title)}${facts.length ? `<div class="ctxmenu__f">${facts.map(esc).join(' · ')}</div>` : ''}</div>` : '';
+  const more = sl.more.length ? `<button class="ctxmenu__more" data-more="1">More (${sl.more.length})…</button><div class="ctxmenu__rest" hidden>${sl.more.map((a, i) => btn(a, sl.top.length + i, 0)).join('')}</div>` : '';
+  menu.innerHTML = head + sl.top.map((a, i) => btn(a, i, i + 1)).join('') + more;
   menu.hidden = false;
-  const r = menu.getBoundingClientRect();
-  menu.style.left = Math.min(x, window.innerWidth - r.width - 8) + 'px'; menu.style.top = Math.min(y, window.innerHeight - r.height - 8) + 'px';
+  placeCtxMenu();
+}
+function placeCtxMenu() {
+  const menu = $('#ctxmenu'), r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(8, Math.min(menu._x, window.innerWidth - r.width - 8)) + 'px'; menu.style.top = Math.max(8, Math.min(menu._y, window.innerHeight - r.height - 8)) + 'px';
+}
+function pickCtx(i) {
+  const a = $('#ctxmenu')._acts[i]; if (!a) return false;
+  closeCtxMenu(); runAction(a); return true;
 }
 function closeCtxMenu() { const m = $('#ctxmenu'); if (m && !m.hidden) { m.hidden = true; return true; } return false; }
 // Right-click (or long-press on touch): the contextual order
@@ -2995,9 +3012,9 @@ function bindMap() {
   c.addEventListener('contextmenu', (e) => { e.preventDefault(); });
   document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#ctxmenu')) closeCtxMenu(); }, true);
   $('#ctxmenu').addEventListener('click', (e) => {
+    if (e.target.closest('[data-more]')) { const m = $('#ctxmenu'); m.querySelector('.ctxmenu__rest').hidden = false; e.target.closest('[data-more]').remove(); placeCtxMenu(); return; }
     const b = e.target.closest('[data-ctx]'); if (!b) return;
-    const a = $('#ctxmenu')._acts[+b.dataset.ctx]; closeCtxMenu();
-    runAction(a);
+    pickCtx(+b.dataset.ctx);
   });
   c.addEventListener('pointerdown', (e) => {
     c.setPointerCapture(e.pointerId);

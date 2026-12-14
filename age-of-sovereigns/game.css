@@ -1134,3 +1134,13 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .caps{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
 .cap{font-size:11px;padding:1px 6px;border-radius:9px;border:1px solid var(--line,rgba(127,127,127,.3));opacity:.45}
 .cap.on{opacity:1;border-color:var(--brass-hi,#c9a24a)}
+/* UX-04: the right-click shortlist */
+.ctxmenu{min-width:240px;max-width:340px}
+.ctxmenu__h{padding:2px 4px 6px}
+.ctxmenu__insp{padding:4px !important;font-family:var(--display);text-transform:uppercase;letter-spacing:.06em;font-size:11.5px !important;color:var(--brass-hi)}
+.ctxmenu__f{font-family:var(--body,inherit);text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--ink-2,#b9b09a);padding:0 4px}
+.ctxmenu__l{flex:1}
+.ctxmenu kbd{flex:none;font-size:10.5px;opacity:.6;border:1px solid var(--line);border-radius:3px;padding:0 4px;line-height:16px;align-self:center}
+.ctxmenu .ctxmenu__more{opacity:.75;font-size:12.5px;justify-content:center}
+.ctxmenu__rest{border-top:1px solid var(--line);margin-top:2px;padding-top:2px}
+.ctxmenu__rest[hidden]{display:none}
