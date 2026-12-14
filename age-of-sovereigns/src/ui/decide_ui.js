@@ -10,10 +10,12 @@ const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;
 
 // Painted scenes for events (assets/events/<id>.webp); a story's later steps reuse its first scene.
 // An event without one keeps the scene drawn in code.
-const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a_hungry_field', 'a_grave_rows', 'a_sleeping_town',
+export const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a_hungry_field', 'a_grave_rows', 'a_sleeping_town',
   'a_ageing_portrait', 'a_bell_below', 'a_hollow_return', 'a_counting_dark', 'a_book_of_names', 'a_silent_watch', 'a_door_in_hill',
   'dr_well', 'dr_dark', 'dr_lake', 'dr_watch', 'dr_portrait', 'dr_names',
-  'dr_rows', 'dr_sleep', 'dr_field', 'dr_hollow', 'dr_lake_warned']);
+  'dr_rows', 'dr_sleep', 'dr_field', 'dr_hollow', 'dr_lake_warned',
+  // regular anomalies
+  'a_stones', 'a_crater', 'a_dragon_skull', 'a_mirror_lake', 'a_lights', 'a_crystal_cave']);
 const CHAIN_IMAGE = { dread_well: 'a_answering_well', dread_lake: 'a_lake_footprints', dread_field: 'a_hungry_field', dread_rows: 'a_grave_rows',
   dread_sleep: 'a_sleeping_town', dread_portrait: 'a_ageing_portrait', dread_hollow: 'a_hollow_return', dread_dark: 'a_counting_dark',
   dread_names: 'a_book_of_names', dread_watch: 'a_silent_watch' };

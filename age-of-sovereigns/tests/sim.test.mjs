@@ -7573,6 +7573,11 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const dv = dawnView(5);
   !ageless.length && ageImage(6) === null && dv.title === 'The Age of Reckoning' && dv.question.startsWith('Can we survive')
     ? pass(`each of the five ages has its painting for the dawn screen and the world card ("${dv.title}: ${dv.question}")`) : fail(`ages without art ${ageless}`);
+  const { EVENT_IMAGES } = await import('../src/ui/decide_ui.js');
+  const lostArt = [...EVENT_IMAGES].filter(id => !Dd[id] || !fsx.existsSync(new URL(`../assets/events/${id}.webp`, import.meta.url)));
+  const anomArt = [...EVENT_IMAGES].filter(id => Dd[id]?.anomaly && !Dd[id].dread);
+  !lostArt.length && anomArt.length >= 6 && anomArt.every(id => eventImage(id))
+    ? pass(`every painted event (${EVENT_IMAGES.size}) is a real event with its file, ${anomArt.length} of them regular anomalies`) : fail(`bad art ids ${lostArt}`);
   const { SETTLE_IMAGES, settleImage } = await import('../src/ui/decide_ui.js');
   const settleMissing = [...SETTLE_IMAGES].filter(t => !fsx.existsSync(new URL('../' + settleImage(t), import.meta.url)));
   !settleMissing.length && settleImage(1).endsWith('settle_1.webp') && [0, 6].every(t => settleImage(t) === null)
