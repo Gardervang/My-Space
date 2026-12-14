@@ -8032,7 +8032,7 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const fsx = await import('node:fs');
   const steps = Object.keys(Dd).filter(k => Dd[k].dread || Dd[k].chainId?.startsWith('dread'));
   const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
-  !missing.length && eventImage('a_amber') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
+  !missing.length && eventImage('harvest_festival') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
     ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; a return without its own would reuse its story's first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
   const { ageImage, dawnView } = await import('../src/ui/world_ui.js');
   const ageless = [1, 2, 3, 4, 5].filter(n => !fsx.existsSync(new URL('../' + ageImage(n), import.meta.url)));
@@ -8044,6 +8044,8 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const anomArt = [...EVENT_IMAGES].filter(id => Dd[id]?.anomaly && !Dd[id].dread);
   !lostArt.length && anomArt.length >= 6 && anomArt.every(id => eventImage(id))
     ? pass(`every painted event (${EVENT_IMAGES.size}) is a real event with its file, ${anomArt.length} of them regular anomalies`) : fail(`bad art ids ${lostArt}`);
+  const bare = Object.keys(Dd).filter(k => Dd[k].anomaly && !eventImage(k));
+  !bare.length ? pass(`every one of the ${Object.keys(Dd).filter(k => Dd[k].anomaly).length} anomalies has a painted scene`) : fail(`anomalies without art: ${bare}`);
   const v0 = eventImage('a_lost_village', 0), v1 = eventImage('a_lost_village', 1), shared = eventImage('a_bones', 3);
   v0 !== v1 && [v0, v1, shared].every(u => fsx.existsSync(new URL('../' + u, import.meta.url))) && shared.endsWith('a_strata.webp') && eventImage('a_lost_village', 2) === v0
     ? pass('a forgotten village shows one of two scenes, the same one each time for a province; giant bones share the cliff scene') : fail(`variants ${v0} ${v1} ${shared}`);
