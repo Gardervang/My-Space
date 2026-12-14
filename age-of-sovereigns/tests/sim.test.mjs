@@ -7415,14 +7415,14 @@ console.log('Class evolution (CLS-01): professions grow with the civilisation');
     for (const c of own) c.status = 'away';
     const cap = state.provinces[civ.capital];
     const hadCircles = civ.known.warding_circles; delete civ.known.warding_circles;
-    state.day += 1; const before = V.warded(state, cap);
+    const before = V.warded(state, cap);
     const pr = makeCharacter(state, civ.id, civ.ancestry, 'priest', 'clskeep', 6);
     pr.id = state.nextId++; pr.civ = civ.id; pr.status = 'home'; state.characters.push(pr);
     const w = V.warded(state, cap);
     civ.laws ||= {}; const law = civ.laws.reanimation; civ.laws.reanimation = 'permitted';
     const silenced = V.keepersOf(state, civ).length;
     civ.laws.reanimation = law; if (hadCircles) civ.known.warding_circles = hadCircles;
-    state.characters.splice(state.characters.indexOf(pr), 1); state.day -= 1;
+    state.characters.splice(state.characters.indexOf(pr), 1);
     for (const [c, st] of saved) c.status = st;
     !before && w && silenced === 0
       ? pass('a priest at home wards the realm\'s towns against the Long Night (none were warded before); a realm that permits raising the dead has no keepers') : fail(`keepers before ${before} warded ${w} silenced ${silenced}`);

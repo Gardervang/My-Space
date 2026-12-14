@@ -176,10 +176,10 @@ function rivalsBlock(state, m) {
     else h += '<p class="small">Every province you free from it, and every town that rises against it, weakens its hold.</p>';
     if (k === 'mortality') {
       const ks = keepersOf(state, m);
-      const names = KEEPERS_OF_THE_DEAD.map(id => PROFESSIONS[id].label.toLowerCase()).join(', ');
+      const ns = KEEPERS_OF_THE_DEAD.map(id => PROFESSIONS[id].label.toLowerCase()), names = `${ns.slice(0, -1).join(', ')} or ${ns.at(-1)}`;
       h += ks.length
         ? `<p class="small good">Your keepers of the dead (${ks.map(c => esc(c.name)).join(', ')}) ward every town of your realm: there the Long Night binds a fifth as many, and the bound are laid to rest.</p>`
-        : `<p class="small">No keeper of the dead is at home in your realm. A ${names} or a master of their lines (Professions) would ward all your towns against the Long Night${permits(m) ? ', but not while your law permits the raising of the dead' : ''}.</p>`;
+        : `<p class="small">No keeper of the dead is at home in your realm. A ${names}, or a master of their lines (Professions), would ward all your towns against the Long Night${permits(m) ? ', but not while your law permits the raising of the dead' : ''}.</p>`;
     }
     if (atWar(state, m.id, c.id)) h += `<p class="small good">You are at war with them: ${k === 'empire' ? 'take its land' : `take or besiege a${k === 'mortality' ? ' sanctum' : 'n anchor'}`} to stop it.</p>`;
     else {

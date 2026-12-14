@@ -1388,7 +1388,8 @@ Not every class is available from the start. Professions now evolve with the rea
 - While one is at home, in service, in training or retired, every town of their realm is warded against a rival's Long Night, as Warding circles ward it. Warded towns are bound at a fifth of the rate, and their bound are laid to rest.
 - A realm whose law permits raising the dead has no keepers.
 - When a rival's Long Night is known, AI courts train keepers first.
-- Before this, nothing but a tech or a temple warded a town. Nor did a Long Night ever end: in 120-year AI test worlds, a deathly realm cycled its rite for forty years and bound most of the world, which fell from about 220,000 to 40,000 people. The old classes did this too, in one of four test seeds. The rite now spends itself (see the End of Mortality).
+- Keepers are a counter for a realm that has neither Warding circles nor a warded temple: they shield that realm's own people. They do not stop the rite itself. A ward slows binding; it does not prevent it.
+- Before this, a Long Night also never ended. In 120-year AI test worlds, a deathly realm cycled its rite for forty years and bound most of the world, which fell from about 220,000 to 40,000 people. The old classes did this too, in one of four test seeds. What ended that was the rule that the rite now spends itself (see the End of Mortality), not the keepers: in the test world, the realms worst hit already knew Warding circles.
 
 **Fixed alongside.** A region that seceded as a free city took the crown's reanimated labourers off the books without counting them as ceded. The ledger invariant caught this in one vertical-slice world. They are now counted out and released.
 

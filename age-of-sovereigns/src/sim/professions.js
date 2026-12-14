@@ -24,7 +24,8 @@ const T2 = (at, months = 12, gold = 120) => ({ months, gold, at });
 const T3 = (at, months = 18, gold = 300) => ({ months, gold, at });
 const T4 = (at, months = 24, gold = 500) => ({ months, gold, at });
 
-// id: label, tier, attrs (the two that matter, the first most), from, needs (techs: any one; exceptional: all),
+// id: label, tier, attrs (the two that matter, the first most), from, needs (techs: any one; with needsAll,
+// the default for the exceptional, every one),
 // lvl, req (attribute minimums), rank (minimum rank in the profession advanced from), train,
 // caps (capabilities it grants), gifts (what it can do, in words), desc, icon, keeper (lays the dead to rest)
 const DEF = {
@@ -117,7 +118,7 @@ for (const [id, d] of Object.entries(DEF)) {
     id, label: d.label, tier: d.tier, attrs: d.attrs, desc: d.desc, icon: d.icon, gifts: d.gifts || [],
     from: d.from || [], needs: d.needs || [], caps: d.caps || [],
     lvl: d.lvl ?? LVL[d.tier], rank: d.rank ?? RANK[d.tier], req: d.req || {}, line: d.line || null,
-    train: d.train || null, keeper: !!d.keeper, options: [],
+    needsAll: d.needsAll ?? d.tier === 4, train: d.train || null, keeper: !!d.keeper, options: [],
   };
 }
 for (const P of Object.values(PROFESSIONS)) for (const f of P.from) PROFESSIONS[f].options.push(P.id);
@@ -175,11 +176,11 @@ export const needsOf = (id) => PROFESSIONS[id]?.needs || [];
 // of them (its discoveries), so few realms ever meet every one.
 export const knowsProfession = (civ, id) => {
   const n = needsOf(id);
-  return !n.length || (PROFESSIONS[id].tier === 4 ? n.every(t => civ.known?.[t]) : n.some(t => civ.known?.[t]));
+  return !n.length || (PROFESSIONS[id].needsAll ? n.every(t => civ.known?.[t]) : n.some(t => civ.known?.[t]));
 };
 export const needsText = (id) => {
   const n = needsOf(id).filter(t => TECHS[t]);
-  return n.length ? `Needs ${n.map(t => TECHS[t].label).join(PROFESSIONS[id].tier === 4 ? ' and ' : ' or ')}` : null;
+  return n.length ? `Needs ${n.map(t => TECHS[t].label).join(PROFESSIONS[id].needsAll ? ' and ' : ' or ')}` : null;
 };
 export const trainPlaces = (id) => (PROFESSIONS[id]?.train?.at || []).filter(b => BUILDINGS[b]);
 export const placeLabel = (b) => BUILDINGS[b]?.label || b;

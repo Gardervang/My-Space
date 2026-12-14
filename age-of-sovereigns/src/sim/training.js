@@ -75,10 +75,10 @@ export function advanceChecks(state, civ, c, id, quick = false) {
   if (P.rank) out.push({ kind: 'rank', ok: (c.prof[c.profession] || 0) >= P.rank, text: `Rank ${P.rank} as ${profLabel(c.profession).toLowerCase()} (is ${c.prof[c.profession] || 0})` });
   for (const [k, v] of Object.entries(P.line || {})) out.push({ kind: 'line', ok: skill(c, k) >= v, text: `${profLabel(k)} skill ${v} (is ${skill(c, k)})` });
   for (const [a, v] of Object.entries(P.req)) out.push({ kind: 'attr', ok: c.attrs[a] >= v, text: `${ATTR_LABEL[a]} ${v} (is ${c.attrs[a]})` });
-  out.push({ kind: 'gold', ok: civ.stock.gold >= P.train.gold, text: `${P.train.gold} gold and ${P.train.months} months` });
   if (quick && out.some(x => !x.ok)) return out;
   const place = trainingPlace(state, civ, id, c);
-  out.splice(out.length - 1, 0, { kind: 'place', ok: !!place, text: place ? `Taught by ${place.label}` : `A ${trainPlaces(id).map(b => placeLabel(b).toLowerCase()).join(' or ')}, or a ${P.label.toLowerCase()} of rank ${PROF_RULES.mentorRank} to teach` });
+  out.push({ kind: 'place', ok: !!place, text: place ? `Taught by ${place.label}` : `A ${trainPlaces(id).map(b => placeLabel(b).toLowerCase()).join(' or ')}, or a ${P.label.toLowerCase()} of rank ${PROF_RULES.mentorRank} to teach` });
+  out.push({ kind: 'gold', ok: civ.stock.gold >= P.train.gold, text: `${P.train.gold} gold and ${P.train.months} months` });
   return out;
 }
 
