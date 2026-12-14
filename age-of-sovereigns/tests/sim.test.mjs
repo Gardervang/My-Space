@@ -3774,8 +3774,8 @@ console.log('Origins and story chains: fifteen origins, five chains of linked ev
   advanceDays(st, 120); advanceDays(re, 120);
   stateHash(re) === stateHash(st) && m.pending.some(e => e.ev === 'ss_song') ? pass('a chain in progress survives save and load, and fires on time') : fail('chain save');
   !st.violations.length ? pass('chain effects keep the ledger clean') : fail(st.violations[0]);
-  Dx.CHAINS.length === 5 && Object.entries(Dx.DECISIONS).filter(([, d]) => d.chain && !d.story && !d.raised).every(([k]) => Object.values(Dx.DECISIONS).some(d => d.options.some(o => JSON.stringify(o.eff).includes(`"ev":"${k}"`))))
-    ? pass(`five chains (${Dx.CHAINS.join(', ')}); every chain step is reached by some choice`) : fail(`chains ${Dx.CHAINS}`);
+  Dx.CHAINS.filter(c => !c.startsWith('dread')).length === 5 && Dx.CHAINS.filter(c => c.startsWith('dread')).length === 10 && Object.entries(Dx.DECISIONS).filter(([, d]) => d.chain && !d.story && !d.raised).every(([k]) => Object.values(Dx.DECISIONS).some(d => d.options.some(o => JSON.stringify(o.eff).includes(`"ev":"${k}"`))))
+    ? pass(`five chains (${Dx.CHAINS.filter(c => !c.startsWith('dread')).join(', ')}) and ten dread returns; every chain step is reached by some choice`) : fail(`chains ${Dx.CHAINS}`);
   // rival realms walk the chains on their own
   const w = newGame(12, { allAI: true }).state;
   advanceDays(w, 365 * 40);
