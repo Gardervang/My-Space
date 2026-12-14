@@ -1454,8 +1454,9 @@ console.log('Vertical slice world (F: 150 provinces, 8 civilizations)');
   peoples.size >= 4 ? pass(`peoples dealt: ${[...peoples].join(', ')} (four or more)`) : fail(`peoples ${[...peoples]}`);
   const paths = new Set(state.civs.map(c => c.path));
   paths.has('martial') ? pass(`identities: ${[...paths].join(', ')} (Martial Mastery as a fourth identity)`) : fail('no martial court');
-  const techs = Object.values(TECHS).filter(t => !t.discovered).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
-  techs >= 90 && techs <= 115 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue)`) : fail(`${techs} techs`);
+  const ranks = Object.values(TECHS).filter(t => t.mastery).length; // MSC-01: the schools' ranks of mastery, counted apart
+  const techs = Object.values(TECHS).filter(t => !t.discovered && !t.mastery).length, builds = Object.keys(BUILDINGS).length, trads = Object.keys(TRADITIONS).length;
+  techs >= 90 && techs <= 115 ? pass(`${techs} techniques (coverage target 40–60, plus the hidden branches, interdisciplinary study and the ASP-5 catalogue), and ${ranks} ranks of mastery for the schools of magic`) : fail(`${techs} techs`);
   builds >= 20 && builds <= 25 ? pass(`${builds} building types (target 20–25)`) : fail(`${builds} buildings`);
   trads === 9 ? pass('nine tradition families: ' + Object.values(TRADITIONS).map(t => t.label).join(', ')) : fail(`${trads} traditions`);
   const broken = Object.entries(TECHS).filter(([, t]) => (t.req || []).some(r => !TECHS[r])).map(([k]) => k)
