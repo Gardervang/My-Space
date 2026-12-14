@@ -125,7 +125,7 @@ the news box, text size and map detail.
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
-**Thirteen peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
+**Fourteen peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
 the tendencies its heroes inherit:
 
 | People | Growth/yr | Food | At home on | Heroes |
@@ -143,6 +143,7 @@ the tendencies its heroes inherit:
 | Drakari | 0.9% | 1.1 | hills, mountains, desert | +Strength, +Charisma, −Dexterity |
 | Lynari | 1.5% | 0.9 | plains, forest | +Dexterity, +Charisma, −Stamina |
 | Murrik | 2.2% | 0.75 | marsh, hills, forest | +Dexterity, +Intelligence, +Stamina, −Strength, −Charisma |
+| Naga | 1.1% | 1.0 | marsh and any coast | +Dexterity, +Wisdom, −Strength |
 
 **Drakari and Lynari.** The *Drakari* are scaled, dragon-blooded folk of hot crags and dry uplands:
 proud and long-lived (up to 180 years), slow to multiply and hungry, they thrive on volcanic ash slopes,
@@ -161,6 +162,16 @@ a Plague Spire (which stacks with Epidemiology). Their first adventurers are rog
 keep the deep faith and favour tribal confederations, cartels or elective warren councils. They have
 their own rulers (Warren-Mothers, Tunnel-Lords, Elder Whiskers), realm forms, places, names and
 portraits with round ears, a long snout and whiskers.
+
+**Naga.** The *Naga* are serpent-bodied folk of warm coasts, reefs and sunken shores. A Naga realm
+always begins on a coast (the world is chosen so that one of its capitals lies on the sea), and any
+coastal province gives them +15 habitation, more on salt marsh, mangrove and pearl shores; inland,
+dry or high country suits them poorly. Their fleets fight a sixth better (quality ×1.15), and a
+healthy Naga aboard a voyage swims ahead of the ship: +1 against the sea's dangers (storm, calm,
+fog, fever, raiders, beasts, ice). They live long (up to 160 years), keep the deep faith, begin
+with rangers and warriors, and favour theocracy, hereditary monarchy or a merchant republic. Their
+rulers are Tide-Queens, Coral-Kings, Deep Oracles and Pearl-Lords; their portraits have a golden
+fin-crest, slit eyes and scales.
 
 Under World, **Rival peoples** chooses *Mixed* (the default: every rival court is dealt a different
 people from yours, with a name and ruler of that people) or *Classic* (two human and two dwarven
@@ -490,7 +501,7 @@ new order forbids lapse. Courts that share a form of rule think better of each o
 AI courts use every form of rule (`aiGovernment`, `govFit` in `src/sim/government.js`). In a world of
 mixed peoples a rival of a new people is founded under a form its people favour (orcs and minotaurs:
 warchief or tribal confederation; drakari: military autocracy, hereditary monarchy or warchief;
-lynari: merchant republic, confederation or cartel; murrik: confederation, cartel or elective monarchy; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
+lynari: merchant republic, confederation or cartel; murrik: confederation, cartel or elective monarchy; naga: theocracy, hereditary monarchy or merchant republic; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
 hivemind or confederation; gnomes and halflings: merchant republic, elective monarchy, cartel…), on its
 own seeded stream so names and peoples stay as they were. Each year every court weighs how well each
 form suits it (its path, people, wars, treasury, civics, legitimacy, origin) and reforms when another
@@ -530,7 +541,7 @@ adventurers and first hall follow only those two:
 | People | First callings |
 |---|---|
 | Humans, Dwarves, Lizardfolk, Minotaurs, Drakari | warrior, ranger |
-| Centaurs | ranger, warrior |
+| Centaurs, Naga | ranger, warrior |
 | Elves, Lynari | ranger, rogue |
 | Halflings, Gnomes, Murrik | rogue, ranger |
 | Orcs | warrior, rogue |

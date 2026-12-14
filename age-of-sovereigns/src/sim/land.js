@@ -20,7 +20,7 @@
 // Everything is generated from the seed and the province data alone, so older saves gain the same
 // land when they are loaded.
 
-import { ANCESTRIES, CAPS, TECHS } from './data.js';
+import { ANCESTRIES, CAPS, TECHS, seaFolk } from './data.js';
 import { post, log, has, missingText, settledProvinces } from './sim.js';
 
 // ------------------------------------------------------------------ catalogue
@@ -100,9 +100,9 @@ export const BIOMES = {
   badlands:        { family: 'dry', label: 'Badlands',                  soil: 'thin', quarry: 1, hab: -5, text: 'Gullied clay ridges, red and grey, where rain falls seldom and hard.' },
   karst_hills:     { family: 'dry', label: 'Karst hills',               soil: 'thin', quarry: 1, habBy: { gnome: 10, goblin: 5, murrik: 15 }, text: 'Limestone riddled with sinkholes, caves and vanishing streams.' },
   mesa_country:    { family: 'desert', label: 'Mesa country',           soil: 'thin', quarry: 1, hab: -5, habBy: { minotaur: 10, drakari: 10 }, text: 'Flat-topped buttes of banded rock above dry washes.' },
-  mangrove_coast:  { family: 'tropical', label: 'Mangrove coast',       soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15 }, text: 'Trees standing in salt water; fish and crabs among the roots.' },
+  mangrove_coast:  { family: 'tropical', label: 'Mangrove coast',       soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15, naga: 10 }, text: 'Trees standing in salt water; fish and crabs among the roots.' },
   bamboo_highlands:{ family: 'tropical', label: 'Bamboo highlands',     soil: 'fair', forest: 1, habBy: { halfling: 5 }, text: 'Misty slopes of bamboo that grows a hand\'s breadth a day.' },
-  salt_marsh:      { family: 'wetland', label: 'Salt marsh',            soil: 'fair', graze: true, text: 'Tidal grass where the sea comes in twice a day. Sheep thrive on it.' },
+  salt_marsh:      { family: 'wetland', label: 'Salt marsh',            soil: 'fair', graze: true, habBy: { naga: 10 }, text: 'Tidal grass where the sea comes in twice a day. Sheep thrive on it.' },
   geyser_basin:    { family: 'volcanic', label: 'Geyser basin',         soil: 'thin', hab: 5, habBy: { gnome: 10, drakari: 10 }, text: 'Boiling springs and steaming vents in coloured rock. Warm all winter.' },
 };
 
@@ -132,7 +132,7 @@ export const FEATURES = {
   deep_lake:      { label: 'Deep lake',         tier: 2, farm: 1, hab: 5, text: 'A cold, deep lake: fish for one more field, and water for all (+5 habitation).' },
   waterfall:      { label: 'Great falls',       tier: 2, mood: 2, hab: 5, text: 'A river leaping from the heights: mill-races and wonder, +5 habitation, townsfolk +2.' },
   obsidian:       { label: 'Obsidian flows',    tier: 2, quarry: 1, income: { gold: 1, needs: 'quarry' }, text: 'Black volcanic glass for blades and mirrors: one more quarry, 1 gold a month once one works.' },
-  pearl_beds:     { label: 'Pearl and amber shore', tier: 2, income: { gold: 2, needs: 'market' }, text: 'Pearls in the warm shallows, amber on the cold strand: 2 gold a month once a market trades them.' },
+  pearl_beds:     { label: 'Pearl and amber shore', tier: 2, habBy: { naga: 10 }, income: { gold: 2, needs: 'market' }, text: 'Pearls in the warm shallows, amber on the cold strand: 2 gold a month once a market trades them.' },
 };
 
 // Development blockers: each has a different answer, and clearing is not always right.
@@ -500,7 +500,7 @@ export function landAqueduct(p) { const L = p.land; return !!L && L.features.som
 export function landHab(p, ancestry) {
   const L = p.land; if (!L) return 0;
   const B = BIOMES[L.biome];
-  let h = (B.hab || 0) + ((B.habBy || {})[ancestry] || 0);
+  let h = (B.hab || 0) + ((B.habBy || {})[ancestry] || 0) + (p.coastal ? seaFolk(ancestry)?.coastHab || 0 : 0); // a sea people on any coast
   for (const x of items(L)) h += (x.hab || 0) + ((x.habBy || {})[ancestry] || 0);
   return h;
 }

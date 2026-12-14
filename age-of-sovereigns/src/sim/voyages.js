@@ -21,7 +21,7 @@
 
 import { related } from './professions.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
-import { TECHS, TREASURE, CAPS as POOL_CAPS } from './data.js';
+import { TECHS, TREASURE, CAPS as POOL_CAPS, seaFolk } from './data.js';
 import { log, post, findPath, routeDays, missingText, seaCharted } from './sim.js';
 import { chars, grantXp, attrMod, effectiveAttr, profFor, situational, passChance, cohesion, cohesionMod, injure, addDiscovery, expeditionCost, POLICIES } from './sites.js';
 import { hasCap, needText, CAPS } from './capabilities.js';
@@ -673,6 +673,8 @@ function voySituational(state, v, actor, ap) {
   // VOY-02: the posts aboard, a curse, a grudge
   if (ap.cap === SEA && roleHolder(state, v, 'navigator')) items.push(['The navigator\'s reckoning', 1]);
   if (HAZARDS[v.node] && roleHolder(state, v, 'lookout')) items.push(['Warning from the masthead', SHARP_EYES.includes(v.node) ? 2 : 1]);
+  const swimmer = HAZARDS[v.node] && party.find(c => c.health === 'healthy' && seaFolk(c.ancestry));
+  if (swimmer) items.push([`${swimmer.name.split(' ')[0]} swims ahead`, seaFolk(swimmer.ancestry).voyage]);
   if (v.node === 'fever' && roleHolder(state, v, 'surgeon')) items.push(['The surgeon\'s care', 2]);
   if (voyCursed(state, v)) items.push(['Cursed at sea', -1]);
   if ((v.node === 'beast' || v.node === 'isle:beast') && seaGrudge(state, state.civs[v.civ])) items.push(['The sea remembers the boast', -2]);

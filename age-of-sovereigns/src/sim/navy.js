@@ -8,7 +8,7 @@
 // closed to your armies, intercepts armies crossing it, and blockades your ports on it: they lose
 // trade and fishing, and the blockade counts in war score (±10).
 
-import { WAR } from './data.js';
+import { WAR, seaFolk } from './data.js';
 import { rand } from './rng.js';
 import { log, post, missingText } from './sim.js';
 import { atWar, warsOf, sideOf, other, killFrom } from './war.js';
@@ -26,7 +26,7 @@ export function inSeaBattle(state, f) { return (state.seaBattles || []).some(b =
 export function shipCost(n) { const c = F().shipCost; return { gold: c.gold * n, timber: c.timber * n, iron: c.iron * n }; }
 export function fleetQuality(state, f) {
   const civ = state.civs[f.civ];
-  return (0.5 + 0.5 * civ.readiness) * (0.75 + 0.5 * f.exp / 100) * (0.6 + 0.4 * f.morale / 100);
+  return (0.5 + 0.5 * civ.readiness) * (0.75 + 0.5 * f.exp / 100) * (0.6 + 0.4 * f.morale / 100) * (seaFolk(civ.ancestry)?.fleet || 1); // a sea people fights better afloat
 }
 export function fleetPower(state, f) { return Math.round(f.ships * fleetQuality(state, f) * 100); }
 

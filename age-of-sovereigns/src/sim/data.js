@@ -191,8 +191,23 @@ export const ANCESTRIES = {
     places: ['Gnawhollow', 'Reedburrow', 'Tikkaren', 'Mossden', 'Scurrow', 'Nibbet Fen', 'Stonewarren', 'Underbrook'],
     names: { first: ['Squeela', 'Nibbick', 'Gnawra', 'Rizzet', 'Pashk', 'Tikka', 'Morrow', 'Vessa', 'Skib', 'Tamsin', 'Quill', 'Ressa', 'Pip', 'Hollin'], last: ['Longtail', 'of the Deep Warren', 'Quickwhisker', 'Greycoat', 'Burrowborn', 'Brightnose', 'Reedrunner', 'Tunnelwise'] },
   },
+  naga: {
+    classes: ['scout', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Naga', plural: 'Naga', growth: 0.011, food: 1.0,
+    note: 'Serpent-bodied folk of warm coasts, reefs and sunken shores; graceful swimmers and seafarers, ill at ease far from the water.',
+    hab: { plains: 55, forest: 55, hills: 50, mountains: 30, marsh: 85, desert: 25, tundra: 30 },
+    home: { cap: 'marsh', a: 'plains', b: 'hills', aRiver: true, coast: true }, attrs: { dex: 1, wis: 1, str: -1 },
+    rulers: ['Tide-Queen Ysmira', 'Coral-King Kalesh', 'Deep Oracle Nerith', 'Pearl-Lord Ophren', 'Tide-King Vhalen', 'Coral-Queen Thalassa', 'Deep Oracle Ishvar', 'Pearl-Lady Saliss'],
+    forms: ['Tide Courts of', 'Coral Throne of', 'Pearl Dominion of', 'Sunken Courts of'],
+    places: ['Coralreach', 'Ssalvanna', 'Tidehollow', 'Pearlmere', 'Nagashar', 'Brinespire', 'Kelpwater', 'Ysharra'],
+    names: { first: ['Ssera', 'Vashti', 'Nerith', 'Kalesh', 'Ysmira', 'Thalassa', 'Ophren', 'Saliss', 'Merrow', 'Ishvar', 'Corra', 'Nessith', 'Vhalen', 'Ashai'], last: ['Tidecoil', 'of the Deep Court', 'Pearlscale', 'Saltfang', 'Coralborn', 'Wavecrest', 'Brinecoil', 'Longcoil'] },
+  },
 };
 export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
+// Peoples of the sea: more at home on any coast, their fleets fight better, and one of them aboard
+// a voyage helps the ship through the sea's dangers.
+export const SEA_FOLK = { naga: { coastHab: 15, fleet: 1.15, voyage: 1 } };
+export const seaFolk = (ancestry) => SEA_FOLK[ancestry] || null;
 // Peoples hardy against sickness: the share of the plague's dead they suffer (the Murrik shrug off half).
 export const SICK_HARDY = { murrik: 0.5 };
 export const sickShare = (civ) => SICK_HARDY[civ?.ancestry] ?? 1;
@@ -1173,6 +1188,7 @@ export const START = {
     drakari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     lynari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     murrik: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    naga: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
 

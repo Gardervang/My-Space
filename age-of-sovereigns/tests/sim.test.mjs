@@ -3692,8 +3692,8 @@ console.log('Classes and peoples: every people begins with two of the three basi
 {
   const Sx = await import('../src/sim/sites.js');
   const { ORIGINS } = await import('../src/sim/data.js');
-  ANCESTRY_ORDER.length === 13 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`thirteen peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
-  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik']) {
+  ANCESTRY_ORDER.length === 14 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`fourteen peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
+  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga']) {
     const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
     const m = state.civs[0], cap = state.provinces[m.capital];
     const ok = m.ancestry === anc && cap.terrain === ANCESTRIES[anc].home.cap && cap.pop.ancestry === anc;
@@ -3728,6 +3728,29 @@ console.log('Classes and peoples: every people begins with two of the three basi
     const [hd, ht] = dead('human'), [md, mt] = dead('murrik');
     hd === 500 && md === 250 && /5% of the people die/.test(ht) && /2\.5% of the people die/.test(mt)
       ? pass(`sickness takes half as many Murrik: a fever left alone kills ${md} of 10,000 in a Murrik town, ${hd} in a human one ("${mt}")`) : fail(`plague human ${hd} ${ht} murrik ${md} ${mt}`);
+  }
+  {
+    // the Naga: a sea people who begin on a coast, thrive on any shore, fight better afloat and help a ship through danger
+    const LD = await import('../src/sim/land.js'), NV = await import('../src/sim/navy.js'), VY = await import('../src/sim/voyages.js'), PR = await import('../src/ui/portrait.js');
+    const coastal = [1, 2, 3].map(seed => { const { state } = newGame(seed, { faction: { name: 'Test', short: 'Test', ancestry: 'naga', color: '#335577' }, playerCiv: 0 }); return state.provinces[state.civs[0].capital].coastal; });
+    coastal.every(Boolean) ? pass(`a Naga realm begins on a coast in every world tried (${coastal.length})`) : fail(`naga capitals coastal ${coastal}`);
+    const { state } = newGame(2, { faction: { name: 'Test', short: 'Test', ancestry: 'naga', color: '#335577' }, playerCiv: 0 });
+    const shore = state.provinces.find(p => p.coastal && p.land), inland = state.provinces.find(p => !p.coastal && p.land && p.land.biome === shore.land.biome);
+    const extra = LD.landHab(shore, 'naga') - LD.landHab(shore, 'human'), dry = inland ? LD.landHab(inland, 'naga') - LD.landHab(inland, 'human') : 0;
+    extra >= 15 && dry === 0 ? pass(`any coast is home to the Naga: +${extra} habitation on ${shore.name}'s shore, nothing extra inland`) : fail(`naga hab shore ${extra} inland ${dry}`);
+    const c = state.civs[0], f = { civ: c.id, exp: 50, morale: 80 }, q = NV.fleetQuality(state, f);
+    c.ancestry = 'human'; const qh = NV.fleetQuality(state, f); c.ancestry = 'naga';
+    Math.abs(q / qh - 1.15) < 1e-9 ? pass(`Naga fleets fight better afloat (quality ${q.toFixed(2)} against ${qh.toFixed(2)})`) : fail(`fleet ${q} ${qh}`);
+    const crew = state.characters.filter(x => x.civ === c.id).slice(0, 2), ap = VY.HAZARDS.storm.approaches[0];
+    crew.forEach(x => { x.health = 'healthy'; });
+    const v = { civ: c.id, members: crew.map(x => x.id), node: 'storm', progress: {}, stage: 0, attempted: {}, roles: {}, policy: 'standard', fatigue: 0, shared: 0 };
+    const withNaga = VY.voyModifier(state, v, crew[0], ap);
+    crew.forEach(x => { x.ancestry = 'human'; });
+    const without = VY.voyModifier(state, v, crew[0], ap);
+    crew.forEach(x => { x.ancestry = 'naga'; });
+    const face = PR.portrait({ id: 1, name: 'Test Face', ancestry: 'naga', profession: 'scout', level: 1 });
+    withNaga === without + 1 && face.startsWith('<svg') && face !== PR.portrait({ id: 1, name: 'Test Face', ancestry: 'human', profession: 'scout', level: 1 })
+      ? pass(`a Naga aboard swims ahead of the ship in a storm (+1: ${withNaga} against ${without}), and the Naga have their own face`) : fail(`voyage ${withNaga} ${without}`);
   }
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
   const own = (c) => state.characters.filter(x => x.civ === c.id);

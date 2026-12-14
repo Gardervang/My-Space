@@ -230,7 +230,10 @@ export function placeRealms(world, ancestries, count, seed, attempt) {
     const minPair = Math.min(...set.flatMap((a, i) => set.slice(i + 1).map(b => D[a][b])));
     // natural heartlands: a fertile capital among fertile neighbours
     const heart = (id) => prov[id].capacity + prov[id].neighbors.reduce((a, n) => a + prov[n].capacity, 0) / Math.max(1, prov[id].neighbors.length);
-    const score = minPair + 2 * Math.min(...set.map(s => prov[s].capacity)) + Math.min(...near) + Math.min(...set.map(heart));
+    // a sea people needs a coastal capital among the set (worlds without one are scored as before)
+    const coastNeed = (ancestries || []).slice(0, count).filter(a => ANCESTRIES[a]?.home?.coast).length;
+    const coastShort = coastNeed ? Math.max(0, coastNeed - set.filter(s => prov[s].coastal).length) : 0;
+    const score = minPair + 2 * Math.min(...set.map(s => prov[s].capacity)) + Math.min(...near) + Math.min(...set.map(heart)) - coastShort * 1000;
     if (score > bestScore) { bestScore = score; best = set; }
   }
   if (!best) return { why };
@@ -238,7 +241,7 @@ export function placeRealms(world, ancestries, count, seed, attempt) {
   const left = [...best], realms = [];
   for (let i = 0; i < count; i++) {
     const anc = (ancestries && ancestries[i]) || 'human', A = ANCESTRIES[anc] || ANCESTRIES.human, Hm = A.home;
-    const fit = (id) => { const p = prov[id]; return (A.hab[p.terrain] || 0) + (p.terrain === Hm.cap ? 15 : 0) + (p.neighbors.some(n => prov[n].terrain === Hm.a) ? 5 : 0) + (p.neighbors.some(n => prov[n].terrain === Hm.b) ? 5 : 0) + p.capacity; };
+    const fit = (id) => { const p = prov[id]; return (A.hab[p.terrain] || 0) + (p.terrain === Hm.cap ? 15 : 0) + (p.neighbors.some(n => prov[n].terrain === Hm.a) ? 5 : 0) + (p.neighbors.some(n => prov[n].terrain === Hm.b) ? 5 : 0) + p.capacity + (Hm.coast && p.coastal ? 100 : 0); };
     left.sort((a, b) => fit(b) - fit(a));
     const cap = left.shift();
     const taken = new Set([...best, ...realms.flat()]);

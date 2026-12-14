@@ -113,7 +113,7 @@ export function imposeAuthority(state, civ, to) {
 // ------------------------------------------------------------------ rulers and succession
 // Monthly chance that a ruler of this age dies: small in youth, rising steeply after fifty.
 // Long-lived peoples age more slowly: their ages scale by this factor.
-export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1, gnome: 1.8, goblin: 0.7, centaur: 1.1, minotaur: 1, drakari: 1.5, lynari: 1, murrik: 0.6 };
+export const LIFESPAN = { human: 1, dwarf: 1.6, elf: 2.5, orc: 0.85, halfling: 1.2, lizardfolk: 1, gnome: 1.8, goblin: 0.7, centaur: 1.1, minotaur: 1, drakari: 1.5, lynari: 1, murrik: 0.6, naga: 1.6 };
 export const lifespan = (civ) => (LIFESPAN[civ.ancestry] || 1) * (civ.known?.mastery_of_mortality ? 4 / 3 : 1); // ASP-5: life prolonged by art
 export const deathChance = (age) => age < 40 ? 0.0008 : Math.min(0.08, 0.0008 * Math.exp((age - 40) / 9));
 
@@ -276,6 +276,7 @@ export const PEOPLE_RULE = {
   drakari: { military_autocracy: 4, hereditary_monarchy: 3, warchief: 3 },
   lynari: { merchant_republic: 5, tribal_confederation: 3, cartel: 2 },
   murrik: { tribal_confederation: 4, cartel: 3, elective_monarchy: 3 },
+  naga: { theocracy: 4, hereditary_monarchy: 4, merchant_republic: 2 },
   lizardfolk: { theocracy: 4, hivemind: 3, tribal_confederation: 3 },
   gnome: { merchant_republic: 5, elective_monarchy: 5 },
   halfling: { merchant_republic: 4, hereditary_monarchy: 3, cartel: 3 },
