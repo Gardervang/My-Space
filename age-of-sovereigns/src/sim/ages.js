@@ -16,6 +16,7 @@
 // new kinds of lair in the wild and lets the old ones grow stronger, and opens the crises and
 // politics of the later game. A realm can remain a conventional kingdom in the last age.
 
+import { isAny, PROFESSIONS } from './professions.js';
 import { chronicleAll } from './legacy.js';
 import { makeLocalRng, hashString } from './rng.js';
 import { DECISIONS, ANOMALY_KINDS } from './decisions.js';
@@ -70,7 +71,7 @@ export const MILESTONES = {
     { id: 'state', label: 'Institutions of state', desc: 'Realms with a civil service.', civ: (s, c) => !!c.known.civil_service },
     { id: 'engineering', label: 'Engineering breakthroughs', desc: 'Realms that know mechanical principles.', civ: (s, c) => !!c.known.mechanical_principles },
     { id: 'vocations', label: 'Extraordinary vocations', desc: 'Realms served by a mage, paladin, necromancer, druid, artificer or another extraordinary calling.',
-      civ: (s, c) => s.characters.some(x => x.civ === c.id && x.health !== 'dead' && EXTRAORDINARY.includes(x.profession)) },
+      civ: (s, c) => s.characters.some(x => x.civ === c.id && x.health !== 'dead' && (isAny(x, EXTRAORDINARY) || PROFESSIONS[x.profession]?.tier >= 3)) },
     { id: 'powers', label: 'Institutions as powers', desc: 'Realms where a guild, order or academy has grown powerful (influence 40).', civ: (s, c) => inst(c).some(i => i.influence >= 40) },
   ],
   4: [

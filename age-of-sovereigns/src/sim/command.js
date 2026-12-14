@@ -19,6 +19,7 @@
 // The command delay: a new battle plan ordered while the battle rages takes effect after a delay,
 // one day at reference, shortened by tactics (to a quarter day at best). Pausing does not shorten
 // it; there is no per-regiment control.
+import { skill } from './professions.js';
 import { hasTalent } from './talents.js';
 import { has } from './sim.js';
 import { log } from './sim.js';
@@ -44,7 +45,7 @@ export const FORMATIONS = {
 for (const [k, v] of Object.entries(FORMATIONS)) v.key = k;
 const char = (state, id) => (id == null ? null : state.characters.find(c => c.id === id) || null);
 export const commanderOf = (state, a) => { const c = char(state, a.commander); return c && c.health !== 'dead' && c.civ === a.civ ? c : null; };
-export const strategy = (c) => Math.max(0, ...COMMAND.martial.map(k => c.prof?.[k] || 0));
+export const strategy = (c) => Math.max(0, ...COMMAND.martial.map(k => skill(c, k)));
 const commandTalents = (c) => (c.talents || []).filter(t => t.startsWith('command_')).length;
 // leadership and tactics, 0–20
 export function leadership(c) {
@@ -103,7 +104,7 @@ export function syncCommanders(state) {
 }
 // AI realms (and nobody else) fill empty commands with their best available leader.
 export function aiCommanders(state, civ) {
-  const free = state.characters.filter(c => c.civ === civ.id && !whyNotCommand(state, civ, { civ: civ.id, commander: null }, c.id) && COMMAND.martial.some(k => (c.prof[k] || 0) > 0));
+  const free = state.characters.filter(c => c.civ === civ.id && !whyNotCommand(state, civ, { civ: civ.id, commander: null }, c.id) && COMMAND.martial.some(k => skill(c, k) > 0));
   free.sort((x, y) => leadership(y) + tactics(y) - leadership(x) - tactics(x) || x.id - y.id);
   for (const a of state.armies.filter(x => x.civ === civ.id && x.commander == null).sort((x, y) => y.men - x.men)) {
     const c = free.shift();

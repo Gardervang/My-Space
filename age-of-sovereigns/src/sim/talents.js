@@ -5,6 +5,7 @@
 // A/B/C need access; D/E need relevant proficiency 8/12; F needs 16 and a major deed.
 // Magic needs an actual discipline known to the realm; points cannot buy magic.
 
+import { skill, legacyOf } from './professions.js';
 import { PROFESSIONS } from './sites.js';
 
 export const BRANCHES = {
@@ -57,7 +58,7 @@ const PREREQ = { A: [], B: ['A'], C: ['A'], D: ['B'], E: ['C'], F: ['D', 'E'] };
 const PROF_NEED = { D: 8, E: 12, F: 16 };
 
 export function branchProf(c, branch) {
-  return Math.max(0, ...BRANCHES[branch].profs.map(p => c.prof[p] || 0));
+  return Math.max(0, ...BRANCHES[branch].profs.map(p => skill(c, p))); // CLS-01: any rank of the line
 }
 
 // Access: some relevant proficiency (or the profession itself); magic also needs
@@ -109,7 +110,7 @@ const AI_BRANCHES = {
   engineer: ['logistics', 'defence', 'governance'], alchemist: ['restoration', 'precision', 'governance'],
 };
 export function aiPickTalent(state, c) {
-  for (const br of AI_BRANCHES[c.profession] || []) {
+  for (const br of AI_BRANCHES[legacyOf(c.profession)] || []) {
     for (const L of ['A', 'B', 'C', 'D', 'E', 'F']) {
       const id = `${br}_${L.toLowerCase()}`;
       if (TALENT[id] && !whyNotTalent(state, c, id)) return id;

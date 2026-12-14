@@ -7308,6 +7308,119 @@ console.log('Voyages that ask something of you (VOY-02): threats and counters, p
     ? pass(`AI captains over 3 worlds × 30 years faced ${Object.values(tally).reduce((a, b) => a + b, 0)} hard choices (${Object.entries(tally).map(([x, n]) => `${x.replace(':', ' → ')} ${n}`).join(', ')}), no invalid states`) : fail(`ai dilemmas ${JSON.stringify(tally)} ${vio}`);
 }
 
+console.log('Class evolution (CLS-01): professions grow with the civilisation');
+{
+  const PR = await import('../src/sim/professions.js');
+  const TR = await import('../src/sim/training.js');
+  const CP = await import('../src/sim/capabilities.js');
+  const SI = await import('../src/sim/sites.js');
+  const P = PR.PROFESSIONS, ids = Object.keys(P);
+  const byTier = [1, 2, 3, 4].map(t => ids.filter(k => P[k].tier === t).length);
+  const bad = ids.flatMap(k => [...P[k].needs.filter(t => !TECHS[t]).map(t => `${k} needs ${t}`), ...P[k].from.filter(f => !P[f]).map(f => `${k} from ${f}`), ...(P[k].train?.at || []).filter(b => !BUILDINGS[b]).map(b => `${k} at ${b}`)]);
+  const rootless = ids.filter(k => P[k].tier > 1 && !PR.rootsOf(k).length);
+  byTier.join('/') === '8/23/16/13' && !bad.length && !rootless.length && ids.filter(k => P[k].tier > 1).every(k => P[k].train && P[k].from.length)
+    ? pass(`${ids.length} professions in four tiers (${byTier.join(' / ')}): every one reachable from a foundational calling, with knowledge, training and a place to learn`) : fail(`tiers ${byTier} bad ${bad.slice(0, 4)} rootless ${rootless}`);
+  P.paladin.from.includes('warrior') && P.paladin.from.includes('monk') && P.artificer.from.includes('scholar') && P.artificer.from.includes('craftsman') && P.scholar.options.length >= 3
+    ? pass('branching trees, not ladders: a Paladin comes from Warrior or Monk, an Artificer from Scholar or Craftsman') : fail('branching');
+
+  const { state } = newGame(42);
+  const civ = state.civs[state.playerCiv];
+  const people = state.characters.filter(c => c.health !== 'dead');
+  people.every(c => P[c.profession].tier === 1) && state.civs.every(c => (c.hall || []).every(h => P[h.profession].tier === 1))
+    && ANCESTRY_ORDER.every(a => ANCESTRIES[a].classes.every(k => P[k].tier === 1))
+    ? pass('a new world: every adventurer and every hall candidate follows a foundational calling') : fail(`start ${people.map(c => c.profession)}`);
+  const hadMage = !SI.whyNotClass(civ, 'mage');
+  const sch = makeCharacter(state, civ.id, civ.ancestry, 'scholar', 'clsfix', 6);
+  sch.id = state.nextId++; sch.name = 'Eldrin Ashveil'; state.characters.push(sch);
+  Object.assign(sch.attrs, { int: 15, wis: 12 }); sch.prof = { scholar: 8 }; sch.talents = ['governance_a']; const xp0 = sch.xp, lvl0 = sch.level;
+  for (const p of state.provinces) if (p.owner === civ.id && p.settlement) p.settlement.buildings = p.settlement.buildings.filter(b => !['library', 'academy'].includes(b.type));
+  delete civ.known.arcane_theory; civ.classesOpen = (civ.classesOpen || []).filter(k => k !== 'mage');
+  const w1 = TR.whyNotAdvance(state, civ, sch, 'mage');
+  civ.known.arcane_theory = 1;
+  const still = sch.profession === 'scholar' && state.characters.filter(c => c.civ === civ.id && c.profession === 'mage').length === 0;
+  const w2 = TR.whyNotAdvance(state, civ, sch, 'mage');
+  const cap = state.provinces[civ.capital];
+  cap.settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+  civ.stock.gold = 50;
+  const w3 = TR.whyNotAdvance(state, civ, sch, 'mage');
+  civ.stock.gold = 500;
+  !hadMage && /Arcane theory/.test(w1 || '') && still && /library|academy|teach/i.test(w2 || '') && /120 gold/.test(w3 || '') && !TR.whyNotAdvance(state, civ, sch, 'mage')
+    ? pass(`Eldrin Ashveil, scholar of level 6, may become a mage only with all three: the knowledge (${w1}), a place to learn, and the gold; research changed no one`) : fail(`eldrin ${hadMage} | ${w1} | ${w2} | ${w3} | ${still}`);
+  const r1 = applyCommand(state, { civ: civ.id, type: 'advance', char: sch.id, to: 'mage' });
+  const away = sch.status === 'training' && sch.profession === 'scholar' && civ.stock.gold <= 380;
+  for (let i = 0; i < 11; i++) TR.tickTraining(state, civ);
+  const notYet = sch.profession === 'scholar';
+  TR.tickTraining(state, civ);
+  (r1?.ok ?? true) && away && notYet && sch.profession === 'mage' && sch.status === 'home' && sch.level === lvl0 && sch.xp === xp0 && sch.talents.includes('governance_a') && sch.prof.scholar === 8 && sch.prof.mage === PR.PROF_RULES.startRank
+    ? pass('training takes twelve months away from the road; the mage keeps level, experience, talents and the scholar\'s ranks, and starts at mage rank 3') : fail(`train ${JSON.stringify(r1)} ${away} ${notYet} ${sch.profession} ${sch.status} ${sch.level}/${lvl0} ${JSON.stringify(sch.prof)}`);
+  CP.hasCap(sch, 'arcane') && !CP.hasCap(Object.assign(makeCharacter(state, civ.id, civ.ancestry, 'scholar', 'clsfix2', 6), { marks: [] }), 'arcane') && P.mage.gifts.some(g => /detects magic/i.test(g))
+    ? pass('the advanced profession adds capabilities: the mage detects magic and identifies artefacts; a scholar never does') : fail('mage caps');
+  civ.founders?.mage?.id === sch.id && (civ.annals || []).some(e => e.kind === 'tradition' && /First Mage/.test(e.title)) && (sch.career || [])[0]?.from === 'scholar'
+    ? pass('the first mage trained in the realm founds the tradition, and the Chronicle remembers them') : fail(`founder ${JSON.stringify(civ.founders)}`);
+  // rank and level are separate: an old scholar out-reads a young mage, but cannot detect magic
+  const old = makeCharacter(state, civ.id, civ.ancestry, 'scholar', 'clsfix3', 15); old.prof = { scholar: 18 }; old.attrs.int = 14; old.marks = [];
+  const young = makeCharacter(state, civ.id, civ.ancestry, 'mage', 'clsfix4', 3); young.prof = { scholar: 4, mage: 3 }; young.attrs.int = 14;
+  const read = { tag: 'Intellectual', attr: 'int', prof: 'mage' };
+  SI.profFor(old, read) > SI.profFor(young, read) && !CP.hasCap(old, 'arcane') && CP.hasCap(young, 'arcane') && PR.skill(makeCharacter(state, civ.id, civ.ancestry, 'scout', 'clsfix5', 2), 'ranger') > 0
+    ? pass('level and rank are separate from profession: a level-15 scholar out-reads a level-3 mage (every rank of a line counts), yet only the mage has Arcane') : fail(`rank ${SI.profFor(old, read)} vs ${SI.profFor(young, read)}`);
+  // rank grows with levels in the profession; masters ask for it
+  const m2 = makeCharacter(state, civ.id, civ.ancestry, 'mage', 'clsfix6', 9); m2.id = state.nextId++; m2.civ = civ.id; state.characters.push(m2);
+  m2.prof = { scholar: 9, mage: 3 }; Object.assign(m2.attrs, { int: 17, wis: 14 }); civ.known.arcane_communication = 1;
+  const wRank = TR.whyNotAdvance(state, civ, m2, 'archmage');
+  const r0 = m2.prof.mage; grantXp(m2, xpForLevel(m2.level + 1) - m2.xp, null);
+  /Rank 6/.test(wRank || '') && m2.prof.mage === r0 + 1 ? pass(`a master's training asks for rank in the profession below (${wRank}); each level gained raises it`) : fail(`rank ${wRank} ${m2.prof.mage}`);
+  // a teacher instead of a building; three pupils make a school
+  for (const p of state.provinces) if (p.owner === civ.id && p.settlement) p.settlement.buildings = p.settlement.buildings.filter(b => !P.mage.train.at.includes(b.type));
+  sch.prof.mage = PR.PROF_RULES.mentorRank; sch.status = 'retired';
+  let taught = 0;
+  for (let i = 0; i < 3; i++) {
+    const s2 = makeCharacter(state, civ.id, civ.ancestry, 'scholar', `clsfix-p${i}`, 6); s2.id = state.nextId++; s2.civ = civ.id; state.characters.push(s2);
+    Object.assign(s2.attrs, { int: 15, wis: 12 }); s2.prof = { scholar: 6 };
+    const place = TR.trainingPlace(state, civ, 'mage', s2);
+    if (place?.kind === 'mentor' && place.who === sch.id && !TR.whyNotAdvance(state, civ, s2, 'mage')) { TR.startAdvance(state, civ, s2, 'mage'); for (let j = 0; j < 12; j++) TR.tickTraining(state, civ); if (s2.profession === 'mage') taught++; }
+  }
+  taught === 3 && sch.taught === 3 && sch.deeds.some(d => /Founder of a tradition/.test(d)) && (civ.annals || []).some(e => /School of Eldrin/.test(e.title))
+    ? pass('with no library, a retired mage of rank 8 teaches instead; after three pupils the Chronicle names them founder of a tradition') : fail(`teacher ${taught} ${sch.taught}`);
+  // knowledge diffusion: trained foreigners before you can train your own
+  const other = state.civs.find(c => c.id !== civ.id && c.ancestry !== civ.ancestry) || state.civs.find(c => c.id !== civ.id);
+  other.known.cartography = 1;
+  const op = state.provinces[other.capital];
+  op.settlement.buildings.push({ id: state.nextId++, type: 'watchtower', method: 'traditional' });
+  delete civ.known.cartography; civ.classesOpen = (civ.classesOpen || []).filter(k => k !== 'ranger');
+  const before = TR.foreignTrainers(state, civ).some(([k]) => k === 'ranger');
+  state.treaties.push({ kind: 'trade', a: civ.id, b: other.id, since: state.day });
+  const after = TR.foreignTrainers(state, civ).some(([k, o]) => k === 'ranger' && o === other);
+  let seen = null;
+  for (let i = 0; i < 40 && !seen; i++) { civ.hall = []; SI.refreshHall(state, civ); seen = civ.hall.find(h => h.trainedIn === other.short && P[h.profession].tier === 2); }
+  !before && after && seen && !!SI.whyNotClass(civ, 'ranger')
+    ? pass(`knowledge diffusion: a treaty with ${other.short} brings trained foreigners to the hall (${seen.name}, ${P[seen.profession].label}) before your realm knows the art`) : fail(`diffusion ${before} ${after} ${seen?.profession}`);
+  // exceptional professions need all their discoveries
+  civ.known.reality_weaving = 1; delete civ.known.precursor_astronomy;
+  const ch1 = PR.knowsProfession(civ, 'chronomancer'); civ.known.precursor_astronomy = 1; const ch2 = PR.knowsProfession(civ, 'chronomancer');
+  !ch1 && ch2 && PR.knowsProfession({ known: { arcane_theory: 1 } }, 'mage') ? pass('an exceptional profession needs every discovery it is tied to (the Chronomancer: star tables and reality weaving); not every realm meets them') : fail(`chrono ${ch1} ${ch2}`);
+  // old classes still answer: a knight is a warrior, a monk is not a priest
+  const kn = makeCharacter(state, civ.id, civ.ancestry, 'knight', 'clsfix7', 5), mk = makeCharacter(state, civ.id, civ.ancestry, 'monk', 'clsfix8', 5);
+  PR.isA(kn, 'warrior') && !PR.isA(mk, 'priest') && PR.legacyOf('champion') === 'warrior' && PR.legacyOf('scout') === 'ranger' && kn.prof.warrior >= 6 && kn.attrs.str >= P.knight.req.str
+    ? pass('a hired knight keeps the warrior\'s ranks and meets the knight\'s demands; older systems read the line (a knight is a warrior, a monk is not a priest)') : fail('isA');
+  // a trainee is saved and restored mid-training
+  const s3 = state.characters.find(c => c.civ === civ.id && c.profession === 'scholar' && c.status === 'home') || makeCharacter(state, civ.id, civ.ancestry, 'scholar', 'clsfix9', 6);
+  if (!s3.id) { s3.id = state.nextId++; s3.civ = civ.id; state.characters.push(s3); }
+  s3.status = 'training'; s3.training = { to: 'mage', from: 'scholar', days: 90, total: 360, place: 'test', mentor: null, since: state.day };
+  const back = deserialize(serialize(state)).state.characters.find(c => c.id === s3.id);
+  back.status === 'training' && back.training?.to === 'mage' && back.training.days === 90 ? pass('a trainee is saved and loaded mid-training') : fail('save training');
+}
+{
+  // the AI trains its people as its knowledge grows
+  const { state } = newGame(7, { allAI: true });
+  advanceDays(state, 365 * 60);
+  const PR = await import('../src/sim/professions.js');
+  const alive = state.characters.filter(c => c.health !== 'dead');
+  const careers = state.characters.filter(c => (c.career || []).length).length;
+  const adv = alive.filter(c => PR.PROFESSIONS[c.profession].tier >= 2).length;
+  const founders = state.civs.reduce((s, c) => s + Object.keys(c.founders || {}).length, 0);
+  careers > 0 && adv > 0 && founders > 0 ? pass(`60 AI years: ${careers} people trained into new professions, ${adv} serving in advanced ones, ${founders} traditions founded; ${alive.length - adv} still follow a foundational calling`) : fail(`ai careers ${careers} adv ${adv} founders ${founders}`);
+}
+
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
 {
   const N = 20, Y = quick ? 40 : 150;

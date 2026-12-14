@@ -8,6 +8,7 @@
 // Directed research is the guard against bad luck: any eligible ordinary technique of a field
 // can be pursued deliberately, at half again its cost. Discoveries (hidden branches) cannot be
 // directed: they must be found first.
+import { isAny } from './professions.js';
 import { TECHS, BRANCHES, FIELDS, SCHOLARS, LABEL } from './data.js';
 import { settledProvinces, techAvailable, log, has, hasNode } from './sim.js';
 
@@ -102,7 +103,7 @@ export function whyNotDirect(state, civ, field, id) {
 export const branchFound = (civ, k) => !!civ.magic?.[k];
 const knowsOrFound = (civ, id) => !!civ.known[id] || (civ.discoveries || []).some(d => d.tech === id);
 export const BRANCH_FINDS = {
-  divine: (s, c) => (knowsOrFound(c, 'ward_lore') || (builds(s, c, 'temple') >= 2 && s.characters.some(x => x.civ === c.id && x.health !== 'dead' && (x.profession === 'priest' || x.profession === 'paladin'))))
+  divine: (s, c) => (knowsOrFound(c, 'ward_lore') || (builds(s, c, 'temple') >= 2 && s.characters.some(x => x.civ === c.id && x.health !== 'dead' && isAny(x, ['priest', 'paladin']))))
     && 'Your priests report prayers that are answered',
   machine: (s, c) => knowsOrFound(c, 'precursor_mechanics') && 'The precursor gearing from the ruins can be copied',
   leyline: (s, c) => Object.keys(c.manaSeen || {}).length > 0 && 'The leyline crystal in your land holds forces that can be bound',
@@ -176,7 +177,7 @@ export const PRACTICE = {
   ],
   devotion: [
     ['adopt', 'Keep two temples', (s, c) => builds(s, c, 'temple') >= 2],
-    [2, 'A priest or paladin in your hall', (s, c) => s.characters.some(x => x.civ === c.id && x.health !== 'dead' && (x.profession === 'priest' || x.profession === 'paladin'))],
+    [2, 'A priest or paladin in your hall', (s, c) => s.characters.some(x => x.civ === c.id && x.health !== 'dead' && isAny(x, ['priest', 'paladin']))],
   ],
   ingenuity: [
     ['adopt', 'Keep a workshop and a smithy, or a mine', (s, c) => (builds(s, c, 'workshop') >= 1 && builds(s, c, 'smithy') >= 1) || builds(s, c, 'mine') >= 1],

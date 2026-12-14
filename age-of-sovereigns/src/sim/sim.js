@@ -70,6 +70,8 @@ import { monthlyFaith, ensureFaith, faithMood, cultureMood, whyNotAdopt, adoptFa
 import { monthlyHybrids } from './hybrids.js';
 import { monthlyRegions, regionControl, regionMood, regionTax, regionCommand } from './regions.js';
 import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage, voyChoose, voyageRecall, whyNotRoles, whyNotChartSea, chartSeaDays, surveyorsChart, voyageCharted } from './voyages.js';
+import { legacyOf } from './professions.js';
+import { whyNotAdvance, startAdvance } from './training.js';
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -214,7 +216,7 @@ export function newGame(seed, opts = {}) {
     state.civs.push(civ);
     startReign(state, civ, Math.round((28 + Math.floor(rand(state, `reign:${civ.id}`) * 18)) * lifespan(civ)));
     if (!civ.ruler) civ.ruler = successorName(state, civ);
-    civ.rulerClass = startClasses(civ.ancestry)[0]; // the founder follows the people's first calling
+    civ.rulerClass = legacyOf(startClasses(civ.ancestry)[0]); // the founder follows the people's first calling
 
     // one-province start: the capital Town only
     const [cap] = realm;
@@ -1482,6 +1484,12 @@ export function applyCommand(state, cmd) {
       if (c.attrPoints <= 0) { why = 'No attribute points to spend'; break; }
       if (c.attrs[cmd.attr] >= 20) { why = 'Already at 20'; break; }
       c.attrs[cmd.attr] += 1; c.attrPoints -= 1; c.attrSpent += 1;
+      break;
+    }
+    case 'advance': { // CLS-01: train into a new profession
+      const c = state.characters.find(x => x.id === cmd.char && x.civ === civ.id);
+      why = whyNotAdvance(state, civ, c, cmd.to); if (why) break;
+      startAdvance(state, civ, c, cmd.to);
       break;
     }
     case 'ascend': {

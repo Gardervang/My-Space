@@ -11,6 +11,8 @@
 // partial progress persists on the site.
 
 import { rand, makeLocalRng, hashString } from './rng.js';
+import { PROFESSIONS as PROFS, FOUNDATIONAL, knowsProfession, needsText, rootsOf, related, skill } from './professions.js';
+import { hallTrained, foreignTrainers, tickTraining } from './training.js';
 import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
 import { log, post, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
@@ -22,47 +24,25 @@ import { initMortal, markItems, markAffinity, xpFactor, hireCostOf, recordDeath,
 export const ATTRS = ['str', 'dex', 'sta', 'int', 'wis', 'cha'];
 export const ATTR_LABEL = { str: 'STR', dex: 'DEX', sta: 'STA', int: 'INT', wis: 'WIS', cha: 'CHA' };
 export const ATTR_NAME = { str: 'Strength', dex: 'Dexterity', sta: 'Stamina', int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' };
-export const PROFESSIONS = {
-  warrior:     { label: 'Warrior',     attrs: ['str', 'sta'], desc: 'Arms and armour: personal defence, forcing obstacles, fighting guardians.' },
-  ranger:      { label: 'Ranger',      attrs: ['wis', 'dex'], desc: 'Survival, routes, tracking and reading the land.' },
-  rogue:       { label: 'Rogue',       attrs: ['dex', 'int'], desc: 'Locks, traps, mechanisms, stealth and concealed passages.' },
-  mage:        { label: 'Mage',        attrs: ['int', 'wis'], desc: 'Arcane study: inscriptions, records, wards and ancient machinery.' },
-  priest:      { label: 'Priest',      attrs: ['wis', 'cha'], desc: 'Faith and healing: rites, blessings, and wounds treated in the field.' },
-  paladin:     { label: 'Paladin',     attrs: ['str', 'cha'], desc: 'Holy warrior: leads from the front, shields the party, will not touch necromancy.' },
-  druid:       { label: 'Druid',       attrs: ['wis', 'sta'], desc: 'Keeper of the wild: the land\'s paths, its herbs and its old groves.' },
-  bard:        { label: 'Bard',        attrs: ['cha', 'dex'], desc: 'Songs, stories and silver tongues: envoys, informants and old lore.' },
-  warlock:     { label: 'Warlock',     attrs: ['cha', 'int'], desc: 'Power by pact: speaks with the old powers and bends what guards the ruins.' },
-  necromancer: { label: 'Necromancer', attrs: ['int', 'sta'], desc: 'Death-lore: commands the dead, reads the tombs, unwelcome in polite courts.' },
-  monk:        { label: 'Monk',        attrs: ['dex', 'wis'], desc: 'Discipline of body and mind: unarmed, swift and silent, calm under any strain.' },
-  death_knight:{ label: 'Death Knight', attrs: ['str', 'int'], desc: 'A warrior bound to death: rune-blade and dark will, feared on any field.' },
-  shaman:      { label: 'Shaman',      attrs: ['wis', 'cha'], desc: 'Speaker for the spirits and the elements: guidance, healing and storm.' },
-  artificer:   { label: 'Artificer',   attrs: ['int', 'dex'], desc: 'Maker of devices and infusions: any mechanism, trap, lock, hoist or bridge is their trade.' },
-  engineer:    { label: 'Engineer',    attrs: ['int', 'str'], desc: 'Builder and sapper: roads, mines, water works and siege engines. At court, a Master of works.' },
-  alchemist:   { label: 'Alchemist',   attrs: ['int', 'wis'], desc: 'Medicines, preserves, dyes and fire: reads strange materials. At court, a physician and refiner.' },
-};
+// CLS-01: the professions, their tiers and how they evolve live in professions.js.
+export { PROFESSIONS, TIERS, FOUNDATIONAL, isA, isAny, skill, legacyOf, knowsProfession } from './professions.js';
 // Saves from before the fantasy classes: the old callings map onto the new ones. (Saves from
 // before v1.6 vocations only: since then Engineer is a class of its own; see save.js.)
 export const OLD_CLASS = { scholar: 'mage', engineer: 'rogue', physician: 'priest' };
 export const VOCATIONS_VERSION = 2;
-// Classes: every people begins with two of the three basic callings (warrior, ranger, rogue). The
-// third and the learned classes open with the knowledge that trains them (or the realm's origin);
-// foreign peoples come to the hall from realms you hold a treaty with.
-export const BASIC_CLASSES = ['warrior', 'ranger', 'rogue'];
-export const startClasses = (anc) => (ANCESTRIES[anc] || ANCESTRIES.human).classes || ['warrior', 'ranger'];
-export const CLASS_NEEDS = {
-  warrior: 'refined_metallurgy', ranger: 'surveying_tools', rogue: 'frontier_law', // the basic callings a people lacks
-  mage: 'systematic_inquiry', priest: 'folk_remedies', bard: 'public_archives', paladin: 'star_calendars',
-  druid: 'grove_rites', warlock: 'ruin_lore', necromancer: 'death_lore',
-  monk: 'poor_relief', shaman: 'astronomy', death_knight: 'reanimation', artificer: 'mechanical_principles',
-  engineer: 'ironworking', alchemist: 'alchemy',
-};
+// Classes (CLS-01): every people begins with two of the three basic callings (warrior, scout, thief)
+// and the storyteller; the other foundational callings open with early knowledge. Advanced, master
+// and exceptional professions open with research or discovery, but must then be trained (training.js);
+// trained foreigners come to the hall from realms you hold a treaty with.
+export const BASIC_CLASSES = ['warrior', 'scout', 'thief'];
+export const startClasses = (anc) => (ANCESTRIES[anc] || ANCESTRIES.human).classes || ['warrior', 'scout'];
+export const CLASS_NEEDS = Object.fromEntries(Object.entries(PROFS).filter(([, P]) => P.needs.length).map(([k, P]) => [k, P.needs[0]]));
 export function whyNotClass(civ, id) {
-  if (!PROFESSIONS[id]) return 'Unknown class';
-  const t = CLASS_NEEDS[id];
-  if (!t || civ.known[t] || (civ.classesOpen || []).includes(id) || startClasses(civ.ancestry).includes(id)) return null;
-  return `Needs ${TECHS[t].label}`;
+  if (!PROFS[id]) return 'Unknown class';
+  if (knowsProfession(civ, id) || (civ.classesOpen || []).includes(id) || startClasses(civ.ancestry).includes(id)) return null;
+  return needsText(id);
 }
-export const openClasses = (civ) => Object.keys(PROFESSIONS).filter(id => !whyNotClass(civ, id));
+export const openClasses = (civ) => Object.keys(PROFS).filter(id => !whyNotClass(civ, id));
 export function openPeoples(state, civ) {
   const out = [civ.ancestry];
   for (const t of state.treaties || []) {
@@ -82,14 +62,20 @@ export function xpForLevel(L) { return L <= 1 ? 0 : Math.round(100 * Math.pow(L 
 export function makeCharacter(state, civId, ancestry, profession, stream, level = 1) {
   const r = () => rand(state, stream);
   const pickR = (a) => a[Math.floor(r() * a.length)];
+  const P = PROFS[profession];
   const attrs = {};
   for (const a of ATTRS) attrs[a] = 9 + Math.floor(r() * 4); // 9–12
-  const [p1, p2] = PROFESSIONS[profession].attrs;
+  const [p1, p2] = P.attrs;
   attrs[p1] = Math.min(18, attrs[p1] + 4 + Math.floor(r() * 3)); // 13–18
   attrs[p2] = Math.min(18, attrs[p2] + 1 + Math.floor(r() * 3));
   for (const [k, v] of Object.entries((ANCESTRIES[ancestry] || ANCESTRIES.human).attrs)) attrs[k] = Math.max(1, Math.min(20, attrs[k] + v));
-  const prof = { [profession]: 6 + Math.floor(r() * 4) };
-  const second = pickR(Object.keys(PROFESSIONS).filter(p => p !== profession));
+  // CLS-01: a trained professional meets their profession's demands, and keeps the ranks of the calling they began in
+  if (P.tier > 1) for (const [k, v] of Object.entries(P.req)) attrs[k] = Math.max(attrs[k], v);
+  const main = 6 + Math.floor(r() * 4);
+  const prof = { [profession]: main };
+  const root = P.tier > 1 ? rootsOf(profession)[0] : null;
+  if (root) { prof[root] = main; prof[profession] = Math.max(3, main - 3); }
+  const second = pickR(FOUNDATIONAL.filter(p => p !== profession && p !== root));
   prof[second] = 1 + Math.floor(r() * 3);
   const n = (ANCESTRIES[ancestry] || ANCESTRIES.human).names;
   const c = {
@@ -97,7 +83,7 @@ export function makeCharacter(state, civId, ancestry, profession, stream, level 
     trait: pickR(TRAITS), level: 1, xp: 0, attrPoints: 0, talentPoints: 1, attrSpent: 0,
     health: 'healthy', healDays: 0, status: 'home', accomplishments: {}, deeds: [], kills: 0, talents: [],
   };
-  if (level > 1) grantXp(c, xpForLevel(level), null);
+  if (level > 1) { const base = { ...prof }; grantXp(c, xpForLevel(level), null); c.prof = base; } // the drawn ranks, not the levels' growth
   initMortal(state, c, stream); // GEN-01: an age and a background trait
   return c;
 }
@@ -117,6 +103,7 @@ export function grantXp(c, amount, accomplishmentId) {
   while (c.level < 15 && c.xp >= xpForLevel(c.level + 1)) {
     c.level++; c.talentPoints++; ups++;
     if (c.level % 2 === 0) c.attrPoints++;
+    if (c.profession && c.prof) c.prof[c.profession] = Math.min(20, (c.prof[c.profession] || 0) + 1); // CLS-01: rank grows with practice
   }
   return ups;
 }
@@ -479,9 +466,9 @@ export function situational(state, exp, actor, ap) {
 }
 
 export function profFor(actor, ap) {
-  const a = actor.prof[ap.prof] || 0;
-  const b = ap.altProf ? actor.prof[ap.altProf] || 0 : 0;
-  const c = ap.tag === 'Mechanical' ? Math.max(actor.prof.artificer || 0, actor.prof.engineer || 0) : 0; // artificers and engineers know every mechanism
+  const a = skill(actor, ap.prof); // CLS-01: any rank of the profession's line
+  const b = ap.altProf ? skill(actor, ap.altProf) : 0;
+  const c = ap.tag === 'Mechanical' ? Math.max(skill(actor, 'artificer'), skill(actor, 'engineer')) : 0; // artificers and engineers know every mechanism
   return Math.max(a, b, c);
 }
 
@@ -687,7 +674,7 @@ export function injure(state, exp, c, severity) {
     if (left.length) { const m = left[Math.floor(rand(state, `scar:${c.id}`) * left.length)]; (c.marks ||= []).push(m); elog(state, exp, `The wound will leave ${c.name} ${MARKS[m].label.toLowerCase()}.`); }
   }
   // field treatment: a healthy priest or druid may reduce severity one step (recovery from a nonfatal failure)
-  const healer = (m) => Math.max(m.prof.priest || 0, m.prof.druid || 0, m.prof.shaman || 0, hasTalent(m, 'restoration_b') ? Math.max(m.prof.paladin || 0, m.prof.bard || 0) : 0);
+  const healer = (m) => Math.max(skill(m, 'priest'), skill(m, 'druid'), skill(m, 'shaman'), skill(m, 'cleric'), hasTalent(m, 'restoration_b') ? Math.max(skill(m, 'paladin'), skill(m, 'bard')) : 0);
   const doc = chars(state, exp.members).filter(m => m !== c && m.health === 'healthy' && healer(m) > 0)
     .sort((a, b) => healer(b) - healer(a))[0];
   if (doc) {
@@ -739,7 +726,8 @@ function resolveCheck(state, exp) {
     if (ups) elog(state, exp, `${actor.name} reaches level ${actor.level}.`);
     if (dc >= 18 && !actor.accomplishments[`prof:${exp.node}:${ap.id}`]) {
       actor.accomplishments[`prof:${exp.node}:${ap.id}`] = 1;
-      actor.prof[ap.prof] = Math.min(20, (actor.prof[ap.prof] || 0) + 1);
+      const pk = related(actor.profession, ap.prof) ? actor.profession : ap.prof; // CLS-01: practice in one's own line raises one's own rank
+      actor.prof[pk] = Math.min(20, (actor.prof[pk] || 0) + 1);
     }
     for (const m of chars(state, exp.members)) if (m !== actor) grantXp(m, Math.round(xp / 4), `${exp.id}:${exp.node}:${ap.id}:share`);
     exp.shared = Math.min(10, (exp.shared || 0) + 1);
@@ -945,6 +933,7 @@ export function monthlyCharacters(state, civ) {
       }
     }
   }
+  tickTraining(state, civ); // CLS-01: training runs its months
   // the adventurers' hall: a few candidates each year
   const { month } = dateOf(state.day);
   if (month === 0) yearlyMortal(state, civ); // GEN-01: a year older
@@ -954,13 +943,23 @@ export function monthlyCharacters(state, civ) {
 
 // GEN-01: candidates wait in the hall for two years; each December new ones fill the empty places.
 export function refreshHall(state, civ) {
-  const profs = openClasses(civ), peoples = openPeoples(state, civ);
+  const profs = openClasses(civ).filter(k => PROFS[k].tier === 1), peoples = openPeoples(state, civ);
+  const trained = hallTrained(state, civ), abroad = foreignTrainers(state, civ);
   keepHall(state, civ, () => {
-    const prof = profs[Math.floor(rand(state, `hall:${civ.id}`) * profs.length)];
-    const lvl = 1 + Math.floor(rand(state, `hall:${civ.id}`) * 3);
+    let prof = profs[Math.floor(rand(state, `hall:${civ.id}`) * profs.length)];
+    let lvl = 1 + Math.floor(rand(state, `hall:${civ.id}`) * 3);
     // a third of the candidates are foreigners, when any foreign people may come
     const anc = peoples.length > 1 && rand(state, `hall:${civ.id}`) < 0.35 ? peoples[1 + Math.floor(rand(state, `hall:${civ.id}`) * (peoples.length - 1))] : civ.ancestry;
-    return makeCharacter(state, null, anc, prof, `hall:${civ.id}`, lvl);
+    // CLS-01: trained professionals: graduates of the realm's own schools, or foreigners from realms that train them
+    let from = null;
+    const pool = anc === civ.ancestry ? trained.map(k => [k, null]) : abroad.filter(([, o]) => o.ancestry === anc);
+    if (pool.length && rand(state, `hall:${civ.id}`) < 0.3) {
+      const [k, o] = pool[Math.floor(rand(state, `hall:${civ.id}`) * pool.length)];
+      prof = k; lvl = Math.max(lvl, PROFS[k].lvl); from = o;
+    }
+    const c = makeCharacter(state, null, anc, prof, `hall:${civ.id}`, lvl);
+    if (from) c.trainedIn = from.short;
+    return c;
   });
 }
 

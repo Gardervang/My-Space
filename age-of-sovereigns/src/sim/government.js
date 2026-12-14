@@ -3,6 +3,7 @@
 // mechanics through the standing-bonus keys (bonus.js). Rulers age and die; what follows depends on
 // the authority. Every cost goes through the ledger; every choice is validated here for player and
 // AI alike.
+import { legacyOf } from './professions.js';
 import { onReignEnd } from './reigns.js';
 import { claimThrone } from './regions.js';
 import { AUTHORITIES, CIVICS, GOV, ANCESTRIES, TECHS, RULER_CLASS, ORIGINS, CAPS } from './data.js';
@@ -126,7 +127,7 @@ export function successorName(state, civ) {
 }
 // The heir's calling: any class the realm has opened (its own stream, so reign timing is unchanged).
 export function successorClass(state, civ) {
-  const open = openClasses(civ).filter(k => RULER_CLASS[k]);
+  const open = [...new Set(openClasses(civ).map(legacyOf))].filter(k => RULER_CLASS[k]); // CLS-01: a line's ruling style
   return open[Math.floor(rand(state, `rulerClass:${civ.id}`) * open.length)] || open[0] || 'warrior';
 }
 const clsWord = (civ) => { const l = RULER_CLASS[rulerClassOf(civ)].label.toLowerCase(); return `${/^[aeiou]/.test(l) ? 'an' : 'a'} ${l}`; };

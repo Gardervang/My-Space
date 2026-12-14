@@ -1313,6 +1313,80 @@ They are placed from a stream of their own after the land is known, so every oth
 
 **One test adjusted.** A 120-year all-AI check on the vertical world required every realm to keep over 5,000 people. With the new land, that chaotic run now ends with one realm, beaten in war, at about 4,900 people. That realm still had food in store; it lost provinces in wars and people to emigration. The check now asks for over 4,000 people and food in store for every realm.
 
+## Professions that grow with the civilisation (CLS-01)
+
+Not every class is available from the start. Professions now evolve with the realm that trains them, in four tiers (`src/sim/professions.js`, `src/sim/training.js`).
+
+| Tier | Professions |
+|---|---|
+| **I Foundational** (8) | Warrior, Scout, Thief, Scholar, Monk, Herbalist, Craftsman, Storyteller |
+| **II Advanced** (23) | Knight, Berserker, Paladin · Ranger, Beastmaster, Pathfinder · Rogue, Spy, Assassin · Mage, Loremaster, Artificer · Priest, Cleric, Inquisitor · Druid, Alchemist, Shaman · Engineer, Mechanist · Bard, Envoy, Diplomat |
+| **III Master** (16) | Champion, Blademaster · Warden, Master Hunter · Shadowmaster, Spymaster · Archmage, Grand Sage · High Priest, Hierophant · Archdruid, Spirit Walker · Grand Engineer, Master Artificer · Master Bard, Grand Envoy |
+| **IV Exceptional** (13) | Warlock, Necromancer, Death Knight, Lich, Dragon Knight, Spellblade, Chronomancer, Planeswalker, Soulbinder, Geomancer, Runemaster, Technomancer, Voidwalker |
+
+**Where people start.**
+- Each people starts with two of Warrior, Scout and Thief, plus the Storyteller.
+- The other foundational callings open with early knowledge: Public archives (Scholar), Folk remedies (Herbalist), Masonry (Craftsman) and Poor relief (Monk).
+- The starting adventurers and the hall offer foundational callings only.
+
+**Trees, not ladders.**
+- Each profession lists the professions it can be trained from, so the trees branch and rejoin.
+  - Paladin comes from Warrior or Monk. Artificer comes from Scholar or Craftsman. Spy comes from Thief or Storyteller.
+- Nobody has to advance. A Scholar can stay a Scholar for life.
+
+**Changing profession needs three things at once.** The adventurer's sheet lists every requirement as ✓ or ✗:
+1. **The realm's knowledge.** Advanced and master professions need any one of their listed techniques; exceptional ones need every discovery they are tied to.
+   - Example: the Chronomancer needs both the precursor star tables and Reality weaving, so few realms ever meet one.
+   - Researching a profession changes no one. It only makes training possible.
+2. **The person's qualifications.**
+   - A minimum level: 5 for advanced, 9 for master, 5–12 for exceptional.
+   - Attribute minimums.
+   - A rank in the profession they come from (4 for advanced, 6 for master).
+   - Exceptional professions may also ask for rank in a second line. The Spellblade needs both Warrior and Scholar lines.
+3. **A training opportunity, plus gold and months.** The opportunity is one of:
+   - a building of the right kind in a settled province: a library or academy for mages, a temple for priests, a grove for druids, barracks for knights, an ossuary for necromancers, and so on;
+   - or a living teacher of the profession at rank 8, active or retired.
+   - Advanced training costs about 120 gold and 12 months; master training about 300 gold and 18 months; exceptional training more.
+   - Trainees are away from the road while they learn.
+
+**Eldrin Ashveil (the prototype).**
+- A level-6 Scholar with INT 15 and WIS 12.
+- Becomes a Mage once the realm knows Arcane theory, has a library or academy (or a mage to teach), and pays 120 gold for 12 months of study.
+- The Mage then gains Arcane: detecting magic, identifying artefacts and minor wards.
+
+**Level and rank are separate.**
+- Level is experience.
+- Rank (0–20) is skill in one profession. It rises by one with each level gained in that profession, and with hard successes in the field.
+- Training keeps level, experience, talents, personality, marks, history and every old rank. The new profession starts at rank 3.
+- Every rank of a line counts for that line's checks. A Scout's rank counts where a Ranger is asked, and a Scholar's where a Mage is. So a level-15 Scholar out-reads a level-3 Mage.
+- What an advanced profession adds is **capabilities** (CAP-01), not bigger numbers.
+  - Each profession lists the capabilities it grants, and the capability layer reads those lists.
+  - The Mage has Arcane; the Scholar never does.
+
+**Knowledge diffusion.**
+- Before a realm can train a profession, trained foreigners may still come to its hall from realms it holds a treaty with, marked "trained in …".
+- A realm's own graduates join the hall once it can teach a profession.
+- The hall offers advanced professionals only. Masters are made, never hired. An exceptional calling appears in the hall only where the realm opened it outright (a pact or an origin).
+
+**Life stories and the Chronicle.**
+- The first person a realm trains in a profession founds its tradition there, and the Chronicle records "The First Mage of …".
+- A teacher whose third pupil completes training is remembered as the founder of a tradition ("The School of …").
+- Each sheet shows the path walked (Scholar → Mage → Archmage).
+- A retired veteran can teach the next generation.
+
+**Visual progression.** Every adventurer has a drawn portrait:
+- The people sets the face.
+- The profession's line sets the clothing colour.
+- An advanced profession adds headgear: a helm, hood, mitre, wreath, goggles and so on.
+- The tier sets the frame: plain, blue trim, a gold double ring and mantle, or a violet aura for the exceptional.
+
+**Where to find it.** The Companies screen shows the realm's professions as trees, coloured by known and taught, known but nowhere to learn, or unknown. Each adventurer's sheet has an Advancement section for every path that leads on.
+
+**How it fits the existing systems.** The older classes keep their ids and meanings.
+- Older checks read lines: a Knight counts as a warrior for a court post, and a Monk does not count as a priest.
+- Ruler classes and AI talent builds use the nearest older class.
+- AI realms train their own people as their knowledge grows. In a 60-year test about six people per world change profession and found traditions, while most stay in their foundational callings.
+
 ## QA fixes (after LOR-01)
 
 A browser QA scan of a full game (start, build, a year of play, mustering, marching, save and load, phone and small-laptop layouts) found these:

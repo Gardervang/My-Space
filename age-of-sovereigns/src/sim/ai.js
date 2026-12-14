@@ -45,6 +45,7 @@ import { aiMatch } from './dynasty.js';
 import { aiFaith } from './faith.js';
 import { aiRegions } from './regions.js';
 import { rosterOf, aiMortal } from './mortal.js';
+import { aiTraining } from './training.js';
 import { missingCaps, capsOf } from './capabilities.js';
 import { aiLand, designationWeight } from './land.js';
 import { autoVoyage, aiVoyageChoice, chartTargets, whyNotChartSea, seaRoute } from './voyages.js';
@@ -563,6 +564,7 @@ function nearestUnsurveyed(state, civ, from) {
 function planAdventurers(state, civ) {
   const roster = rosterOf(state, civ.id);
   autoTrain(state, civ);
+  aiTraining(state, civ, act); // CLS-01: train the promising into advanced professions
   aiMortal(state, civ, act); // GEN-01: the old retire to teach; relics are bought from the companies
   // discovered research opportunities take priority in their field
   for (const d of civ.discoveries || []) {

@@ -19,6 +19,7 @@
 // older saves), so nothing else about a world changes. Hulls sunk in sea battles become wrecks.
 // Ruins that no road reaches are now reached by sea too (expeditionRoute).
 
+import { related } from './professions.js';
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { TECHS, TREASURE, CAPS as POOL_CAPS } from './data.js';
 import { log, post, findPath, routeDays, missingText, seaCharted } from './sim.js';
@@ -765,7 +766,7 @@ function resolve(state, v) {
     if (margin >= 5) { v.fatigue = 0; v.supplies += 5; }
     const xp = dc >= 24 ? 300 : dc >= 18 ? 200 : 100;
     if (grantXp(actor, xp + (margin >= 5 ? 50 : 0), `voyage:${v.id}:${v.stage}:${ap.id}`)) vlog(state, v, `${actor.name} reaches level ${actor.level}.`);
-    if (dc >= 18 && !actor.accomplishments[`prof:sea:${v.node}:${ap.id}`]) { actor.accomplishments[`prof:sea:${v.node}:${ap.id}`] = 1; actor.prof[ap.prof] = Math.min(20, (actor.prof[ap.prof] || 0) + 1); }
+    if (dc >= 18 && !actor.accomplishments[`prof:sea:${v.node}:${ap.id}`]) { actor.accomplishments[`prof:sea:${v.node}:${ap.id}`] = 1; const pk = related(actor.profession, ap.prof) ? actor.profession : ap.prof; actor.prof[pk] = Math.min(20, (actor.prof[pk] || 0) + 1); }
     for (const m of chars(state, v.members)) if (m !== actor) grantXp(m, Math.round(xp / 4), `voyage:${v.id}:${v.stage}:${ap.id}:share`);
     v.shared = Math.min(10, v.shared + 1);
     succeed(state, v, ap, actor, margin);

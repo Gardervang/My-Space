@@ -19,6 +19,7 @@
 // Court offices. A character at home may serve as Master of works (an engineer or artificer) or as
 // Court alchemist (an alchemist); the office's power is the holder's proficiency in their class.
 
+import { isAny } from './professions.js';
 import { householdsPay, guildWages } from './money.js';
 import { INSTITUTIONS, INST, PILLARS, MASTERY, POSTS, TECHS, CIVICS } from './data.js';
 import { post, log, has, settledProvinces, staffing } from './sim.js';
@@ -40,7 +41,7 @@ export function instWeight(state, civ, id) {
     const st = staffing(p);
     for (const b of p.settlement.buildings) if (I.buildings.includes(b.type) && (st.get(b.id) ?? 0) > 0) sites++;
   }
-  const members = alive(state, civ).filter(c => I.members.includes(c.profession)).length;
+  const members = alive(state, civ).filter(c => isAny(c, I.members)).length;
   const techs = I.techs.filter(t => civ.known[t]).length;
   const inst = (civ.institutions || {})[id];
   const privileges = inst ? inst.privileges : 0;
@@ -251,11 +252,11 @@ const infl = (civ, id) => (instOf(civ, id)?.influence || 0);
 
 export function pillarHolds(state, civ, k) {
   switch (k) {
-    case 'academy': return has(civ, 'drill_regulations') && staffedOf(state, civ, 'barracks') && home(state, civ).some(c => ['warrior', 'ranger'].includes(c.profession));
+    case 'academy': return has(civ, 'drill_regulations') && staffedOf(state, civ, 'barracks') && home(state, civ).some(c => isAny(c, ['warrior', 'ranger', 'scout']));
     case 'smiths': return has(civ, 'refined_metallurgy') && infl(civ, 'smiths_guild') >= 40;
     case 'standing': return (has(civ, 'professional_regiments') || (civ.civics || []).includes('standing_army')) && civ.troops + civ.troopsAway >= 1500;
-    case 'siege': return has(civ, 'siege_engineering') && alive(state, civ).some(c => ['engineer', 'artificer'].includes(c.profession));
-    case 'knights': return has(civ, 'horse_breeding') && staffedOf(state, civ, 'stud') && (!!instOf(civ, 'holy_order') || alive(state, civ).some(c => ['warrior', 'paladin'].includes(c.profession) && (c.level || 1) >= 5));
+    case 'siege': return has(civ, 'siege_engineering') && alive(state, civ).some(c => isAny(c, ['engineer', 'artificer']));
+    case 'knights': return has(civ, 'horse_breeding') && staffedOf(state, civ, 'stud') && (!!instOf(civ, 'holy_order') || alive(state, civ).some(c => isAny(c, ['warrior', 'paladin']) && (c.level || 1) >= 5));
     case 'banks': return has(civ, 'guild_charters') && infl(civ, 'merchant_league') >= 40;
     case 'civil': return has(civ, 'civil_service') && staffedOf(state, civ, 'courthouse');
   }
@@ -310,7 +311,7 @@ export function whyNotAppoint(state, civ, k, charId) {
   if (charId == null) return (civ.posts || {})[k] == null ? 'The office is empty' : null;
   const c = state.characters.find(x => x.id === charId && x.civ === civ.id);
   if (!c || c.health === 'dead') return 'No such character';
-  if (!P.classes.includes(c.profession)) return `Only ${P.classes.join(' or ')}s may serve as ${P.label}`;
+  if (!isAny(c, P.classes)) return `Only ${P.classes.join(' or ')}s may serve as ${P.label}`;
   if (c.status !== 'home') return `${c.name} is away`;
   if ((civ.posts || {})[k] === charId) return 'Already in office';
   return null;
@@ -328,7 +329,7 @@ function monthlyPosts(state, civ) {
     if (id == null) {
       if (civ.id === state.playerCiv) continue;
       // rival courts fill their offices with their best
-      const best = home(state, civ).filter(c => POSTS[k].classes.includes(c.profession)).sort((a, b) => (b.prof[b.profession] || 0) - (a.prof[a.profession] || 0))[0];
+      const best = home(state, civ).filter(c => isAny(c, POSTS[k].classes)).sort((a, b) => (b.prof[b.profession] || 0) - (a.prof[a.profession] || 0))[0];
       if (best && !Object.values(civ.posts || {}).includes(best.id)) appoint(state, civ, k, best.id);
       continue;
     }

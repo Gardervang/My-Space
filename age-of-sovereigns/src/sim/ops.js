@@ -9,6 +9,7 @@
 // success and survival are separate. Company ratings are derived on demand, never stored.
 // Suspicion is held per host realm and company; the operator only ever sees an estimate.
 
+import { skill, isAny } from './professions.js';
 import { setSnapshot } from './accords.js';
 import { bonus } from './bonus.js';
 import { OPS, TECHS, FIELDS, COMPANY } from './data.js';
@@ -107,7 +108,7 @@ export const RATINGS = {
 export function ratingValue(state, members, axis) {
   const fit = members.filter(c => c.health === 'healthy' || c.health === 'injured');
   if (!fit.length) return -99;
-  const best = Math.max(...fit.map(c => Math.max(...RATINGS[axis].parts.map(([a, p]) => attrMod(c.attrs[a]) + Math.floor((c.prof[p] || 0) / 2) - (c.health === 'injured' ? 2 : 0)))));
+  const best = Math.max(...fit.map(c => Math.max(...RATINGS[axis].parts.map(([a, p]) => attrMod(c.attrs[a]) + Math.floor(skill(c, p) / 2) - (c.health === 'injured' ? 2 : 0)))));
   return best + cohesionMod(cohesion(state, fit));
 }
 export function band(v) {
@@ -188,7 +189,7 @@ export function legalEntry(state, civ, hostId) {
 }
 
 // ------------------------------------------------------------------ checks
-function profOf(c, spec) { return Math.max(c.prof[spec.prof] || 0, spec.alt ? c.prof[spec.alt] || 0 : 0); }
+function profOf(c, spec) { return Math.max(skill(c, spec.prof), spec.alt ? skill(c, spec.alt) : 0); }
 function baseMod(c, spec) { return attrMod(c.attrs[spec.attr]) + Math.floor(profOf(c, spec) / 2); }
 
 // Itemised situational modifiers for an operation check (EXP-01 cap ±6).
@@ -291,7 +292,7 @@ export function refusals(state, civ, plan, members) {
   const out = [];
   for (const c of members) {
     if (plan.cover === 'covert' && c.trait === 'proud') out.push([c, 'too proud to sneak across a border like a thief']);
-    else if (plan.kind === 'knowledge' && plan.tech && (c.profession === 'priest' || c.profession === 'paladin') && TECHS[plan.tech]?.evidence === 'deathly') out.push([c, 'will not carry necromancy home']);
+    else if (plan.kind === 'knowledge' && plan.tech && isAny(c, ['priest', 'paladin']) && TECHS[plan.tech]?.evidence === 'deathly') out.push([c, 'will not carry necromancy home']);
     else if (c.trait === 'cautious' && suspicionEstimate(state, civ, plan.target, plan.company).lo >= OPS.thresholds.hunted) out.push([c, 'says the company is hunted there and will not go']);
   }
   return out;
@@ -738,14 +739,14 @@ export function guardsOf(state, civId) {
 // institutions (towns), and what its security has learned about this operator.
 export function counterMod(state, host, operatorId) {
   const g = guardsOf(state, host.id).flatMap(k => activeMembers(state, k).filter(c => c.status === 'guard' && c.health !== 'grave'));
-  const guard = g.length ? Math.max(...g.map(c => Math.max(attrMod(c.attrs.wis) + Math.floor(Math.max(c.prof.ranger || 0, c.prof.priest || 0) / 2), attrMod(c.attrs.int) + Math.floor((c.prof.scholar || 0) / 2), attrMod(c.attrs.dex) + Math.floor((c.prof.rogue || 0) / 2)))) : null;
+  const guard = g.length ? Math.max(...g.map(c => Math.max(attrMod(c.attrs.wis) + Math.floor(Math.max(skill(c, 'ranger'), skill(c, 'priest')) / 2), attrMod(c.attrs.int) + Math.floor(skill(c, 'scholar') / 2), attrMod(c.attrs.dex) + Math.floor((c.prof.rogue || 0) / 2)))) : null;
   const towns = settledProvinces(state, host).filter(p => p.settlement.tier >= 2).length;
   return { guard, base: Math.min(3, towns) + Math.floor((host.security[operatorId] || 0)) };
 }
 function stealthOf(state, op) {
   const pool = chars(state, op.members).filter(c => c && c.status === 'away' && c.health !== 'dead');
   if (!pool.length) return 0;
-  return Math.max(...pool.map(c => attrMod(c.attrs.dex) + Math.floor(Math.max(c.prof.rogue || 0, c.prof.ranger || 0) / 2)));
+  return Math.max(...pool.map(c => attrMod(c.attrs.dex) + Math.floor(Math.max(skill(c, 'rogue'), skill(c, 'ranger')) / 2)));
 }
 
 // ------------------------------------------------------------------ monthly

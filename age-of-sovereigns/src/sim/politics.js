@@ -33,6 +33,7 @@
 //
 // Other forms of rule keep the older, simpler government (no blocs, no votes) for now.
 // Everything here is derived from deterministic streams and lives in `civ.pol` (plain JSON).
+import { legacyOf } from './professions.js';
 import { AUTHORITIES, CIVICS, ANCESTRIES, RULER_CLASS, DOCTRINES } from './data.js';
 import { succeed, imposeAuthority as impose } from './government.js';
 import { warsOf } from './war.js';
@@ -792,7 +793,7 @@ export function onSuccession(state, civ, why) {
     const heir = pol.heir; let note = '';
     if (heir && why !== 'usurped') {
       civ.ruler = regnal(civ, `${AUTHORITIES.hereditary_monarchy.title} ${heir.name}`);
-      const open = openClasses(civ).filter(k => RULER_CLASS[k]);
+      const open = [...new Set(openClasses(civ).map(legacyOf))].filter(k => RULER_CLASS[k]);
       const pick = heir.edu && EDUCATION[heir.edu].cls.find(k => open.includes(k));
       if (pick) { civ.rulerClass = pick; note = ` Schooled in ${EDUCATION[heir.edu].label.toLowerCase()}, the new monarch rules as ${/^[aeiou]/i.test(RULER_CLASS[pick].label) ? 'an' : 'a'} ${RULER_CLASS[pick].label.toLowerCase()}.`; }
       const age = Math.floor((state.day - heir.born) / YEAR);

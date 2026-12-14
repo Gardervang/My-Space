@@ -11,6 +11,9 @@ import {
   expeditionCost, chars,
 } from '../sim/sites.js';
 import { BRANCHES, TALENTS, whyNotTalent, branchAccess } from '../sim/talents.js';
+import { TIERS, TIER_ROMAN, FOUNDATIONAL, PROF_RULES, placeLabel } from '../sim/professions.js';
+import { advanceOptions, advanceChecks, whyNotAdvance, nativeTrained } from '../sim/training.js';
+import { portrait } from './portrait.js';
 import { CAPS, CAP_ORDER, groupCaps, capSource, whoCan, capsOf, missingCaps, hasCap } from '../sim/capabilities.js';
 import { voyagePlan, voyageCost, whyNotVoyage, chartTargets, wreckTargets, isleById, ISLES, VOY, voyView, voyNode, expeditionRoute, voyageCharted, voyageThreats, threatCover, ROLES, ROLE_IDS, resolveRoles, whyNotRoles, roleHolder, voyCursed, seaGrudge } from '../sim/voyages.js';
 import { ageOf, ageLabel, lifespan, lifeFrac, MARKS, marksOf, mentorsOf, whyNotRetire, MORTAL, rosterOf } from '../sim/mortal.js';
@@ -108,19 +111,70 @@ export function talentBlock(state, c) {
 
 export function heroCard(state, c, opts = {}) {
   const next = xpForLevel(c.level + 1), prev = xpForLevel(c.level);
+  const Pc = PROFESSIONS[c.profession];
   const profs = Object.entries(c.prof).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${PROFESSIONS[k].label} ${v}`).join(' · ');
-  const status = { away: state.ops.some(o => o.stage !== 'done' && o.members.includes(c.id)) ? 'on an operation' : 'on expedition', guard: 'on home duty', prisoner: 'imprisoned abroad', stranded: 'left on a far shore' }[c.status] || c.status;
-  return `<div class="hero"><div class="hero__h"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${ANCESTRIES[c.ancestry].label} ${PROFESSIONS[c.profession].label.toLowerCase()}</span></div>
+  const status = { away: state.ops.some(o => o.stage !== 'done' && o.members.includes(c.id)) ? 'on an operation' : 'on expedition', guard: 'on home duty', prisoner: 'imprisoned abroad', stranded: 'left on a far shore', training: 'in training' }[c.status] || c.status;
+  const career = (c.career || []).map(x => PROFESSIONS[x.from]?.label).concat(c.career?.length ? [Pc.label] : []);
+  return `<div class="hero tier${Pc.tier}"><div class="hero__h">${portrait(c)}<div class="hero__id"><b>${esc(c.name)}</b><span class="small muted">L${c.level} ${ANCESTRIES[c.ancestry].label} ${Pc.label.toLowerCase()} · rank ${c.prof[c.profession] || 0}</span>
+    <span class="tierbadge t${Pc.tier}" title="${esc(TIERS[Pc.tier])} profession">${TIER_ROMAN[Pc.tier]} · ${esc(TIERS[Pc.tier])}</span>${c.trainedIn ? ` <span class="small muted">trained in ${esc(c.trainedIn)}</span>` : ''}</div></div>
     ${c.civ !== null ? bar((c.xp - prev) / Math.max(1, next - prev)) : ''}
     <div class="attrs">${ATTRS.map(a => `<div class="attr" title="${ATTR_NAME[a]}"><small>${ATTR_LABEL[a]}</small>${c.attrs[a]}${opts.train && c.attrPoints > 0 && c.attrs[a] < 20 ? `<button ${act('train', { char: c.id, attr: a })} aria-label="Train ${ATTR_NAME[a]}">+</button>` : ''}</div>`).join('')}</div>
-    <div class="small"><span class="chip">${esc(PROFESSIONS[c.profession].label)}</span> <span class="muted" title="${esc(PROFESSIONS[c.profession].desc)}">Skills:</span> ${esc(profs)}</div>
+    <div class="small"><span class="chip" data-tip="${esc(`<b>${Pc.label}</b><p class='small'>${Pc.desc}</p><p class='small'>${Pc.gifts.join(' · ')}</p>`)}">${esc(Pc.label)}</span> <span class="muted" title="Rank in each profession practised (0–20); a rank counts for every check of its line">Ranks:</span> ${esc(profs)}</div>
+    ${career.length ? `<div class="small career"><span class="muted">Path:</span> ${career.map(esc).join(' → ')}</div>` : ''}
     ${lifeLine(state, c)}
     <div class="small"><span class="muted">Can:</span> ${capsOf(c).map(id => `<span class="cap on" title="${esc(`${CAPS[id].desc} (${capSource(c, id)})`)}">${esc(CAPS[id].label)}</span>`).join(' ') || '<span class="muted">nothing beyond nerve and muscle</span>'}</div>
     <div class="small">${traitChips(c)} <span class="muted">${marksOf(c).map(id => esc(MARKS[id].desc)).join(' ')}</span></div>
     <div class="small muted">${c.civ !== null ? `${status} · ${healthLabel(c)} · ${c.xp} XP` : `level ${c.level}`}${c.attrPoints ? ` · <b style="color:var(--brass-hi)">${c.attrPoints} attribute point${c.attrPoints > 1 ? 's' : ''}</b>` : ''}</div>
     ${c.deeds.length ? `<div class="small" style="margin-top:4px">${c.deeds.map(d => '★ ' + esc(d)).join('<br>')}</div>` : ''}
+    ${opts.train && c.civ !== null ? advanceBlock(state, c) : ''}
     ${opts.train ? talentBlock(state, c) : ''}
     ${opts.extra || ''}</div>`;
+}
+
+// CLS-01: where this person's profession can lead, and what each step asks
+export function advanceBlock(state, c) {
+  const civ = state.civs[c.civ], Pc = PROFESSIONS[c.profession];
+  if (c.status === 'training' && c.training) {
+    const t = c.training, done = 1 - t.days / t.total;
+    return `<div class="advance"><b>Training as ${esc(PROFESSIONS[t.to].label)}</b> <span class="small muted">${esc(t.place)} · ${Math.max(1, Math.ceil(t.days / 30))} months left</span>${bar(done)}</div>`;
+  }
+  const opts = advanceOptions(c);
+  if (!opts.length) return `<p class="small muted advance">No profession leads on from ${esc(Pc.label.toLowerCase())}: the summit of this line. Level and rank still rise.</p>`;
+  // what the realm does not know yet is one line; the rest, ready first, in full
+  const unknown = opts.filter(id => !advanceChecks(state, civ, c, id)[0].ok);
+  const known = opts.filter(id => !unknown.includes(id)).sort((x, y) => (whyNotAdvance(state, civ, c, x) ? 1 : 0) - (whyNotAdvance(state, civ, c, y) ? 1 : 0) || PROFESSIONS[x].tier - PROFESSIONS[y].tier);
+  const rows = known.map(id => {
+    const P = PROFESSIONS[id], checks = advanceChecks(state, civ, c, id), why = whyNotAdvance(state, civ, c, id);
+    return `<div class="adv ${why ? '' : 'ready'}"><div class="row"><b>${esc(P.label)}</b><span class="tierbadge t${P.tier}">${TIER_ROMAN[P.tier]}</span><span class="small muted">${esc(P.gifts.join(' · '))}</span></div>
+      <ul class="checks">${checks.map(x => `<li class="${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'} ${esc(x.text)}</li>`).join('')}</ul>
+      <button class="btn ${why ? '' : 'solid'}" ${why ? 'disabled' : act('advance', { char: c.id, to: id })} title="${esc(why || `Begin training: ${P.train.gold} gold, ${P.train.months} months away from the road`)}">Train as ${esc(P.label)}</button></div>`;
+  });
+  const ready = opts.filter(id => !whyNotAdvance(state, civ, c, id)).length;
+  return `<details class="advance"${ready ? ' open' : ''}><summary>Advancement · ${opts.length} path${opts.length > 1 ? 's' : ''}${ready ? ` · <b>${ready} ready</b>` : ''}</summary>
+    <p class="small muted">Training keeps level, experience, talents and history; the new profession starts at rank ${PROF_RULES.startRank}. Staying ${/^[aeiou]/i.test(Pc.label) ? 'an' : 'a'} ${esc(Pc.label.toLowerCase())} for life is an honourable choice: rank keeps rising with every level.</p>${rows.join('')}
+    ${unknown.length ? `<p class="small muted">Not yet known to ${esc(civ.short)}: ${unknown.map(id => `<span data-tip="${esc(`<b>${PROFESSIONS[id].label}</b> · ${TIERS[PROFESSIONS[id].tier]}<p class='small'>${PROFESSIONS[id].desc}</p><p class='small muted'>${advanceChecks(state, civ, c, id)[0].text}</p>`)}">${esc(PROFESSIONS[id].label)}</span>`).join(', ')}.</p>` : ''}</details>`;
+}
+
+// CLS-01: the realm's professions as trees, from each foundational calling
+export function professionTree(state, m) {
+  const trained = new Set(nativeTrained(state, m));
+  const have = new Set(state.characters.filter(c => c.civ === m.id && c.health !== 'dead').map(c => c.profession));
+  const chip = (id) => {
+    const P = PROFESSIONS[id], known = !whyNotClass(m, id);
+    const st = P.tier === 1 ? (known ? 'open' : 'shut') : trained.has(id) ? 'open' : known ? 'known' : 'shut';
+    const tip = `<b>${P.label}</b> · ${TIERS[P.tier]}<p class='small'>${P.desc}</p><p class='small'>${P.gifts.join(' · ')}</p><p class='small muted'>${st === 'open' ? (P.tier === 1 ? 'Open: your people follow this calling.' : 'Known, and your realm can teach it.') : st === 'known' ? `Known; nowhere to learn it yet: ${(P.train?.at || []).map(placeLabel).join(' or ')} or a teacher.` : whyNotClass(m, id) || ''}</p>${m.founders?.[id] ? `<p class='small'>Founded by ${m.founders[id].name}</p>` : ''}`;
+    return `<span class="pchip ${st} t${P.tier}${have.has(id) ? ' have' : ''}" data-tip="${esc(tip)}">${esc(P.icon || '')} ${esc(P.label)}</span>`;
+  };
+  const rows = FOUNDATIONAL.map(r => {
+    const adv = PROFESSIONS[r].options.filter(id => PROFESSIONS[id].tier === 2);
+    const mas = [...new Set(adv.flatMap(id => PROFESSIONS[id].options).filter(id => PROFESSIONS[id].tier === 3))];
+    return `<div class="ptree__row">${chip(r)}<span class="arrow">→</span><span>${adv.map(chip).join(' ')}</span><span class="arrow">${mas.length ? '→' : ''}</span><span>${mas.map(chip).join(' ')}</span></div>`;
+  });
+  const exc = Object.keys(PROFESSIONS).filter(id => PROFESSIONS[id].tier === 4);
+  return `<details class="ptree small"><summary><b>Professions</b> · ${Object.keys(PROFESSIONS).filter(id => !whyNotClass(m, id)).length} known, ${trained.size} taught in ${esc(m.short)}</summary>
+    <p class="muted">Foundational callings come from your own people. Research opens an advanced, master or exceptional profession; it must then be learned, at the right building or from a teacher, and nobody is changed by research alone. Until you can teach one, trained foreigners may come from realms you hold a treaty with.</p>
+    ${rows.join('')}<div class="ptree__row exc"><span class="muted">Exceptional:</span> ${exc.map(chip).join(' ')}</div>
+    <p class="muted ptree__row exc"><span class="pchip open">known and taught</span> <span class="pchip known">known, nowhere to learn</span> <span class="pchip shut">unknown</span></p></details>`;
 }
 
 // Send a company to a ruin: pick the company, the pace, go. Used by the Companies screen and
@@ -221,9 +275,8 @@ export function companiesScreen(state) {
 
   h += `<h3>Adventurers' hall</h3><p class="small muted">Candidates wait up to two years; new ones arrive each December to fill empty places. Hiring takes one person from your capital into your service. ${rosterOf(state, m.id).length}/10 in active service.</p>`;
   {
-    const cls = Object.keys(PROFESSIONS), open = cls.filter(k => !whyNotClass(m, k)), shut = cls.filter(k => whyNotClass(m, k));
     const peoples = openPeoples(state, m);
-    h += `<p class="small"><b>Classes:</b> ${open.map(k => `<span class="chip" title="${esc(PROFESSIONS[k].desc)}">${esc(PROFESSIONS[k].label)}</span>`).join(' ')}${shut.length ? `<br><span class="muted">Not yet: ${shut.map(k => `${esc(PROFESSIONS[k].label)} (${esc(TECHS_LABEL(CLASS_NEEDS[k]))})`).join(' · ')}. A class opened by research joins the hall at the next December.</span>` : ''}</p>
+    h += professionTree(state, m) + `
       <p class="small"><b>Peoples:</b> ${peoples.map(a => esc(ANCESTRIES[a].plural)).join(', ')}${peoples.length < 2 ? ' <span class="muted">· Foreigners come once you hold a treaty with a realm of another people.</span>' : ''}</p>`;
   }
   const purses = companiesOf(state, m.id).filter(k => !k.fallen && activeMembers(state, k).length < OPS.maxMembers && (!k.assignment || k.assignment.kind === 'rest'));

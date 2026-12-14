@@ -2,6 +2,7 @@
 // Same validators and commands as the player, and only the AI's own information:
 // its reports, its estimates of suspicion, the agents its own counterespionage has found.
 
+import { skill } from './professions.js';
 import { investigateFirst } from './order.js';
 import { OPS } from './data.js';
 import { applyCommand, discoveryPrereq } from './sim.js';
@@ -43,7 +44,7 @@ export function planOps(state, civ) {
   if (comps.length === 1 && !comps[0].assignment) {
     const ready = readyMembers(state, comps[0]);
     if (ready.length >= 4) {
-      const guard = ready.slice().sort((a, b) => (b.attrs.wis + (b.prof.ranger || 0) + (b.prof.priest || 0)) - (a.attrs.wis + (a.prof.ranger || 0) + (a.prof.priest || 0))).slice(0, 2);
+      const guard = ready.slice().sort((a, b) => (b.attrs.wis + skill(b, 'ranger') + skill(b, 'priest')) - (a.attrs.wis + skill(a, 'ranger') + skill(a, 'priest'))).slice(0, 2);
       act(state, civ, { type: 'formCompany', members: guard.map(c => c.id) }, 'Form a second company for home duty.');
     }
   }

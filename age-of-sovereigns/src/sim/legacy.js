@@ -109,7 +109,10 @@ function scan(state, civ, emit) {
   for (const k of openClasses(civ)) {
     if (seen.cls[k]) continue;
     seen.cls[k] = state.day;
-    if (emit) chronicle(state, civ, 'vocation', `The First ${PROFESSIONS[k].label}s`, `The ${PROFESSIONS[k].label.toLowerCase()}'s calling is open to the people of ${civ.short}.`, { cls: k });
+    if (!emit) continue;
+    const P = PROFESSIONS[k]; // CLS-01: a foundational calling is open at once; the others must now be trained
+    if (P.tier === 1) chronicle(state, civ, 'vocation', `The First ${P.label}s`, `The ${P.label.toLowerCase()}'s calling is open to the people of ${civ.short}.`, { cls: k });
+    else chronicle(state, civ, 'vocation', `The ${P.label}'s Art`, `${civ.short} learns what makes ${/^[aeiou]/i.test(P.label) ? 'an' : 'a'} ${P.label.toLowerCase()}; now someone must be trained in it.`, { cls: k });
   }
   // wars concluded
   for (const w of state.wars) {

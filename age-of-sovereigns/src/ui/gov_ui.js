@@ -1,5 +1,6 @@
 // Government block of the Realm screen: the authority (form of rule), its ruler and succession,
 // and the civics (institutions). Pure rendering; buttons route to validated commands.
+import { isAny } from '../sim/professions.js';
 import { AUTHORITIES, CIVICS, GOV, TECHS, RULER_CLASS, INSTITUTIONS, INST, PILLARS, MASTERY, POSTS } from '../sim/data.js';
 import { institutionsOf, instWeight, whyNotInstitution, postHolder, postPower } from '../sim/institutions.js';
 import { authorityOf, civicsOf, civicSlots, whyNotCivic, whyNotReform, rulerAge, lifespan, govCostText, rulerClassOf } from '../sim/government.js';
@@ -128,7 +129,7 @@ export function postsBlock(state, m) {
   let h = '<h3>Court offices</h3><p class="small muted">A character at home may serve the realm in a civilian role. The office works by the holder\'s proficiency in their class.</p>';
   for (const [k, P] of Object.entries(POSTS)) {
     const c = postHolder(state, m, k);
-    const cands = state.characters.filter(x => x.civ === m.id && x.health !== 'dead' && P.classes.includes(x.profession));
+    const cands = state.characters.filter(x => x.civ === m.id && x.health !== 'dead' && isAny(x, P.classes));
     h += `<div class="card"><div class="row"><b>${esc(P.label)}</b><span class="small muted">${c ? `${esc(c.name)} · power ${postPower(state, m, k)}${c.status !== 'home' ? ' (away)' : ''}` : 'vacant'}</span></div><p class="small">${esc(P.desc)}</p>`;
     if (cands.length) h += `<select data-act="appoint" data-arg='${esc(JSON.stringify({ post: k }))}'><option value="">— vacant —</option>${cands.map(x => `<option value="${x.id}" ${c && c.id === x.id ? 'selected' : ''}>${esc(x.name)} (${esc(x.profession)}, proficiency ${x.prof[x.profession] || 0}${x.status !== 'home' ? ', away' : ''})</option>`).join('')}</select>`;
     else h += `<p class="small muted">No ${P.classes.join(' or ')} in your service. Hire one in the hall when the calling is open.</p>`;

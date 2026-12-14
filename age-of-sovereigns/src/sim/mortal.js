@@ -198,7 +198,7 @@ export function yearlyMortal(state, civ) {
     const chance = MORTAL.declineChance * (hasMark(c, 'hardy') ? 0.5 : 1);
     for (const at of ['str', 'dex', 'sta']) if (c.attrs[at] > MORTAL.attrFloor && rand(state, `age:${civ.id}`) < chance) c.attrs[at] -= 1;
     // the old die in their beds (or their tents): never in a ruin or a foreign cell
-    if (!['home', 'retired', 'guard', 'command'].includes(c.status)) continue;
+    if (!['home', 'retired', 'guard', 'command', 'training'].includes(c.status)) continue;
     const x = (a - L.old) / (L.max - L.old);
     const p = a >= L.max ? 1 : 0.02 + 0.45 * x * x;
     if (rand(state, `age:${civ.id}`) >= p) continue;

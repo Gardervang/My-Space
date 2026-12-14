@@ -12,22 +12,26 @@
 // Every ruin node keeps at least one approach that needs nothing but nerve (force, clear, advance,
 // fight), so no company is ever locked out of a site: only of its better ways in.
 
+import { PROFESSIONS } from './professions.js';
+
 export const CAPS = {
-  combat:        { label: 'Combat',        classes: ['warrior', 'paladin', 'death_knight', 'monk'], attr: ['str', 15], desc: 'Fighting guardians and outlaws as a trained hand.' },
-  endurance:     { label: 'Endurance',     classes: ['warrior', 'monk', 'druid', 'paladin'], attr: ['sta', 15], desc: 'Long marches, cold water, heavy loads.' },
-  investigation: { label: 'Investigation', classes: ['mage', 'bard', 'rogue', 'alchemist', 'artificer', 'engineer', 'priest', 'necromancer'], attr: ['int', 14], desc: 'Reading inscriptions, records and the notes of the dead.' },
-  arcane:        { label: 'Arcane',        classes: ['mage', 'warlock', 'necromancer', 'artificer', 'death_knight'], marks: ['arcane_sensitive'], talents: ['utility_a'], desc: 'Detecting wards and enchantments; reading what the old powers left.' },
-  spiritual:     { label: 'Spiritual',     classes: ['priest', 'paladin', 'shaman', 'monk'], desc: 'Rites, prayers and the bindings of the dead.' },
-  natural:       { label: 'Natural',       classes: ['druid', 'ranger', 'shaman'], desc: 'Living magic, beasts and the will of the wild.' },
-  engineering:   { label: 'Engineering',   classes: ['rogue', 'artificer', 'engineer', 'mage', 'alchemist'], desc: 'Mechanisms, sluices, hoists, bridges and what to cut.' },
-  infiltration:  { label: 'Infiltration',  classes: ['rogue', 'monk', 'ranger', 'bard'], attr: ['dex', 15], desc: 'Locks, traps, silent movement and false papers.' },
-  diplomacy:     { label: 'Diplomacy',     classes: ['bard', 'priest', 'paladin', 'warlock'], attr: ['cha', 15], desc: 'Talking a way past, and secret talks with courts.' },
-  survival:      { label: 'Survival',      classes: ['ranger', 'druid', 'shaman'], marks: ['wayfarer'], desc: 'Paths, weather and finding a way round.' },
-  medicine:      { label: 'Medicine',      classes: ['priest', 'druid', 'shaman', 'alchemist'], talents: ['restoration_b'], desc: 'Treating wounds in the field.' },
-  perception:    { label: 'Perception',    classes: ['ranger', 'rogue', 'monk'], marks: ['observant'], attr: ['wis', 15], desc: 'Noticing traps, watchers and the signs of danger.' },
+  combat:        { label: 'Combat',        attr: ['str', 15], desc: 'Fighting guardians and outlaws as a trained hand.' },
+  endurance:     { label: 'Endurance',     attr: ['sta', 15], desc: 'Long marches, cold water, heavy loads.' },
+  investigation: { label: 'Investigation', attr: ['int', 14], desc: 'Reading inscriptions, records and the notes of the dead.' },
+  arcane:        { label: 'Arcane',        marks: ['arcane_sensitive'], talents: ['utility_a'], desc: 'Detecting wards and enchantments; reading what the old powers left.' },
+  spiritual:     { label: 'Spiritual',     desc: 'Rites, prayers and the bindings of the dead.' },
+  natural:       { label: 'Natural',       desc: 'Living magic, beasts and the will of the wild.' },
+  engineering:   { label: 'Engineering',   desc: 'Mechanisms, sluices, hoists, bridges and what to cut.' },
+  infiltration:  { label: 'Infiltration',  attr: ['dex', 15], desc: 'Locks, traps, silent movement and false papers.' },
+  diplomacy:     { label: 'Diplomacy',     attr: ['cha', 15], desc: 'Talking a way past, and secret talks with courts.' },
+  survival:      { label: 'Survival',      marks: ['wayfarer'], desc: 'Paths, weather and finding a way round.' },
+  medicine:      { label: 'Medicine',      talents: ['restoration_b'], desc: 'Treating wounds in the field.' },
+  perception:    { label: 'Perception',    marks: ['observant'], attr: ['wis', 15], desc: 'Noticing traps, watchers and the signs of danger.' },
   // VOY-01: the thirteenth, for voyages
-  seafaring:     { label: 'Seafaring',     classes: ['ranger', 'rogue', 'shaman'], marks: ['wayfarer'], peoples: ['lizardfolk'], desc: 'Reading sky and current, piloting, handling a ship in weather.' },
+  seafaring:     { label: 'Seafaring',     marks: ['wayfarer'], peoples: ['lizardfolk'], desc: 'Reading sky and current, piloting, handling a ship in weather.' },
 };
+// CLS-01: which professions grant each capability is the professions' own list (foundational first).
+for (const [id, C] of Object.entries(CAPS)) C.classes = Object.values(PROFESSIONS).filter(P => P.caps.includes(id)).sort((a, b) => a.tier - b.tier).map(P => P.id);
 export const CAP_ORDER = Object.keys(CAPS);
 const SECOND = 4; // a second calling trained this far grants its capabilities too
 
