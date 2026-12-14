@@ -6033,6 +6033,28 @@ console.log('Haruspicy: gut magic, the future read in the entrails');
   (opinionFactors(state, C, A).find(([l]) => /knife/.test(l)) || [])[1] === -MG.MAGIC.horrorPious ? pass('the pious recoil further') : fail('pious horror');
   state.day += MG.MAGIC.horrorDays + 1;
   !opinionFactors(state, B, A).some(([l]) => /knife/.test(l)) ? pass('the horror fades after three years') : fail('horror fades');
+  // the altar tithe: a share of every harvest goes to the altars and becomes mana
+  {
+    const { state: ts } = newGame(11, { established: true });
+    const T = ts.civs[0];
+    MG.setTithe(ts, T, 0.1) === 'Your realm does not know Haruspicy' ? pass('the altar tithe needs Haruspicy') : fail('tithe art');
+    T.known.haruspicy = 1;
+    const twin = deserialize(serialize(ts)).state;
+    !MG.setTithe(ts, T, 0.1) && MG.setTithe(ts, T, 0.3) === 'No such tithe' ? pass('a tithe of 5, 10 or 20% of the harvest') : fail('tithe shares');
+    advanceDays(ts, 62); advanceDays(twin, 62);
+    const T0 = twin.civs[0], last = T.titheLast;
+    const grown = T.lastLedger?.flows?.food?.production || 0;
+    last && last.food > 0 && Math.abs(last.food - Math.floor(grown * 0.1)) <= 1 && Math.abs(last.mana - last.food / MG.TITHE.foodPerMana) < 0.1
+      ? pass(`the altars took ${Math.round(last.food).toLocaleString('en')} food (a tenth of the harvest) and gave ${Math.round(last.mana)} mana`) : fail(`tithe ${JSON.stringify(last)} ${grown}`);
+    T.stock.food < T0.stock.food && T.stock.mana > T0.stock.mana ? pass(`gut magic is fuelled from the fields: ${Math.round(T0.stock.food - T.stock.food).toLocaleString('en')} less food, ${Math.round(T.stock.mana - T0.stock.mana)} more mana in two months`) : fail(`tithe stock ${T.stock.food} ${T0.stock.food} ${T.stock.mana} ${T0.stock.mana}`);
+    ((T.lastLedger?.flows?.food?.altars || 0) < 0) && ((T.lastLedger?.flows?.mana?.altars || 0) > 0) ? pass('the tithe is on the books, as altars') : fail('tithe ledger');
+    T.known.blood_augury = 1;
+    MG.titheMana(T, 3000) === 12.5 ? pass('Blood augury reads more from each beast (a quarter more mana)') : fail(`blood tithe ${MG.titheMana(T, 3000)}`);
+    const { state: wa } = newGame(9, { allAI: true });
+    for (const c of wa.civs) { c.known.haruspicy = 1; c.stock.food = 200000; }
+    advanceDays(wa, 62);
+    wa.civs.some(c => c.tithe > 0 && c.titheLast) ? pass('rival courts with full granaries feed their altars') : fail('ai tithe');
+  }
   const s2 = deserialize(serialize(state)).state;
   s2.civs[0].sacrificed === A.sacrificed && s2.armies.find(a => a.id === mine.id).omen?.good === mine.omen.good ? pass('omens and sacrifices survive a save and load') : fail('save haruspicy');
 }

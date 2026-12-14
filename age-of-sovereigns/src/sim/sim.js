@@ -78,7 +78,7 @@ import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
 import { monthlySummits, summitOf, whyNotVote, castVote } from './summits.js';
 import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion, refreshBonuses, unionsOf, monthlyUnions } from './unions.js';
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
-import { castSpell, aiMagic } from './magic.js';
+import { castSpell, aiMagic, altarTithe, setTithe } from './magic.js';
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { setPattern, aiPatterns } from './patterns.js';
@@ -1380,6 +1380,7 @@ export function applyCommand(state, cmd) {
     case 'ackEvent': why = ackEvent(civ, cmd.id); break;
     case 'chooseEvent': why = chooseEvent(state, civ, cmd.id, cmd.option); break;
     case 'setAsideStory': why = setAsideStory(state, civ, cmd.on !== false); break;
+    case 'tithe': why = setTithe(state, civ, cmd.share); break; // Haruspicy: the altars' share of the harvest
     case 'cast': why = castSpell(state, civ, cmd.spell, { prov: cmd.prov, army: cmd.army, to: cmd.to }); break; // ASP-2
     case 'beginWork': why = beginWork(state, civ, cmd.work, cmd.prov); break; // ASP-3
     case 'abandonWork': why = abandonWork(state, civ); break;
@@ -2173,6 +2174,7 @@ function settleCiv(state, civ) {
     else post(civ, k, out[k], 'production');
   }
   for (const k of Object.keys(harvest).map(Number).sort((a, b) => a - b)) post(civ, 'food', harvest[k], 'production', k);
+  altarTithe(state, civ, harvest); // Haruspicy: the altars take their share of the harvest and turn it into mana
   if (has(civ, 'public_archives')) for (const run of runs) if (run.b.type === 'library') scholarsN += SCHOLARS.archives * run.scale * run.f;
   const split = scholarSplit(civ).now;
   for (const f of FIELDS) fieldsGain[f] += scholarsN * split[f] / 100;

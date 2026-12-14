@@ -2352,6 +2352,7 @@ function handle(a, arg) {
       break;
     }
     case 'evAck': eventAck(arg); break;
+    case 'setTithe': if (cmd({ type: 'tithe', share: arg.share })) { toast(arg.share ? `The altars take ${Math.round(arg.share * 100)}% of every harvest.` : 'The altars take nothing.'); panelDirty = hudDirty = true; } break; // Haruspicy
     case 'castSpell': closeTop(); setTool({ kind: 'spell', spell: arg.spell, army: null }); break; // ASP-2
     case 'beginWork': if (cmd({ type: 'beginWork', work: arg.work, prov: arg.prov })) { toast(`${GREAT_WORKS[arg.work].label}: the first stones are laid.`); panelDirty = alertsDirty = true; } break; // ASP-3
     case 'abandonWork': if (cmd({ type: 'abandonWork' })) { panelDirty = alertsDirty = true; } break;

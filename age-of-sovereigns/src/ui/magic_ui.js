@@ -1,6 +1,6 @@
 // ASP-2: the Royal Spellbook: every spell the arts can open, what it costs and does, which ones your
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
-import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen } from '../sim/magic.js';
+import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS } from '../sim/data.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -32,9 +32,25 @@ export function spellbookPanel(state) {
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
+    ${tithePanel(state, m)}
     <h3>Spells</h3>${[...known, ...SPELL_ORDER.filter(k => !known.includes(k))].map(row).join('')}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
     <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, Firestorm and Blight need a war, and Read the Entrails tears a Veil of Shadows. Other courts cast too, and remember who burned their armies.</p>`;
+}
+
+// Haruspicy: the altar tithe, a share of every harvest turned into mana
+function tithePanel(state, m) {
+  if (!m.known.haruspicy) return '';
+  const grown = Math.max(0, m.lastLedger?.flows?.food?.production || 0), cur = m.tithe || 0;
+  const opt = (sh) => {
+    const food = Math.round(grown * sh), mana = Math.round(titheMana(m, food));
+    return `<button class="btn ${cur === sh ? 'solid' : ''}" ${act('setTithe', { share: sh })} title="${sh ? `About ${food.toLocaleString('en')} food a month for ${mana} mana` : 'The herds stay in the fields'}">${sh ? `${Math.round(sh * 100)}%` : 'None'}</button>`;
+  };
+  const last = m.titheLast;
+  return `<h3>The altar tithe</h3>
+    <p class="small">The haruspices fuel the realm's magic from its fields: a share of every harvest goes to the altars, and the slaughtered herds become mana crystals (${TITHE.foodPerMana} food for each${m.known.blood_augury ? `, a quarter more with Blood augury` : ''}). The granaries pay for it.</p>
+    <div class="tithe">${TITHES.map(opt).join('')}</div>
+    <p class="small ${last ? '' : 'muted'}">${last ? `Last month the altars took ${Math.round(last.food).toLocaleString('en')} food and gave ${Math.round(last.mana)} mana.` : cur ? 'The first tithe is taken at the next harvest.' : 'The altars take nothing.'}</p>`;
 }
 
 // spells in the right-click menu: what can be cast on this target

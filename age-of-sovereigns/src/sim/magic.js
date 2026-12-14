@@ -19,6 +19,9 @@
 //                       laid bare (a Veil of Shadows over them is torn)
 //   Omen of Battle      a sacrifice before the march: usually a good omen (morale, and for two months the
 //                       army foresees its enemy, so its scouting in battle is far better), sometimes ill
+//   The altar tithe     the realm gives a share of every harvest (5, 10 or 20%) to the altars, and the
+//                       haruspices turn the slaughtered herds into mana crystals: gut magic fuels the
+//                       whole spellbook from the fields, at the cost of the granaries
 //   The Great Sacrifice the forbidden rite: people of one of your towns are given to the knife. Soul
 //                       essence, mana and good omens for every army, paid for in stability, happiness
 //                       and the horror of every other court for three years
@@ -72,6 +75,30 @@ export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, 
   // Haruspicy
   entrailReach: 2, omenDays: 60, omenGood: 2 / 3, omenGoodBlood: 0.85, omenMorale: 15, omenIll: 10, omenScout: 40,
   sacrificeShare: 0.02, sacrificeMin: 300, sacrificeMax: 2000, sacrificeEssence: 0.15, sacrificeMana: 0.2, sacrificeStab: 25, sacrificeHappy: 8, sacrificeDays: 365, horrorDays: 1095, horror: 20, horrorPious: 35 };
+// The altar tithe: the share of each month's harvest given to the altars, and what it yields
+export const TITHES = [0, 0.05, 0.1, 0.2];
+export const TITHE = { foodPerMana: 300, blood: 1.25, ill: 0.5 };
+export function setTithe(state, civ, share) {
+  if (!civ.known.haruspicy) return 'Your realm does not know Haruspicy';
+  if (!TITHES.includes(share)) return 'No such tithe';
+  civ.tithe = share;
+  log(state, civ.id, share ? `The altars are given ${Math.round(share * 100)}% of every harvest.` : 'The altars no longer take a share of the harvest.');
+  return null;
+}
+// the mana the altars yield from so much food (Blood augury reads more from each beast)
+export const titheMana = (civ, food) => (food / TITHE.foodPerMana) * (civ.known?.blood_augury ? TITHE.blood : 1);
+export function altarTithe(state, civ, harvest) {
+  const share = civ.known?.haruspicy ? civ.tithe || 0 : 0;
+  if (!share) { civ.titheLast = null; return; }
+  const grown = Object.values(harvest).reduce((t, v) => t + v, 0);
+  const food = Math.floor(Math.min(civ.stock.food, grown * share));
+  if (food <= 0) { civ.titheLast = null; return; }
+  const mana = Math.round(titheMana(civ, food) * 100) / 100;
+  post(civ, 'food', -food, 'altars');
+  post(civ, 'mana', mana, 'altars');
+  civ.titheLast = { food, mana };
+}
+
 // Haruspicy: an army with a good omen foresees its enemy (battle.js adds to its scouting)
 export const goodOmen = (state, a) => !!(a && a.omen && a.omen.good && a.omen.until > state.day);
 // the horror other courts feel at a realm that has given its people to the knife (diplo.js)
@@ -265,6 +292,7 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
+    if (civ.ai && civ.known.haruspicy) civ.tithe = civ.stock.food > 150000 ? 0.1 : civ.stock.food > 60000 ? 0.05 : 0; // feed the altars from a full granary only
     if (!civ.ai || civ.stock.mana < (civ.known.haruspicy ? 0 : 60)) continue;
     const known = spellsKnown(civ);
     if (!known.length) continue;

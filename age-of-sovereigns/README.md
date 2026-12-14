@@ -2219,6 +2219,8 @@ The oldest magic does not need crystals at all. Its seers, the **haruspices**, r
 | Omen of Battle | Haruspicy | 3,000 food | your army | two times in three the omen is good (85% with Blood augury): +15 morale, and for two months +40 scouting in battle, so the army sees ambushes coming. Otherwise the omen is ill: −10 morale. One omen at a time |
 | The Great Sacrifice | Blood augury | the lives of 1 in 50 of a town (300 to 2,000) | your town | soul essence and mana from the dead, and a good omen for every army you have. The town loses 25 stability and is miserable (−8 happiness) for a year. Every court that knows the town hears of it, and every other realm thinks less of you for three years (−20, or −35 for those that know Liturgy) |
 
+**The altar tithe.** Gut magic is fuelled from the fields. With Haruspicy known, the Spellbook lets you give the altars **5, 10 or 20% of every harvest**. Each month that share of the food your farms grow is slaughtered at the altars, and the haruspices turn it into **mana crystals** (300 food for each, or a quarter more with Blood augury). A young realm can fuel its whole spellbook this way without a single crystal mine, but the granaries pay: a tenth of a starting realm's harvest (about 4,000 food a month) gives about 13 mana. The tithe appears in the ledger as *altars*. Rival courts feed their altars only from full granaries.
+
 Rival courts at war sacrifice before their armies march. Omens show under *Magic at work* in the Spellbook, and the sacrifices leave smoke over the altar on the map.
 
 ## Great works and doom weapons (ASP-3)
