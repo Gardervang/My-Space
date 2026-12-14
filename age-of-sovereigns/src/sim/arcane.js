@@ -5,7 +5,7 @@
 //   Arcane Insight  (Arcane theory)  mana poured into study: research work in every field
 //   Siphon          (Spellweaving)   drain an enemy realm's mana crystals into your own
 //   Unweave         (Spellweaving)   tear the enemy court's spellcraft: its casters rest four months longer
-import { log } from './sim.js';
+import { log, post } from './sim.js';
 import { atWar } from './war.js';
 import { FIELDS } from './data.js';
 import { rand } from './rng.js';
@@ -62,7 +62,7 @@ export function insight(state, civ) {
 
 export function siphon(state, civ, foe) {
   const take = Math.min(ARCANE.siphonMax, Math.floor((foe.stock.mana || 0) * ARCANE.siphonShare));
-  foe.stock.mana -= take; civ.stock.mana += take;
+  if (take) { post(foe, 'mana', -take, 'siphoned'); post(civ, 'mana', take, 'siphoned'); } // through the ledger, as every other transfer
   if (take) log(state, foe.id, `${civ.name} drew ${take} mana crystals out of your stores by sorcery.`);
   return take;
 }
