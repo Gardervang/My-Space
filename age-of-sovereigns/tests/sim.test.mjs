@@ -3692,8 +3692,8 @@ console.log('Classes and peoples: every people begins with two of the three basi
 {
   const Sx = await import('../src/sim/sites.js');
   const { ORIGINS } = await import('../src/sim/data.js');
-  ANCESTRY_ORDER.length === 12 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`twelve peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
-  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari']) {
+  ANCESTRY_ORDER.length === 13 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`thirteen peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
+  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik']) {
     const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
     const m = state.civs[0], cap = state.provinces[m.capital];
     const ok = m.ancestry === anc && cap.terrain === ANCESTRIES[anc].home.cap && cap.pop.ancestry === anc;
@@ -3707,6 +3707,27 @@ console.log('Classes and peoples: every people begins with two of the three basi
     const pic = ['drakari', 'lynari', 'human'].map(k => PR.portrait({ id: 1, name: 'Test Face', ancestry: k, profession: 'scout', level: 1 }));
     !gaps.length && GV.PEOPLE_RULE.drakari && GV.PEOPLE_RULE.lynari && pic.every(x => x.startsWith('<svg')) && new Set(pic).size === 3
       ? pass(`the Drakari (dragon-blooded, ${MO.LIFESPAN.drakari.max} years) and the Lynari (cat-folk, ${MO.LIFESPAN.lynari.max} years) have lifespans, first buildings and favoured forms of rule like every people`) : fail(`people tables missing ${gaps}`);
+  }
+  {
+    // the Murrik: rat-folk who multiply fastest, eat least, live shortest and lose half as many to sickness
+    const MO = await import('../src/sim/mortal.js'), GV = await import('../src/sim/government.js'), DD = await import('../src/sim/decisions.js'), LD = await import('../src/sim/land.js');
+    const PR = (await import('../src/ui/portrait.js'));
+    const M = ANCESTRIES.murrik, others = ANCESTRY_ORDER.filter(k => k !== 'murrik');
+    const fastest = others.every(k => ANCESTRIES[k].growth < M.growth), thrifty = others.every(k => ANCESTRIES[k].food > M.food), brief = others.every(k => MO.LIFESPAN[k].max > MO.LIFESPAN.murrik.max);
+    const face = PR.portrait({ id: 1, name: 'Test Face', ancestry: 'murrik', profession: 'thief', level: 1 }), human = PR.portrait({ id: 1, name: 'Test Face', ancestry: 'human', profession: 'thief', level: 1 });
+    const burrows = ['reed_fen', 'peat_bog', 'karst_hills'].every(b => (LD.BIOMES?.[b] || {}).habBy?.murrik > 0);
+    fastest && thrifty && brief && GV.PEOPLE_RULE.murrik && face.startsWith('<svg') && face !== human && (LD.BIOMES ? burrows : true)
+      ? pass(`the Murrik (rat-folk): fastest to multiply (${(M.growth * 100).toFixed(1)}%), least hungry (${M.food}), shortest-lived (${MO.LIFESPAN.murrik.max} years), at home in fens, bogs, karst and caverns, with their own face`) : fail(`murrik ${fastest} ${thrifty} ${brief} ${burrows}`);
+    const dead = (anc) => {
+      const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
+      const c = state.civs[0], cap = state.provinces[c.capital];
+      cap.pop.civilians = 10000; c.pending = [{ id: 9100, ev: 'plague', prov: c.capital, day: state.day, due: state.day + 60 }];
+      applyCommand(state, { civ: c.id, type: 'chooseEvent', id: 9100, option: 2 });
+      return [10000 - cap.pop.civilians, DD.effectText(DD.DECISIONS.plague.options[2].eff, c)];
+    };
+    const [hd, ht] = dead('human'), [md, mt] = dead('murrik');
+    hd === 500 && md === 250 && /5% of the people die/.test(ht) && /2\.5% of the people die/.test(mt)
+      ? pass(`sickness takes half as many Murrik: a fever left alone kills ${md} of 10,000 in a Murrik town, ${hd} in a human one ("${mt}")`) : fail(`plague human ${hd} ${ht} murrik ${md} ${mt}`);
   }
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
   const own = (c) => state.characters.filter(x => x.civ === c.id);

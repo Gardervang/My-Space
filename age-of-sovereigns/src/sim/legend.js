@@ -22,7 +22,7 @@
 // state.wonders { id: { civ, prov, day, used, cd } }, civ.works [ids held], civ.doomUsed (day),
 // civ.stoodDown (day), civ.sanctions { by: [civ ids], until }.
 
-import { GREAT_WORKS, BUILDINGS } from './data.js';
+import { GREAT_WORKS, BUILDINGS, sickShare } from './data.js';
 import { post, log, settledProvinces, has } from './sim.js';
 import { atWar, warsOf, sideOf, hasTreaty, truceUntil, realmPower, whyNotDeclare, declareWar, killFrom } from './war.js';
 import { opinionOf } from './diplo.js';
@@ -357,7 +357,7 @@ export function unleash(state, civ, id, pid) {
     const men = burn(L.lance.army), dead = hurt(p, L.lance.pop), gone = wreck(L.lance.buildings, true);
     what = `the sun falls on ${p.name}: ${dead.toLocaleString('en')} people and ${men.toLocaleString('en')} soldiers burn${gone.length ? `; ${gone.map(g => BUILDINGS[g].label.toLowerCase()).join(', ')} destroyed` : ''}`;
   } else if (id === 'plague_spire') {
-    const shield = (q) => (q.owner != null && state.civs[q.owner]?.known?.epidemiology ? 0.5 : 1); // ASP-5: epidemiology
+    const shield = (q) => (q.owner != null ? (state.civs[q.owner]?.known?.epidemiology ? 0.5 : 1) * sickShare(state.civs[q.owner]) : 1); // ASP-5: epidemiology; a hardy people
     let dead = hurt(p, L.plague.pop * shield(p));
     for (const n of p.neighbors) dead += hurt(state.provinces[n], L.plague.around * shield(state.provinces[n]));
     if (p.settlement) (foe.mods ||= []).push({ key: 'b_farm', amt: L.plague.farm, until: state.day + 360, prov: p.id, src: d.label });

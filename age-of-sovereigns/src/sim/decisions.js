@@ -8,7 +8,7 @@
 
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { post, settledProvinces, log } from './sim.js';
-import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES, THREATS } from './data.js';
+import { FIELDS, CAPS, TECHS, ORIGIN_LEGACIES, THREATS, sickShare } from './data.js';
 import { KEEPERS_OF_THE_DEAD, isAny } from './professions.js';
 import { atHome } from './training.js';
 import { EPOCH } from './ages.js';
@@ -61,9 +61,9 @@ export const DECISIONS = {
     text: 'A fever spreads through {prov}. The physicians are afraid; the wealthy are leaving.',
     weight: (s, c, p) => p.pop.civilians > 3000 ? 1 : 0,
     options: [
-      { label: 'Close the gates: quarantine', eff: { pop: -0.01, mod: M('tax', -25, 6) }, ai: 3 },
-      { label: 'Pray in the temples', eff: { unity: -8, pop: -0.03 }, ai: 1 },
-      { label: 'Carry on as usual', eff: { pop: -0.05, mod: M('happiness', -10, 6) }, ai: 1, auto: true },
+      { label: 'Close the gates: quarantine', eff: { pop: -0.01, sick: true, mod: M('tax', -25, 6) }, ai: 3 },
+      { label: 'Pray in the temples', eff: { unity: -8, pop: -0.03, sick: true }, ai: 1 },
+      { label: 'Carry on as usual', eff: { pop: -0.05, sick: true, mod: M('happiness', -10, 6) }, ai: 1, auto: true },
     ],
   },
   bandits: {
@@ -1087,7 +1087,7 @@ function apply(state, civ, e, p, d) {
   }
   const home = p && p.owner === civ.id && p.settlement ? p : state.provinces[civ.capital];
   if (e.pop && home && home.pop) {
-    const n = Math.round(home.pop.civilians * Math.abs(e.pop));
+    const n = Math.round(home.pop.civilians * Math.abs(e.pop) * (e.sick && e.pop < 0 ? sickShare(civ) : 1)); // a hardy people loses fewer to sickness
     if (e.pop < 0) { home.pop.civilians -= n; civ.stats.deaths += n; notes.push(`${n.toLocaleString('en')} died`); }
     else { home.pop.civilians += n; civ.stats.popIn = (civ.stats.popIn || 0) + n; }
   }
@@ -1199,7 +1199,7 @@ export function effectText(eff, civ) {
     const what = { happiness: 'happiness', tax: '% taxes', research: 'research a month', growth: '% growth' }[m.key];
     t.push(`${sg(m.amt)}${m.key === 'tax' || m.key === 'growth' ? '' : ' '}${what} ${m.realm ? 'across the realm' : 'here'} for ${m.months} months`);
   }
-  if (eff.pop) t.push(eff.pop < 0 ? `${Math.round(-eff.pop * 1000) / 10}% of the people die` : `+${eff.pop * 100}% people`);
+  if (eff.pop) t.push(eff.pop < 0 ? `${Math.round(-eff.pop * (eff.sick ? sickShare(civ) : 1) * 1000) / 10}% of the people die` : `+${eff.pop * 100}% people`);
   if (eff.popAdd) t.push(`+${eff.popAdd} people`);
   if (eff.troops) t.push(`${sg(eff.troops)} troops`);
   if (eff.deposit) t.push(`a new ${eff.deposit} deposit`);

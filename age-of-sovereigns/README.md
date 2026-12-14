@@ -125,7 +125,7 @@ the news box, text size and map detail.
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
-**Twelve peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
+**Thirteen peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
 the tendencies its heroes inherit:
 
 | People | Growth/yr | Food | At home on | Heroes |
@@ -142,6 +142,7 @@ the tendencies its heroes inherit:
 | Minotaurs | 1.0% | 1.2 | hills, mountains | +2 Strength, +Stamina, −Intelligence, −Dexterity |
 | Drakari | 0.9% | 1.1 | hills, mountains, desert | +Strength, +Charisma, −Dexterity |
 | Lynari | 1.5% | 0.9 | plains, forest | +Dexterity, +Charisma, −Stamina |
+| Murrik | 2.2% | 0.75 | marsh, hills, forest | +Dexterity, +Intelligence, +Stamina, −Strength, −Charisma |
 
 **Drakari and Lynari.** The *Drakari* are scaled, dragon-blooded folk of hot crags and dry uplands:
 proud and long-lived (up to 180 years), slow to multiply and hungry, they thrive on volcanic ash slopes,
@@ -151,6 +152,15 @@ forest edges, night-sighted hunters and caravan traders who grow quickly and eat
 grass steppe suit them best. They look to the Sky Father and favour merchant republics, tribal
 confederations or cartels. Both have their own rulers, realm forms, places and names, and portraits
 (horns and scaled skin; tufted ears and whiskers).
+
+**Murrik.** The *Murrik* are quick, whiskered rat-folk of fens, caves and old ruins who live in great
+warrens. No people multiplies faster (2.2% a year) or eats less (0.75), but none lives shorter (up to
+55 years, old at 32). Reed fens, peat bogs, karst hills and great caverns suit them best. Sickness
+takes only half as many of them: a fever event kills half the usual share, and so does the breath of
+a Plague Spire (which stacks with Epidemiology). Their first adventurers are rogues and rangers; they
+keep the deep faith and favour tribal confederations, cartels or elective warren councils. They have
+their own rulers (Warren-Mothers, Tunnel-Lords, Elder Whiskers), realm forms, places, names and
+portraits with round ears, a long snout and whiskers.
 
 Under World, **Rival peoples** chooses *Mixed* (the default: every rival court is dealt a different
 people from yours, with a name and ruler of that people) or *Classic* (two human and two dwarven
@@ -480,7 +490,7 @@ new order forbids lapse. Courts that share a form of rule think better of each o
 AI courts use every form of rule (`aiGovernment`, `govFit` in `src/sim/government.js`). In a world of
 mixed peoples a rival of a new people is founded under a form its people favour (orcs and minotaurs:
 warchief or tribal confederation; drakari: military autocracy, hereditary monarchy or warchief;
-lynari: merchant republic, confederation or cartel; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
+lynari: merchant republic, confederation or cartel; murrik: confederation, cartel or elective monarchy; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
 hivemind or confederation; gnomes and halflings: merchant republic, elective monarchy, cartel…), on its
 own seeded stream so names and peoples stay as they were. Each year every court weighs how well each
 form suits it (its path, people, wars, treasury, civics, legitimacy, origin) and reforms when another
@@ -522,7 +532,7 @@ adventurers and first hall follow only those two:
 | Humans, Dwarves, Lizardfolk, Minotaurs, Drakari | warrior, ranger |
 | Centaurs | ranger, warrior |
 | Elves, Lynari | ranger, rogue |
-| Halflings, Gnomes | rogue, ranger |
+| Halflings, Gnomes, Murrik | rogue, ranger |
 | Orcs | warrior, rogue |
 | Goblins | rogue, warrior |
 
@@ -2392,7 +2402,7 @@ Knowledge now reaches well past the medieval: 24 new techniques carry the four f
 | Central banking | Loans 0.2% a month cheaper; the realm may owe 36 months of taxes, not 24 |
 | International law | Two more treaties, +5 opinion; sanctions against you last a third less |
 | Constitutional government | No succession crisis from a weak claim; +10 legitimacy, +3 happiness |
-| Epidemiology | +3% growth; plague (a Plague Spire's breath included) kills half as many |
+| Epidemiology | +3% growth; plague (a Plague Spire's breath included) kills half as many (the Murrik lose half again) |
 | Gunpowder | Sieges 40% faster, +6% combat, +10% garrisons; Musketeers without manufactories |
 | Steam power / Rail transport | Manufactories, mines and collieries yield more; armies march 25% faster by rail |
 | Aeronautics | Surveys 40% faster; every season airships chart land beyond your maps |

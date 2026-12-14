@@ -180,8 +180,22 @@ export const ANCESTRIES = {
     places: ['Sarrakhi', 'Tallgrass Run', 'Nhaveli', 'Duskmeadow', 'Rhaz Oasis', 'Amberveld', 'Purrhollow', 'Ketharra'],
     names: { first: ['Saharri', 'Rhezzan', 'Ilsha', 'Tavrak', 'Nayeli', 'Ozzaro', 'Kesrin', 'Jarrow', 'Mirri', 'Thessik', 'Zaya', 'Purrin', 'Lethra', 'Ashar'], last: ['Swiftpaw', 'of the Long Road', 'Duskwhisker', 'Sunmane', 'Silentstep', 'Amberclaw', 'Moonbright', 'Tallgrass'] },
   },
+  murrik: {
+    classes: ['thief', 'scout'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Murrik', plural: 'Murrik', growth: 0.022, food: 0.75,
+    note: 'Quick, whiskered rat-folk of fens, caves and old ruins; warren-dwellers who multiply fast, eat little and shrug off sickness, but live short lives.',
+    hab: { plains: 65, forest: 65, hills: 75, mountains: 50, marsh: 85, desert: 35, tundra: 25 },
+    home: { cap: 'marsh', a: 'hills', b: 'forest', aRiver: true }, attrs: { dex: 1, int: 1, sta: 1, str: -1, cha: -1 },
+    rulers: ['Warren-Mother Squeela', 'Tunnel-Lord Nibbick', 'Elder Whisker Gnawra', 'Burrow-Speaker Rizzet', 'Warren-Father Pashk', 'Tunnel-Mistress Tikka', 'Elder Whisker Morrow', 'Burrow-Speaker Vessa'],
+    forms: ['Warrens of', 'Burrow Council of', 'Deep Tunnels of', 'Hundred Warrens of'],
+    places: ['Gnawhollow', 'Reedburrow', 'Tikkaren', 'Mossden', 'Scurrow', 'Nibbet Fen', 'Stonewarren', 'Underbrook'],
+    names: { first: ['Squeela', 'Nibbick', 'Gnawra', 'Rizzet', 'Pashk', 'Tikka', 'Morrow', 'Vessa', 'Skib', 'Tamsin', 'Quill', 'Ressa', 'Pip', 'Hollin'], last: ['Longtail', 'of the Deep Warren', 'Quickwhisker', 'Greycoat', 'Burrowborn', 'Brightnose', 'Reedrunner', 'Tunnelwise'] },
+  },
 };
 export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
+// Peoples hardy against sickness: the share of the plague's dead they suffer (the Murrik shrug off half).
+export const SICK_HARDY = { murrik: 0.5 };
+export const sickShare = (civ) => SICK_HARDY[civ?.ancestry] ?? 1;
 
 // ---- Terrain (ch. 3, 7, 8). Caps are district limits per province ----
 export const TERRAIN = {
@@ -1158,6 +1172,7 @@ export const START = {
     minotaur: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     drakari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     lynari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    murrik: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
 
