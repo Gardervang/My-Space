@@ -7566,8 +7566,8 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const fsx = await import('node:fs');
   const steps = Object.keys(Dd).filter(k => Dd[k].dread || Dd[k].chainId?.startsWith('dread'));
   const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
-  !missing.length && eventImage('a_lair') === null
-    ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; each return reuses its first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
+  !missing.length && eventImage('a_lair') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('a_sleeping_town.webp')
+    ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; a return without its own reuses its story's first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');
