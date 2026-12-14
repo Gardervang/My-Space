@@ -3855,7 +3855,7 @@ console.log('Encounter archetypes: every ruin its own way in');
   const Dx = await import('../src/sim/decisions.js');
   Dx.ANOMALY_KINDS.length === 30 && Dx.ANOMALY_KINDS.every(k => Dx.DECISIONS[k].options.length >= 2 && Dx.DECISIONS[k].options.some(o => o.auto))
     ? pass(`thirty discovery events for surveyors to find (${Dx.ANOMALY_KINDS.length}), each with a choice and a default`) : fail(`${Dx.ANOMALY_KINDS.length} discoveries`);
-  Sx.ENCOUNTERS.length === 20 ? pass(`twenty encounter archetypes: ${Sx.ENCOUNTERS.join(', ')}`) : fail(`${Sx.ENCOUNTERS.length} encounters`);
+  Sx.ENCOUNTERS.length === 26 ? pass(`twenty-six encounter archetypes (a guardian for each of the nine ruin peoples): ${Sx.ENCOUNTERS.join(", ")}`) : fail(`${Sx.ENCOUNTERS.length} encounters`);
   const stages = ['causeway', 'door', 'hall'];
   const allNodes = Object.values(Sx.ROUTE_POOL).flat().map(id => Sx.NODES[id]);
   const nexts = new Set(['door', 'hall', 'guardian', 'sanctum']);
