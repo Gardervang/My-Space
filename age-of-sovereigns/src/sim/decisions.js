@@ -123,7 +123,7 @@ export const DECISIONS = {
     options: [
       { label: 'Fund the work', eff: { gold: -50, research: { engineering: 40 } }, ai: 2 },
       { label: 'Grant a patent and a workshop', eff: { gold: -20, mod: M('research', 2, 12, true) }, ai: 1 },
-      { label: 'Send him away', eff: {}, ai: 1, auto: true },
+      { label: 'Send the tinkerer away', eff: {}, ai: 1, auto: true },
     ],
   },
   great_fire: {
@@ -149,7 +149,7 @@ export const DECISIONS = {
     text: 'A learned exile from a fallen city has come to {prov} and offers to teach, for a salary.',
     weight: () => 1,
     options: [
-      { label: 'Give her a chair at court', eff: { gold: -30, mod: M('research', 3, 12, true) }, ai: 2 },
+      { label: 'Give the scholar a chair at court', eff: { gold: -30, mod: M('research', 3, 12, true) }, ai: 2 },
       { label: 'Buy her books', eff: { gold: -15, research: { society: 20 } }, ai: 1 },
       { label: 'Decline', eff: {}, ai: 1, auto: true },
     ],
@@ -291,7 +291,7 @@ export const DECISIONS = {
   // 5. The blood feud
   bf_killing: {
     title: 'A killing at a wedding', glyph: '🗡', scope: 'settled', chainId: 'feud',
-    text: 'At a wedding in {prov} the heir of one great family was killed by a son of another. Both houses arm their men.',
+    text: 'At a wedding in {prov} the heir of one great family was killed by an heir of another. Both houses arm their men.',
     weight: (s, c, p) => p.pop.civilians > 1500 ? 1 : 0,
     options: [
       { label: 'Judge the killer by the crown\'s law', eff: { authority: -15, legitimacy: 2 }, ai: 2 },
