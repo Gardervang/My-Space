@@ -8032,7 +8032,7 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const fsx = await import('node:fs');
   const steps = Object.keys(Dd).filter(k => Dd[k].dread || Dd[k].chainId?.startsWith('dread'));
   const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
-  !missing.length && eventImage('a_lair') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
+  !missing.length && eventImage('a_amber') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('dr_sleep.webp')
     ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; a return without its own would reuse its story's first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
   const { ageImage, dawnView } = await import('../src/ui/world_ui.js');
   const ageless = [1, 2, 3, 4, 5].filter(n => !fsx.existsSync(new URL('../' + ageImage(n), import.meta.url)));
