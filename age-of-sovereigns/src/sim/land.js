@@ -75,15 +75,15 @@ export const BIOMES = {
   savanna:         { family: 'tropical', label: 'Savanna',              soil: 'fair', graze: true, habBy: { centaur: 10, minotaur: 10, lynari: 15 } },
   monsoon_forest:  { family: 'tropical', label: 'Monsoon forest',       soil: 'rich', habBy: { lizardfolk: 10 } },
   // rainforest
-  lowland_jungle:  { family: 'rainforest', label: 'Lowland rainforest', soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15, elf: 5 } },
-  cloud_forest:    { family: 'rainforest', label: 'Cloud forest',       soil: 'thin', habBy: { elf: 10 } },
+  lowland_jungle:  { family: 'rainforest', label: 'Lowland rainforest', soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15, elf: 5, vashkar: 20 } },
+  cloud_forest:    { family: 'rainforest', label: 'Cloud forest',       soil: 'thin', habBy: { elf: 10, vashkar: 10, corvani: 10 } },
   // wetland
   reed_fen:        { family: 'wetland', label: 'Reed fen',              soil: 'fair', habBy: { lizardfolk: 15, goblin: 5, murrik: 10 } },
   peat_bog:        { family: 'wetland', label: 'Peat bog',              soil: 'thin', hab: -5, habBy: { goblin: 5, murrik: 10 } },
   flood_meadow:    { family: 'wetland', label: 'Flood meadow',          soil: 'rich', habBy: { lizardfolk: 10 } },
   // mountain
-  alpine_peaks:    { family: 'mountain', label: 'Alpine peaks',         soil: 'thin', quarry: 1, hab: -5, habBy: { dwarf: 5, gnome: 5 } },
-  high_pasture:    { family: 'mountain', label: 'High pasture',         soil: 'thin', graze: true, habBy: { dwarf: 5, minotaur: 10 } },
+  alpine_peaks:    { family: 'mountain', label: 'Alpine peaks',         soil: 'thin', quarry: 1, hab: -5, habBy: { dwarf: 5, gnome: 5, corvani: 15 } },
+  high_pasture:    { family: 'mountain', label: 'High pasture',         soil: 'thin', graze: true, habBy: { dwarf: 5, minotaur: 10, thurgar: 10 } },
   canyon_lands:    { family: 'mountain', label: 'Canyon lands',         soil: 'thin', quarry: 1 },
   // volcanic
   ash_slopes:      { family: 'volcanic', label: 'Ash slopes',           soil: 'rich', hab: -5, habBy: { drakari: 20 }, text: 'Old ash, the richest soil there is, under a mountain that still smokes.' },
@@ -98,7 +98,7 @@ export const BIOMES = {
   muskeg:          { family: 'boreal', label: 'Muskeg',                 soil: 'thin', hab: -5, habBy: { goblin: 5 }, text: 'Sodden moss over frozen ground, black spruce leaning every way.' },
   glacier:         { family: 'mountain', label: 'Glacier',              soil: 'sterile', quarry: 1, hab: -10, text: 'A river of ice grinding down from the peaks, leaving cut stone behind it.' },
   badlands:        { family: 'dry', label: 'Badlands',                  soil: 'thin', quarry: 1, hab: -5, text: 'Gullied clay ridges, red and grey, where rain falls seldom and hard.' },
-  karst_hills:     { family: 'dry', label: 'Karst hills',               soil: 'thin', quarry: 1, habBy: { gnome: 10, goblin: 5, murrik: 15 }, text: 'Limestone riddled with sinkholes, caves and vanishing streams.' },
+  karst_hills:     { family: 'dry', label: 'Karst hills',               soil: 'thin', quarry: 1, habBy: { gnome: 10, goblin: 5, murrik: 15, skethari: 10 }, text: 'Limestone riddled with sinkholes, caves and vanishing streams.' },
   mesa_country:    { family: 'desert', label: 'Mesa country',           soil: 'thin', quarry: 1, hab: -5, habBy: { minotaur: 10, drakari: 10 }, text: 'Flat-topped buttes of banded rock above dry washes.' },
   mangrove_coast:  { family: 'tropical', label: 'Mangrove coast',       soil: 'fair', forest: 1, hab: -5, habBy: { lizardfolk: 15, naga: 10 }, text: 'Trees standing in salt water; fish and crabs among the roots.' },
   bamboo_highlands:{ family: 'tropical', label: 'Bamboo highlands',     soil: 'fair', forest: 1, habBy: { halfling: 5 }, text: 'Misty slopes of bamboo that grows a hand\'s breadth a day.' },
@@ -121,7 +121,7 @@ export const FEATURES = {
   salt_pans:      { label: 'Salt pans',         tier: 2, quarry: 1, income: { gold: 2, needs: 'quarry' }, text: 'Salt for the markets: one more quarry, and 2 gold a month once one works.' },
   aquifer:        { label: 'Deep aquifer',      tier: 2, aqueduct: true, hab: 5, text: 'Water under the dry ground: an aqueduct may draw on it; +5 habitation.' },
   geothermal:     { label: 'Hot springs',       tier: 2, hab: 10, mood: 1, text: 'Warm water from below: +10 habitation, townsfolk +1.' },
-  caverns:        { label: 'Great caverns',     tier: 2, hab: 5, habBy: { dwarf: 15, gnome: 10, goblin: 10, murrik: 15 }, text: 'Dry caves to live in: +5 habitation, more for the deep peoples.' },
+  caverns:        { label: 'Great caverns',     tier: 2, hab: 5, habBy: { dwarf: 15, gnome: 10, goblin: 10, murrik: 15, skethari: 20 }, text: 'Dry caves to live in: +5 habitation, more for the deep peoples.' },
   precious_metal: { label: 'Gold-bearing gravels', tier: 2, income: { gold: 3, needs: 'mine' }, text: 'Gold in the stream beds: 3 gold a month once a mine works here.' },
   sacred_spring:  { label: 'Sacred spring',     tier: 3, mood: 4, text: 'A spring the old peoples held holy: townsfolk +4.' },
   // LOR-01

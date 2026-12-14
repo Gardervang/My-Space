@@ -76,7 +76,7 @@ export const TRAITS = {
   pious:      { label: 'Pious', bonus: { legit: 4 }, text: 'Faith in daily life: +4 legitimacy.', when: (state, civ) => ['established', 'zealous'].includes(civ.faithPolicy) },
   arcane:     { label: 'Arcane', bonus: { unity: 0.5 }, text: 'Magic is part of the common life: +0.5 Unity.', when: (state, civ) => Object.keys(civ.known).some(t => TECHS[t]?.branch === 'arcane') },
 };
-const KIND_BY_ANCESTRY = { human: 'pantheon', dwarf: 'ancestors', elf: 'grove', orc: 'war_gods', halfling: 'pantheon', lizardfolk: 'deep', gnome: 'ancestors', goblin: 'deep', centaur: 'sky', minotaur: 'war_gods', drakari: 'ancestors', lynari: 'sky', murrik: 'deep', naga: 'deep' };
+const KIND_BY_ANCESTRY = { human: 'pantheon', dwarf: 'ancestors', elf: 'grove', orc: 'war_gods', halfling: 'pantheon', lizardfolk: 'deep', gnome: 'ancestors', goblin: 'deep', centaur: 'sky', minotaur: 'war_gods', drakari: 'ancestors', lynari: 'sky', murrik: 'deep', naga: 'deep', vashkar: 'war_gods', corvani: 'sky', thurgar: 'war_gods', skethari: 'deep' };
 const PALETTE = [[196, 164, 92], [118, 156, 196], [170, 104, 150], [104, 160, 118], [200, 120, 84], [140, 130, 196], [190, 190, 120], [96, 170, 170], [210, 150, 170], [150, 110, 80], [120, 120, 120], [180, 80, 80]];
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));

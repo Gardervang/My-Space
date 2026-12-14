@@ -46,6 +46,10 @@ export const LIFESPAN = {
   lynari:     { adult: 16, old: 55, max: 90 },
   murrik:     { adult: 10, old: 32, max: 55 },
   naga:       { adult: 22, old: 95, max: 160 },
+  vashkar:    { adult: 16, old: 60, max: 100 },
+  corvani:    { adult: 18, old: 70, max: 110 },
+  thurgar:    { adult: 18, old: 60, max: 100 },
+  skethari:   { adult: 15, old: 80, max: 130 },
 };
 export const lifespan = (anc) => LIFESPAN[anc] || LIFESPAN.human;
 

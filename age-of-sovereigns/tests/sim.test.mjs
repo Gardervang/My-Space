@@ -3692,8 +3692,8 @@ console.log('Classes and peoples: every people begins with two of the three basi
 {
   const Sx = await import('../src/sim/sites.js');
   const { ORIGINS } = await import('../src/sim/data.js');
-  ANCESTRY_ORDER.length === 14 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`fourteen peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
-  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga']) {
+  ANCESTRY_ORDER.length === 18 && ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga', 'vashkar', 'corvani', 'thurgar', 'skethari'].every(k => ANCESTRIES[k] && ANCESTRIES[k].rulers.length >= 8 && ANCESTRIES[k].places.length >= 8) ? pass(`eighteen peoples: ${ANCESTRY_ORDER.map(k => ANCESTRIES[k].plural).join(', ')}`) : fail(`peoples ${ANCESTRY_ORDER}`);
+  for (const anc of ['gnome', 'goblin', 'centaur', 'minotaur', 'drakari', 'lynari', 'murrik', 'naga', 'vashkar', 'corvani', 'thurgar', 'skethari']) {
     const { state } = newGame(4, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 });
     const m = state.civs[0], cap = state.provinces[m.capital];
     const ok = m.ancestry === anc && cap.terrain === ANCESTRIES[anc].home.cap && cap.pop.ancestry === anc;
@@ -3751,6 +3751,35 @@ console.log('Classes and peoples: every people begins with two of the three basi
     const face = PR.portrait({ id: 1, name: 'Test Face', ancestry: 'naga', profession: 'scout', level: 1 });
     withNaga === without + 1 && face.startsWith('<svg') && face !== PR.portrait({ id: 1, name: 'Test Face', ancestry: 'human', profession: 'scout', level: 1 })
       ? pass(`a Naga aboard swims ahead of the ship in a storm (+1: ${withNaga} against ${without}), and the Naga have their own face`) : fail(`voyage ${withNaga} ${without}`);
+  }
+  {
+    // four more peoples, each with a nature of its own carried into the realm's standing bonuses
+    const { bonus, pct } = await import('../src/sim/bonus.js'), { menQuality } = await import('../src/sim/war.js'), PR = await import('../src/ui/portrait.js'), Sx2 = await import('../src/sim/sites.js');
+    const realm = (anc) => newGame(5, { faction: { name: 'Test', short: 'Test', ancestry: anc, color: '#335577' }, playerCiv: 0 }).state;
+    const H = realm('human'), hc = H.civs[0];
+    const got = {};
+    for (const anc of ['vashkar', 'corvani', 'thurgar', 'skethari']) {
+      const st = realm(anc), c = st.civs[0];
+      // the people's own part: the same realm measured as itself and as humans
+      const keys = ['combat', 'survey', 'research', 'upkeep', 'defence', 'b_workshop'], own = keys.map(k => bonus(c, k));
+      c.ancestry = 'human'; const base = keys.map(k => bonus(c, k)); c.ancestry = anc;
+      const d = Object.fromEntries(keys.map((k, i) => [k === 'b_workshop' ? 'silk' : k, own[i] - base[i]]));
+      got[anc] = { st, c, ...d };
+    }
+    const g = got;
+    g.thurgar.combat === 15 && g.thurgar.upkeep === 15 && ANCESTRIES.thurgar.food === Math.max(...ANCESTRY_ORDER.map(k => ANCESTRIES[k].food)) && (() => { const q = menQuality(g.thurgar.c, 50); g.thurgar.c.ancestry = 'human'; const q0 = menQuality(g.thurgar.c, 50); g.thurgar.c.ancestry = 'thurgar'; return q > q0; })()
+      ? pass(`the Thurgar (giants): +15% combat, +15% army upkeep, the hungriest people (${ANCESTRIES.thurgar.food} food)`) : fail(`thurgar ${JSON.stringify(g.thurgar.combat)} ${g.thurgar.upkeep}`);
+    g.corvani.survey === -25 && g.corvani.research === 1 && (() => { const q = pct(g.corvani.c, 'survey'); g.corvani.c.ancestry = 'human'; const q0 = pct(g.corvani.c, 'survey'); g.corvani.c.ancestry = 'corvani'; return q < q0; })()
+      ? pass('the Corvani (crow-folk of the peaks): surveys take a quarter less time, +1 research in every field') : fail(`corvani ${g.corvani.survey} ${g.corvani.research}`);
+    g.skethari.defence === 20 && g.skethari.silk === 15 ? pass('the Skethari (spider-folk of the caverns): +20% garrison defence, +15% workshop output from their silk') : fail(`skethari ${g.skethari.defence} ${g.skethari.silk}`);
+    // the Vashkar mend twice as fast: a wound of 90 days heals in 45
+    const V = g.vashkar, vc = V.st.characters.find(x => x.civ === V.c.id), hcH = H.characters.find(x => x.civ === hc.id);
+    for (const [st, ch] of [[V.st, vc], [H, hcH]]) { ch.health = 'injured'; ch.healDays = 90; ch.status = 'home'; }
+    for (let i = 0; i < 2; i++) { advanceDays(V.st, 30); advanceDays(H, 30); }
+    vc.health === 'healthy' && hcH.health === 'injured' && g.vashkar.combat === 5
+      ? pass(`the Vashkar (tusked jungle folk): wounds close twice as fast (healthy after two months; a human still has ${hcH.healDays} days to go), +5% combat`) : fail(`vashkar ${vc.health} ${vc.healDays} human ${hcH.health} ${hcH.healDays}`);
+    const faces = ['vashkar', 'corvani', 'thurgar', 'skethari', 'human'].map(k => PR.portrait({ id: 1, name: 'Test Face', ancestry: k, profession: 'warrior', level: 1 }));
+    new Set(faces).size === 5 && ['vashkar', 'corvani', 'thurgar', 'skethari'].every(k => Sx2.startClasses(k).length === 2) ? pass('each of the four has its own face and its two first callings') : fail('faces');
   }
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
   const own = (c) => state.characters.filter(x => x.civ === c.id);

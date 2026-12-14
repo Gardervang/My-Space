@@ -11,6 +11,8 @@ const SKIN = {
   drakari: ['#8a4a3a', '#5f6e4a', '#9a7a3e', '#4a5a6e'], lynari: ['#c9a06a', '#a8805a', '#d8c098', '#6e5a48'],
   murrik: ['#8a7f74', '#6e625a', '#a89a8a', '#5a5048'],
   naga: ['#3f8a86', '#2f6f7a', '#5aa08a', '#6a8f5a'],
+  vashkar: ['#4f7fa0', '#5f9a8a', '#3f6f8f', '#6a8faa'], corvani: ['#2e2e36', '#4a4048', '#5a4a3a', '#3a3f4a'],
+  thurgar: ['#a08a6a', '#8a7a62', '#9a8a7a'], skethari: ['#3a2f40', '#2f2a36', '#4a3a3f'],
 };
 const HAIR = ['#2b2118', '#5a3b22', '#8b5a2b', '#c49a5a', '#d8d0c0', '#3d3d3d', '#7a2e1e'];
 // clothing by the line's root
@@ -69,16 +71,22 @@ export function portrait(c, size = 52) {
   if (c.ancestry === 'lynari') s += `<path d="M15 19 L14 7 L22 14 Z M37 19 L38 7 L30 14 Z" fill="${skin}"/><path d="M14 7 l0 -3 M38 7 l0 -3" stroke="#2b2118" stroke-width="1.2"/>`;
   if (c.ancestry === 'murrik') s += `<circle cx="15" cy="13" r="5.5" fill="${skin}"/><circle cx="37" cy="13" r="5.5" fill="${skin}"/><circle cx="15" cy="13" r="3.2" fill="#d9a3a0"/><circle cx="37" cy="13" r="3.2" fill="#d9a3a0"/>`;
   if (c.ancestry === 'naga') s += `<path d="M17 16 L12 8 L19 12 L18 5 L24 11 L26 3 L28 11 L34 5 L33 12 L40 8 L35 16 Z" fill="#c9a43a" opacity=".9"/><path d="M18 13 L19 12 M24 11 L26 4 M28 11 L26 4 M34 5 L33 12" stroke="#2a5a5e" stroke-width=".6"/>`;
+  if (c.ancestry === 'vashkar') s += `<path d="M17.5 23 L5 11 L19 19 Z M34.5 23 L47 11 L33 19 Z" fill="${skin}"/>`;
+  if (c.ancestry === 'corvani') s += `<path d="M20 14 Q22 3 26 8 Q29 1 31 8 Q35 4 33 15 Z" fill="#1d1a20"/>`;
   if (c.ancestry === 'minotaur') s += `<path d="M16 16 Q8 12 9 5 Q13 12 19 13 Z M36 16 Q44 12 43 5 Q39 12 33 13 Z" fill="#e6dcc4"/>`;
-  s += `<ellipse cx="26" cy="23" rx="${c.ancestry === 'dwarf' || c.ancestry === 'orc' ? 9.5 : 8.5}" ry="10" fill="${skin}"/>`;
-  s += `<path d="M17.5 20 Q19 11 26 11 Q33 11 34.5 20 Q30 15 26 15 Q22 15 17.5 20 Z" fill="${hair}"/>`;
+  s += `<ellipse cx="26" cy="23" rx="${c.ancestry === 'thurgar' ? 11 : c.ancestry === 'dwarf' || c.ancestry === 'orc' ? 9.5 : 8.5}" ry="10" fill="${skin}"/>`;
+  if (c.ancestry !== 'corvani' && c.ancestry !== 'skethari') s += `<path d="M17.5 20 Q19 11 26 11 Q33 11 34.5 20 Q30 15 26 15 Q22 15 17.5 20 Z" fill="${hair}"/>`; // feathers and chitin, no hair
   s += `<circle cx="22.5" cy="23" r="1.1" fill="#1d1a16"/><circle cx="29.5" cy="23" r="1.1" fill="#1d1a16"/>`;
-  if (c.ancestry === 'dwarf' || (h & 7) === 1) s += `<path d="M18 26 Q26 ${c.ancestry === 'dwarf' ? 42 : 36} 34 26 Q30 30 26 30 Q22 30 18 26 Z" fill="${hair}"/>`;
+  if (c.ancestry === 'dwarf' || ((h & 7) === 1 && !['corvani', 'skethari', 'naga'].includes(c.ancestry))) s += `<path d="M18 26 Q26 ${c.ancestry === 'dwarf' ? 42 : 36} 34 26 Q30 30 26 30 Q22 30 18 26 Z" fill="${hair}"/>`;
   else s += `<path d="M23 28.5 Q26 30 29 28.5" fill="none" stroke="#5a3b2a" stroke-width=".8"/>`;
   if (c.ancestry === 'lynari') s += `<path d="M21 27 L14 25.5 M21 28 L14 29 M31 27 L38 25.5 M31 28 L38 29" stroke="#efe6cf" stroke-width=".6"/><path d="M25 26.2 L27 26.2 L26 27.4 Z" fill="#5a3b2a"/>`;
   if (c.ancestry === 'murrik') s += `<path d="M22 26 Q26 33.5 30 26 Z" fill="${skin}"/><circle cx="26" cy="31.6" r="1.2" fill="#d9a3a0"/><path d="M24 30 L15 28.5 M24 31 L15 32 M28 30 L37 28.5 M28 31 L37 32" stroke="#efe6cf" stroke-width=".5"/><path d="M25.2 33.2 h1.6 v1.4 h-1.6 Z" fill="#efe6cf"/>`;
   if (c.ancestry === 'naga') s += `<path d="M22.5 21.9 V24.1 M29.5 21.9 V24.1" stroke="#e6c84a" stroke-width=".7"/><path d="M20 26 l1.4 .8 l-1.4 .8 M32 26 l-1.4 .8 l1.4 .8 M23 18.5 l1.2 .7 M29 18.5 l-1.2 .7" fill="none" stroke="#2a5a5e" stroke-width=".6"/>`;
   if (c.ancestry === 'drakari') s += `<path d="M26 12 L24.6 15 L26 14.4 L27.4 15 Z M20 19.5 l1.4 .8 M32 19.5 l-1.4 .8" fill="#3a2e28" stroke="#3a2e28" stroke-width=".7"/>`;
+  if (c.ancestry === 'vashkar') s += `<path d="M22 28.5 Q20.5 25 21 22.5 M30 28.5 Q31.5 25 31 22.5" fill="none" stroke="#efe6cf" stroke-width="1.5" stroke-linecap="round"/>`;
+  if (c.ancestry === 'corvani') s += `<path d="M22.5 25 L26 35 L29.5 25 Z" fill="#c9a43a" stroke="#6a5420" stroke-width=".5"/><path d="M23.5 27 H28.5" stroke="#6a5420" stroke-width=".5"/>`;
+  if (c.ancestry === 'thurgar') s += `<path d="M20 29 L19.5 25.8 M32 29 L32.5 25.8" stroke="#efe6cf" stroke-width="1.8" stroke-linecap="round"/><path d="M19 20 L25 21.5 M33 20 L27 21.5" stroke="#3a2e28" stroke-width="1.2"/>`;
+  if (c.ancestry === 'skethari') s += `<circle cx="24" cy="19.6" r=".8" fill="#c0402e"/><circle cx="28" cy="19.6" r=".8" fill="#c0402e"/><circle cx="20.5" cy="20.5" r=".6" fill="#c0402e"/><circle cx="31.5" cy="20.5" r=".6" fill="#c0402e"/><path d="M23.5 29 Q22 33 24.5 34 M28.5 29 Q30 33 27.5 34" fill="none" stroke="#1d1a16" stroke-width="1.2" stroke-linecap="round"/>`;
   if (c.ancestry === 'orc' || c.ancestry === 'goblin') s += `<path d="M22 28 L21.5 25.5 M30 28 L30.5 25.5" stroke="#efe6cf" stroke-width="1.2"/>`;
   s += hat(P.tier >= 2 ? HAT[c.profession] : null, col, trim);
   s += `</g>`;

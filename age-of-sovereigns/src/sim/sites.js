@@ -13,7 +13,7 @@
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { PROFESSIONS as PROFS, FOUNDATIONAL, knowsProfession, needsText, rootsOf, related, skill } from './professions.js';
 import { hallTrained, foreignTrainers, tickTraining } from './training.js';
-import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, techCost, WORK_FLOOR } from './data.js';
+import { BUILDINGS, TECHS, FIELDS, TREASURE, RARITY_ORDER, ANCESTRIES, REGEN, techCost, WORK_FLOOR } from './data.js';
 import { log, post, missingText, dateOf } from './sim.js';
 import { hasTalent, partyHas } from './talents.js';
 import { d20Luck, fortune, FORTUNE } from './fortune.js';
@@ -927,7 +927,7 @@ export function monthlyCharacters(state, civ) {
   const medic = roster.some(c => c.status === 'home' && c.health === 'healthy' && hasTalent(c, 'restoration_a'));
   for (const c of roster) {
     if (c.healDays > 0) {
-      c.healDays = Math.max(0, c.healDays - 30 * (medic ? 2 : 1) * (hasTalent(c, 'defence_b') ? 2 : 1));
+      c.healDays = Math.max(0, c.healDays - 30 * (medic ? 2 : 1) * (hasTalent(c, 'defence_b') ? 2 : 1) * (REGEN[c.ancestry] || 1)); // the Vashkar mend twice as fast
       if (c.healDays === 0 && c.health !== 'healthy') {
         if (c.health === 'grave') { c.health = 'injured'; c.healDays = 60; } else { c.health = 'healthy'; log(state, civ.id, `${c.name} has recovered.`); }
       }

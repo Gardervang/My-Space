@@ -125,7 +125,7 @@ the news box, text size and map detail.
 realm slots (or a preset), name your realm and ruler, choose ancestry, origin, colour and arms, and
 set the world seed. An illustrated briefing then tells you where you stand before the clock starts.
 
-**Fourteen peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
+**Eighteen peoples.** Each starts on the land it loves, with its own growth, appetite, names, rulers and
 the tendencies its heroes inherit:
 
 | People | Growth/yr | Food | At home on | Heroes |
@@ -144,6 +144,10 @@ the tendencies its heroes inherit:
 | Lynari | 1.5% | 0.9 | plains, forest | +Dexterity, +Charisma, −Stamina |
 | Murrik | 2.2% | 0.75 | marsh, hills, forest | +Dexterity, +Intelligence, +Stamina, −Strength, −Charisma |
 | Naga | 1.1% | 1.0 | marsh and any coast | +Dexterity, +Wisdom, −Strength |
+| Vashkar | 1.3% | 1.1 | forest, jungle, marsh | +Strength, +Stamina, −Intelligence |
+| Corvani | 1.2% | 0.85 | hills, mountains, peaks | +Intelligence, +Wisdom, −Strength |
+| Thurgar | 0.9% | 1.6 | hills, mountains | +2 Strength, +Stamina, −Intelligence, −Charisma |
+| Skethari | 1.4% | 0.9 | hills, mountains, caverns | +Dexterity, +Intelligence, −Charisma |
 
 **Drakari and Lynari.** The *Drakari* are scaled, dragon-blooded folk of hot crags and dry uplands:
 proud and long-lived (up to 180 years), slow to multiply and hungry, they thrive on volcanic ash slopes,
@@ -172,6 +176,25 @@ fog, fever, raiders, beasts, ice). They live long (up to 160 years), keep the de
 with rangers and warriors, and favour theocracy, hereditary monarchy or a merchant republic. Their
 rulers are Tide-Queens, Coral-Kings, Deep Oracles and Pearl-Lords; their portraits have a golden
 fin-crest, slit eyes and scales.
+
+**Vashkar, Corvani, Thurgar and Skethari.** Four peoples carry a nature of their own into the
+realm's standing bonuses (`ANCESTRIES[k].bonus`, read by `src/sim/bonus.js` like any other source):
+- *Vashkar*: tall, tusked, long-eared folk of jungles and island forests whose wounds close
+  overnight. Their heroes heal twice as fast (`REGEN`), and their soldiers fight a little harder
+  (+5% combat). At home in lowland and cloud forest; they favour a warchief, theocracy or
+  confederation and worship the war gods.
+- *Corvani*: crow-headed, feather-cloaked scholars of the high peaks. Surveys take a quarter less
+  time and they gain +1 research in every field; alpine peaks and cloud forest suit them. They look
+  to the Sky Father and favour theocracy or an elective crown.
+- *Thurgar*: hulking, thick-hided giants with bottomless appetites (1.6 food, the hungriest
+  people). Their soldiers hit far harder (+15% combat) but cost more to keep (+15% army upkeep).
+  High pasture suits them; they favour a warchief, military autocracy or cartel.
+- *Skethari*: many-legged spider-folk of deep caverns who weave silk and web their tunnels.
+  Garrisons hold far better (+20% defence) and workshops yield +15%; great caverns and karst suit
+  them. They keep the deep faith and favour a hivemind, theocracy or military autocracy.
+
+Each has its own rulers, realm forms, places and names, and a portrait (long ears and upturned tusks;
+a beak and feather crest; a broad head and heavy tusks; a cluster of red eyes and mandibles).
 
 Under World, **Rival peoples** chooses *Mixed* (the default: every rival court is dealt a different
 people from yours, with a name and ruler of that people) or *Classic* (two human and two dwarven
@@ -501,7 +524,7 @@ new order forbids lapse. Courts that share a form of rule think better of each o
 AI courts use every form of rule (`aiGovernment`, `govFit` in `src/sim/government.js`). In a world of
 mixed peoples a rival of a new people is founded under a form its people favour (orcs and minotaurs:
 warchief or tribal confederation; drakari: military autocracy, hereditary monarchy or warchief;
-lynari: merchant republic, confederation or cartel; murrik: confederation, cartel or elective monarchy; naga: theocracy, hereditary monarchy or merchant republic; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
+lynari: merchant republic, confederation or cartel; murrik: confederation, cartel or elective monarchy; naga: theocracy, hereditary monarchy or merchant republic; vashkar, thurgar: warchief first; corvani: theocracy or elective monarchy; skethari: hivemind; goblins: cartel, warchief or confederation; lizardfolk: theocracy,
 hivemind or confederation; gnomes and halflings: merchant republic, elective monarchy, cartel…), on its
 own seeded stream so names and peoples stay as they were. Each year every court weighs how well each
 form suits it (its path, people, wars, treasury, civics, legitimacy, origin) and reforms when another
@@ -540,12 +563,12 @@ adventurers and first hall follow only those two:
 
 | People | First callings |
 |---|---|
-| Humans, Dwarves, Lizardfolk, Minotaurs, Drakari | warrior, ranger |
+| Humans, Dwarves, Lizardfolk, Minotaurs, Drakari, Thurgar | warrior, ranger |
 | Centaurs, Naga | ranger, warrior |
-| Elves, Lynari | ranger, rogue |
+| Elves, Lynari, Corvani | ranger, rogue |
 | Halflings, Gnomes, Murrik | rogue, ranger |
-| Orcs | warrior, rogue |
-| Goblins | rogue, warrior |
+| Orcs, Vashkar | warrior, rogue |
+| Goblins, Skethari | rogue, warrior |
 
 The other classes open with research:
 - the missing basic calling: warriors with Refined metallurgy, rangers with Surveying instruments,

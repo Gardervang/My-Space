@@ -202,8 +202,54 @@ export const ANCESTRIES = {
     places: ['Coralreach', 'Ssalvanna', 'Tidehollow', 'Pearlmere', 'Nagashar', 'Brinespire', 'Kelpwater', 'Ysharra'],
     names: { first: ['Ssera', 'Vashti', 'Nerith', 'Kalesh', 'Ysmira', 'Thalassa', 'Ophren', 'Saliss', 'Merrow', 'Ishvar', 'Corra', 'Nessith', 'Vhalen', 'Ashai'], last: ['Tidecoil', 'of the Deep Court', 'Pearlscale', 'Saltfang', 'Coralborn', 'Wavecrest', 'Brinecoil', 'Longcoil'] },
   },
+  vashkar: {
+    classes: ['warrior', 'thief'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Vashkar', plural: 'Vashkar', growth: 0.013, food: 1.1, bonus: { combat: 5 },
+    note: 'Tall, tusked, long-limbed folk of jungles and island forests whose wounds close overnight; their heroes heal twice as fast, their soldiers fight a little harder (+5% combat).',
+    hab: { plains: 55, forest: 85, hills: 70, mountains: 45, marsh: 70, desert: 40, tundra: 25 },
+    home: { cap: 'forest', a: 'marsh', b: 'hills', aRiver: true }, attrs: { str: 1, sta: 1, int: -1 },
+    rulers: ['War-Speaker Zul\'jara', 'Bone-Chief Rakkan', 'Spirit-Mother Hesh', 'War-Speaker Vok\'tal', 'Bone-Chief Ishmara', 'Spirit-Father Ozzun', 'High Tusk Jinna', 'High Tusk Morrok'],
+    forms: ['Jungle Thrones of', 'Tusk Clans of', 'Spirit Holds of', 'Green Dominion of'],
+    places: ['Zan\'koro', 'Vashtal', 'Greenmaw', 'Kel\'jun', 'Rakkahar', 'Mossfang Isle', 'Tazuga', 'Junoth'],
+    names: { first: ['Jara', 'Rakkan', 'Hesh', 'Voktal', 'Ishmara', 'Ozzun', 'Jinna', 'Morrok', 'Zekka', 'Tavi', 'Kozo', 'Rhuna', 'Vaji', 'Ulla'], last: ['Longtusk', 'of the Green Throne', 'Quickmend', 'Bonecharm', 'Highleap', 'Mossfang', 'Spiritcaller', 'Redtusk'] },
+  },
+  corvani: {
+    classes: ['scout', 'thief'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Corvani', plural: 'Corvani', growth: 0.012, food: 0.85, bonus: { survey: -25, research: 1 },
+    note: 'Crow-headed, feather-cloaked scholars of the high peaks who watch the land from above; surveys take a quarter less time and they gain +1 research in every field.',
+    hab: { plains: 50, forest: 60, hills: 80, mountains: 85, marsh: 30, desert: 45, tundra: 35 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { int: 1, wis: 1, str: -1 },
+    rulers: ['Sun-Seer Kaw\'rith', 'Talon-Sage Ravessa', 'High Plume Ezhar', 'Sun-Seer Ithrae', 'Talon-Sage Corvid', 'High Plume Sorraka', 'Sky-Reader Iskar', 'Sky-Reader Mirrow'],
+    forms: ['Spire Conclave of', 'Sunward Eyrie of', 'Feathered Council of', 'High Roosts of'],
+    places: ['Skyreach', 'Kaw\'thar', 'Featherspire', 'Ravenmoor', 'Sunroost', 'Ezharan', 'Talonhold', 'Cloudcrest'],
+    names: { first: ['Kawrith', 'Ravessa', 'Ezhar', 'Ithrae', 'Corvid', 'Sorraka', 'Iskar', 'Mirrow', 'Khee', 'Arrak', 'Sirri', 'Tavor', 'Quorra', 'Neshk'], last: ['Blackplume', 'of the High Spire', 'Sunwatcher', 'Keeneye', 'Stormwing', 'Inkfeather', 'Cloudborn', 'Farsight'] },
+  },
+  thurgar: {
+    classes: ['warrior', 'scout'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Thurgar', plural: 'Thurgar', growth: 0.009, food: 1.6, bonus: { combat: 15, upkeep: 15 },
+    note: 'Hulking, thick-hided giants of the uplands with bottomless appetites; their soldiers hit far harder (+15% combat) but cost more to keep (+15% army upkeep).',
+    hab: { plains: 65, forest: 55, hills: 80, mountains: 70, marsh: 45, desert: 45, tundra: 50 },
+    home: { cap: 'hills', a: 'plains', b: 'mountains', aRiver: true, capStone: true }, attrs: { str: 2, sta: 1, int: -1, cha: -1 },
+    rulers: ['Great Belly Gorm', 'Gut-Queen Hraga', 'Boulder-King Ulfar', 'Great Belly Murga', 'Gut-King Draal', 'Boulder-Queen Skarra', 'Feast-Lord Bruk', 'Feast-Mother Olga'],
+    forms: ['Great Feast of', 'Boulder Kingdom of', 'Gut-Holds of', 'Mountain Maw of'],
+    places: ['Gormhold', 'Bellyrock', 'Grundmaw', 'Hraga\'s Table', 'Thudhollow', 'Ulfarstone', 'Meatmarket', 'Skarrapeak'],
+    names: { first: ['Gorm', 'Hraga', 'Ulfar', 'Murga', 'Draal', 'Skarra', 'Bruk', 'Olga', 'Thud', 'Grenna', 'Hob', 'Marg', 'Krull', 'Besha'], last: ['Ironbelly', 'of the Great Feast', 'Boulderfist', 'Gutsplitter', 'Thickhide', 'Bonechewer', 'Stonejaw', 'Heavyhand'] },
+  },
+  skethari: {
+    classes: ['thief', 'warrior'], // the two callings its first adventurers follow (the first founds the realm)
+    label: 'Skethari', plural: 'Skethari', growth: 0.014, food: 0.9, bonus: { defence: 20, b_workshop: 15 },
+    note: 'Many-legged spider-folk of deep caverns who weave silk and web their tunnels; garrisons hold far better (+20% defence) and workshops weaving silk yield +15%.',
+    hab: { plains: 45, forest: 65, hills: 80, mountains: 75, marsh: 55, desert: 40, tundra: 30 },
+    home: { cap: 'hills', a: 'forest', b: 'mountains', aRiver: true, capStone: true }, attrs: { dex: 1, int: 1, cha: -1 },
+    rulers: ['Brood-Queen Ysskara', 'Web-Lord Teth\'rak', 'Silk-Mother Ankessa', 'Brood-King Vhizzar', 'Web-Lady Sythra', 'Silk-Father Krekkan', 'Deep Weaver Ith', 'Deep Weaver Nasskar'],
+    forms: ['Silken Court of', 'Deep Brood of', 'Web-Kingdom of', 'Weaving Halls of'],
+    places: ['Ysskarath', 'Silkdeep', 'Tethrakon', 'Webhollow', 'Ankess Vault', 'Gloomweave', 'Vhizzara', 'Threadmere'],
+    names: { first: ['Ysskara', 'Tethrak', 'Ankessa', 'Vhizzar', 'Sythra', 'Krekkan', 'Ith', 'Nasskar', 'Zith', 'Akka', 'Sesserine', 'Krith', 'Avessa', 'Thrisk'], last: ['Silkweaver', 'of the Deep Brood', 'Eightfold', 'Webwarden', 'Gloomspinner', 'Threadfang', 'Darkcoil', 'Venomkin'] },
+  },
 };
 export const ANCESTRY_ORDER = Object.keys(ANCESTRIES);
+// Peoples whose wounds close fast: their heroes heal this many times as quickly.
+export const REGEN = { vashkar: 2 };
 // Peoples of the sea: more at home on any coast, their fleets fight better, and one of them aboard
 // a voyage helps the ship through the sea's dangers.
 export const SEA_FOLK = { naga: { coastHab: 15, fleet: 1.15, voyage: 1 } };
@@ -1189,6 +1235,10 @@ export const START = {
     lynari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     murrik: ['farm', 'farm', 'farm', 'forest', 'workshop'],
     naga: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    vashkar: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    corvani: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    thurgar: ['farm', 'farm', 'farm', 'forest', 'workshop'],
+    skethari: ['farm', 'farm', 'farm', 'forest', 'workshop'],
   },
 };
 
