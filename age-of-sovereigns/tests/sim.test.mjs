@@ -7568,6 +7568,11 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const pics = steps.map(k => [k, eventImage(k)]), missing = pics.filter(([, f]) => !f || !fsx.existsSync(new URL('../' + f, import.meta.url)));
   !missing.length && eventImage('a_lair') === null && eventImage('dr_watch').endsWith('dr_watch.webp') && eventImage('dr_sleep').endsWith('a_sleeping_town.webp')
     ? pass(`all ${steps.length} dread events show a painted scene (${new Set(pics.map(x => x[1])).size} paintings; a return without its own reuses its story's first); events without one keep the drawn scene`) : fail(`missing art ${missing.map(x => x[0])}`);
+  const { ageImage, dawnView } = await import('../src/ui/world_ui.js');
+  const ageless = [1, 2, 3, 4, 5].filter(n => !fsx.existsSync(new URL('../' + ageImage(n), import.meta.url)));
+  const dv = dawnView(5);
+  !ageless.length && ageImage(6) === null && dv.title === 'The Age of Reckoning' && dv.question.startsWith('Can we survive')
+    ? pass(`each of the five ages has its painting for the dawn screen and the world card ("${dv.title}: ${dv.question}")`) : fail(`ages without art ${ageless}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

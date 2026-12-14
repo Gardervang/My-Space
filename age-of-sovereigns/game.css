@@ -1146,3 +1146,15 @@ details.ahead summary{cursor:pointer;color:var(--brass)}
 .ctxmenu .ctxmenu__more{opacity:.75;font-size:12.5px;justify-content:center}
 .ctxmenu__rest{border-top:1px solid var(--line);margin-top:2px;padding-top:2px}
 .ctxmenu__rest[hidden]{display:none}
+
+/* A new age dawns: the age's painting across the screen */
+.dawn{position:fixed;inset:0;z-index:45;display:grid;place-items:center;padding:16px;background:rgba(6,6,5,.82);overflow-y:auto;animation:fadein .6s ease-out}
+.dawn[hidden]{display:none}
+.dawn__card{width:min(920px,100%);background:var(--slate);border:1px solid var(--brass);border-radius:6px;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 30px 90px rgba(0,0,0,.75)}
+.dawn__img{display:block;width:100%;aspect-ratio:16/8;object-fit:cover;background:#14130f;border-bottom:1px solid var(--line)}
+.dawn__img[hidden]{display:none}
+.dawn__body{padding:16px 24px 20px}
+.dawn__body .eyebrow{margin:0;font-family:var(--display);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--brass)}
+.dawn__body h2{font-family:var(--display);font-weight:800;font-size:clamp(26px,4.6vw,40px);text-transform:uppercase;letter-spacing:.02em;margin:4px 0 4px;line-height:1.05;color:var(--bone)}
+.dawn__q{font-style:italic;margin:0 0 6px;color:var(--bone)}
+.agecard__img{display:block;width:calc(100% + 20px);margin:-8px -10px 10px;aspect-ratio:16/6.5;object-fit:cover;border-radius:4px 4px 0 0}

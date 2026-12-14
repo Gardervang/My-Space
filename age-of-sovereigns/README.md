@@ -947,6 +947,12 @@ Each dread event shows a painted scene (`assets/events/<id>.webp`, 1024×576, ab
 for this game; a story's later steps reuse its first scene, and any event without a painting keeps the
 scene drawn in code (`src/ui/scenes.js`), so art can be added one event at a time.
 
+**A new age dawns.** Each of the five ages has its own painting (`assets/ages/age_N.webp`): settlers ploughing
+in the Embers, surveyors at a glowing relic in the Awakening, a city of towers and engines in the Wonders,
+rulers over colossal works in the Ascendancy, and the dead marching on the walls in the Reckoning. When an
+age turns, the world pauses on a full-screen card with its painting, name, question and theme (Escape or
+*Onward* goes on), and the same painting heads the age card in the Chronicle's Ages tab.
+
 **The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
 each with its own pressure (0–100) fed only by causes truly connected to it:
 

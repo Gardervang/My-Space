@@ -6,6 +6,12 @@ import { RECK, DANGERS, dangerView, whyNotVigil, pressureSources, WORLD_CRISIS, 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const yearOf = (day) => Math.floor(day / 365) + 1;
 const NUM = ['', 'I', 'II', 'III', 'IV', 'V'];
+// a painting for each age (assets/ages/age_N.webp)
+export const ageImage = (n) => (n >= 1 && n <= 5 ? `assets/ages/age_${n}.webp` : null);
+export function dawnView(n) {
+  const A = AGES[n];
+  return { image: ageImage(n), eyebrow: `${NUM[n]} · ${A.genre} · a new age`, title: `The ${A.name}`, question: A.question, text: `${A.theme}: ${A.text}` };
+}
 
 export function worldPanel(state) {
   const m = state.civs[state.playerCiv];
@@ -13,7 +19,7 @@ export function worldPanel(state) {
   const began = (state.ageBegan || {})[n] ?? 0;
   const cause = (state.ageCause || {})[n];
   let h = legacyBlock(state, m) + crisisBlock(state, m);
-  h += `<div class="card agecard"><p class="eyebrow">${NUM[n]} · ${esc(A.genre)}</p><h3 class="agecard__name">The ${esc(A.name)}</h3>
+  h += `<div class="card agecard">${ageImage(n) ? `<img class="agecard__img" src="${ageImage(n)}" alt="" onerror="this.remove()">` : ''}<p class="eyebrow">${NUM[n]} · ${esc(A.genre)}</p><h3 class="agecard__name">The ${esc(A.name)}</h3>
     <p><i>${esc(A.question)}</i> · ${esc(A.theme)}</p>
     <p class="small">${esc(A.text[0].toUpperCase() + A.text.slice(1))}</p>
     <p class="small muted">Since year ${yearOf(began)}${n > 1 ? (cause === 'time' ? ', when long years carried the world on' : ', when its signs had spread across the world') : ''}.</p></div>`;

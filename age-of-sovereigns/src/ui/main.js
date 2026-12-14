@@ -44,7 +44,7 @@ import { serialize, deserialize } from '../sim/save.js';
 import { MapView, ECO_LAYERS, ramp } from './map.js';
 import { nui, fleetInspector, shipyardBlock } from './navy_ui.js';
 import { battleInspector, bui, openBattleFor, assessment } from './battle_ui.js';
-import { worldPanel } from './world_ui.js';
+import { worldPanel, dawnView } from './world_ui.js';
 import { orderPanel } from './order_ui.js';
 import { contextAction, contextActions, targetProvince, setRiskPref, getRiskPref, shortlist, menuFacts } from './context.js';
 import { stanceLine, RISK_LABEL } from '../sim/stances.js';
@@ -103,6 +103,7 @@ function readMuster() {
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let state = null, geo = null, map = null;
+let dawnAge = 0; // the last age whose dawn the player has seen
 let speedIdx = 0, lastSpeed = 2, acc = 0, lastT = 0;
 let screen = null;                 // the open realm screen, if any
 let sel = null;                    // what the inspector shows: { kind: 'prov'|'army'|'explorer'|'company', id }
@@ -212,6 +213,7 @@ function start(s, g) {
   screen = null; sel = null; inspTab = 'overview';
   cui.member = null; cui.exp = { company: null, policy: 'balanced', site: null }; cui.form = [];
   decisionKey = ''; decisionHidden = false; decisionDirty = true;
+  dawnAge = currentAge(state); $('#dawn').hidden = true;
   eventShown = null; eventResume = 0; $('#event').hidden = true; decisionOpen = null; lookAway = null;
   select({ kind: 'prov', id: me().capital });
   panelDirty = hudDirty = inspDirty = alertsDirty = true;
@@ -238,15 +240,27 @@ function closeEnding(choice) {
   panelDirty = hudDirty = alertsDirty = true;
 }
 
+// A new age: its painting, name and question, full screen, while the world waits.
+function showDawn(n) {
+  dawnAge = n;
+  const v = dawnView(n), img = $('#dawn-img');
+  img.hidden = !v.image; if (v.image) { img.onerror = () => { img.hidden = true; }; img.src = v.image; }
+  $('#dawn-eye').textContent = v.eyebrow; $('#dawn-title').textContent = v.title;
+  $('#dawn-q').textContent = v.question; $('#dawn-text').textContent = v.text[0].toUpperCase() + v.text.slice(1);
+  $('#dawn').hidden = false; $('#dawn-go').focus();
+}
+function closeDawn() { $('#dawn').hidden = true; hudDirty = panelDirty = true; }
+
 // ------------------------------------------------------------------ main loop
 function frame(t) {
   const dt = lastT ? Math.min(0.25, (t - lastT) / 1000) : 0;
   lastT = t;
-  if (state && speedIdx > 0 && !frontOpen() && !eventShown && $('#ending').hidden) {
+  if (state && speedIdx > 0 && !frontOpen() && !eventShown && $('#ending').hidden && $('#dawn').hidden) {
     acc += dt * SPEEDS[speedIdx - 1];
     let n = 0;
     while (acc >= 1 && n < 30) { advance(state); acc -= 1; n++; afterDay(); if ((me().inbox || []).length || (settings.pauseEvents && (me().pending || []).some(pe => pe.id !== lookAway))) { acc = 0; break; } }
   }
+  if (state && !state.legacy && currentAge(state) > dawnAge && $('#ending').hidden && !frontOpen()) showDawn(currentAge(state));
   if (state && $('#ending').hidden && !frontOpen()) {
     const e = endingFor(state, state.playerCiv);
     if (e) showEnding(e);
@@ -1929,6 +1943,7 @@ function eventAck(arg) {
 
 // ------------------------------------------------------------------ input
 function closeTop() {
+  if (!$('#dawn').hidden) { closeDawn(); return true; }
   if (!$('#ending').hidden) { closeEnding('continue'); return true; }
   if (eventShown) return true; // a story event wants an answer
   if (!$('#slots').hidden) { $('#slots').hidden = true; return true; }
@@ -1945,6 +1960,7 @@ function closeTop() {
 }
 
 function bindGlobal() {
+  $('#dawn-go').addEventListener('click', closeDawn);
   $('#ending').addEventListener('click', (e) => { const b = e.target.closest('[data-ending]'); if (b && state) closeEnding(b.dataset.ending); });
   $('#dock').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-win]'); if (!b || !state) return;
