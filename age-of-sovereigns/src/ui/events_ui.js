@@ -140,7 +140,7 @@ export function eventView(state, ev) {
       return { ...base, great: true,
         eyebrow: `${when} · Relic of the old world`, title: i.name,
         html: `<p>${esc(i.desc)}</p><p>It came ${i.where ? esc(i.where) : `out of the ruin at ${esc(P(i.origin).name)}`} and now rests in your treasury. Your scholars already argue about what it means, and about what it could teach you.</p>
-          <p class="muted">A new research opportunity is open. It stays open only while the relic is yours.</p>`,
+          ${i.lesson && TECHS[i.lesson] ? `<p>Your scholars believe it can teach <b>${esc(TECHS[i.lesson].label)}</b> (${esc(TECHS[i.lesson].field)}). Another realm might have learned something else from it.</p><p class="muted">The research opportunity stays open only while the relic is yours.</p>` : i.lesson === null ? `<p class="muted">It teaches nothing your scholars do not already know, but their notes were worth some research.</p>` : `<p class="muted">A new research opportunity is open. It stays open only while the relic is yours.</p>`}`,
         buttons: [go('Open Knowledge', { screen: 'knowledge' }), ok('Guard it well')] };
     }
     case 'war': {

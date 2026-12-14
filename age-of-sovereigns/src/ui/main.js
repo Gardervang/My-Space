@@ -1505,7 +1505,7 @@ function treasuryBlock(m) {
     const k = relicOwner(state, i), why = k ? whyNotBuyRelic(state, m, i) : null;
     h += `<div class="item item--relic"><b>${esc(i.name)}</b> <span class="chip">Relic</span><p class="small">${esc(i.desc)}</p>`
       + (k ? `<p class="small">Owned by <b>${esc(k.name)}</b>, who found it. The crown has the first right to buy; until then your scholars study it under licence, at a quarter more.</p><button class="btn" ${why ? 'disabled' : act('buyRelic', { item: i.id })}>Buy for ${relicPrice(i)} gold</button>${why ? `<div class="why">${esc(why)}</div>` : ''}`
-        : `<p class="small muted">Relic ${i.where ? esc(i.where) : `from ${esc(state.provinces[i.origin].name)}`}, the crown's. Its knowledge stays open to you while you hold it.</p>`) + '</div>';
+        : `<p class="small muted">Relic ${i.where ? esc(i.where) : `from ${esc(state.provinces[i.origin].name)}`}, the crown's. Its knowledge stays open to you while you hold it.</p>`) + (i.lesson && TECHS[i.lesson] ? `<p class="small">Teaches: <b>${esc(TECHS[i.lesson].label)}</b> (${esc(TECHS[i.lesson].field)}).</p>` : '') + '</div>';
   }
   for (const f of finds) {
     const k = findOwner(state, f), crown = k ? Math.round(f.value * MORTAL.crownShare) : f.value;

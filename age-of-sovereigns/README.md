@@ -1381,6 +1381,13 @@ Each new people has its own hint, guardian, relic, research lead and price for t
 
 All nine count toward the Great Restoration, which still needs two.
 
+**Relics are drawn, not fixed (RLC-01).** The table above gives each people's own relic, and what it teaches best. A ruin no longer promises either:
+
+- **Which relic.** It is drawn when a party first reaches the sanctum. The ruin's own people's relic is the likeliest (3 in 11), but any of the nine may lie there, carried in by trade, plunder or hiding; the sanctum then says so. Once drawn, it stays. The price of taking it (haunting, flood, fever, wild beasts…) follows the relic, not the ruin.
+- **What it teaches.** It is drawn for your realm when you recover or document the relic. Each relic has three lessons, its best-known twice as likely as the others (the Gear-Heart: Precursor gearing, Tide-wright pumps or Ember forging), plus a chance of an *insight*: an ordinary technique of the relic's field whose prerequisites you have. A relic never teaches what you know or were already offered, so two realms, or two finds of the same relic, can teach different things. With nothing left to teach, it yields 120 research in its field. Your lesson is kept: document a sanctum and take the relic later, and it teaches the same thing.
+
+The relic's event and the Treasury name what it teaches. The rules are in `src/sim/sites.js` (`drawRelic`, `drawLesson`, `RELIC_LESSONS`).
+
 **Treasures.** There are now 54 kinds of treasure, up from 18. Each has its own description, from a bone flute that still plays three notes to the seed of the world-tree.
 
 **Land.** There are 12 new local biomes within the same seven terrains:

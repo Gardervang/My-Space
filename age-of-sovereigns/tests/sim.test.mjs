@@ -9,7 +9,7 @@ import { newGame, totalPopulation, whyNotBuild, settledProvinces, workers, jobs,
 import { advance, advanceDays } from '../src/sim/ai.js';
 import { serialize, deserialize, stateHash } from '../src/sim/save.js';
 import { BUILDING_ORDER, ANCESTRIES, ANCESTRY_ORDER } from '../src/sim/data.js';
-import { passChance, grantXp, xpForLevel, nodeView, NODES, VARIANTS, makeCharacter } from '../src/sim/sites.js';
+import { passChance, grantXp, xpForLevel, nodeView, NODES, VARIANTS, makeCharacter, drawRelic, drawLesson, RELIC_LESSONS } from '../src/sim/sites.js';
 import { applyCommand, housingCap } from '../src/sim/sim.js';
 import { envForecast, applyForecast, computeStage, envSources, stageOf } from '../src/sim/env.js';
 import { pathProfile, totalUndead, transformStage, monthlyReanimation } from '../src/sim/paths.js';
@@ -281,11 +281,13 @@ console.log('The ancient site (Prototype B gates)');
 {
   // Run a scripted expedition with a single specialist whose checks always pass,
   // choosing the given approach at each node. Returns the node sequence reached.
-  function runRoute(variant, profession, plan, seed = 21) {
+  function runRoute(variant, profession, plan, seed = 21, fixed = true) {
     const { state } = newGame(seed, { established: true });
     const civ = state.civs[0];
     const site = state.provinces.find(p => p.site);
     site.site.variant = variant; site.site.route = {}; // the classic way in
+    // RLC-01: relics and their lessons are drawn; these fixtures pin the ruin's own relic and its best-known lesson
+    if (fixed) { site.site.relic = variant; (civ.evidence[site.id] ||= {}).lesson = { tech: VARIANTS[variant].tech }; }
     civ.knowledge[site.id] = 2;
     civ.stock.gold = 5000;
     const hero = makeCharacter(state, civ.id, civ.ancestry, profession, 'fixture', 1);
@@ -370,6 +372,57 @@ console.log('The ancient site (Prototype B gates)');
       if (!relic || relic.name !== VARIANTS[v].relic || !d || !meth || meth.needs !== tech || !TECHS[tech].discovered || !price) bad.push(`${v}: relic ${!!relic} opp ${!!d} method ${!!meth} price ${price}`);
     }
     !bad.length ? pass(`six more ruin peoples (${Object.keys(want).join(', ')}): each relic opens its own research and building method, and taking it has its own cost`) : bad.forEach(fail);
+    // RLC-01: the relic in a sanctum and what it teaches are drawn when the event ends, not fixed by the ruin
+    {
+      const { state: rs } = newGame(77, { established: true });
+      const counts = {};
+      for (let n = 0; n < 220; n++) { const k = drawRelic(rs, { variant: 'engineers' }); counts[k] = (counts[k] || 0) + 1; }
+      const kinds = Object.keys(counts).length, own = counts.engineers || 0, topOther = Math.max(...Object.entries(counts).filter(([k]) => k !== 'engineers').map(([, v]) => v));
+      kinds >= 8 && own > topOther && own < 120
+        ? pass(`a ruin of the precursor engineers held ${kinds} kinds of relic over 220 sanctums: its own most often (${own}), the rest carried there from elsewhere`) : fail(`relic draw ${JSON.stringify(counts)}`);
+      const one = { variant: 'healers' }, first = drawRelic(rs, one);
+      [1, 2, 3].every(() => drawRelic(rs, one) === first) ? pass('once drawn, a sanctum keeps its relic') : fail('relic redrawn');
+      // what a relic teaches varies by realm, but never repeats what the realm knows or was already offered
+      const civ = rs.civs[0], seen = {}; let repeat = 0;
+      for (let n = 0; n < 200; n++) {
+        const L = drawLesson(rs, civ, 'engineers');
+        const key = L.insight ? 'insight' : L.tech || 'bank'; seen[key] = (seen[key] || 0) + 1;
+        if (L.tech && (civ.known[L.tech] || (civ.discoveries || []).some(d => d.tech === L.tech))) repeat++;
+      }
+      const lessons = RELIC_LESSONS.engineers.lessons.map(([t]) => t);
+      lessons.every(t => seen[t]) && seen.insight && !repeat
+        ? pass(`the Gear-Heart can teach ${lessons.map(t => TECHS[t].label).join(', ')} or an insight into ordinary engineering (${JSON.stringify(seen)})`) : fail(`lessons ${JSON.stringify(seen)}, repeats ${repeat}`);
+      civ.discoveries = lessons.map(t => ({ tech: t, evidence: 'x', costMult: 1, day: 0 }));
+      const L2 = drawLesson(rs, civ, 'engineers');
+      L2.insight && TECHS[L2.tech].field === 'engineering' && !TECHS[L2.tech].discovered ? pass(`a realm that has every lesson of a relic still learns something: ${TECHS[L2.tech].label}`) : fail(`after all lessons ${JSON.stringify(L2)}`);
+      for (const t of Object.keys(TECHS)) if (TECHS[t].field === 'engineering') civ.known[t] = 1;
+      const bank0 = civ.research.engineering.bank || 0, L3 = drawLesson(rs, civ, 'engineers');
+      L3.bank === 'engineering' ? pass('with nothing left to teach, a relic still gives its field research notes') : fail(`exhausted ${JSON.stringify(L3)} ${bank0}`);
+    }
+    {
+      // whole expeditions: the item, the opportunity and the price all follow the drawn relic
+      const relics = new Set(), techs = new Set(), wrong = [];
+      for (let seed = 21; seed < 41; seed++) {
+        const res = runRoute('archivists', 'rogue', { causeway: 'path', door: 'mechanism', hall: 'passage', sanctum: 'recover' }, seed, false);
+        if (res.err || res.exp.outcome !== 'recovered') continue;
+        const { state, civ, site } = res, rk = site.site.relic, item = state.items.find(i => i.holder === civ.id && i.kind === 'relic');
+        relics.add(rk); if (item?.lesson) techs.add(item.lesson);
+        if (!item || item.name !== VARIANTS[rk].relic || item.variant !== rk) wrong.push(`${seed}: item ${item?.name} vs ${rk}`);
+        if (item?.lesson && !civ.discoveries.some(d => d.tech === item.lesson && d.evidence === item.evidence)) wrong.push(`${seed}: lesson ${item.lesson} not offered`);
+        if (rk === 'forgewrights' && !site.site.collapsed) wrong.push(`${seed}: anvil taken, forges standing`);
+        const text = NODES.sanctum.text('archivists', {}, site.site);
+        if (!text.includes(VARIANTS[rk].relic) || (rk !== 'archivists') !== text.includes('brought it here from elsewhere')) wrong.push(`${seed}: text`);
+      }
+      !wrong.length && relics.size >= 2 && techs.size >= 2
+        ? pass(`twenty archivists' ruins: ${relics.size} different relics recovered (${[...relics].join(', ')}), teaching ${techs.size} different things; item, opportunity and price follow the relic`) : fail(`random relics: ${wrong.slice(0, 3).join('; ')} relics ${[...relics]} techs ${[...techs]}`);
+    }
+    {
+      // documented, not taken: the lesson is drawn for this realm, kept on its evidence of the place, and offered
+      const res = runRoute('tidewrights', 'mage', { causeway: 'path', door: 'translate', hall: 'passage', sanctum: 'document' }, 23, false);
+      const { civ, site } = res, L = civ.evidence[site.id]?.lesson;
+      const ok = res.exp.outcome === 'documented' && L && (L.tech ? civ.discoveries.some(d => d.tech === L.tech && d.costMult === 0.75) : L.bank);
+      ok ? pass(`documenting a sanctum draws this realm's lesson and keeps it (${L.tech ? TECHS[L.tech].label : 'research notes'}); taking the relic later teaches the same`) : fail(`documented lesson ${JSON.stringify(L)} outcome ${res.exp.outcome} ${res.err || ''}`);
+    }
     const RP = (await import('../src/sim/geo/population.js'));
     const dealt = RP.dealVariants(4242, 9), again = RP.dealVariants(4242, 9);
     new Set(dealt).size === 9 && dealt.join() === again.join() && RP.RUIN_PEOPLES.every(v => VARIANTS[v]) && AMB.precursor.length === 9

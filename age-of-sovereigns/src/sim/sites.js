@@ -213,6 +213,58 @@ export const DISCOVERED_TECHS = {
   dream_lore: { field: 'supernatural', cost: 300, label: 'Dream lore', effect: 'Academies may keep a Dreaming hall: 9 supernatural research from 6 goods.', discovered: true },
 };
 Object.assign(TECHS, DISCOVERED_TECHS);
+// RLC-01: what lies in a sanctum, and what it teaches, is not fixed by who built the ruin.
+// The relic is drawn when a party first reaches the sanctum: most often a work of the ruin's own
+// people, but the old world traded, looted and hid its treasures, so any of the nine may lie there.
+// What a realm learns from it is drawn when the relic is recovered or documented: its best-known
+// lesson, a related one, or an insight into ordinary research in its field. Two realms that study
+// the same relic may learn different things; a realm never learns the same lesson twice.
+export const RELIC = { own: 3, other: 1 }; // relative chance of the ruin's own relic vs each other
+export const RELIC_LESSONS = {
+  engineers: { field: 'engineering', lessons: [['precursor_mechanics', 2], ['precursor_hydraulics', 1], ['precursor_metallurgy', 1]] },
+  wardens: { field: 'supernatural', lessons: [['ward_lore', 2], ['dream_lore', 1], ['precursor_medicine', 1]] },
+  archivists: { field: 'society', lessons: [['precursor_agronomy', 2], ['precursor_astronomy', 1], ['precursor_medicine', 1]] },
+  starwatchers: { field: 'society', lessons: [['precursor_astronomy', 2], ['precursor_hydraulics', 1], ['dream_lore', 1]] },
+  healers: { field: 'nature', lessons: [['precursor_medicine', 2], ['precursor_agronomy', 1], ['beast_lore', 1]] },
+  forgewrights: { field: 'engineering', lessons: [['precursor_metallurgy', 2], ['precursor_mechanics', 1], ['ward_lore', 1]] },
+  beastcallers: { field: 'nature', lessons: [['beast_lore', 2], ['precursor_agronomy', 1], ['precursor_medicine', 1]] },
+  tidewrights: { field: 'engineering', lessons: [['precursor_hydraulics', 2], ['precursor_agronomy', 1], ['precursor_mechanics', 1]] },
+  dreamers: { field: 'supernatural', lessons: [['dream_lore', 2], ['ward_lore', 1], ['precursor_astronomy', 1]] },
+};
+export const INSIGHT_WEIGHT = 1; // the chance of an insight into ordinary research, beside the lessons
+export const INSIGHT_BANK = 120; // research banked when the field has nothing left to teach
+export const relicOf = (site) => site.relic || site.variant; // older saves: the ruin's own relic
+export function drawRelic(state, site) {
+  if (site.relic) return site.relic;
+  const keys = Object.keys(VARIANTS), w = keys.map(k => (k === site.variant ? RELIC.own : RELIC.other));
+  let x = rand(state, 'relic') * w.reduce((a, b) => a + b, 0), got = keys[keys.length - 1];
+  for (let i = 0; i < keys.length; i++) { if (x < w[i]) { got = keys[i]; break; } x -= w[i]; }
+  site.relic = got;
+  return got;
+}
+// One lesson for this realm from this relic: a discovered technique it has neither learned nor been
+// offered, or an insight (an ordinary technique of the relic's field whose prerequisites it has).
+export function drawLesson(state, civ, relic) {
+  const R = RELIC_LESSONS[relic], offered = new Set((civ.discoveries || []).map(d => d.tech));
+  const fresh = (t) => TECHS[t] && !civ.known[t] && !offered.has(t);
+  const opts = R.lessons.filter(([t]) => fresh(t)).map(([t, w]) => ({ tech: t, w }));
+  const insight = Object.keys(TECHS).filter(t => { const T = TECHS[t]; return T.field === R.field && !T.discovered && !T.evidence && fresh(t) && (T.req || []).every(r => civ.known[r]) && (!T.reqAny || T.reqAny.some(set => set.every(r => civ.known[r]))); });
+  if (insight.length) opts.push({ insight: true, w: INSIGHT_WEIGHT });
+  if (!opts.length) return { bank: R.field };
+  let x = rand(state, 'relic') * opts.reduce((a, o) => a + o.w, 0), got = opts[opts.length - 1];
+  for (const o of opts) { if (x < o.w) { got = o; break; } x -= o.w; }
+  if (got.insight) return { tech: insight[Math.floor(rand(state, 'relic') * insight.length)], insight: true };
+  return { tech: got.tech };
+}
+// The lesson, once drawn, is this realm's for good (documenting then recovering teaches the same thing).
+function learnFrom(state, civ, ev, relic, discoveryId, costMult) {
+  ev.lesson ||= drawLesson(state, civ, relic);
+  const L = ev.lesson;
+  if (L.tech) { addDiscovery(state, civ, L.tech, discoveryId, costMult); return L.tech; }
+  const r = civ.research[L.bank]; if (r) r.bank = (r.bank || 0) + INSIGHT_BANK;
+  log(state, civ.id, `The scholars learn nothing new from it, but their notes are worth ${INSIGHT_BANK} ${L.bank} research.`);
+  return null;
+}
 BUILDINGS.workshop.methods.precursor = { label: 'Precursor gearing', in: { timber: 10, iron: 8 }, out: { civgoods: 70 }, needs: 'precursor_mechanics' };
 BUILDINGS.temple.methods.warding = { label: 'Warding rites', in: { civgoods: 4 }, out: { unity: 7 }, needs: 'ward_lore' };
 BUILDINGS.farm.methods.precursor = { label: 'Precursor rotation', in: {}, out: { food: 8400 }, needs: 'precursor_agronomy' };
@@ -265,7 +317,7 @@ export const NODES = {
   },
   sanctum: {
     title: 'The sanctum',
-    text: (v) => `At the heart of the ruin rests the ${VARIANTS[v].relic}. ${VARIANTS[v].relicDesc}`,
+    text: (v, ev, site) => { const r = site ? relicOf(site) : v; return `At the heart of the ruin rests the ${VARIANTS[r].relic}. ${VARIANTS[r].relicDesc}${r !== v ? ` It is not the work of the ${VARIANTS[v].people}: someone brought it here from elsewhere.` : ''}`; },
     choices: [
       { id: 'recover', label: 'Recover it and bring it home', desc: 'Your scholars can study the real thing. Full discovery, and the relic enters your treasury.' },
       { id: 'document', label: 'Document it and leave it in place', desc: 'Careful drawings and notes. The knowledge can be developed, but it will take half again as long.' },
@@ -510,7 +562,7 @@ export function nodeView(state, exp) {
   const view = { title: node.title, text: node.text(p.site.variant, ev, p.site), options: [] };
   if (node.choices) {
     view.choices = node.choices;
-    view.warning = VARIANTS[p.site.variant].recoverWarning;
+    view.warning = VARIANTS[relicOf(p.site)].recoverWarning;
     return view;
   }
   for (const ap of node.approaches) {
@@ -596,6 +648,7 @@ export function enterNode(state, exp, nodeId) {
     if (!exp.decision) startReturn(state, exp, 'Nothing more to learn. The party turns for home.');
     return;
   }
+  if (nodeId === 'sanctum') drawRelic(state, site); // RLC-01: what lies here is decided now
   exp.node = nodeId;
   exp.decision = nodeId;
 }
@@ -795,66 +848,66 @@ function finishSuccess(state, exp, ap, actor, margin) {
 
 function sanctumChoice(state, exp, choiceId) {
   const p = state.provinces[exp.site], site = p.site, civ = state.civs[exp.civ];
-  const v = VARIANTS[site.variant];
+  const rk = drawRelic(state, site), v = VARIANTS[rk]; // RLC-01: the relic drawn for this sanctum
   const ev = (civ.evidence[exp.site] ||= {});
   const members = chars(state, exp.members).filter(c => c.health !== 'dead');
   const discoveryId = `${p.id}:${civ.id}:discovery`;
   if (site.sanctum !== 'intact' && choiceId !== 'document') return 'Only traces remain to document';
   if (choiceId === 'recover') {
     site.sanctum = 'taken'; site.takenBy = civ.id;
-    const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, owner: exp.company ?? null, variant: site.variant, evidence: discoveryId }; // GEN-01: the finders own it
+    const item = { id: state.nextId++, kind: 'relic', rarity: 'legendary', name: v.relic, desc: v.relicDesc, origin: p.id, holder: civ.id, owner: exp.company ?? null, variant: rk, evidence: discoveryId }; // GEN-01: the finders own it
     state.items.push(item);
     ev.documented = true; ev.relic = item.id;
-    addDiscovery(state, civ, v.tech, discoveryId, 0.5); // rediscovery: half the band (ANO-01)
+    item.lesson = learnFrom(state, civ, ev, rk, discoveryId, 0.5); // rediscovery: half the band (ANO-01)
     for (const m of members) grantXp(m, 500, discoveryId);
     for (const m of members) m.deeds.push(`Recovered the ${v.relic} from ${p.name}`);
     exp.outcome = 'recovered';
     log(state, civ.id, `${civ.short}'s adventurers recovered the ${v.relic} from ${p.name}.`, true);
     // consequences of removing it (authored per hidden truth)
-    if (site.variant === 'wardens') {
+    if (rk === 'wardens') {
       p.threat = { kind: 'haunting', strength: 450 };
       log(state, null, `Without its ward-stone, the ruin at ${p.name} is haunted by restless spirits.`, true);
       elog(state, exp, 'As the stone leaves its circle, the air turns cold. Something is loose in the ruin behind you.');
-    } else if (site.variant === 'engineers') {
+    } else if (rk === 'engineers') {
       elog(state, exp, 'The vault begins to flood as the mechanism stops. The party runs for the door.');
       for (const m of members) {
         const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
         if (roll + d20Luck(state.civs[exp.civ]) + attrMod(m.attrs.sta) < 12) { elog(state, exp, `${m.name} is caught by the water (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 12).`); injure(state, exp, m, 'injured'); }
       }
       site.flooded = true;
-    } else if (site.variant === 'archivists') {
+    } else if (rk === 'archivists') {
       civ.legitimacy = Math.max(0, civ.legitimacy - 10);
       log(state, civ.id, `The Codex's commentary on the gods causes uproar among the clergy. Legitimacy falls.`);
-    } else if (site.variant === 'starwatchers') {
+    } else if (rk === 'starwatchers') {
       elog(state, exp, 'One by one the great rings of the hall stop turning. The light-blades go dark.');
       civ.legitimacy = Math.max(0, civ.legitimacy - 5);
       log(state, civ.id, `Astrologers say the stilled rings of ${p.name} foretell ill. Legitimacy falls.`);
-    } else if (site.variant === 'healers') {
+    } else if (rk === 'healers') {
       elog(state, exp, 'Behind the party, the sleeping wards breathe out. A grey fever rides home with them.');
       for (const m of members) {
         const roll = 1 + Math.floor(rand(state, `exp:${exp.id}`) * 20);
         if (roll + d20Luck(state.civs[exp.civ]) + attrMod(m.attrs.sta) < 10) { elog(state, exp, `${m.name} falls to the fever (${roll}${attrMod(m.attrs.sta) >= 0 ? '+' : ''}${attrMod(m.attrs.sta)} vs 10).`); injure(state, exp, m, 'injured'); }
       }
-    } else if (site.variant === 'forgewrights') {
+    } else if (rk === 'forgewrights') {
       elog(state, exp, 'The deep fire rises as the anvil leaves. The lower halls fall in, and a seam of red ore glows in the broken rock.');
       site.collapsed = true;
       p.deposits.iron = Math.max(p.deposits.iron || 0, 2);
       log(state, null, `The fall of the old forges at ${p.name} has laid bare a rich iron seam.`, true);
-    } else if (site.variant === 'beastcallers') {
+    } else if (rk === 'beastcallers') {
       p.threat = { kind: 'beasts', strength: 500 };
       elog(state, exp, 'Out on the hills, a thousand heads lift at once. The herds are no longer waiting.');
       log(state, null, `Without the horn, the beasts around ${p.name} run wild.`, true);
-    } else if (site.variant === 'tidewrights') {
+    } else if (rk === 'tidewrights') {
       elog(state, exp, 'The channels spill over as the compass is lifted. The party wades out through rising water.');
       site.flooded = true;
-    } else if (site.variant === 'dreamers') {
+    } else if (rk === 'dreamers') {
       post(civ, 'unity', -Math.min(30, civ.unity), 'shared dreams');
       log(state, civ.id, `For a season, the people of ${civ.short} dream of the same door. The priests cannot agree what it means. Unity falls.`);
     }
   } else if (choiceId === 'document') {
     if (ev.documented) return 'Already documented';
     ev.documented = true;
-    addDiscovery(state, civ, v.tech, discoveryId, site.sanctum === 'intact' ? 0.75 : 1);
+    learnFrom(state, civ, ev, rk, discoveryId, site.sanctum === 'intact' ? 0.75 : 1);
     for (const m of members) grantXp(m, site.sanctum === 'intact' ? 400 : 200, discoveryId);
     exp.outcome = 'documented';
     log(state, civ.id, `${civ.short}'s scholars documented the sanctum of ${p.name}.`, site.sanctum === 'intact');
