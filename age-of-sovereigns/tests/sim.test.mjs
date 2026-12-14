@@ -3664,48 +3664,49 @@ console.log('Classes and peoples: every people begins with two of the three basi
   const { state } = newGame(9, { mapSize: 'vertical', allAI: true, peoples: 'mixed' });
   const own = (c) => state.characters.filter(x => x.civ === c.id);
   const two = (c) => Sx.startClasses(c.ancestry);
-  ANCESTRY_ORDER.every(k => { const cl = Sx.startClasses(k); return cl.length === 2 && cl.every(x => Sx.BASIC_CLASSES.includes(x)) && cl[0] !== cl[1]; }) && ['warrior', 'ranger', 'rogue'].every(x => ANCESTRY_ORDER.some(k => Sx.startClasses(k).includes(x)))
+  ANCESTRY_ORDER.every(k => { const cl = Sx.startClasses(k); return cl.length === 2 && cl.every(x => Sx.BASIC_CLASSES.includes(x)) && cl[0] !== cl[1]; }) && ['warrior', 'scout', 'thief'].every(x => ANCESTRY_ORDER.some(k => Sx.startClasses(k).includes(x)))
     ? pass(`each people has two of the three basic callings (${ANCESTRY_ORDER.map(k => `${ANCESTRIES[k].plural}: ${Sx.startClasses(k).join(' + ')}`).join('; ')})`) : fail('start classes');
   state.civs.every(c => own(c).length >= 3 && own(c).every(x => two(c).includes(x.profession) && x.ancestry === c.ancestry) && new Set(own(c).map(x => x.profession)).size === 2)
     ? pass('every realm begins with adventurers of its own people in its two callings') : fail(`start parties ${state.civs.map(c => own(c).map(x => x.profession + '/' + x.ancestry).join(',')).join(' ; ')}`);
-  state.civs.every(c => (c.hall || []).every(x => two(c).includes(x.profession) && x.ancestry === c.ancestry || (c.classesOpen || []).includes(x.profession)))
-    ? pass('the first hall offers only the people\'s two callings') : fail('first hall');
+  state.civs.every(c => (c.hall || []).every(x => (two(c).includes(x.profession) || x.profession === 'storyteller') && x.ancestry === c.ancestry || (c.classesOpen || []).includes(x.profession)))
+    ? pass('the first hall offers only the people\'s two callings and the storyteller (CLS-01)') : fail('first hall');
   const elf = state.civs.find(c => c.ancestry === 'elf') || state.civs[0];
-  elf.ancestry === 'elf' ? (/Refined metallurgy/.test(Sx.whyNotClass(elf, 'warrior') || '') ? pass('elves begin as rangers and rogues: warriors need Refined metallurgy') : fail('elf warriors')) : pass('(no elven court in this world)');
+  elf.ancestry === 'elf' ? (/Refined metallurgy/.test(Sx.whyNotClass(elf, 'warrior') || '') ? pass('elves begin as scouts and thieves: warriors need Refined metallurgy') : fail('elf warriors')) : pass('(no elven court in this world)');
   const A = state.civs.find(c => !c.classesOpen && c.ancestry !== 'elf');
-  /Systematic inquiry/.test(Sx.whyNotClass(A, 'mage') || '') && /Death-lore|Death lore/i.test(Sx.whyNotClass(A, 'necromancer') || '') ? pass('mages need Systematic inquiry; necromancers death-lore') : fail(`mage open ${Sx.whyNotClass(A, 'mage')} ${Sx.whyNotClass(A, 'necromancer')}`);
-  A.known.systematic_inquiry = 1; A.known.surveying_tools = 1;
+  /Arcane theory/.test(Sx.whyNotClass(A, 'mage') || '') && /Death-lore|Death lore/i.test(Sx.whyNotClass(A, 'necromancer') || '') ? pass('mages need Arcane theory; necromancers death-lore (CLS-01)') : fail(`mage open ${Sx.whyNotClass(A, 'mage')} ${Sx.whyNotClass(A, 'necromancer')}`);
+  A.known.public_archives = 1; A.known.surveying_tools = 1;
   const B = state.civs.find(c => c.ancestry !== A.ancestry);
   state.treaties.push({ kind: 'trade', a: A.id, b: B.id, since: state.day });
   for (let i = 0; i < 6; i++) Sx.refreshHall(state, A);
   const seen = new Set(), peoples = new Set();
   for (let i = 0; i < 12; i++) { A.hall = []; Sx.refreshHall(state, A); for (const x of A.hall) { seen.add(x.profession); peoples.add(x.ancestry); } }
-  seen.has('mage') && seen.has('ranger') && !seen.has('priest') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
+  seen.has('scholar') && seen.has('scout') && !seen.has('herbalist') && peoples.has(B.ancestry) && [...peoples].every(p => p === A.ancestry || p === B.ancestry)
     ? pass(`opened classes and treaty peoples come to the hall: ${[...seen].join(', ')}; ${[...peoples].map(p => ANCESTRIES[p].plural).join(', ')}`) : fail(`hall ${[...seen]} ${[...peoples]}`);
   const delv = newGame(3, { faction: { name: 'T', short: 'T', ancestry: 'human', color: '#335577', origin: 'delvers' }, playerCiv: 0 }).state;
   const dm = delv.civs[0];
-  ORIGINS.delvers && delv.characters.filter(x => x.civ === 0).every(x => Sx.startClasses('human').includes(x.profession)) && delv.characters.filter(x => x.civ === 0).length === 4 && !Sx.whyNotClass(dm, 'ranger')
+  ORIGINS.delvers && delv.characters.filter(x => x.civ === 0).every(x => Sx.startClasses('human').includes(x.profession)) && delv.characters.filter(x => x.civ === 0).length === 4 && !Sx.whyNotClass(dm, 'mage')
     ? pass('an origin\'s fourth adventurer follows the people\'s callings; the origin opens its own') : fail(`delvers ${delv.characters.filter(x => x.civ === 0).map(x => x.profession)} ${dm.origin}`);
   advanceDays(state, 365 * 8);
   const beyond = state.civs.filter(c => own(c).some(x => !two(c).includes(x.profession)));
   beyond.length >= 3 && !state.violations.length ? pass(`after eight years ${beyond.length} courts have hired beyond their first two callings`) : fail(`varied ${beyond.length} of ${state.civs.length} courts; violations ${JSON.stringify(state.violations.slice(0, 3))}`);
   // rulers have a class too: founders are fighters, heirs take any class the realm has opened
   const G = await import('../src/sim/government.js');
+  const { legacyOf: legacyOfP } = await import('../src/sim/professions.js');
   const { RULER_CLASS } = await import('../src/sim/data.js');
   const fresh = newGame(9, { mapSize: 'vertical', allAI: true }).state;
-  fresh.civs.every(c => c.rulerClass === Sx.startClasses(c.ancestry)[0]) ? pass(`each realm is founded by a ruler of its people's first calling (${fresh.civs.slice(0, 4).map(c => `${c.short}: ${c.rulerClass}`).join(', ')})`) : fail('founder class');
+  fresh.civs.every(c => c.rulerClass === legacyOfP(Sx.startClasses(c.ancestry)[0])) ? pass(`each realm is founded by a ruler of its people's first calling (${fresh.civs.slice(0, 4).map(c => `${c.short}: ${c.rulerClass}`).join(', ')})`) : fail('founder class');
   const R = fresh.civs[0];
   const cb = (cls) => { R.rulerClass = cls; return bonus(R, 'research'); };
   cb('mage') === cb('warrior') + 1 ? pass(`a ruler's class lends the realm its bonus (mage: +1 research; ${Object.keys(RULER_CLASS).length} classes)`) : fail('ruler class bonus');
   R.rulerClass = 'warrior';
   const heirs = new Set(); for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
-  [...heirs].every(h => Sx.startClasses(R.ancestry).includes(h)) ? pass(`with nothing more opened, heirs follow the people's two callings (${[...heirs].join(', ')})`) : fail(`heirs ${[...heirs]}`);
-  R.known.systematic_inquiry = 1; R.known.folk_remedies = 1;
+  [...heirs].every(h => [...Sx.startClasses(R.ancestry), 'storyteller'].map(legacyOfP).includes(h)) ? pass(`with nothing more opened, heirs follow the people's two callings or the storyteller's line (${[...heirs].join(', ')})`) : fail(`heirs ${[...heirs]}`);
+  R.known.arcane_theory = 1; R.known.liturgy = 1;
   for (let i = 0; i < 30; i++) { G.succeed(fresh, R, 'death'); heirs.add(R.rulerClass); }
   heirs.has('mage') && heirs.has('priest') && !heirs.has('necromancer') && R.rulers.some(r => r.cls === 'mage') ? pass(`once classes open, heirs take them: ${[...heirs].join(', ')}; the chronicle of rulers records each class`) : fail(`heirs ${[...heirs]}`);
   stateHash(deserialize(serialize(state)).state) === stateHash(state) ? pass('classes and halls survive save and load') : fail('save/load');
   {
-    Object.keys(Sx.PROFESSIONS).join() === 'warrior,ranger,rogue,mage,priest,paladin,druid,bard,warlock,necromancer,monk,death_knight,shaman,artificer,engineer,alchemist' && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[k] && Sx.CLASS_NEEDS[k] !== undefined) ? pass(`sixteen fantasy classes, each with a ruler bonus and an unlock: ${Object.values(Sx.PROFESSIONS).map(P => P.label).join(', ')}`) : fail('class list');
+    Object.keys(RULER_CLASS).every(k => Sx.PROFESSIONS[k]) && Object.keys(Sx.PROFESSIONS).every(k => RULER_CLASS[legacyOfP(k)] && (k === 'storyteller' || Sx.CLASS_NEEDS[k] !== undefined)) ? pass(`the sixteen older classes live on among ${Object.keys(Sx.PROFESSIONS).length} professions; every profession has a ruler style and an unlock`) : fail('class list');
     const old = JSON.parse(serialize(state)); delete old.vocations; // a save from before v1.6
     const ch = old.characters.find(c => c.civ === 0);
     ch.profession = 'scholar'; ch.prof = { scholar: 9, engineer: 3 };
