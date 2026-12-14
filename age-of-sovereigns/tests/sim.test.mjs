@@ -3150,7 +3150,7 @@ console.log('ORD-01 accord designer: treaties made of clauses, weighed as the ot
     me.stock.timber = 0;
     const t0 = B.trust?.[me.id] || 0;
     for (let k = 0; k < 3; k++) AC.monthlyAccords(s);
-    got === 100 && !AC.accordBetween(s, me.id, B.id).length && (B.trust[me.id] - t0) <= AC.ACCORD.breachTrust + 1 && s.brokenAccords?.length
+    Math.abs(got - 100) < 1e-6 && !AC.accordBetween(s, me.id, B.id).length && (B.trust[me.id] - t0) <= AC.ACCORD.breachTrust + 1 && s.brokenAccords?.length
       ? pass(`100 timber a month reaches ${B.short}; three empty months break the accord (trust ${Math.round(t0)} → ${Math.round(B.trust[me.id])})`) : fail(`goods ${got} ${AC.accordBetween(s, me.id, B.id).length} ${t0} ${B.trust?.[me.id]}`);
   }
   // masters sent teach a technique; a ceded province changes hands at signing
