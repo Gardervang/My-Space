@@ -521,7 +521,10 @@ console.log('Paths, magic and transformation');
   const ex = state.explorers.find(e => e.civ === civ.id);
   applyCommand(state, { civ: civ.id, type: 'explore', explorer: ex.id, target: barrow.id });
   for (let i = 0; i < 365 * 2 && civ.knowledge[barrow.id] < 2; i++) advance(state);
-  offersMagic() ? pass('surveying a barrow field opens Death lore as research') : fail('no evidence from barrow survey');
+  // MSC-01: the survey is a sign (Necromancy likelier to be recognised); the company's lore opens the path
+  !offersMagic() && civ.magic?.deathly ? pass('surveying a barrow field is a sign of the deathly arts, but opens no research by itself') : fail(`barrow survey: offered ${offersMagic()} sign ${civ.magic?.deathly}`);
+  SCH.gainLore(state, civ, 'necromancy', 'From a sanctum');
+  offersMagic() ? pass('the lore of Necromancy, brought home by the company, opens Death lore as research') : fail('no death lore after lore');
   // the transformation state machine, stage by stage
   const stages = [transformStage(state, civ)];
   civ.known.death_lore = 1; stages.push(transformStage(state, civ));
