@@ -31,6 +31,7 @@ import { rand } from './rng.js';
 import { COND, SCHOOLS, initConditions, conditioned, afterRound, chooseSchool } from './conditions.js';
 import { reserveShare, targetOf } from './doctrine.js';
 import { noteMageLoss } from './specialists.js';
+import { goodOmen, MAGIC as SPELL_RULES } from './magic.js'; // Haruspicy
 
 // ATR-01 · Detection and eligibility. At the start of a battle each side reads the other: scouts
 // (light horse above all, any horse a little), a ranger's eye and the commander's tactics against
@@ -74,7 +75,7 @@ export function detectionScore(state, b, X, armies, foes, terrain, foePrepared) 
   const me = shares(state, armies), them = shares(state, foes);
   const big = [...armies].sort((x, y) => (y.men + y.dead) - (x.men + x.dead))[0];
   const c = big ? commanderOf(state, big) : null;
-  const scout = 120 * me.light + 30 * me.horse + 3 * (c?.prof?.ranger || 0) + tactics(c);
+  const scout = 120 * me.light + 30 * me.horse + 3 * (c?.prof?.ranger || 0) + tactics(c) + (armies.some(a => goodOmen(state, a)) ? SPELL_RULES.omenScout : 0); // Haruspicy: the omen foresaw them
   const conceal = (DETECT.conceal[terrain] || 0) + (them.men < 1500 ? 15 : them.men > 6000 ? -20 : 0) + 20 * them.skirm - 15 * them.horse - (them.guns ? 30 : 0) + (foePrepared ? 10 : 0);
   const v = DETECT.base + scout - conceal + (rand(state, 'battle:' + b.id) * 2 - 1) * DETECT.variation;
   return Math.round(v);

@@ -241,6 +241,10 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       for (const id of [f.prov, f.to]) { const q = P[id]; if (!q || !known(id)) continue; const gx = X(map.ax(q)), gy = Y(map.ay(q)) - ls * 2.2; ctx.strokeStyle = `rgba(180,140,255,${fade})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(gx, gy, ls * 0.6 * (1 + 0.1 * Math.sin(now / 200)), ls * 1.0, 0, 0, Math.PI * 2); ctx.stroke(); }
     } else if (f.spell === 'raise_fallen') {
       for (let i = 0; i < 5; i++) { const t = ((now / 1400) + i / 5) % 1; ctx.fillStyle = `rgba(150,230,170,${fade * 0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + (i - 2) * ls * 0.5, y + ls - t * ls * 2.2, ls * 0.18, 0, Math.PI * 2); ctx.fill(); }
+    } else if (f.spell === 'great_sacrifice') { // smoke and a red glow over the altar
+      for (let i = 0; i < 7; i++) { const t = ((now / 1800) + i / 7) % 1; ctx.fillStyle = `rgba(${150 - t * 90},${30 + t * 30},${30 + t * 30},${fade * 0.55 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + Math.sin(i * 2.1 + t * 3) * ls * 0.6, y + ls * 0.6 - t * ls * 2.4, ls * (0.25 + t * 0.45), 0, Math.PI * 2); ctx.fill(); }
+    } else if (f.spell === 'read_entrails' || f.spell === 'battle_omen') { // altar smoke rising
+      for (let i = 0; i < 4; i++) { const t = ((now / 2200) + i / 4) % 1; ctx.fillStyle = `rgba(200,190,170,${fade * 0.5 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + Math.sin(t * 6 + i) * ls * 0.3, y + ls * 0.5 - t * ls * 2, ls * (0.2 + t * 0.35), 0, Math.PI * 2); ctx.fill(); }
     } else if (f.spell === 'summon_host' || f.spell === 'farsight') {
       ctx.fillStyle = `rgba(230,230,255,${fade * 0.8})`; ctx.font = `${Math.round(ls * 0.7)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < 5; i++) { const a = now / 1500 + i * 1.256; ctx.fillText('✦', x + Math.cos(a) * ls * 1.5, y + Math.sin(a) * ls * 0.8); }

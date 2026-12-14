@@ -100,7 +100,7 @@ function act(state, civ, cmd, reason) {
 const RESEARCH_PRIORITY = ['crop_rotation', 'surveying_tools', 'public_archives', 'ironworking', 'refined_metallurgy', 'masonry', 'systematic_inquiry', 'folk_remedies', 'horse_breeding', 'irrigation', 'frontier_law', 'road_building', 'deep_excavation', 'star_calendars', 'ruin_lore', 'mechanical_principles',
   'civil_service', 'census_rolls', 'water_mills', 'guild_charters', 'cartography', 'fortification', 'diplomatic_corps', 'astronomy', 'poor_relief',
   'imperial_administration', 'logistics', 'arcane_theory', 'crystal_lore', 'longbows', 'steel_making', 'professional_regiments', 'warding_circles', 'siege_engineering', 'plate_armour',
-  'navigation', 'field_surgery', 'liturgy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber',
+  'navigation', 'field_surgery', 'liturgy', 'haruspicy', 'clockwork', 'elemental_binding', 'grave_wardens', 'herbalism', 'consecration', 'automata', 'sacred_orders', 'veil_studies', 'stormcalling', 'planar_paths', 'living_timber',
   'selective_breeding', 'comparative_anatomy', 'mechanized_agriculture', 'public_health', 'draconic_anatomy', 'biomancy', 'enchanted_machinery', 'flight_harness', 'dragon_husbandry', 'draconic_communion', 'draconic_binding', 'dragon_rider_orders'];
 // Which two fields each court focuses its scholars on, in order of preference. A field with nothing
 // left to study gives way to the next, so scholars go where there is work.

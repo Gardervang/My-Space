@@ -1,6 +1,6 @@
 // ASP-2: the Royal Spellbook: every spell the arts can open, what it costs and does, which ones your
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
-import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded } from '../sim/magic.js';
+import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen } from '../sim/magic.js';
 import { TECHS } from '../sim/data.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -12,8 +12,8 @@ export function spellbookPanel(state) {
   const row = (k) => {
     const S = SPELLS[k], has = !!m.known[S.tech];
     const cd = (m.spellCd || {})[k], resting = cd != null && cd > state.day;
-    const short = has && !resting && (m.stock.mana < S.mana || (S.essence && (m.stock.essence || 0) < S.essence));
-    const status = !has ? `Needs ${esc(TECHS[S.tech]?.label || S.tech)}` : resting ? `Casters resting: ${cd - state.day} days` : short ? 'Not enough crystals' : 'Ready';
+    const short = has && !resting && !canAfford(state, m, k);
+    const status = !has ? `Needs ${esc(TECHS[S.tech]?.label || S.tech)}` : resting ? `Casters resting: ${cd - state.day} days` : short ? (S.food && (m.stock.food || 0) < S.food ? 'Not enough food for the sacrifice' : 'Not enough crystals') : 'Ready';
     return `<div class="spell ${has ? '' : 'spell--locked'}">
       <div class="spell__h"><i>${S.icon}</i><b>${esc(S.label)}</b><span class="spell__school">${esc(S.school)}</span><span class="spell__cost">${esc(costText(k))}</span></div>
       <p>${esc(S.text)}</p>
@@ -27,13 +27,14 @@ export function spellbookPanel(state) {
     if (p.rain2 && p.rain2.until > state.day) work.push(`☂ Rain called over ${esc(p.name)} (${p.rain2.until - state.day} days)`);
   }
   for (const a of state.armies) if (a.civ === m.id && a.veil > state.day) work.push(`☾ The ${esc(a.name)} is veiled (${a.veil - state.day} days)`);
-  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
+  for (const a of state.armies) if (a.civ === m.id && a.omen && a.omen.until > state.day) work.push(goodOmen(state, a) ? `☋ The ${esc(a.name)} marches under a good omen (${a.omen.until - state.day} days)` : `☋ An ill omen hangs over the ${esc(a.name)} (${a.omen.until - state.day} days)`);
+  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
   return `<h2>Spellbook</h2>
-    <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the casters must rest between castings.</p>
+    <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
     <h3>Spells</h3>${[...known, ...SPELL_ORDER.filter(k => !known.includes(k))].map(row).join('')}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
-    <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, and Firestorm and Blight need a war. Other courts cast too, and remember who burned their armies.</p>`;
+    <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, Firestorm and Blight need a war, and Read the Entrails tears a Veil of Shadows. Other courts cast too, and remember who burned their armies.</p>`;
 }
 
 // spells in the right-click menu: what can be cast on this target

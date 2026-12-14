@@ -2207,7 +2207,19 @@ Spells cost **mana crystals** (from crystal works, after Crystal lore). The two 
 | Firestorm | Elemental binding | 140 mana | an enemy army in reach | an eighth of it burns, its morale drops by 20 |
 | Blight | Death lore | 100 mana + 10 essence | an enemy town | its farms yield 40% less for a year |
 
-**Counterplay.** Greater Ward turns aside Firestorm and Blight. Veiled armies are hidden from rival AI and from the map. Rival realms cast too: they renew fields, restore stability, ward their towns and burn armies at war with them.
+**Counterplay.** Greater Ward turns aside Firestorm and Blight. Read the Entrails tears a Veil of Shadows. Veiled armies are hidden from rival AI and from the map. Rival realms cast too: they renew fields, restore stability, ward their towns and burn armies at war with them.
+
+### Haruspicy: gut magic
+
+The oldest magic does not need crystals at all. Its seers, the **haruspices**, read the future in the guts of sacrificed beasts, so their spells cost **food** (the beasts of the sacrifice) and no mana at all. **Haruspicy** (supernatural, needs Systematic inquiry and Horse breeding) opens the first two spells. The forbidden **Blood augury** (needs Haruspicy and Death lore) opens the third, and makes good omens more likely.
+
+| Spell | Art | Cost | Target | Effect |
+|---|---|---|---|---|
+| Read the Entrails | Haruspicy | 4,000 food | land you know | every province within two steps is surveyed, and the armies there are laid bare. A Veil of Shadows over them is torn |
+| Omen of Battle | Haruspicy | 3,000 food | your army | two times in three the omen is good (85% with Blood augury): +15 morale, and for two months +40 scouting in battle, so the army sees ambushes coming. Otherwise the omen is ill: −10 morale. One omen at a time |
+| The Great Sacrifice | Blood augury | the lives of 1 in 50 of a town (300 to 2,000) | your town | soul essence and mana from the dead, and a good omen for every army you have. The town loses 25 stability and is miserable (−8 happiness) for a year. Every court that knows the town hears of it, and every other realm thinks less of you for three years (−20, or −35 for those that know Liturgy) |
+
+Rival courts at war sacrifice before their armies march. Omens show under *Magic at work* in the Spellbook, and the sacrifices leave smoke over the altar on the map.
 
 ## Great works and doom weapons (ASP-3)
 

@@ -14,6 +14,14 @@
 //   Raise the Fallen    the dead of a recent battlefield rise to march with your army there
 //   Firestorm           elemental fire on an enemy army at war, within reach of your land or armies
 //   Blight              a curse on an enemy town at war: its farms wither for half a year
+// Haruspicy (gut magic: the future read in the entrails of sacrificed beasts) pays in food, not crystals:
+//   Read the Entrails   the land within two steps of a province is surveyed, and the armies there are
+//                       laid bare (a Veil of Shadows over them is torn)
+//   Omen of Battle      a sacrifice before the march: usually a good omen (morale, and for two months the
+//                       army foresees its enemy, so its scouting in battle is far better), sometimes ill
+//   The Great Sacrifice the forbidden rite: people of one of your towns are given to the knife. Soul
+//                       essence, mana and good omens for every army, paid for in stability, happiness
+//                       and the horror of every other court for three years
 // Each spell has a cooldown per realm. Counterplay: wards (Warding circles) turn hostile magic aside,
 // and the hostile spells are acts of war, so they need a war. Rival courts cast too (aiMagic).
 // State: civ.spellCd {spell: day}, p.ward / p.rain {until}, a.veil (day), civ.mods for yields.
@@ -49,11 +57,35 @@ export const SPELLS = {
   // ASP-5: the late arts
   summon_host: { label: 'Summon the Host', school: 'Conjuration', icon: '⚝', tech: 'planar_summoning', mana: 160, cd: 180, target: 'own_army',
     text: 'Spirits called from beyond the Veil ride with an army: its morale is restored in full and it gains 25 experience.' },
+  // Haruspicy: gut magic, paid in beasts (food) rather than crystals
+  read_entrails: { label: 'Read the Entrails', school: 'Haruspicy', icon: '☍', tech: 'haruspicy', mana: 0, food: 4000, cd: 45, target: 'land',
+    text: 'A beast is opened and its liver read: the province and every land within two steps of it are surveyed, and the armies there are seen, veiled or not.' },
+  battle_omen: { label: 'Omen of Battle', school: 'Haruspicy', icon: '☋', tech: 'haruspicy', mana: 0, food: 3000, cd: 60, target: 'own_army',
+    text: 'Sacrifice before the march. Two times in three the omen is good: +15 morale, and for two months the army foresees its enemy (far better scouting in battle). Otherwise it is ill: −10 morale.' },
+  great_sacrifice: { label: 'The Great Sacrifice', school: 'Haruspicy', icon: '🜏', tech: 'blood_augury', mana: 0, cd: 360, target: 'own_town',
+    text: 'The forbidden rite: one in fifty of a town\'s people are given to the knife. Soul essence and mana from their deaths, and a good omen for every army you have. The town loses 25 stability and is miserable for a year; every other court is horrified for three years.' },
   weave_land: { label: 'Weave the Land', school: 'Transmutation', icon: '✺', tech: 'reality_weaving', mana: 250, cd: 720, target: 'own_town',
     text: 'Reweave a town\'s land at its roots: its farms yield 25% more for good, and curses laid on its fields are undone.' },
 };
 export const SPELL_ORDER = Object.keys(SPELLS);
-export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, raiseShare: 0.25, raiseDays: 120, fireShare: 0.125, fireMorale: 20 };
+export const MAGIC = { wardDays: 720, rainDays: 180, rainMult: 2, veilDays: 90, raiseShare: 0.25, raiseDays: 120, fireShare: 0.125, fireMorale: 20,
+  // Haruspicy
+  entrailReach: 2, omenDays: 60, omenGood: 2 / 3, omenGoodBlood: 0.85, omenMorale: 15, omenIll: 10, omenScout: 40,
+  sacrificeShare: 0.02, sacrificeMin: 300, sacrificeMax: 2000, sacrificeEssence: 0.15, sacrificeMana: 0.2, sacrificeStab: 25, sacrificeHappy: 8, sacrificeDays: 365, horrorDays: 1095, horror: 20, horrorPious: 35 };
+// Haruspicy: an army with a good omen foresees its enemy (battle.js adds to its scouting)
+export const goodOmen = (state, a) => !!(a && a.omen && a.omen.good && a.omen.until > state.day);
+// the horror other courts feel at a realm that has given its people to the knife (diplo.js)
+export function horrorOf(state, viewer, doer) {
+  if (doer.sacrificed == null || state.day - doer.sacrificed > MAGIC.horrorDays || viewer.id === doer.id) return 0;
+  return viewer.known?.liturgy || viewer.known?.consecration ? MAGIC.horrorPious : MAGIC.horror;
+}
+// the provinces within n steps of a province
+function within(state, pid, n) {
+  const seen = new Set([pid]); let edge = [pid];
+  for (let i = 0; i < n; i++) { const next = []; for (const q of edge) for (const r of state.provinces[q].neighbors) if (!seen.has(r)) { seen.add(r); next.push(r); } edge = next; }
+  return [...seen];
+}
+const victimsAt = (p) => Math.min(MAGIC.sacrificeMax, Math.max(MAGIC.sacrificeMin, Math.round((p.pop?.civilians || 0) * MAGIC.sacrificeShare)));
 
 const armyOf = (state, id) => state.armies.find(a => a.id === id);
 export const warded = (state, pid) => { const p = state.provinces[pid]; return !!(p && p.ward && p.ward.until > state.day); };
@@ -86,6 +118,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   const mana = manaCost(state, civ, id);
   if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
+  if (S.food && (civ.stock.food || 0) < S.food) return `Needs ${S.food.toLocaleString('en')} food for the beasts of the sacrifice`;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   switch (S.target) {
     case 'own_town': if (!p || p.owner !== civ.id || !p.settlement) return 'Choose a town of yours'; break;
@@ -113,6 +146,8 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (id === 'veil_of_shadows' && veiled(state, a)) return 'The army is already veiled';
   if (id === 'greater_ward' && warded(state, p.id)) return 'The town is already warded';
   if (id === 'weave_land' && (civ.mods || []).some(m => m.prov === p.id && m.src === S.label)) return `${p.name} is already rewoven`;
+  if (id === 'battle_omen' && a.omen && a.omen.until > state.day) return 'The army has already had its omen';
+  if (id === 'great_sacrifice' && (p.pop?.civilians || 0) < MAGIC.sacrificeMin * 5) return `${p.name} is too small for the rite`;
   if (id === 'summon_host' && (a.morale ?? 100) >= 100 && (a.exp || 0) >= 100) return 'The army needs no spirits';
   return null;
 }
@@ -124,6 +159,7 @@ export function castSpell(state, civ, id, t = {}) {
   const S = SPELLS[id];
   post(civ, 'mana', -manaCost(state, civ, id), 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
+  if (S.food) post(civ, 'food', -S.food, 'spells');
   state.fx = (state.fx || []).filter(f => state.day - f.day < 60); // ASP-9: the marks a spell leaves on the map
   state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
@@ -187,6 +223,35 @@ export function castSpell(state, civ, id, t = {}) {
       for (const c of state.civs) if (c.mods) { const n = c.mods.length; c.mods = c.mods.filter(m => !(m.prov === p.id && m.key === 'b_farm' && m.amt < 0)); undone += n - c.mods.length; }
       what = `the land of ${p.name} is rewoven${undone ? ' and the curses on its fields come undone' : ''}`; break;
     }
+    case 'read_entrails': {
+      const area = within(state, p.id, MAGIC.entrailReach);
+      for (const q of area) civ.knowledge[q] = Math.max(civ.knowledge[q] || 0, q === p.id || state.provinces[p.id].neighbors.includes(q) ? 2 : 1);
+      const seen = state.armies.filter(x => x.civ !== civ.id && area.includes(x.prov));
+      let torn = 0;
+      for (const x of seen) if (veiled(state, x)) { x.veil = state.day; torn++; }
+      const men = seen.reduce((n, x) => n + (x.men || 0) + (x.dead || 0), 0);
+      what = `the liver speaks of the land around ${p.name}: ${seen.length ? `${seen.length} foreign ${seen.length > 1 ? 'armies' : 'army'} (${men.toLocaleString('en')} strong)` : 'no foreign army'} within two days' march${torn ? `, ${torn} of them hidden by a veil that is now torn` : ''}`; break;
+    }
+    case 'battle_omen': {
+      const good = rand(state, 'omen:' + civ.id) < (civ.known.blood_augury ? MAGIC.omenGoodBlood : MAGIC.omenGood);
+      a.omen = { until: state.day + MAGIC.omenDays, good };
+      a.morale = Math.max(0, Math.min(100, (a.morale ?? 100) + (good ? MAGIC.omenMorale : -MAGIC.omenIll)));
+      what = good ? `the signs are good for the ${a.name}: the soldiers march with confidence, and its scouts will see the enemy coming` : `the omen is ill for the ${a.name}, and the soldiers mutter`; break;
+    }
+    case 'great_sacrifice': {
+      const n = Math.min(victimsAt(p), p.pop.civilians - 1);
+      p.pop.civilians -= n;
+      civ.stats.deaths = (civ.stats.deaths || 0) + n; civ.stats.sacrificed = (civ.stats.sacrificed || 0) + n;
+      post(civ, 'essence', Math.round(n * MAGIC.sacrificeEssence), 'spells');
+      post(civ, 'mana', Math.round(n * MAGIC.sacrificeMana), 'spells');
+      p.stability = Math.max(0, (p.stability ?? 50) - MAGIC.sacrificeStab);
+      (civ.mods ||= []).push({ key: 'happiness', amt: -MAGIC.sacrificeHappy, until: state.day + MAGIC.sacrificeDays, prov: p.id, src: 'The Great Sacrifice' });
+      const armies = state.armies.filter(x => x.civ === civ.id);
+      for (const x of armies) { x.omen = { until: state.day + MAGIC.omenDays * 1.5, good: true }; x.morale = Math.min(100, (x.morale ?? 100) + MAGIC.omenMorale); }
+      civ.sacrificed = state.day;
+      for (const o of state.civs) if (o.id !== civ.id && !o.dead && (o.knowledge?.[p.id] || 0) > 0) log(state, o.id, `Word comes from ${p.name}: ${civ.short} has given ${n.toLocaleString('en')} of its own people to the knife to read the future in them.`, true);
+      what = `${n.toLocaleString('en')} of the people of ${p.name} are given to the knife; the entrails promise victory to ${armies.length} ${armies.length === 1 ? 'army' : 'armies'}, and every court that hears of it recoils`; break;
+    }
     default: break;
   }
   log(state, civ.id, `${S.label}: ${what}.`);
@@ -200,7 +265,7 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
-    if (!civ.ai || civ.stock.mana < 60) continue;
+    if (!civ.ai || civ.stock.mana < (civ.known.haruspicy ? 0 : 60)) continue;
     const known = spellsKnown(civ);
     if (!known.length) continue;
     if (rand(state, 'magic:' + civ.id) > 0.35) continue;
@@ -210,6 +275,7 @@ export function aiMagic(state) {
     if (known.includes('greater_ward')) for (const p of towns) if (state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && p.settlement.tier >= 2) tries.push(['greater_ward', { prov: p.id }]);
     if (known.includes('divine_restoration')) for (const p of towns) if ((p.stability ?? 50) < 40) tries.push(['divine_restoration', { prov: p.id }]);
     if (known.includes('verdant_renewal')) { const p = [...towns].sort((x, y) => y.pop.civilians - x.pop.civilians)[0]; if (p) tries.push(['verdant_renewal', { prov: p.id }]); }
+    if (known.includes('battle_omen') && civ.stock.food > 40000) for (const a of state.armies) if (a.civ === civ.id && a.men >= 1000 && state.wars.some(w => w.ended == null && (w.att.includes(civ.id) || w.def.includes(civ.id))) && !(a.omen && a.omen.until > state.day)) tries.push(['battle_omen', { army: a.id }]);
     for (const [id, t] of tries) if (!castSpell(state, civ, id, t)) break;
   }
 }
@@ -217,4 +283,6 @@ export function aiMagic(state) {
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
 export const manaCost = (state, civ, id) => Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1));
-export function costText(id) { const S = SPELLS[id]; return `${S.mana} mana${S.essence ? ` + ${S.essence} essence` : ''}`; }
+export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
+// can the realm pay for this spell (crystals, essence and beasts)?
+export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0); };

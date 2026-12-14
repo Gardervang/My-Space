@@ -5903,7 +5903,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 12 && all.every(S => TECHS[S.tech]) ? pass('twelve spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 15 && all.every(S => TECHS[S.tech]) ? pass('fifteen spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -5974,6 +5974,67 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   for (const c of w.civs) { c.known.grove_rites = 1; c.stock.mana = 400; }
   advanceDays(w, 360);
   w.civs.some(c => (c.stats?.spells || 0) > 0) ? pass(`rival courts cast their spells (${w.civs.reduce((t, c) => t + (c.stats?.spells || 0), 0)} in a year)`) : fail('ai magic');
+}
+
+console.log('Haruspicy: gut magic, the future read in the entrails');
+{
+  const MG = await import('../src/sim/magic.js');
+  const BT = await import('../src/sim/battle.js');
+  const { opinionFactors } = await import('../src/sim/diplo.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B, C] = state.civs;
+  const H = ['read_entrails', 'battle_omen', 'great_sacrifice'];
+  H.every(k => MG.SPELLS[k].school === 'Haruspicy') && TECHS.haruspicy.req.every(r => TECHS[r]) && TECHS.blood_augury.req.includes('death_lore')
+    ? pass('three spells of Haruspicy, opened by Haruspicy and the forbidden Blood augury') : fail('haruspicy defs');
+  MG.whyNotCast(state, A, 'battle_omen', { army: 0 }) === 'Your realm does not know the art' ? pass('the haruspices need their art') : fail('needs art');
+  A.known.haruspicy = 1; A.known.blood_augury = 1;
+  A.stock.mana = 500; A.stock.food = 1000;
+  /food/.test(MG.whyNotCast(state, A, 'read_entrails', { prov: A.capital }) || '') ? pass('the sacrifice is paid in beasts: without food there is no reading') : fail(`food ${MG.whyNotCast(state, A, 'read_entrails', { prov: A.capital })}`);
+  A.stock.food = 200000;
+  // Read the Entrails: the land around is surveyed, and a veiled army there is laid bare
+  const foe = muster(state, B, { men: 1200, dead: 0, guns: 0 });
+  const near = state.provinces[A.capital].neighbors[0];
+  foe.prov = near; foe.veil = state.day + 90;
+  const far = state.provinces[near].neighbors.filter(q => q !== A.capital && state.provinces[q].owner !== A.id);
+  for (const q of far) A.knowledge[q] = 0;
+  const f0 = A.stock.food, re = MG.castSpell(state, A, 'read_entrails', { prov: A.capital });
+  !re && !MG.veiled(state, foe) && far.every(q => A.knowledge[q] >= 1) && A.stock.food === f0 - MG.SPELLS.read_entrails.food
+    ? pass('Read the Entrails: two steps of land surveyed, a veiled army laid bare, and the beasts spent') : fail(`entrails ${re} ${foe.veil} ${A.stock.food}`);
+  // Omen of Battle: good or ill, never twice; a good omen sharpens the army's scouting in battle
+  const mine = muster(state, A, { men: 1500, dead: 0, guns: 0 });
+  mine.morale = 70;
+  const om = MG.castSpell(state, A, 'battle_omen', { army: mine.id });
+  !om && mine.omen && (mine.omen.good ? mine.morale === 85 : mine.morale === 60) ? pass(`Omen of Battle: the omen is ${mine.omen.good ? 'good (+15 morale)' : 'ill (−10 morale)'}`) : fail(`omen ${om} ${JSON.stringify(mine.omen)} ${mine.morale}`);
+  delete A.spellCd.battle_omen;
+  MG.whyNotCast(state, A, 'battle_omen', { army: mine.id }) === 'The army has already had its omen' ? pass('one omen at a time') : fail('omen twice');
+  let goods = 0;
+  const { state: tw } = newGame(7, { established: true }); const Z = tw.civs[0]; Z.known.haruspicy = 1; Z.stock.food = 1e7; Z.stock.mana = 1e5;
+  const za = muster(tw, Z, { men: 1000, dead: 0, guns: 0 });
+  for (let i = 0; i < 300; i++) { za.omen = null; Z.spellCd = {}; MG.castSpell(tw, Z, 'battle_omen', { army: za.id }); if (za.omen.good) goods++; }
+  goods > 160 && goods < 240 ? pass(`two omens in three are good (${goods} of 300)`) : fail(`good omens ${goods}`);
+  mine.omen = { until: state.day + 30, good: true };
+  const b = { id: 'omen-test' };
+  const s1 = deserialize(serialize(state)).state, s0 = deserialize(serialize(state)).state;
+  s0.armies.find(a => a.id === mine.id).omen = null;
+  const sc = (s) => BT.detectionScore(s, b, 'att', [s.armies.find(a => a.id === mine.id)], [s.armies.find(a => a.id === foe.id)], 'plains', false);
+  sc(s1) - sc(s0) === MG.MAGIC.omenScout ? pass(`a good omen: the army foresees its enemy (+${MG.MAGIC.omenScout} scouting in battle)`) : fail(`omen scout ${sc(s1)} ${sc(s0)}`);
+  // The Great Sacrifice: lives for power, paid for in stability, misery and the horror of other courts
+  const town = state.provinces[A.capital];
+  const pop0 = town.pop.civilians, ess0 = A.stock.essence || 0, stab0 = town.stability ?? 50;
+  const before = opinionFactors(state, B, A).some(([l]) => /knife/.test(l));
+  const gs = MG.castSpell(state, A, 'great_sacrifice', { prov: town.id });
+  const lost = pop0 - town.pop.civilians;
+  const after = opinionFactors(state, B, A).find(([l]) => /knife/.test(l));
+  !gs && lost >= MG.MAGIC.sacrificeMin && (A.stock.essence || 0) > ess0 && town.stability === Math.max(0, stab0 - MG.MAGIC.sacrificeStab)
+    && state.armies.filter(a => a.civ === A.id).every(a => MG.goodOmen(state, a)) && (A.mods || []).some(m => m.src === 'The Great Sacrifice' && m.amt < 0)
+    ? pass(`The Great Sacrifice: ${lost.toLocaleString('en')} lives for ${Math.round(A.stock.essence - ess0)} essence and a good omen for every army; the town reels`) : fail(`sacrifice ${gs} ${lost} ${town.stability}`);
+  !before && after && after[1] < 0 ? pass(`other courts recoil (${after[1]} opinion for three years)`) : fail(`horror ${before} ${after}`);
+  C.known.liturgy = 1;
+  (opinionFactors(state, C, A).find(([l]) => /knife/.test(l)) || [])[1] === -MG.MAGIC.horrorPious ? pass('the pious recoil further') : fail('pious horror');
+  state.day += MG.MAGIC.horrorDays + 1;
+  !opinionFactors(state, B, A).some(([l]) => /knife/.test(l)) ? pass('the horror fades after three years') : fail('horror fades');
+  const s2 = deserialize(serialize(state)).state;
+  s2.civs[0].sacrificed === A.sacrificed && s2.armies.find(a => a.id === mine.id).omen?.good === mine.omen.good ? pass('omens and sacrifices survive a save and load') : fail('save haruspicy');
 }
 
 console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');
