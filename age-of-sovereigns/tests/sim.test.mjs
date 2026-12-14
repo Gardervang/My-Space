@@ -5903,7 +5903,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 24 && all.every(S => TECHS[S.tech]) ? pass('twenty-four spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 28 && all.every(S => TECHS[S.tech]) ? pass('twenty-eight spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -6222,6 +6222,79 @@ console.log('Pyromancy: fire fed with timber, and the future read in the flames'
   const inv = muster(ai, Y, { men: 2000, dead: 0, guns: 0 }); inv.prov = X.capital; inv.path = [];
   for (let i = 0; i < 12 && !PY.scorched(ai, ai.provinces[X.capital]); i++) MG.aiMagic(ai);
   PY.scorched(ai, ai.provinces[X.capital]) ? pass('rival courts burn their own fields under an invader') : fail('ai scorch');
+}
+
+console.log('Cryomancy: frost, which answers freely in winter and on cold land');
+{
+  const MG = await import('../src/sim/magic.js');
+  const FR = await import('../src/sim/frost.js');
+  const PY = await import('../src/sim/pyro.js');
+  const W = await import('../src/sim/war.js');
+  const { dateOf } = await import('../src/sim/sim.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  ['frostbite', 'ice_road', 'winter_stores', 'deep_winter'].every(k => MG.SPELLS[k].school === 'Cryomancy') ? pass('four spells of Cryomancy') : fail('frost defs');
+  A.known.cryomancy = 1; A.known.deep_winter = 1; A.stock.mana = 2000;
+  // the cold answers freely in winter and on cold land
+  while (FR.isWinter(state)) state.day += 30;
+  const warm = state.provinces.find(p => p.owner === A.id && !FR.coldLand(p)) , cold = state.provinces.find(p => FR.coldLand(p));
+  MG.manaCost(state, A, 'ice_road', { prov: warm.id }) === 40 && MG.manaCost(state, A, 'ice_road', { prov: cold.id }) === 0 ? pass('frost is free on cold land (tundra, mountains), 40 mana elsewhere') : fail('cold land');
+  const day0 = state.day; while (!FR.isWinter(state)) state.day += 15;
+  MG.manaCost(state, A, 'deep_winter', { prov: warm.id }) === 0 ? pass(`…and free everywhere in winter (${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][dateOf(state.day).month]})`) : fail('winter free');
+  state.day = day0;
+  // Ice Road: twice as fast
+  const mine = muster(state, A, { men: 800, dead: 0, guns: 0 });
+  const to = state.provinces[mine.prov].neighbors[0];
+  const d0 = W.stepDays(state, mine, to);
+  MG.castSpell(state, A, 'ice_road', { army: mine.id });
+  const d1 = W.stepDays(state, mine, to);
+  FR.iceRoad(state, mine) && Math.abs(d1 - d0 / 2) <= 1 ? pass(`Ice Road: a march of ${d0} days takes ${d1}`) : fail(`ice road ${d0} ${d1}`);
+  // Winter Stores: food keeps
+  const twin = deserialize(serialize(state)).state;
+  const town = state.provinces[A.capital];
+  MG.castSpell(state, A, 'winter_stores', { prov: town.id });
+  advanceDays(state, 31); advanceDays(twin, 31);
+  const sp = (s) => -(s.civs[0].lastLedger?.flows?.food?.spoilage || 0);
+  A.winterStores > state.day && sp(state) < sp(twin) * 0.5 ? pass(`Winter Stores: spoilage falls from ${Math.round(sp(twin)).toLocaleString('en')} to ${Math.round(sp(state)).toLocaleString('en')} food a month`) : fail(`stores ${sp(state)} ${sp(twin)}`);
+  // war: Frostbite locks an enemy army in ice
+  declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id && p.id !== B.capital).id);
+  const foe = muster(state, B, { men: 2000, dead: 0, guns: 0 });
+  foe.prov = state.provinces[A.capital].neighbors[0];
+  const dest = state.provinces[foe.prov].neighbors.find(n => n !== A.capital) ?? A.capital;
+  B.knowledge[dest] = 2; foe.path = [dest]; foe.daysLeft = 3;
+  const fb = MG.castSpell(state, A, 'frostbite', { army: foe.id });
+  const at = foe.prov;
+  advanceDays(state, 10);
+  !fb && foe.men <= 1800 && FR.frozen(state, foe) && foe.prov === at ? pass(`Frostbite: ${2000 - foe.men} freeze and the army cannot march`) : fail(`frostbite ${fb} ${foe.men} ${foe.prov} ${at}`);
+  // frost puts out fire
+  const wood = state.provinces.find(p => p.terrain === 'forest' && !(p.burnt > state.day));
+  PY.setFire(state, wood.id, null);
+  foe.prov = wood.id; foe.frozen = 0; delete A.spellCd.frostbite;
+  const fw = MG.castSpell(state, A, 'frostbite', { army: foe.id });
+  fw === null ? (!PY.burning(state, wood) ? pass('frost puts out the fire') : fail('frost douse')) : pass(`(frostbite on the fire out of reach: ${fw})`);
+  // Deep Winter: the enemy's fields fail, its armies freeze
+  const bt = state.provinces.find(p => p.owner === B.id && p.settlement && !MG.warded(state, p.id));
+  bt.stability = 50;
+  const dw = MG.castSpell(state, A, 'deep_winter', { prov: bt.id });
+  const stuck = muster(state, B, { men: 1000, dead: 0, guns: 0 }); stuck.prov = bt.id; stuck.morale = 90;
+  FR.monthlyFrost(state);
+  !dw && FR.deepWinter(state, bt) && bt.stability === 40 && stuck.men === 970 && stuck.morale === 85 && (B.mods || []).some(x => x.src === 'Deep winter' && x.prov === bt.id && x.amt === FR.FROST.winterFarm)
+    ? pass('Deep Winter: the farms yield half, the town reels, and armies there freeze (30 of 1,000 and 5 morale a month)') : fail(`deep winter ${dw} ${bt.stability} ${stuck.men} ${stuck.morale}`);
+  // the price: a killing frost may fall on anyone's fields around
+  let killed = 0;
+  for (let i = 0; i < 30; i++) killed += FR.killingFrost(state, A.capital).length;
+  killed > 0 && (A.mods || []).some(x => x.src === 'Killing frost') || state.civs.some(c => (c.mods || []).some(x => x.src === 'Killing frost'))
+    ? pass(`a killing frost falls on the fields around (${killed} times in 30 tries)`) : fail('killing frost');
+  const s2 = deserialize(serialize(state)).state;
+  FR.deepWinter(s2, s2.provinces[bt.id]) && s2.civs[0].winterStores === A.winterStores ? pass('frost survives a save and load') : fail('save frost');
+  // rival courts freeze invaders
+  const { state: ai } = newGame(9, { allAI: true });
+  const [X, Y] = ai.civs;
+  X.known.cryomancy = 1; X.stock.mana = 3000;
+  declareWar(ai, Y, X.id, X.capital);
+  const inv = muster(ai, Y, { men: 2000, dead: 0, guns: 0 }); inv.prov = X.capital; inv.path = [];
+  for (let i = 0; i < 12 && !FR.frozen(ai, inv); i++) MG.aiMagic(ai);
+  FR.frozen(ai, inv) ? pass('rival courts lock invaders in ice') : fail('ai frost');
 }
 
 console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');

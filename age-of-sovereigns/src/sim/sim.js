@@ -81,6 +81,7 @@ import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js
 import { castSpell, aiMagic, altarTithe, setTithe } from './magic.js';
 import { swearPact, feedPatron, renounce, monthlyInfernal } from './infernal.js'; // Demonology
 import { monthlyPyro } from './pyro.js'; // Pyromancy
+import { monthlyFrost, storesKeep } from './frost.js'; // Cryomancy
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { setPattern, aiPatterns } from './patterns.js';
@@ -2084,6 +2085,7 @@ function monthly(state) {
   aiMagic(state); // ASP-2: rival courts cast their spells
   monthlyInfernal(state); // Demonology: patrons collect, rifts burn, ashen land spreads and heals
   monthlyPyro(state); // Pyromancy: wildfires burn and spread, scorched fields starve invaders
+  monthlyFrost(state); // Cryomancy: deep winter freezes armies and fields
   aiWorks(state); // ASP-3: rival courts raise great works, and use their doom weapons
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4
@@ -2219,13 +2221,14 @@ function settleCiv(state, civ) {
   let spoil = ECON.spoilage;
   if (has(civ, 'star_calendars')) spoil /= 2;
   if (hasNode(civ, 'prosperity', 'granaries')) spoil /= 2;
+  spoil *= storesKeep(state, civ); // Cryomancy: Winter Stores
   if (provs.some(p => p.settlement.buildings.some(b => b.type === 'granary'))) spoil *= 0.85;
   spoil *= physicRelief(state, civ); // a court alchemist's preserves
   const caps = storageCaps(state, civ, foodNeed);
   // each granary spoils its own store, and what it cannot hold rots faster
   for (const k of Object.keys(civ.granary).map(Number).sort((a, b) => a - b)) {
     const have = civ.granary[k] || 0, room = civ.foodNet.prov[k]?.cap ?? 0, over = Math.max(0, have - room);
-    const loss = Math.min(have, Math.floor((have - over) * spoil + over * 0.25));
+    const loss = Math.min(have, Math.floor((have - over) * spoil + over * 0.25 * storesKeep(state, civ)));
     if (loss > 0) post(civ, 'food', -loss, 'spoilage', k);
   }
   for (const g of GOODS) {

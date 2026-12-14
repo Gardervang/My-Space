@@ -11,6 +11,7 @@
 // separate and affects willingness to negotiate and happiness, never score.
 
 import { fireBars } from './pyro.js'; // Pyromancy
+import { frozen, iceRoad, FROST } from './frost.js'; // Cryomancy
 import { claimOn, personalUnion } from './dynasty.js';
 import { unionForbidsWar, vassalCallers, noteUnionWar, overlordUnion, makeUnion, UNION } from './unions.js';
 import { accordHas, accordDefenders } from './accords.js';
@@ -155,7 +156,7 @@ export function armyReach(state, civ, a) {
 export function isSeaLeg(state, from, to) { return from !== to && !state.provinces[from].neighbors.includes(to); }
 export function stepDays(state, a, pid, from = a.prov) {
   if (isSeaLeg(state, from, pid)) return sailDays(state, from, pid);
-  return Math.round(moveDays(state, pid, from) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march') / speedFactor(state, a));
+  return Math.round(moveDays(state, pid, from) * (a.guns ? 1.2 : 1) * pct(state.civs[a.civ], 'march') / speedFactor(state, a) * (iceRoad(state, a) ? FROST.iceRoad : 1)); // Cryomancy: the ice road
 }
 export function pathDays(state, a, path) { return path.slice(1).reduce((s, pid, i) => s + stepDays(state, a, pid, path[i]), 0); }
 
@@ -448,6 +449,7 @@ export function tickArmies(state) {
   for (const a of state.armies) {
     if (a.rest > 0) a.rest--;
     if (!a.path.length || inBattle(state, a)) continue;
+    if (frozen(state, a)) continue; // Cryomancy: locked in ice
     if (--a.daysLeft > 0) continue;
     arrive(state, a, a.path.shift());
   }

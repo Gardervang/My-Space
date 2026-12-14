@@ -38,7 +38,8 @@ import { basins } from './water.js';
 import { manaFactor } from './unions.js';
 import { addDebt, addTaint, taintOf, hasPact, aiInfernal } from './infernal.js';
 import { PYRO, timberFactor, mayIgnite, setFire, douse, scry, scorched, firewalled, aiPyro } from './pyro.js'; // Pyromancy
-import { opinionOf } from './diplo.js'; // Demonology
+import { opinionOf } from './diplo.js';
+import { FROST, freeCold, isWinter, frozen, iceRoad, deepWinter, killingFrost, bringWinter, aiFrost } from './frost.js'; // Cryomancy // Demonology
 
 export const SPELLS = {
   verdant_renewal: { label: 'Verdant Renewal', school: 'Druidism', icon: '❦', tech: 'grove_rites', mana: 60, cd: 60, target: 'own_town',
@@ -80,6 +81,15 @@ export const SPELLS = {
     text: 'Raise a wall of flame over a province on or beside your land or an army of yours: for two months no army at war with you can enter it, and any already there loses a twentieth of its soldiers. The fire may run wild.' },
   conflagration: { label: 'Conflagration', school: 'Pyromancy', icon: '♨', tech: 'inferno_lore', mana: 0, timber: 100, cd: 120, target: 'enemy_town',
     text: 'Set an enemy town at war ablaze: 3% of its people die, it loses 15 stability, its farms yield 40% less for half a year, and a wildfire starts in the land around it.' },
+  // Cryomancy: frost, free in winter and on cold land (frost.js keeps the cold itself)
+  frostbite: { label: 'Frostbite', school: 'Cryomancy', icon: '❄', tech: 'cryomancy', mana: 60, cd: 60, target: 'enemy_army',
+    text: 'Ice takes an enemy army at war, within reach: a tenth of it freezes, its morale falls by 10, and it cannot march for a month. Puts out any fire there. A killing frost may fall on the fields around.' },
+  ice_road: { label: 'Ice Road', school: 'Cryomancy', icon: '⛸', tech: 'cryomancy', mana: 40, cd: 90, target: 'own_army',
+    text: 'Rivers and marshes freeze hard under an army of yours: for two months it marches twice as fast.' },
+  winter_stores: { label: 'Winter Stores', school: 'Cryomancy', icon: '❅', tech: 'cryomancy', mana: 50, cd: 360, target: 'own_town',
+    text: 'Frost laid on the granaries of the realm: for a year food spoils at a quarter of the rate.' },
+  deep_winter: { label: 'Deep Winter', school: 'Cryomancy', icon: '☃', tech: 'deep_winter', mana: 160, cd: 180, target: 'enemy_town',
+    text: 'An unnatural winter on an enemy town at war and its land around for four months: farms yield half, the people are miserable, and armies there (not yours) lose 3% of their soldiers and 5 morale a month. A killing frost may spread beyond it.' },
   // Demonology: brimfire costs no crystals, only debt to the demon lord who lends it (infernal.js)
   brimfire: { label: 'Brimfire', school: 'Demonology', icon: '🜍', tech: 'rift_lore', mana: 0, debt: 10, cd: 60, target: 'enemy_army',
     text: 'Green-black fire from beyond the Veil on an enemy army at war, within reach: a sixth of it burns and its morale breaks. The land where it falls turns ashen. Costs no crystals: 10 debt to your patron.' },
@@ -169,7 +179,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (!civ.known[S.tech]) return 'Your realm does not know the art';
   const cd = (civ.spellCd || {})[id];
   if (cd != null && cd > state.day) return `The casters are spent: again in ${cd - state.day} days`;
-  const mana = manaCost(state, civ, id);
+  const mana = manaCost(state, civ, id, t);
   if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
   if (S.debt && !hasPact(civ)) return 'Your realm has sworn no pact with a demon lord';
@@ -194,6 +204,15 @@ export function whyNotCast(state, civ, id, t = {}) {
     if (!to || to.owner !== civ.id || !to.settlement || to.id === a.prov) return 'Choose another town of yours to open the gate to';
   }
   if (id === 'raise_fallen' && !battlefieldAt(state, a.prov)) return 'No battle was fought here in the last four months';
+  if (id === 'frostbite') {
+    if (!inReach(state, civ, a.prov)) return 'Too far: the army must be on or next to your land or one of your armies';
+    if (warded(state, a.prov)) return `${state.provinces[a.prov].name} is warded: the frost is turned aside`;
+    if (frozen(state, a)) return 'The army is already locked in ice';
+  }
+  if (id === 'ice_road' && iceRoad(state, a)) return 'The army already marches on ice';
+  if (id === 'winter_stores' && civ.winterStores > state.day) return 'The granaries are already frosted';
+  if (id === 'deep_winter' && warded(state, p.id)) return `${p.name} is warded: the winter is turned aside`;
+  if (id === 'deep_winter' && deepWinter(state, p)) return `${p.name} already lies in deep winter`;
   if (id === 'read_flames' && (p.owner == null || p.owner === civ.id)) return 'Choose a province of another realm';
   if (id === 'scorched_earth' && p.owner !== civ.id) return 'Choose a province of your own';
   if (id === 'scorched_earth' && scorched(state, p)) return `${p.name} is already scorched`;
@@ -229,7 +248,7 @@ export function castSpell(state, civ, id, t = {}) {
   const why = whyNotCast(state, civ, id, t);
   if (why) return why;
   const S = SPELLS[id];
-  post(civ, 'mana', -manaCost(state, civ, id), 'spells');
+  post(civ, 'mana', -manaCost(state, civ, id, t), 'spells');
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
   if (S.food) post(civ, 'food', -S.food, 'spells');
   if (S.debt) addDebt(state, civ, S.debt);
@@ -297,6 +316,31 @@ export function castSpell(state, civ, id, t = {}) {
       let undone = 0;
       for (const c of state.civs) if (c.mods) { const n = c.mods.length; c.mods = c.mods.filter(m => !(m.prov === p.id && m.key === 'b_farm' && m.amt < 0)); undone += n - c.mods.length; }
       what = `the land of ${p.name} is rewoven${undone ? ' and the curses on its fields come undone' : ''}`; break;
+    }
+    case 'frostbite': {
+      const n = Math.max(1, Math.floor(a.men * FROST.biteShare));
+      killFrom(state, a, 'men', Math.min(a.men, n));
+      a.morale = Math.max(0, (a.morale ?? 100) - FROST.biteMorale);
+      a.frozen = state.day + FROST.frozenDays;
+      const doused = douse(state, a.prov), kill = killingFrost(state, a.prov);
+      const foe = state.civs[a.civ];
+      log(state, foe.id, `Ice took the ${a.name}: ${n.toLocaleString('en')} froze, and it cannot march for a month. ${civ.short}'s frost-mages are blamed.`, true);
+      what = `ice takes ${foe.short}'s ${a.name}: ${n.toLocaleString('en')} freeze, and it is locked in place for a month${doused ? '; the fires there go out' : ''}${kill.length ? `; a killing frost falls on ${kill.length} ${kill.length === 1 ? 'province' : 'provinces'} around` : ''}`; break;
+    }
+    case 'ice_road': {
+      a.iceRoad = state.day + FROST.iceRoadDays;
+      if (a.path && a.path.length && a.daysLeft > 1) a.daysLeft = Math.max(1, Math.round(a.daysLeft * FROST.iceRoad));
+      what = `the rivers freeze hard under the ${a.name}`; break;
+    }
+    case 'winter_stores':
+      civ.winterStores = state.day + FROST.storesDays;
+      what = 'frost is laid on the granaries: the food will keep'; break;
+    case 'deep_winter': {
+      const foe = state.civs[p.owner];
+      const area = bringWinter(state, civ, p), kill = killingFrost(state, p.id);
+      p.stability = Math.max(0, (p.stability ?? 50) - 10);
+      log(state, foe.id, `An unnatural winter falls on ${p.name}${area.length > 1 ? ` and ${area.length - 1} provinces around it` : ''}, out of season. ${civ.short}'s frost-mages are blamed.`, true);
+      what = `deep winter falls on ${foe.short}'s ${p.name}${area.length > 1 ? ` and the land around (${area.length} provinces)` : ''}${kill.length ? `; the frost runs on beyond it` : ''}`; break;
     }
     case 'read_flames': {
       const other = state.civs[p.owner];
@@ -410,6 +454,7 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
+    aiFrost(state, civ, castSpell); // Cryomancy: freeze invaders, winter on enemy towns, frost the granaries
     aiPyro(state, civ, castSpell); // Pyromancy: scorched earth under an invader, fire on enemy towns
     aiInfernal(state, civ, castSpell); // Demonology: pacts, paying the debt, cleansing ashen land
     if (civ.ai && civ.known.haruspicy) civ.tithe = civ.stock.food > 150000 ? 0.1 : civ.stock.food > 60000 ? 0.05 : 0; // feed the altars from a full granary only
@@ -432,9 +477,16 @@ export function aiMagic(state) {
 
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
-export const manaCost = (state, civ, id) => Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1));
-export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', S.timber ? `${S.timber} timber` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
+export const manaCost = (state, civ, id, t = null) => (SPELLS[id].school === 'Cryomancy' && coldFree(state, t) ? 0 : Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1)));
+// Cryomancy: the cold answers freely in winter, and on cold land (the target's province)
+function coldFree(state, t) {
+  if (isWinter(state)) return true;
+  if (!t) return false;
+  const pid = t.prov ?? (t.army != null ? state.armies.find(a => a.id === t.army)?.prov : null);
+  return pid != null && freeCold(state, state.provinces[pid]);
+}
+export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana${S.school === 'Cryomancy' ? ' (free in winter or on cold land)' : ''}` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', S.timber ? `${S.timber} timber` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
 // can the realm pay for this spell (crystals, essence and beasts)?
-export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0) && (civ.stock.timber || 0) >= (S.timber ? timberCost(civ, id) : 0); };
+export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id, null) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0) && (civ.stock.timber || 0) >= (S.timber ? timberCost(civ, id) : 0); };
 // Pyromancy: wood for the fire (a Drakari court needs a quarter less)
 export const timberCost = (civ, id) => Math.round((SPELLS[id].timber || 0) * timberFactor(civ));

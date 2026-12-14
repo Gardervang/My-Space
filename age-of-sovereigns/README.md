@@ -2236,6 +2236,19 @@ Pyromancers burn **wood** instead of mana crystals. A **Drakari** court, born of
 
 **Wildfire: the price of fire.** Fire spells can set the land alight: forest most readily, then open plains and hills. Marsh, mountains and tundra never burn. A drought doubles the chance, and land under called rain never burns. A wildfire burns for two to four months. While it burns, farms in the province yield 30% less, forest camps 50% less, its people are unhappy, and armies there lose men. Each month it may leap to the land next door, across borders and into your own realm. **Summon Rain** puts out every fire in the province and around it. Burnt land cannot burn again for two years. Rival courts burn their fields under an invader, and set enemy towns ablaze.
 
+### Cryomancy: frost that answers freely in the cold
+
+Frost costs mana, but in winter (December to February), or cast on tundra or mountains, it **costs nothing**. **Cryomancy** (supernatural; needs Systematic inquiry) opens the first three spells. **Deep winter** (needs Cryomancy and Stormcalling) opens the last.
+
+| Spell | Art | Mana | Target | Effect |
+|---|---|---|---|---|
+| Frostbite | Cryomancy | 60 | an enemy army in reach | a tenth of its soldiers freeze, it loses 10 morale, and it is locked in ice for a month: it cannot march. Frost also puts out a wildfire where it falls |
+| Ice Road | Cryomancy | 40 | an army of yours | for two months it marches twice as fast over frozen ground |
+| Winter Stores | Cryomancy | 50 | a town of yours | for a year your food spoils only a quarter as fast |
+| Deep Winter | Deep winter | 160 | an enemy town at war | four months of winter fall on it and the enemy land around it. Farms there yield half, the people are unhappy, the town loses 10 stability, and armies not your own lose 3% of their soldiers and 5 morale a month. Fires go out |
+
+**Killing frost: the price of cold.** Frostbite and Deep Winter can send a killing frost onto the fields next door, whoever owns them, your own included: each has about a one-in-three chance of a quarter less harvest for three months. Rival courts lock invaders in ice, call winter down on enemy towns, and frost their granaries when they hold great stores.
+
 ### Demonology: pacts beyond the Veil
 
 Some courts bargain with what lives past the Veil. **Rift lore** (supernatural; needs Veil studies) lets your realm swear a **pact** with one of three demon lords. You make the pact in the Spellbook. The lord grants a gift for as long as the pact holds:

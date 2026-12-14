@@ -215,6 +215,10 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       ctx.fillStyle = 'rgba(190,205,255,.9)'; ctx.font = `${Math.round(ls * 0.55)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < 6; i++) { const a = rot + i * Math.PI / 3; ctx.fillText('ᛟᚱᛉᚦᛊᛞ'[i], x + Math.cos(a) * R, y + Math.sin(a) * R); }
     }
+    if (p.deepWinter && p.deepWinter.until > st.day) { // snow falling on frozen ground
+      ctx.fillStyle = 'rgba(232,240,252,.45)'; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 5.4, ls * 2.8, 0, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 28; i++) { const t = ((now / 3200) + i * 0.23) % 1, sx = x + ((i * 61) % 56 - 28) / 28 * ls * 4.5 + Math.sin(now / 700 + i) * ls * 0.3, sy = y - ls * 2 + t * ls * 4.5; ctx.fillStyle = `rgba(245,250,255,${0.9 * Math.sin(t * Math.PI)})`; ctx.beginPath(); ctx.arc(sx, sy, ls * 0.2, 0, Math.PI * 2); ctx.fill(); }
+    }
     if (p.wildfire && p.wildfire.until > st.day) { // wildfire: a line of flame and smoke
       for (let i = 0; i < 12; i++) { const t = ((now / 650) + i * 0.27) % 1, fx = x + ((i * 47) % 50 - 25) / 25 * ls * 4, fy = y + ls * 1.4 - t * ls * 2.2; ctx.fillStyle = `rgba(${240 - t * 40},${150 - t * 110},30,${0.85 * (1 - t)})`; ctx.beginPath(); ctx.arc(fx, fy, ls * (0.4 - t * 0.25), 0, Math.PI * 2); ctx.fill(); }
       for (let i = 0; i < 4; i++) { const t = ((now / 2400) + i / 4) % 1; ctx.fillStyle = `rgba(60,55,50,${0.35 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + (i - 1.5) * ls * 1.6, y - t * ls * 3, ls * (0.5 + t), 0, Math.PI * 2); ctx.fill(); }
@@ -262,6 +266,9 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       for (const id of [f.prov, f.to]) { const q = P[id]; if (!q || !known(id)) continue; const gx = X(map.ax(q)), gy = Y(map.ay(q)) - ls * 2.2; ctx.strokeStyle = `rgba(180,140,255,${fade})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(gx, gy, ls * 0.6 * (1 + 0.1 * Math.sin(now / 200)), ls * 1.0, 0, 0, Math.PI * 2); ctx.stroke(); }
     } else if (f.spell === 'raise_fallen') {
       for (let i = 0; i < 5; i++) { const t = ((now / 1400) + i / 5) % 1; ctx.fillStyle = `rgba(150,230,170,${fade * 0.6 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + (i - 2) * ls * 0.5, y + ls - t * ls * 2.2, ls * 0.18, 0, Math.PI * 2); ctx.fill(); }
+    } else if (f.spell === 'frostbite') { // ice crystals
+      ctx.fillStyle = `rgba(200,230,255,${fade * 0.9})`; ctx.font = `${Math.round(ls * 0.8)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (let i = 0; i < 6; i++) { const a = now / 2500 + i * 1.047; ctx.fillText('❄', x + Math.cos(a) * ls * 1.6, y + Math.sin(a) * ls * 0.8); }
     } else if (f.spell === 'brimfire') { // green-black fire
       for (let i = 0; i < 9; i++) { const t = ((now / 520) + i / 9) % 1, fx = x + Math.cos(i * 2.4) * ls * 1.4, fy = y + ls * 0.5 - t * ls * 1.8; ctx.fillStyle = `rgba(${60 + t * 30},${200 - t * 140},${50},${fade * 0.8 * (1 - t)})`; ctx.beginPath(); ctx.arc(fx, fy, ls * (0.35 - t * 0.2), 0, Math.PI * 2); ctx.fill(); }
     } else if (f.spell === 'great_sacrifice') { // smoke and a red glow over the altar

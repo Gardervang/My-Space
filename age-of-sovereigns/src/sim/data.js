@@ -539,6 +539,9 @@ Object.assign(TECHS, {
   // Demonology: pacts with the demon lords beyond the Veil, and the exorcists who answer them
   rift_lore:         { field: 'supernatural', cost: 720, label: 'Rift lore', req: ['veil_studies'], branch: 'planar', path: 'magical', effect: 'Something answers from beyond the Veil. A pact with a demon lord: Brimfire, Open the Vessels, Whispers in the Dark, and the Possessed.' },
   exorcism:          { field: 'supernatural', cost: 720, label: 'Exorcism', req: ['liturgy', 'warding_circles'], branch: 'divine', path: 'magical', bonus: { defence: 3 }, effect: 'The rites that drive demons out: cast Cleanse the Taint and Banish. Ashen land heals faster in your realm.' },
+  // Cryomancy: frost, which answers freely in winter and on cold land
+  cryomancy:         { field: 'supernatural', cost: 300, label: 'Cryomancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Frost magic, free in winter and on cold land: Frostbite, Ice Road and Winter Stores.' },
+  deep_winter:       { field: 'supernatural', cost: 720, label: 'Deep winter', req: ['cryomancy', 'stormcalling'], branch: 'leyline', path: 'magical', effect: 'Winter out of season: cast Deep Winter on an enemy town and the land around it.' },
   // Pyromancy: fire fed with timber, and the future read in the flames
   pyromancy:         { field: 'supernatural', cost: 300, label: 'Pyromancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Fire magic fed with timber, not crystals: Read the Flames and Scorched Earth. A Drakari court needs a quarter less wood.' },
   inferno_lore:      { field: 'supernatural', cost: 720, label: 'Inferno lore', req: ['pyromancy', 'elemental_binding'], branch: 'leyline', path: 'magical', effect: 'Great fires: Wall of Fire and Conflagration.' },

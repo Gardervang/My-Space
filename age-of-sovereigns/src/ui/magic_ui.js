@@ -4,6 +4,7 @@ import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen,
 import { TECHS, PATRONS, PATRON_ORDER } from '../sim/data.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
+import { deepWinter, frozen, iceRoad, isWinter } from '../sim/frost.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -33,13 +34,18 @@ export function spellbookPanel(state) {
   for (const a of state.armies) if (a.civ === m.id && a.mix?.possessed > 0) work.push(`♆ ${a.mix.possessed.toLocaleString('en')} Possessed march with the ${esc(a.name)}`);
   for (const p of state.provinces) {
     if (!((m.knowledge[p.id] || 0) > 0)) continue;
+    if (deepWinter(state, p)) work.push(`☃ Deep winter on ${esc(p.name)} (${p.deepWinter.until - state.day} days)`);
     if (burning(state, p)) work.push(`☲ Wildfire at ${esc(p.name)} (${p.wildfire.until - state.day} days)`);
     if (firewalled(state, p)) work.push(`♜ A wall of fire${p.firewall.by === m.id ? '' : ` of ${esc(state.civs[p.firewall.by]?.short || 'another court')}`} around ${esc(p.name)} (${p.firewall.until - state.day} days)`);
     if (scorched(state, p) && p.owner === m.id) work.push(`⛬ ${esc(p.name)}: scorched earth (${p.scorched.until - state.day} days)`);
   }
+  for (const a of state.armies) if ((m.knowledge[a.prov] || 0) > 0 && frozen(state, a)) work.push(`❄ The ${esc(a.name)}${a.civ === m.id ? '' : ` of ${esc(state.civs[a.civ]?.short || '')}`} is locked in ice (${a.frozen - state.day} days)`);
+  for (const a of state.armies) if (a.civ === m.id && iceRoad(state, a)) work.push(`⛸ The ${esc(a.name)} marches on ice (${a.iceRoad - state.day} days)`);
+  if (m.winterStores > state.day) work.push(`❅ The granaries are frosted: food keeps (${m.winterStores - state.day} days)`);
+  if (m.known.cryomancy && isWinter(state)) work.push('❄ It is winter: frost spells cost nothing');
   for (const a of state.armies) if (a.civ === m.id && a.veil > state.day) work.push(`☾ The ${esc(a.name)} is veiled (${a.veil - state.day} days)`);
   for (const a of state.armies) if (a.civ === m.id && a.omen && a.omen.until > state.day) work.push(goodOmen(state, a) ? `☋ The ${esc(a.name)} marches under a good omen (${a.omen.until - state.day} days)` : `☋ An ill omen hangs over the ${esc(a.name)} (${a.omen.until - state.day} days)`);
-  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice|Whispers/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
+  for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice|Whispers|Killing frost/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b></div>
