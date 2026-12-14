@@ -3314,6 +3314,7 @@ console.log('UX-01 strategic orders: commanders carry out standing orders throug
     const r = applyCommand(s, { civ: m.id, type: 'stance', army: a.id, kind: 'defend', prov: m.capital, risk: 'balanced' });
     const reg = ST.region(s, m, m.capital);
     const spot = reg.find(x => x !== a.prov && s.provinces[x].owner === m.id && !W.whyNotMove(s, m, a, x));
+    foe.troops = Math.max(foe.troops, 300); // the fixture needs an enemy that can field a small army
     applyCommand(s, { civ: foe.id, type: 'muster', men: 200 });
     const e = s.armies.filter(x => x.civ === foe.id).at(-1);
     if (!r.ok || !spot || !e) fail(`setup ${JSON.stringify(r)} ${spot} ${!!e}`);
