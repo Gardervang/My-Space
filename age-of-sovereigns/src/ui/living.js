@@ -215,6 +215,17 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       ctx.fillStyle = 'rgba(190,205,255,.9)'; ctx.font = `${Math.round(ls * 0.55)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (let i = 0; i < 6; i++) { const a = rot + i * Math.PI / 3; ctx.fillText('ᛟᚱᛉᚦᛊᛞ'[i], x + Math.cos(a) * R, y + Math.sin(a) * R); }
     }
+    if (p.wildfire && p.wildfire.until > st.day) { // wildfire: a line of flame and smoke
+      for (let i = 0; i < 12; i++) { const t = ((now / 650) + i * 0.27) % 1, fx = x + ((i * 47) % 50 - 25) / 25 * ls * 4, fy = y + ls * 1.4 - t * ls * 2.2; ctx.fillStyle = `rgba(${240 - t * 40},${150 - t * 110},30,${0.85 * (1 - t)})`; ctx.beginPath(); ctx.arc(fx, fy, ls * (0.4 - t * 0.25), 0, Math.PI * 2); ctx.fill(); }
+      for (let i = 0; i < 4; i++) { const t = ((now / 2400) + i / 4) % 1; ctx.fillStyle = `rgba(60,55,50,${0.35 * (1 - t)})`; ctx.beginPath(); ctx.arc(x + (i - 1.5) * ls * 1.6, y - t * ls * 3, ls * (0.5 + t), 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (p.firewall && p.firewall.until > st.day) { // a ring of flame
+      const R = ls * 3.2;
+      for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, f = 0.6 + 0.4 * Math.sin(now / 150 + i * 1.7); ctx.fillStyle = `rgba(250,${120 + f * 60},40,${0.75 * f})`; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * R, y + ls * 0.6 + Math.sin(a) * R * 0.5, ls * 0.28, ls * 0.6 * f, 0, 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (p.scorched && p.scorched.until > st.day) { // blackened fields
+      ctx.fillStyle = 'rgba(30,22,16,.35)'; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 4.5, ls * 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    }
     if (p.taint >= 10) { // ashen land: grey ash drifting, embers in the deepest
       const k = Math.min(1, p.taint / 100);
       ctx.fillStyle = `rgba(35,28,24,${0.18 + 0.3 * k})`; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 5, ls * 2.6, 0, 0, Math.PI * 2); ctx.fill(); // scorched ground

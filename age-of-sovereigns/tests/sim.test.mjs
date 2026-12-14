@@ -5903,7 +5903,7 @@ console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
   const { state } = newGame(42, { established: true });
   const [A, B] = state.civs;
   const all = Object.values(MG.SPELLS);
-  all.length === 20 && all.every(S => TECHS[S.tech]) ? pass('twenty spells, each opened by a technique the realm can learn') : fail('spell defs');
+  all.length === 24 && all.every(S => TECHS[S.tech]) ? pass('twenty-four spells, each opened by a technique the realm can learn') : fail('spell defs');
   A.stock.mana = 2000; A.stock.essence = 200;
   MG.whyNotCast(state, A, 'verdant_renewal', { prov: A.capital }) === 'Your realm does not know the art' ? pass('a spell needs its art') : fail('needs art');
   for (const S of all) A.known[S.tech] = 1;
@@ -6143,6 +6143,85 @@ console.log('Demonology: pacts with the demon lords beyond the Veil');
   rift.threat.strength = 1500; let raided = 0;
   for (let i = 0; i < 36 && !raided; i++) { for (const c of state.civs) c.lastRaid = null; monthlyThreats(state); if (state.civs.some(c => c.lastRaid && c.lastRaid.from === rift.id)) raided++; }
   raided > 0 ? pass('demons pour out of the rift and raid the land around') : fail('rift raids');
+}
+
+console.log('Pyromancy: fire fed with timber, and the future read in the flames');
+{
+  const MG = await import('../src/sim/magic.js');
+  const PY = await import('../src/sim/pyro.js');
+  const W = await import('../src/sim/war.js');
+  const { state } = newGame(42, { established: true });
+  const [A, B] = state.civs;
+  ['read_flames', 'scorched_earth', 'wall_of_fire', 'conflagration'].every(k => MG.SPELLS[k].school === 'Pyromancy' && MG.SPELLS[k].timber > 0 && !MG.SPELLS[k].mana)
+    ? pass('four spells of Pyromancy, paid in timber, never crystals') : fail('pyro defs');
+  A.known.pyromancy = 1; A.known.inferno_lore = 1; A.stock.timber = 10;
+  /timber/.test(MG.whyNotCast(state, A, 'read_flames', { prov: B.capital }) || '') ? pass('no wood, no fire') : fail('timber');
+  A.stock.timber = 2000;
+  // Read the Flames: a report on another realm
+  A.knowledge[B.capital] = 1;
+  const foe = muster(state, B, { men: 900, dead: 0, guns: 0 });
+  const t0 = A.stock.timber, rf = MG.castSpell(state, A, 'read_flames', { prov: B.capital });
+  !rf && A.scry?.civ === B.id && A.scry.lines.length >= 5 && A.knowledge[foe.prov] >= 1 && A.stock.timber === t0 - 30
+    ? pass(`Read the Flames: ${A.scry.lines.slice(0, 2).join(' ')}`) : fail(`scry ${rf} ${JSON.stringify(A.scry)}`);
+  MG.whyNotCast(state, { ...A, spellCd: {} }, 'read_flames', { prov: A.capital }) === 'Choose a province of another realm' ? pass('the flames are read on another realm') : fail('scry own');
+  // a Drakari court needs a quarter less wood
+  MG.timberCost({ ancestry: 'drakari' }, 'conflagration') === 75 && MG.timberCost({ ancestry: 'human' }, 'conflagration') === 100 ? pass('a Drakari court needs a quarter less wood') : fail('drakari cost');
+  // war: Scorched Earth starves the invader
+  declareWar(state, A, B.id, state.provinces.find(p => p.owner === B.id && p.id !== B.capital).id);
+  const home = state.provinces.find(p => p.owner === A.id && p.id !== A.capital) || state.provinces[A.capital];
+  foe.prov = home.id; foe.morale = 90;
+  const se = MG.castSpell(state, A, 'scorched_earth', { prov: home.id });
+  const m0 = foe.men;
+  PY.monthlyPyro(state);
+  !se && PY.scorched(state, home) && foe.men < m0 && foe.morale === 90 - PY.PYRO.scorchMorale && (A.mods || []).some(x => x.src === 'Scorched Earth' && x.prov === home.id)
+    ? pass(`Scorched Earth: the invader starves (${m0 - foe.men} lost and 8 morale in a month); your own farms there yield little`) : fail(`scorch ${se} ${foe.men} ${m0} ${foe.morale}`);
+  // Wall of Fire: no enemy may enter
+  const gate = state.provinces[A.capital].neighbors.find(n => state.provinces[n].owner === A.id) ?? A.capital;
+  const gp = state.provinces[gate];
+  B.knowledge[gate] = 2;
+  W.canEnter(state, B, gp) ? pass('before the wall, the enemy may march in') : fail('pre wall');
+  const wf = MG.castSpell(state, A, 'wall_of_fire', { prov: gate });
+  !wf && !W.canEnter(state, B, gp) && W.canEnter(state, A, gp) ? pass('Wall of Fire: no army at war with you can enter for two months') : fail(`wall ${wf}`);
+  state.day += PY.PYRO.wallDays + 1;
+  W.canEnter(state, B, gp) ? pass('…and then the fire dies down') : fail('wall ends');
+  // Conflagration: an enemy town burns, and a wildfire starts
+  const bt = state.provinces.find(p => p.owner === B.id && p.settlement && !MG.warded(state, p.id) && PY.PYRO.flammable[p.terrain] > 0 && !(p.burnt > state.day))
+    || state.provinces.find(p => p.owner === B.id && p.settlement);
+  const pop0 = bt.pop.civilians; bt.stability = 50; delete A.spellCd?.conflagration;
+  const cf = MG.castSpell(state, A, 'conflagration', { prov: bt.id });
+  !cf && bt.pop.civilians < pop0 && bt.stability === 35 && (B.mods || []).some(x => /conflagration/.test(x.src) && x.prov === bt.id)
+    ? pass(`Conflagration: ${(pop0 - bt.pop.civilians).toLocaleString('en')} die in ${bt.name}, its stability and farms fall${PY.burning(state, bt) ? ', and a wildfire starts' : ''}`) : fail(`conflag ${cf}`);
+  // wildfires: they burn the farms, spread through forest, and the rain puts them out
+  const forest = state.provinces.find(p => p.terrain === 'forest' && p.owner === B.id && !PY.burning(state, p) && !(p.burnt > state.day))
+    || state.provinces.find(p => p.terrain === 'forest' && !(p.burnt > state.day));
+  PY.setFire(state, forest.id, A.id) && PY.burning(state, forest) ? pass(`a wildfire at ${forest.name}`) : fail('set fire');
+  !PY.setFire(state, forest.id, A.id) ? pass('burnt land cannot burn again for now') : fail('reburn');
+  PY.monthlyPyro(state);
+  forest.owner == null || (state.civs[forest.owner].mods || []).some(x => x.src === 'Wildfire' && x.prov === forest.id && x.key === 'b_farm') ? pass('burning land: its farms and forest camps fail') : fail('fire mods');
+  // spread: forests in a drought burn readily
+  const { state: ws } = newGame(5, { established: true });
+  const wood = ws.provinces.filter(p => p.terrain === 'forest' && p.neighbors.some(n => ws.provinces[n].terrain === 'forest'));
+  let spreadN = 0;
+  for (const p of wood.slice(0, 12)) { PY.setFire(ws, p.id, null); }
+  for (let i = 0; i < 4; i++) { PY.monthlyPyro(ws); }
+  spreadN = ws.provinces.filter(p => PY.burning(ws, p) || (p.burnt && p.wildfire)).length;
+  spreadN > Math.min(12, wood.length) ? pass(`wildfires leap from forest to forest (${Math.min(12, wood.length)} fires became ${spreadN})`) : fail(`spread ${spreadN} ${wood.length}`);
+  PY.fireChance(ws, { terrain: 'marsh', id: 0 }) === 0 && PY.fireChance(ws, { terrain: 'forest', id: wood[0].id, rain2: { until: ws.day + 10 } }) === 0 ? pass('marsh will not burn, nor land under called rain') : fail('fire chance');
+  // Summon Rain puts it out
+  const lit = ws.provinces.find(p => PY.burning(ws, p));
+  const C = ws.civs[0]; C.known.stormcalling = 1; C.stock.mana = 500; C.knowledge[lit.id] = 2;
+  MG.castSpell(ws, C, 'summon_rain', { prov: lit.id });
+  !PY.burning(ws, lit) ? pass('Summon Rain puts the fire out') : fail('douse');
+  const s2 = deserialize(serialize(state)).state;
+  s2.civs[0].scry?.civ === B.id && PY.scorched(s2, s2.provinces[home.id]) ? pass('fires, walls and scrying survive a save and load') : fail('save pyro');
+  // rival courts burn their fields under an invader
+  const { state: ai } = newGame(9, { allAI: true });
+  const [X, Y] = ai.civs;
+  X.known.pyromancy = 1; X.stock.timber = 3000;
+  declareWar(ai, Y, X.id, X.capital);
+  const inv = muster(ai, Y, { men: 2000, dead: 0, guns: 0 }); inv.prov = X.capital; inv.path = [];
+  for (let i = 0; i < 12 && !PY.scorched(ai, ai.provinces[X.capital]); i++) MG.aiMagic(ai);
+  PY.scorched(ai, ai.provinces[X.capital]) ? pass('rival courts burn their own fields under an invader') : fail('ai scorch');
 }
 
 console.log('Legendary projects and doom weapons (ASP-3): works the whole world watches');

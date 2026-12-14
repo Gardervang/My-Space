@@ -10,6 +10,7 @@
 // blockade ±10) and is bargaining evidence, never transfer permission. Exhaustion is
 // separate and affects willingness to negotiate and happiness, never score.
 
+import { fireBars } from './pyro.js'; // Pyromancy
 import { claimOn, personalUnion } from './dynasty.js';
 import { unionForbidsWar, vassalCallers, noteUnionWar, overlordUnion, makeUnion, UNION } from './unions.js';
 import { accordHas, accordDefenders } from './accords.js';
@@ -91,6 +92,7 @@ function soldiersOf(state, civ) { return civ.troops + civ.troopsAway + armiesOf(
 // grant access (alliance or access treaty). Unknown land cannot be planned through.
 export function canEnter(state, civ, p) {
   if (civ.knowledge[p.id] < 1) return false;
+  if (fireBars(state, civ, p)) return false; // Pyromancy: a Wall of Fire
   if (p.owner === null || p.owner === civ.id) return true;
   if (atWar(state, civ.id, p.owner)) return true;
   return hasTreaty(state, 'access', civ.id, p.owner) || hasTreaty(state, 'alliance', civ.id, p.owner);

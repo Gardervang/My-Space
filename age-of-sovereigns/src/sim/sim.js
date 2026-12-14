@@ -80,6 +80,7 @@ import { FORMS, POLICIES, UNION, whyNotUnion, formClauses, makeUnion, leaveUnion
 import { setupStory, monthlyStories, setAsideStory, isStory } from './origins.js';
 import { castSpell, aiMagic, altarTithe, setTithe } from './magic.js';
 import { swearPact, feedPatron, renounce, monthlyInfernal } from './infernal.js'; // Demonology
+import { monthlyPyro } from './pyro.js'; // Pyromancy
 import { beginWork, abandonWork, unleash, monthlyWorks, aiWorks } from './legend.js';
 import { monthlyCatalogue, toggleWish, wishedIn, wishRoads } from './catalogue.js';
 import { setPattern, aiPatterns } from './patterns.js';
@@ -2082,6 +2083,7 @@ function monthly(state) {
   monthlyOps(state);
   aiMagic(state); // ASP-2: rival courts cast their spells
   monthlyInfernal(state); // Demonology: patrons collect, rifts burn, ashen land spreads and heals
+  monthlyPyro(state); // Pyromancy: wildfires burn and spread, scorched fields starve invaders
   aiWorks(state); // ASP-3: rival courts raise great works, and use their doom weapons
   monthlyWorks(state); // ASP-3: great works rise; the world answers doom weapons
   aiMinors(state, (c) => state.wars.some(w => !w.ended && (w.att.includes(c.id) || w.def.includes(c.id)))); // ASP-4

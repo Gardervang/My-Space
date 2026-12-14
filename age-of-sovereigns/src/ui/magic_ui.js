@@ -3,6 +3,7 @@
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS, PATRONS, PATRON_ORDER } from '../sim/data.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
+import { burning, firewalled, scorched } from '../sim/pyro.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -30,6 +31,12 @@ export function spellbookPanel(state) {
   for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && p.threat?.kind === 'demons') work.push(`🜍 A demon rift burns at ${esc(p.name)} (${p.threat.strength} strong)`);
   for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && taintOf(p) >= INFERNAL.minTaint) work.push(`🜍 ${esc(p.name)} lies ashen (${Math.round(taintOf(p))})`);
   for (const a of state.armies) if (a.civ === m.id && a.mix?.possessed > 0) work.push(`♆ ${a.mix.possessed.toLocaleString('en')} Possessed march with the ${esc(a.name)}`);
+  for (const p of state.provinces) {
+    if (!((m.knowledge[p.id] || 0) > 0)) continue;
+    if (burning(state, p)) work.push(`☲ Wildfire at ${esc(p.name)} (${p.wildfire.until - state.day} days)`);
+    if (firewalled(state, p)) work.push(`♜ A wall of fire${p.firewall.by === m.id ? '' : ` of ${esc(state.civs[p.firewall.by]?.short || 'another court')}`} around ${esc(p.name)} (${p.firewall.until - state.day} days)`);
+    if (scorched(state, p) && p.owner === m.id) work.push(`⛬ ${esc(p.name)}: scorched earth (${p.scorched.until - state.day} days)`);
+  }
   for (const a of state.armies) if (a.civ === m.id && a.veil > state.day) work.push(`☾ The ${esc(a.name)} is veiled (${a.veil - state.day} days)`);
   for (const a of state.armies) if (a.civ === m.id && a.omen && a.omen.until > state.day) work.push(goodOmen(state, a) ? `☋ The ${esc(a.name)} marches under a good omen (${a.omen.until - state.day} days)` : `☋ An ill omen hangs over the ${esc(a.name)} (${a.omen.until - state.day} days)`);
   for (const x of m.mods || []) if (x.until > state.day && /Verdant|Restoration|blight|Sacrifice|Whispers/i.test(x.src || '')) work.push(`${x.amt > 0 ? '❦' : '⚘'} ${esc(x.src)} on ${esc(state.provinces[x.prov]?.name || 'the realm')}: ${x.key === 'b_farm' ? `farms ${x.amt > 0 ? '+' : ''}${x.amt}%` : `${x.key} ${x.amt > 0 ? '+' : ''}${x.amt}`} (${x.until - state.day} days)`);
@@ -39,6 +46,7 @@ export function spellbookPanel(state) {
     ${tithePanel(state, m)}
     ${pactPanel(state, m)}
     <h3>Spells</h3>${[...known, ...SPELL_ORDER.filter(k => !known.includes(k))].map(row).join('')}
+    ${m.scry && state.day - m.scry.day < 365 ? `<h3>☲ What the flames showed</h3><p class="small"><b>${esc(state.civs[m.scry.civ]?.name || '')}</b>, ${Math.floor((state.day - m.scry.day) / 30)} months ago:</p><ul class="small">${m.scry.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
     <h3>Magic at work</h3>${work.length ? `<ul class="small">${work.map(w => `<li>${w}</li>`).join('')}</ul>` : '<p class="muted small">No spells are at work in the land you know.</p>'}
     <p class="small muted">Counterplay: a Greater Ward turns hostile spells aside, Firestorm and Blight need a war, and Read the Entrails tears a Veil of Shadows. Other courts cast too, and remember who burned their armies.</p>`;
 }

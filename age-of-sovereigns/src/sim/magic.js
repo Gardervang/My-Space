@@ -36,7 +36,9 @@ import { rand } from './rng.js';
 import { basins } from './water.js';
 
 import { manaFactor } from './unions.js';
-import { addDebt, addTaint, taintOf, hasPact, aiInfernal } from './infernal.js'; // Demonology
+import { addDebt, addTaint, taintOf, hasPact, aiInfernal } from './infernal.js';
+import { PYRO, timberFactor, mayIgnite, setFire, douse, scry, scorched, firewalled, aiPyro } from './pyro.js'; // Pyromancy
+import { opinionOf } from './diplo.js'; // Demonology
 
 export const SPELLS = {
   verdant_renewal: { label: 'Verdant Renewal', school: 'Druidism', icon: '❦', tech: 'grove_rites', mana: 60, cd: 60, target: 'own_town',
@@ -69,6 +71,15 @@ export const SPELLS = {
     text: 'Sacrifice before the march. Two times in three the omen is good: +15 morale, and for two months the army foresees its enemy (far better scouting in battle). Otherwise it is ill: −10 morale.' },
   great_sacrifice: { label: 'The Great Sacrifice', school: 'Haruspicy', icon: '🜏', tech: 'blood_augury', mana: 0, cd: 360, target: 'own_town',
     text: 'The forbidden rite: one in fifty of a town\'s people are given to the knife. Soul essence and mana from their deaths, and a good omen for every army you have. The town loses 25 stability and is miserable for a year; every other court is horrified for three years.' },
+  // Pyromancy: fire fed with timber (pyro.js keeps the fire itself)
+  read_flames: { label: 'Read the Flames', school: 'Pyromancy', icon: '☲', tech: 'pyromancy', mana: 0, timber: 30, cd: 60, target: 'land',
+    text: 'Stare into the fire and see another realm (choose any province it holds): its armies and their strength, how many stand at your border, what its scholars study, its wars, and what it thinks of you.' },
+  scorched_earth: { label: 'Scorched Earth', school: 'Pyromancy', icon: '⛬', tech: 'pyromancy', mana: 0, timber: 50, cd: 90, target: 'land',
+    text: 'Burn your own fields ahead of the invader (a province of yours): for a year every army at war with you there starves (4% of its soldiers and 8 morale a month), and your farms there yield 60% less. The fire may run wild.' },
+  wall_of_fire: { label: 'Wall of Fire', school: 'Pyromancy', icon: '♜', tech: 'inferno_lore', mana: 0, timber: 80, cd: 120, target: 'land',
+    text: 'Raise a wall of flame over a province on or beside your land or an army of yours: for two months no army at war with you can enter it, and any already there loses a twentieth of its soldiers. The fire may run wild.' },
+  conflagration: { label: 'Conflagration', school: 'Pyromancy', icon: '♨', tech: 'inferno_lore', mana: 0, timber: 100, cd: 120, target: 'enemy_town',
+    text: 'Set an enemy town at war ablaze: 3% of its people die, it loses 15 stability, its farms yield 40% less for half a year, and a wildfire starts in the land around it.' },
   // Demonology: brimfire costs no crystals, only debt to the demon lord who lends it (infernal.js)
   brimfire: { label: 'Brimfire', school: 'Demonology', icon: '🜍', tech: 'rift_lore', mana: 0, debt: 10, cd: 60, target: 'enemy_army',
     text: 'Green-black fire from beyond the Veil on an enemy army at war, within reach: a sixth of it burns and its morale breaks. The land where it falls turns ashen. Costs no crystals: 10 debt to your patron.' },
@@ -162,6 +173,7 @@ export function whyNotCast(state, civ, id, t = {}) {
   if (civ.stock.mana < mana) return `Needs ${mana} mana crystals`;
   if (S.essence && (civ.stock.essence || 0) < S.essence) return `Needs ${S.essence} soul essence`;
   if (S.debt && !hasPact(civ)) return 'Your realm has sworn no pact with a demon lord';
+  if (S.timber && (civ.stock.timber || 0) < timberCost(civ, id)) return `Needs ${timberCost(civ, id)} timber for the fire`;
   if (S.food && (civ.stock.food || 0) < S.food) return `Needs ${S.food.toLocaleString('en')} food for the beasts of the sacrifice`;
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   switch (S.target) {
@@ -182,6 +194,14 @@ export function whyNotCast(state, civ, id, t = {}) {
     if (!to || to.owner !== civ.id || !to.settlement || to.id === a.prov) return 'Choose another town of yours to open the gate to';
   }
   if (id === 'raise_fallen' && !battlefieldAt(state, a.prov)) return 'No battle was fought here in the last four months';
+  if (id === 'read_flames' && (p.owner == null || p.owner === civ.id)) return 'Choose a province of another realm';
+  if (id === 'scorched_earth' && p.owner !== civ.id) return 'Choose a province of your own';
+  if (id === 'scorched_earth' && scorched(state, p)) return `${p.name} is already scorched`;
+  if (id === 'wall_of_fire') {
+    if (!inReach(state, civ, p.id)) return 'Too far: on or next to your land or one of your armies';
+    if (firewalled(state, p)) return `${p.name} is already walled with fire`;
+  }
+  if (id === 'conflagration' && warded(state, p.id)) return `${p.name} is warded: the fire is turned aside`;
   if (id === 'brimfire' || id === 'banish') {
     if (!inReach(state, civ, a.prov)) return 'Too far: the army must be on or next to your land or one of your armies';
     if (warded(state, a.prov)) return `${state.provinces[a.prov].name} is warded: the spell is turned aside`;
@@ -213,6 +233,7 @@ export function castSpell(state, civ, id, t = {}) {
   if (S.essence) post(civ, 'essence', -S.essence, 'spells');
   if (S.food) post(civ, 'food', -S.food, 'spells');
   if (S.debt) addDebt(state, civ, S.debt);
+  if (S.timber) post(civ, 'timber', -timberCost(civ, id), 'spells');
   state.fx = (state.fx || []).filter(f => state.day - f.day < 60); // ASP-9: the marks a spell leaves on the map
   state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1)); // ASP-5: space folded
@@ -228,7 +249,8 @@ export function castSpell(state, civ, id, t = {}) {
       p.rain2 = { until: state.day + MAGIC.rainDays, by: civ.id };
       let broke = false;
       if (state.droughts) for (const [r, d] of Object.entries(state.droughts)) if (d && rootOf(state, p.id) === Number(r)) { delete state.droughts[r]; broke = true; }
-      what = `rain falls over ${p.name}${broke ? ' and the drought breaks' : ''}`; break;
+      const doused = douse(state, p.id); // Pyromancy: rain puts out wildfires
+      what = `rain falls over ${p.name}${broke ? ' and the drought breaks' : ''}${doused ? `, and ${doused} ${doused === 1 ? 'fire goes' : 'fires go'} out` : ''}`; break;
     }
     case 'divine_restoration':
       p.stability = Math.min(100, (p.stability ?? 50) + 15);
@@ -275,6 +297,34 @@ export function castSpell(state, civ, id, t = {}) {
       let undone = 0;
       for (const c of state.civs) if (c.mods) { const n = c.mods.length; c.mods = c.mods.filter(m => !(m.prov === p.id && m.key === 'b_farm' && m.amt < 0)); undone += n - c.mods.length; }
       what = `the land of ${p.name} is rewoven${undone ? ' and the curses on its fields come undone' : ''}`; break;
+    }
+    case 'read_flames': {
+      const other = state.civs[p.owner];
+      const lines = scry(state, civ, other, opinionOf);
+      what = `the flames show ${other.short}: ${lines.join(' ')}`; break;
+    }
+    case 'scorched_earth': {
+      p.scorched = { until: state.day + PYRO.scorchDays, by: civ.id };
+      (civ.mods ||= []).push({ key: 'b_farm', amt: PYRO.scorchFarm, until: state.day + PYRO.scorchDays, prov: p.id, src: 'Scorched Earth' });
+      const wild = mayIgnite(state, p.id, civ);
+      what = `the fields of ${p.name} are burned ahead of the enemy${wild ? ', and the fire runs wild' : ''}`; break;
+    }
+    case 'wall_of_fire': {
+      p.firewall = { until: state.day + PYRO.wallDays, by: civ.id };
+      let hit = 0;
+      for (const x of state.armies) if (x.prov === p.id && x.men > 0 && atWar(state, civ.id, x.civ)) { const n = Math.max(1, Math.floor(x.men * PYRO.wallLoss)); killFrom(state, x, 'men', Math.min(x.men, n)); hit += n; }
+      const wild = mayIgnite(state, p.id, civ);
+      what = `a wall of fire rises around ${p.name}${hit ? `: ${hit.toLocaleString('en')} enemy soldiers caught in it burn` : ''}${wild ? ', and the fire runs wild' : ''}`; break;
+    }
+    case 'conflagration': {
+      const foe = state.civs[p.owner];
+      const n = Math.min(p.pop.civilians - 1, Math.round(p.pop.civilians * 0.03));
+      if (n > 0) { p.pop.civilians -= n; foe.stats.deaths = (foe.stats.deaths || 0) + n; }
+      p.stability = Math.max(0, (p.stability ?? 50) - 15);
+      (foe.mods ||= []).push({ key: 'b_farm', amt: -40, until: state.day + 180, prov: p.id, src: `${civ.short}'s conflagration` });
+      const wild = setFire(state, p.id, civ.id);
+      log(state, foe.id, `${civ.short}'s pyromancers set ${p.name} ablaze: ${n.toLocaleString('en')} died in the fire.`, true);
+      what = `${foe.short}'s ${p.name} burns: ${n.toLocaleString('en')} die${wild ? ', and the fire spreads into the land' : ''}`; break;
     }
     case 'brimfire': {
       const n = Math.max(1, Math.floor(a.men * MAGIC.brimShare));
@@ -360,6 +410,7 @@ function rootOf(state, pid) { const b = basins(state); return b ? b.root[pid] : 
 // ones and turns fire on enemy armies near its land. One spell a month at most.
 export function aiMagic(state) {
   for (const civ of state.civs) {
+    aiPyro(state, civ, castSpell); // Pyromancy: scorched earth under an invader, fire on enemy towns
     aiInfernal(state, civ, castSpell); // Demonology: pacts, paying the debt, cleansing ashen land
     if (civ.ai && civ.known.haruspicy) civ.tithe = civ.stock.food > 150000 ? 0.1 : civ.stock.food > 60000 ? 0.05 : 0; // feed the altars from a full granary only
     if (!civ.ai || civ.stock.mana < (civ.known.haruspicy || civ.pact ? 0 : 60)) continue;
@@ -382,6 +433,8 @@ export function aiMagic(state) {
 // The spell's line in the interface: label, cost and what it does.
 // ASP-7: an arcane concord shares the burden of the rites
 export const manaCost = (state, civ, id) => Math.round(SPELLS[id].mana * (civ ? manaFactor(state, civ) : 1));
-export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
+export function costText(id) { const S = SPELLS[id]; return [S.mana ? `${S.mana} mana` : '', S.essence ? `${S.essence} essence` : '', S.food ? `${S.food.toLocaleString('en')} food` : '', S.debt ? `${S.debt} debt` : '', S.timber ? `${S.timber} timber` : '', id === 'great_sacrifice' ? 'lives (1 in 50)' : ''].filter(Boolean).join(' + '); }
 // can the realm pay for this spell (crystals, essence and beasts)?
-export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0); };
+export const canAfford = (state, civ, id) => { const S = SPELLS[id]; return (!S.debt || hasPact(civ)) && civ.stock.mana >= manaCost(state, civ, id) && (civ.stock.essence || 0) >= (S.essence || 0) && (civ.stock.food || 0) >= (S.food || 0) && (civ.stock.timber || 0) >= (S.timber ? timberCost(civ, id) : 0); };
+// Pyromancy: wood for the fire (a Drakari court needs a quarter less)
+export const timberCost = (civ, id) => Math.round((SPELLS[id].timber || 0) * timberFactor(civ));

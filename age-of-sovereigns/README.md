@@ -2223,6 +2223,19 @@ The oldest magic does not need crystals at all. Its seers, the **haruspices**, r
 
 Rival courts at war sacrifice before their armies march. Omens show under *Magic at work* in the Spellbook, and the sacrifices leave smoke over the altar on the map.
 
+### Pyromancy: fire fed with timber
+
+Pyromancers burn **wood** instead of mana crystals. A **Drakari** court, born of fire, needs a quarter less, and sets the land alight by accident only half as often. **Pyromancy** (supernatural; needs Systematic inquiry) opens the first two spells. **Inferno lore** (needs Pyromancy and Elemental binding) opens the great fires.
+
+| Spell | Art | Timber | Target | Effect |
+|---|---|---|---|---|
+| Read the Flames | Pyromancy | 30 | any province of another realm | the old art of fire-reading. You get a report on that realm: its armies and their strength (now on your map), how many of its soldiers stand at your border, what its scholars study, its wars, and what it thinks of you. If it hates you and its hosts gather at your border, the flames warn you to expect war. The report stays in the Spellbook |
+| Scorched Earth | Pyromancy | 50 | a province of yours | burn your own fields ahead of the invader. For a year every army at war with you there starves, losing 4% of its soldiers and 8 morale a month. Your own farms there yield 60% less |
+| Wall of Fire | Inferno lore | 80 | a province on or beside your land or an army of yours | for two months no army at war with you can march into it. Enemies already inside lose a twentieth of their soldiers |
+| Conflagration | Inferno lore | 100 | an enemy town at war | 3% of its people die, it loses 15 stability, its farms yield 40% less for half a year, and a wildfire starts around it |
+
+**Wildfire: the price of fire.** Fire spells can set the land alight: forest most readily, then open plains and hills. Marsh, mountains and tundra never burn. A drought doubles the chance, and land under called rain never burns. A wildfire burns for two to four months. While it burns, farms in the province yield 30% less, forest camps 50% less, its people are unhappy, and armies there lose men. Each month it may leap to the land next door, across borders and into your own realm. **Summon Rain** puts out every fire in the province and around it. Burnt land cannot burn again for two years. Rival courts burn their fields under an invader, and set enemy towns ablaze.
+
 ### Demonology: pacts beyond the Veil
 
 Some courts bargain with what lives past the Veil. **Rift lore** (supernatural; needs Veil studies) lets your realm swear a **pact** with one of three demon lords. You make the pact in the Spellbook. The lord grants a gift for as long as the pact holds:

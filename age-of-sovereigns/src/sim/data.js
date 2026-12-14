@@ -539,6 +539,9 @@ Object.assign(TECHS, {
   // Demonology: pacts with the demon lords beyond the Veil, and the exorcists who answer them
   rift_lore:         { field: 'supernatural', cost: 720, label: 'Rift lore', req: ['veil_studies'], branch: 'planar', path: 'magical', effect: 'Something answers from beyond the Veil. A pact with a demon lord: Brimfire, Open the Vessels, Whispers in the Dark, and the Possessed.' },
   exorcism:          { field: 'supernatural', cost: 720, label: 'Exorcism', req: ['liturgy', 'warding_circles'], branch: 'divine', path: 'magical', bonus: { defence: 3 }, effect: 'The rites that drive demons out: cast Cleanse the Taint and Banish. Ashen land heals faster in your realm.' },
+  // Pyromancy: fire fed with timber, and the future read in the flames
+  pyromancy:         { field: 'supernatural', cost: 300, label: 'Pyromancy', req: ['systematic_inquiry'], path: 'magical', effect: 'Fire magic fed with timber, not crystals: Read the Flames and Scorched Earth. A Drakari court needs a quarter less wood.' },
+  inferno_lore:      { field: 'supernatural', cost: 720, label: 'Inferno lore', req: ['pyromancy', 'elemental_binding'], branch: 'leyline', path: 'magical', effect: 'Great fires: Wall of Fire and Conflagration.' },
   // Haruspicy: gut magic, the future read in the entrails of the sacrifice
   haruspicy:         { field: 'supernatural', cost: 300, label: 'Haruspicy', req: ['systematic_inquiry', 'horse_breeding'], path: 'magical', effect: 'The haruspices read the future in the livers of sacrificed beasts: cast Read the Entrails and Omen of Battle (paid in food, not crystals).' },
   blood_augury:      { field: 'supernatural', cost: 720, label: 'Blood augury', req: ['haruspicy', 'death_lore'], branch: 'deathly', path: 'magical', effect: 'The forbidden rite: cast The Great Sacrifice. Omens of Battle come out good more often (85%).' },
