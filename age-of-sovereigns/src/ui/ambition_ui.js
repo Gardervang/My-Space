@@ -320,6 +320,9 @@ export function endingView(state, e) {
       : `${esc(D.label)} is over. After ${L.years < 1 ? 'less than a year' : `${L.years} year${L.years === 1 ? '' : 's'}`} the last of its sources was broken, and the world survived.`}
       ${mine ? `${esc(m.name)} stood against it${first ? ', first among all the realms' : ''}, and will be remembered for it.` : `${esc(m.name)} did not stand against it; others will be remembered for that.`}</p>
       <p>The ages are over. What follows is the Age of Legacy: nothing more is tested, and the chronicle weighs what each realm made of the world.</p>`;
+  } else if (e.why === 'conquered') { // LATE-02
+    title = 'The end of your realm'; cls = 'bad';
+    text = `<p class="lore">For a year every town of ${esc(m.name)} was held by its enemies, and no peace came to save it. Its land is divided among the conquerors; its statues are pulled down and its banners burned. The realm is no more.</p><p>The chronicle remembers what it was. You may watch the world go on without it.</p>`;
   } else if (e.why === 'fallen') {
     title = 'Your realm has fallen'; cls = 'bad';
     text = `<p class="lore">Every town of ${esc(m.name)} has been in enemy hands for half a year. The court survives only in name. You may watch the world go on, or keep fighting from what is left.</p>`;

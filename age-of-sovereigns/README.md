@@ -2335,6 +2335,19 @@ The Knowledge screen shows each field's mastery under its investigations.
 
 **Pawns fight back.** The art defends the realm that serves it: a pawn has +10 defence.
 
+## The late game, part two (LATE-02)
+
+- **The fall is told.** When a realm falls, by conquest or by being integrated into its overlord, a story pop-up tells you, with a painting of a toppled king's statue and the names of the realms that took its land. Show me the land jumps to its old capital.
+- **Your realm can fall too.** Computer-run realms are conquered after four months with every town held. Your own realm gets a year. After six months you see the existing "Your realm has fallen" screen and can keep fighting. After a full year, with no peace to save it, the realm is conquered and its land divided. A closing screen, *The end of your realm*, lets you watch the world go on. A peace that annexes your realm can never be imposed at the table.
+- **Bindings no longer all land in one season.**
+  - Once the fourth age allows it, each computer-run court's grandmasters choose their hour for the Binding. A court that waited for the age picks a date within six years; one that finishes later picks a date within a year and a half.
+  - Your own court is ready the moment its ruler is.
+  - A court whose waiting has fully ripened the art (ten years, +20%) may dare the Binding in the third age.
+  - The magic panel shows the date or the early chance.
+- **An outgrown vassal leaves.** A vassal at least 1.5 times its overlord's strength loses 20 loyalty ("They have outgrown the head") and renounces its fealty below 40.
+- **The long peace frays.** In the third age and later, if no war has been fought anywhere for 25 years, each year the strongest computer-run court bound in a union to a weaker neighbour leaves it. This covers federations, trade leagues, alliances, communions, concords, and protectorates, tributaries and confederations it heads. One test world that had locked itself into permanent unions and never went to war now has about thirty wars in 300 years.
+- **The road of industry.** The Knowledge screen's *Engines of the old world* card opens with the road of industry: Manufactories → Steam power → Railways → Steam tanks → War airships → Dreadnoughts. Each stage is marked done (✓), schematic found (◐) or not yet found. A line under it names the next stage and what it needs.
+
 ## Industry from the old world (IND-01)
 
 Basic metalwork is ordinary research. Bronze, iron, the blast furnace and steel need nothing special. **Industry does.** The machines that make an industrial age were built once before, by the old world, and must be found again before anyone can study them. The search works the way magic does.

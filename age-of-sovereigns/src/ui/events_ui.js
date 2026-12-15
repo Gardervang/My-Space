@@ -108,6 +108,18 @@ export function eventView(state, ev) {
         html: `<p>${esc(D.omens[ev.stage - 1])}</p>${ev.stage >= 2 ? '<p class="muted">Your scholars can now read how restless it is. Its omens are on the Ages screen (G); a realm that understands them can keep watch.</p>' : '<p class="muted">Nobody knows what it means. The chroniclers have written it down.</p>'}`,
         buttons: [go('The ages of the world', { screen: 'world' }), go('Show me', { prov: p.id }), ok('Let it be')] };
     }
+    case 'fall': { // LATE-02: a realm of the world is no more
+      const o = state.civs[ev.civ];
+      if (!o) return null;
+      const by = (ev.by || []).map(id => state.civs[id]).filter(Boolean);
+      const mine = (ev.by || []).includes(m.id);
+      return { ...base, image: 'assets/events/story_tyrant.webp', great: mine,
+        eyebrow: `${when} · ${ev.integrated ? 'A crown yielded' : 'A realm falls'}`, title: `The end of ${o.name}`,
+        html: `<p>${esc(ev.text)}</p>
+          <p>${ev.integrated ? 'Its banners come down without a battle; its people keep their homes under a new crown.' : 'Its statues are pulled down in the squares, and its banners are burned or folded away.'} ${mine ? `${esc(m.name)} takes its share of the land; the new provinces will need time to accept your rule.` : by.length ? `The chroniclers of ${esc(m.name)} note who grew by it: ${by.map(c => esc(c.short)).join(' and ')}.` : ''}</p>
+          <p class="muted">A realm can fall. Every town held by its enemies for long enough, and no peace to save it, ends a court for ever.</p>`,
+        buttons: [go('Show me the land', { prov: o.capital }), ok('So ends a realm')] };
+    }
     case 'lead': {
       const p = P(ev.prov);
       return { ...base, eyebrow: `${when} · Investigation`, title: `A lead in ${p.name}`,

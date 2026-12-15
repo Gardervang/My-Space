@@ -18,7 +18,7 @@
 // balance of power, the burden of the levy and whether the head kept its word; a vassal with little
 // loyalty and enough strength renounces its fealty (a breach, seen by every court).
 // Union bonuses are kept on the civ (`civ.ub`) and read by bonus.js; every union is in state.accords.
-import { realmPower, dissolve } from './war.js';
+import { realmPower, dissolve, bordering } from './war.js';
 import { log, post } from './sim.js';
 import { accordsOf, makeAccord, breachAccord, accordName } from './accords.js';
 import { religiosity } from './order.js';
@@ -38,7 +38,10 @@ export const UNION = {
   aiEvery: 12,          // an AI court weighs one union a year
   vassalPower: 3,       // a court fears to refuse fealty to one this much stronger
   integrate: { years: 40, loyalty: 70, size: 0.5 }, // LATE-01: a long and loyal vassal, half the overlord's size or less, is absorbed
+  outgrown: { ratio: 1.5, loyalty: -20, secede: 40 }, // LATE-02: a vassal half again its overlord's strength chafes, and leaves sooner
+  frays: { years: 25, age: 3, ratio: 1.5 },          // LATE-02: after a long world peace in the later ages, a strong court leaves a union with a weaker neighbour
 };
+const FRAY_FORMS = ['federation', 'trade_league', 'alliance', 'communion', 'concord', 'protectorate', 'tributary', 'confederation'];
 
 export const FORMS = {
   alliance:      { label: 'Defensive alliance', min: 2, max: 6, desc: 'Independent realms promise to defend one another.' },
@@ -258,8 +261,33 @@ export function monthlyUnions(state, hooks = {}) {
     else if (x.head != null && x.loyalty) subordinateMonth(state, x, hooks);
     if (x.form === 'federation' && x.council && state.day >= x.council.next) councilVote(state, x, hooks);
   }
+  longPeace(state);
   refreshBonuses(state);
   void month;
+}
+// LATE-02: the long peace frays. When no war has been fought anywhere for a generation, in the later
+// ages, the strongest court that is bound in a union to a much weaker neighbour leaves it (one a year).
+export function peaceYears(state) {
+  let last = 0;
+  for (const w of state.wars) last = Math.max(last, w.ended ?? state.day, w.start ?? 0);
+  return Math.floor((state.day - last) / 365);
+}
+function longPeace(state) {
+  const F = UNION.frays;
+  if ((state.age || 1) < F.age || state.rules?.noWar || state.day < (state.peaceFrayed || 0) + 365 || peaceYears(state) < F.years) return;
+  const power = new Map(state.civs.filter(c => !c.fallen).map(c => [c.id, realmPower(state, c)]));
+  let best = null;
+  for (const c of state.civs) {
+    if (c.fallen || !c.ai) continue;
+    for (const x of state.accords || []) {
+      if (!FRAY_FORMS.includes(x.form) || !x.parties.includes(c.id) || (x.head != null && x.head !== c.id)) continue;
+      const weak = x.parties.find(o => o !== c.id && power.has(o) && bordering(state, c.id, o) && power.get(c.id) >= F.ratio * power.get(o));
+      if (weak != null && (!best || power.get(c.id) > best.p)) best = { c, x, weak, p: power.get(c.id) };
+    }
+  }
+  if (!best) return;
+  state.peaceFrayed = state.day;
+  leaveUnion(state, best.c, best.x, `after ${peaceYears(state)} years without war its court no longer sees what the union gives it beside ${state.civs[best.weak].short}`);
 }
 function loyaltyTarget(state, x, sub, hooks) {
   const head = state.civs[x.head], s = state.civs[sub];
@@ -271,6 +299,7 @@ function loyaltyTarget(state, x, sub, hooks) {
   f.push([r >= 2 ? 'The head is far stronger' : r >= 1.2 ? 'The head is stronger' : 'The head is hardly stronger', r >= 2 ? 15 : r >= 1.2 ? 5 : -15]);
   f.push(['Years in the union', Math.round(Math.min(15, (state.day - x.start) / 365))]);
   if (x.form === 'vassal') f.push([`Levy (${x.levy || 'standard'})`, UNION.levyLoyalty[x.levy || 'standard']]);
+  if (r * UNION.outgrown.ratio <= 1) f.push(['They have outgrown the head', UNION.outgrown.loyalty]); // LATE-02
   if (x.kept) f.push(['The head defended them', Math.min(15, 5 * x.kept)]);
   if (x.dragged) f.push(['Dragged into the head\'s wars', -Math.min(15, 3 * x.dragged)]);
   return { v: clamp(f.reduce((a, [, v]) => a + v, 0), 0, 100), factors: f };
@@ -300,7 +329,8 @@ function vassalMonth(state, x, hooks) {
       return;
     }
   }
-  if (l < UNION.secede && realmPower(state, s) >= UNION.secedeStrength * realmPower(state, head)) {
+  const ps = realmPower(state, s), ph = realmPower(state, head);
+  if ((l < UNION.secede && ps >= UNION.secedeStrength * ph) || (l < UNION.outgrown.secede && ps >= UNION.outgrown.ratio * ph)) { // LATE-02: or it has outgrown its lord
     breachAccord(state, x, sub, 'it renounced its fealty');
     for (const id of [sub, x.head]) log(state, id, `${s.short} renounces its fealty to ${head.short} and stands alone.`, true);
     refreshBonuses(state);

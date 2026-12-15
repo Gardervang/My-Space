@@ -386,6 +386,8 @@ export function endingFor(state, civId) {
   if (state.result && !state.result.seenBy?.includes(civId)) {
     return { kind: state.result.winners.includes(civId) ? 'victory' : 'defeat', why: 'ambition', ambition: state.result.kind || 'restoration', winners: state.result.winners, day: state.result.day };
   }
+  const me = state.civs[civId];
+  if (me?.fallen && !state.closure.conquestSeen?.includes(civId)) return { kind: 'defeat', why: 'conquered', day: me.fallen }; // LATE-02
   const f = state.closure.fallen[civId];
   if (f != null && !state.closure.fallSeen?.includes(civId)) return { kind: 'defeat', why: 'fallen', day: f };
   if (state.legacy && !state.legacy.seenBy.includes(civId)) return { kind: 'legacy', why: 'reckoning', day: state.legacy.since };
@@ -397,6 +399,7 @@ export function ackEnding(state, civId, e) {
   if (!e) return;
   if (e.why === 'ambition' || e.why === 'restoration') { state.result.seenBy ||= []; state.result.seenBy.push(civId); }
   else if (e.why === 'fallen') { (state.closure.fallSeen ||= []).push(civId); }
+  else if (e.why === 'conquered') { (state.closure.conquestSeen ||= []).push(civId); (state.closure.fallSeen ||= []).push(civId); }
   else if (e.why === 'reckoning') { state.legacy.seenBy.push(civId); state.closure.reviewed = true; }
   else state.closure.reviewed = true;
 }

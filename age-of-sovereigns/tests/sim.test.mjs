@@ -6661,6 +6661,94 @@ console.log('The late game (LATE-01): realms fall, old rivals, the Binding in it
     bonus(c, 'defence') >= AR.ARCANA.pawnBonus.defence && AR.ARCANA.bindAge === 4 ? pass(`the pawn's art defends its vessel (defence +${bonus(c, 'defence')}); no Binding before the fourth age`) : fail(`pawn def ${bonus(c, 'defence')}`);
   }
 }
+console.log('The late game, part two (LATE-02): the fall told, a player conquered, the long peace frays, the hour of the Binding');
+{
+  const W = await import('../src/sim/war.js'), UN = await import('../src/sim/unions.js'), AR = await import('../src/sim/arcana.js'), AM = await import('../src/sim/ambition.js');
+  const IN = await import('../src/sim/industry.js'), EUI = await import('../src/ui/events_ui.js'), AUI = await import('../src/ui/ambition_ui.js');
+  const fsx = await import('node:fs');
+  const war = (seed, playerFalls) => {
+    const { state } = newGame(seed, { mapSize: 'standard', established: true });
+    const v = state.civs[1], t = playerFalls ? state.civs[state.playerCiv] : state.civs[2];
+    for (const c of state.civs) c.ai = c.id !== state.playerCiv;
+    if (!W.bordering(state, v.id, t.id)) {
+      const q = state.provinces.find(p => p.owner === null && !p.threat && p.neighbors.some(n => state.provinces[n].owner === t.id && n !== t.capital) && !p.seaOnly);
+      q.owner = v.id; v.knowledge[q.id] = 2; for (const n of q.neighbors) v.knowledge[n] = Math.max(v.knowledge[n] || 0, 1);
+    }
+    v.authority = 500; state.treaties = []; state.accords = [];
+    W.declareWar(state, v, t.id, W.warObjectives(state, v, t.id)[0].id);
+    for (const p of settledProvinces(state, t)) { p.occupier = v.id; p.siege = null; }
+    return { state, v, t };
+  };
+  // 1. the fall of a rival realm is told to the player, with its painting
+  {
+    const { state, v, t } = war(3, false);
+    state.civs[state.playerCiv].inbox = [];
+    W.conquer(state, t);
+    const ev = (state.civs[state.playerCiv].inbox || []).find(e => e.kind === 'fall');
+    const view = ev && EUI.eventView(state, ev);
+    t.fallen && view && view.image && fsx.existsSync(new URL('../' + view.image, import.meta.url)) && /end of/.test(view.title) && ev.by.includes(v.id)
+      ? pass(`a realm's fall reaches the player as a story with a painting: “${view.title}” (${view.eyebrow.split(' · ')[1]})`) : fail(`fall event ${t.fallen} ${JSON.stringify(ev)} ${view?.title}`);
+  }
+  // 2. a player's realm held for a year is conquered, and the closing screen says so
+  {
+    const { state, v, t } = war(4, true);
+    for (let i = 0; i < W.CONQUEST.player - 1; i++) W.monthlyConquest(state);
+    const early = t.fallen;
+    W.monthlyConquest(state);
+    const e = AM.endingFor(state, t.id), view = e && AUI.endingView(state, e);
+    AM.ackEnding(state, t.id, e);
+    advanceDays(state, 120);
+    !early && t.fallen && !state.provinces.some(p => p.owner === t.id) && e?.why === 'conquered' && /no more/.test(view.html) && AM.endingFor(state, t.id)?.why !== 'conquered'
+      ? pass(`a player's realm with every town held for ${W.CONQUEST.player} months is conquered (“${view.title}”); the world runs on`) : fail(`player conquest ${early} ${t.fallen} ${e?.why}`);
+  }
+  // 3. a vassal that has outgrown its overlord renounces its fealty sooner
+  {
+    const { state } = newGame(42, { established: true }); for (const c of state.civs) c.ai = true;
+    const head = state.civs[0], sub = state.civs[1];
+    let k = 0; for (const p of state.provinces) if (p.owner === null && !p.threat && k < 30) { p.owner = sub.id; k++; }
+    sub.troops = 50000; head.troops = 0; for (const a of state.armies) if (a.civ === head.id) a.men = 0;
+    const x = UN.makeUnion(state, 'vassal', [head.id, sub.id], head.id, 38);
+    const f = UN.loyaltyView(state, x, sub.id, {}).factors.find(([n]) => /outgrown/.test(n));
+    UN.monthlyUnions(state, { opinion: () => 0 });
+    f && !state.accords.includes(x) ? pass(`a vassal ${UN.UNION.outgrown.ratio}× its overlord's strength chafes (“${f[0]}” ${f[1]}) and leaves below ${UN.UNION.outgrown.secede} loyalty`) : fail(`outgrown ${JSON.stringify(f)} ${state.accords.includes(x)}`);
+  }
+  // 4. a generation of world peace in the later ages frays the unions: the strongest court leaves one
+  {
+    const { state } = newGame(42, { established: true }); for (const c of state.civs) c.ai = true;
+    const [a, b, c] = state.civs;
+    let k = 0; for (const p of state.provinces) if (p.owner === null && !p.threat && k < 30 && p.neighbors.some(n => state.provinces[n].owner === b.id)) { p.owner = a.id; k++; }
+    a.troops = 50000;
+    state.wars = []; state.age = 4;
+    const fed = UN.makeUnion(state, 'federation', [a.id, b.id, c.id]);
+    state.day = Math.max(state.day, 30 * 365);
+    UN.monthlyUnions(state, {});
+    const frayed = !fed.parties.includes(a.id) || !state.accords.includes(fed);
+    const s2 = newGame(42, { established: true }).state; for (const q of s2.civs) q.ai = true; s2.wars = []; s2.age = 2; s2.day = 30 * 365;
+    const fed2 = UN.makeUnion(s2, 'federation', [0, 1, 2]); UN.monthlyUnions(s2, {});
+    UN.peaceYears(state) >= UN.UNION.frays.years && frayed && fed2.parties.length === 3
+      ? pass(`after ${UN.peaceYears(state)} years without war in the fourth age, ${a.short} leaves the federation of the weaker; in the second age the peace holds`) : fail(`frays ${UN.peaceYears(state)} ${fed.parties} ${fed2.parties}`);
+  }
+  // 5. the grandmasters choose their hour: the Bindings of the world are spread over years; a ripened court may dare it early
+  {
+    const { state } = newGame(5, { established: true }); state.age = 4;
+    const hours = [];
+    for (const c of state.civs) { c.ai = true; c.devotion = { art: 'necromancy', depth: 3 }; c.arcana = { necromancy: { ch: 3, done: Object.fromEntries(AR.CHAPTERS[3].steps('necromancy').map(x => [`3:${x.id}`, 1])), wait: false, over: 0, began: 0, ripening: 1 } }; }
+    AR.monthlyArcana(state);
+    for (const c of state.civs) hours.push(c.arcana.necromancy.hour);
+    const spread = Math.max(...hours) - Math.min(...hours);
+    const s3 = newGame(5, { established: true }).state; s3.age = 3; const c3 = s3.civs[0];
+    c3.devotion = { art: 'necromancy', depth: 3, ripe: 0 }; const before = AR.bindAllowed(s3, c3); c3.devotion.ripe = AR.ARCANA.ripen.max;
+    hours.every(h => h >= state.day) && spread > 180 && !before && AR.bindAllowed(s3, c3)
+      ? pass(`ready courts choose their hour (spread over ${Math.round(spread / 365 * 10) / 10} years, not one season); a court fully ripened may dare the Binding in the third age`) : fail(`hours ${hours} ${before}`);
+  }
+  // 6. the road of industry at a glance
+  {
+    const { state } = newGame(5, { established: true }); const c = state.civs[0];
+    const L0 = IN.industryLadder(c); IN.gainSchematic(state, c, 'engine', 'test'); const L1 = IN.industryLadder(c);
+    L0.length === 6 && !L0[0].found && L1[0].found && L1[1].found && /Find/.test(L0[0].how) && /schematic is home/.test(L1[0].how)
+      ? pass(`the Knowledge screen shows the road of industry in ${L0.length} stages (${L0.map(x => x.label).join(' → ')}), each with what it needs next`) : fail(`ladder ${JSON.stringify(L1[0])}`);
+  }
+}
 console.log('Industry from the old world (IND-01): schematics, steam, tanks, airships, dreadnoughts');
 {
   const IN = await import('../src/sim/industry.js'), { techAvailable, migrate } = await import('../src/sim/sim.js');

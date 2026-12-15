@@ -24,6 +24,7 @@ import { WAR, TERRAIN, TIERS, DIPLO, INFRA } from './data.js';
 import { linkLevel, bestLink } from './links.js';
 import { captureArchives } from './diffusion.js';
 import { rand } from './rng.js';
+import { notify } from './events.js'; // LATE-02: the fall of a realm is told to the player
 import { bonus, pct } from './bonus.js';
 import { log, post, has, settledProvinces, moveDays, missingText, formatDate } from './sim.js';
 import { envOf, stageOf } from './env.js';
@@ -983,14 +984,14 @@ export function monthlyWar(state) {
 // ------------------------------------------------------------------ LATE-01: a realm can fall
 // A computer-run realm whose every town has been held by its enemies for some months is conquered:
 // its land goes to those who hold it, and it is gone from the world. (The player's realm falls as a defeat instead, ambition.js.)
-export const CONQUEST = { months: 4 };
+export const CONQUEST = { months: 4, player: 12 };
 export function monthlyConquest(state) {
   for (const civ of state.civs) {
-    if (civ.fallen || !civ.ai) { if (civ.overrun) civ.overrun = 0; continue; }
+    if (civ.fallen || (!civ.ai && civ.id !== state.playerCiv)) { if (civ.overrun) civ.overrun = 0; continue; }
     const towns = settledProvinces(state, civ);
     const held = towns.length > 0 && towns.every(p => p.occupier != null && atWar(state, p.occupier, civ.id));
     civ.overrun = held ? (civ.overrun || 0) + 1 : 0;
-    if (civ.overrun >= CONQUEST.months) conquer(state, civ);
+    if (civ.overrun >= (civ.ai ? CONQUEST.months : CONQUEST.player)) conquer(state, civ); // LATE-02: a player's realm held for a year is conquered too
   }
 }
 export function conquer(state, civ) {
@@ -1041,6 +1042,7 @@ export function dissolve(state, civ, victor, war = null, how = null) {
   }
   const text = how || `${civ.short} has fallen. Its last towns were held by its enemies; its land is divided between ${by.join(' and ') || state.civs[victor].short}, and the realm is no more.`;
   for (const o of state.civs) if (!o.fallen || o === civ) log(state, o.id, text, o.id === victor);
+  if (civ.id !== state.playerCiv) notify(state, state.playerCiv, { kind: 'fall', civ: civ.id, by: Object.keys(gains).map(Number), integrated: !!how, text }); // LATE-02
   return by;
 }
 

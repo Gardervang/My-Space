@@ -2,6 +2,7 @@
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS, PATRONS, PATRON_ORDER, RULER_CLASS } from '../sim/data.js';
+import { formatDate } from '../sim/sim.js';
 import { schoolBar, schoolsView, MSC, LEVEL_NAMES, SCHOOLS, MPA, pathCut } from '../sim/schools.js'; // MSC-01
 import { realmPath, pathView, PATH_ARTS, corruptOf, ARCANA, hungerOf, hungerStage } from '../sim/arcana.js'; // MPA-01
 import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.js';
@@ -105,7 +106,8 @@ function pathRow(state, m, k) {
   if (!v) return '';
   if (v.over) return `<p class="small muted">Path: complete${m.devotion?.art === k ? '' : ' (one art among many)'}.</p>`;
   if (v.wait) return `<p class="small">Path, chapter ${v.ch} of ${v.chapters}: <b>a decision awaits</b> in your events.</p>`;
-  if (v.ripening) return `<p class="small">Path complete but for the Binding: the grandmasters wait for the ${esc(v.ripening.age)}. The waiting has made the Binding ${Math.round(v.ripening.ripe * 100)}% likelier to hold (at most ${Math.round(ARCANA.ripen.max * 100)}%).</p>`; // LATE-01
+  if (v.ripening) return `<p class="small">Path complete but for the Binding: the grandmasters wait for the ${esc(v.ripening.age)}. The waiting has made the Binding ${Math.round(v.ripening.ripe * 100)}% likelier to hold (at most ${Math.round(ARCANA.ripen.max * 100)}%); once fully ripened it may be dared in the ${esc(v.ripening.early)}.</p>`; // LATE-01
+  if (v.hour) return `<p class="small">Path complete but for the Binding: the grandmasters will choose their hour, by ${esc(formatDate(v.hour))}.</p>`; // LATE-02
   return `<p class="small">Path, chapter ${v.ch + 1} of ${v.chapters}: <b>${esc(v.title)}</b>. ${v.steps.map(s => `<span class="${s.ok ? 'up' : 'muted'}">${s.ok ? '✓' : '○'} ${esc(s.text)}${s.n > 1 ? ` (${s.have}/${s.n})` : ''}</span>`).join(' ')}</p>`;
 }
 

@@ -169,3 +169,14 @@ export function engineView(civ) {
       techs: E.techs.map(id => ({ id, label: TECHS[id].label, known: !!civ.known[id], ready: (TECHS[id].req || []).every(x => civ.known[x]) })) };
   });
 }
+
+// LATE-02: the road of industry in its stages, for the Knowledge screen: found (◐) once its schematic is home, done once studied
+export function industryLadder(civ) {
+  const st = (k, id, label, glyph) => {
+    const found = hasSchematic(civ, k), T = TECHS[id], missing = (T.req || []).filter(x => !civ.known[x]).map(x => TECHS[x]?.label).filter(Boolean);
+    const how = civ.known[id] ? `${label} is yours` : !found ? `Find ${ENGINES[k].label} in a ruin's vaults, an old wreck or a fine treasure` : missing.length ? `Its schematic is home; study ${missing.join(' and ')} first` : `Its schematic is home: study ${T.label}`;
+    return { k, id, label, glyph, found, done: !!civ.known[id], how };
+  };
+  return [st('engine', 'manufactories', 'Manufactories', '⚙'), st('engine', 'steam_power', 'Steam power', '♨'), st('rail', 'rail_transport', 'Railways', '🛤'),
+    st('tank', 'steam_tanks', 'Steam tanks', '🛡'), st('airship', 'war_airships', 'War airships', '🎈'), st('dreadnought', 'dreadnoughts', 'Dreadnoughts', '⚓')];
+}

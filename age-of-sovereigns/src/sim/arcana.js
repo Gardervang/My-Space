@@ -39,7 +39,7 @@
 import { SCHOOLS, SCHOOL_ORDER, hasLore, schoolOf, MPA, pathCut } from './schools.js';
 import { DECISIONS, EFFECT_HOOKS } from './decisions.js';
 import { TECHS } from './data.js';
-import { log, post, settledProvinces } from './sim.js';
+import { log, post, settledProvinces, formatDate } from './sim.js';
 import { addTaint, taintOf } from './infernal.js';
 import { rand } from './rng.js';
 import { atWar, killFrom } from './war.js';
@@ -61,6 +61,8 @@ export const ARCANA = {
   pawnBonus: { legit: -10, opinion: -25, happiness: -2, defence: 10 }, // LATE-01: the art defends its vessel
   bindAge: 4,                            // LATE-01: the Binding is endgame: no court attempts it before the fourth age
   ripen: { perYear: 0.02, max: 0.2 },    // LATE-01: each year a devoted court waits for the age, the Binding grows likelier
+  hour: { waited: 6, fresh: 1.5 },        // LATE-02: once the age allows it, grandmasters choose their hour (up to 6 years after a long wait, 1.5 otherwise)
+  early: 3,                               // LATE-02: a court fully ripened may attempt it in the third age
   controlBonus: { legit: 5, opinion: 5 },
   ashCleanse: 2,
 };
@@ -404,6 +406,12 @@ function revelation(state, civ, k, q) {
   }
 }
 
+// LATE-02: the Binding belongs to the fourth age; a court whose art has fully ripened may dare it in the third
+export function bindAllowed(state, civ) {
+  const a = currentAge(state);
+  return a >= ARCANA.bindAge || (a >= ARCANA.early && (civ.devotion?.ripe || 0) >= ARCANA.ripen.max);
+}
+
 // ------------------------------------------------------------------ monthly
 export function monthlyArcana(state) {
   arcanaEvents();
@@ -422,10 +430,18 @@ export function monthlyArcana(state) {
       if (q.ch >= 1) revelation(state, civ, k, q);
       for (const x of steps) if (q.done[`${q.ch}:${x.id}`] == null && x.of(state, civ) >= x.n) q.done[`${q.ch}:${x.id}`] = state.day;
       if (!steps.every(x => q.done[`${q.ch}:${x.id}`] != null)) continue;
-      if (q.ch >= 3 && currentAge(state) < ARCANA.bindAge) { // LATE-01: the grandmasters wait for the age; the art ripens meanwhile
-        if (!q.ripening) { q.ripening = state.day || 1; log(state, civ.id, `${L(k)}: the grandmasters are ready, but the world is not. The Binding cannot be attempted before the ${AGES[ARCANA.bindAge].name}; every year of waiting makes it likelier to hold.`, true); }
+      if (q.ch >= 3 && !bindAllowed(state, civ)) { // LATE-01: the grandmasters wait for the age; the art ripens meanwhile
+        if (!q.ripening) { q.ripening = state.day || 1; log(state, civ.id, `${L(k)}: the grandmasters are ready, but the world is not. The Binding cannot be attempted before the ${AGES[ARCANA.bindAge].name}; every year of waiting makes it likelier to hold, and a court whose art has fully ripened may dare it in the ${AGES[ARCANA.early].name}.`, true); }
         civ.devotion.ripe = Math.round(Math.min(ARCANA.ripen.max, (civ.devotion.ripe || 0) + ARCANA.ripen.perYear / 12) * 10000) / 10000;
         continue;
+      }
+      if (q.ch >= 3) { // LATE-02: the grandmasters choose their hour, so the courts of the world do not all bind in one season
+        if (q.hour == null) {
+          const span = civ.ai ? (q.ripening ? ARCANA.hour.waited : ARCANA.hour.fresh) * 365 : 0; // a player's court is ready when its ruler is
+          q.hour = (state.day || 1) + Math.floor(rand(state, 'bind:' + civ.id) * span);
+          if (q.hour > state.day) log(state, civ.id, `${L(k)}: the age has come. The grandmasters will choose their hour for the Binding (by ${formatDate(q.hour)}).`, true);
+        }
+        if (state.day < q.hour) continue;
       }
       const seat = schoolOf(civ, k)?.seat ?? civ.capital;
       const ev = q.ch >= 3 ? `arc_${k}_bind` : `arc_${k}_${q.ch + 1}`;
@@ -449,7 +465,8 @@ export function pathView(state, civ, k) {
     return { text: x.t, have, n: x.n, ok: have >= x.n };
   });
   return { k, ch: q.ch, title: ch.title, text: ch.text(k), steps, wait: q.wait, over: !!q.over, chapters: 4,
-    ripening: q.ripening && !q.wait && !q.over && currentAge(state) < ARCANA.bindAge ? { age: AGES[ARCANA.bindAge].name, ripe: civ.devotion?.ripe || 0 } : null }; // LATE-01
+    ripening: q.ripening && !q.wait && !q.over && !bindAllowed(state, civ) ? { age: AGES[ARCANA.bindAge].name, early: AGES[ARCANA.early].name, ripe: civ.devotion?.ripe || 0, max: ARCANA.ripen.max } : null, // LATE-01
+    hour: q.ch >= 3 && !q.wait && !q.over && q.hour > state.day ? q.hour : null }; // LATE-02
 }
 export function realmPath(state, civ) {
   const r = reflectionOf(civ);
