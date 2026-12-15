@@ -74,6 +74,7 @@ import { whyNotAdvance, startAdvance } from './training.js';
 import { schoolGate, foundSchool, migrateSchools, loreFromKnown } from './schools.js'; // MSC-01
 import { monthlyArcana, arcanaEvents } from './arcana.js'; // MPA-01
 import { monthlyMind } from './mind.js'; // LIS-01
+import { industryEvents, monthlyIndustry, schematicsFromKnown, whyNotRefit, refitFleet } from './industry.js'; // IND-01
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -290,6 +291,7 @@ export function newGame(seed, opts = {}) {
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   state.msc = 1; // MSC-01: schools of magic begin with the world
   arcanaEvents(); // MPA-01
+  industryEvents(); state.ind = 1; for (const c of state.civs) schematicsFromKnown(c); // IND-01
   return { state, geo };
 }
 
@@ -381,6 +383,7 @@ export function migrate(state) {
   if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
   arcanaEvents(); // MPA-01: the paths' decisions exist before any pending one is shown
   if (!state.msc) { migrateSchools(state); state.msc = 1; } // MSC-01: arts already practised keep their schools
+  industryEvents(); if (!state.ind) { for (const c of state.civs) { schematicsFromKnown(c); if (c.known.steam_power) c.steamAsked = 1; } state.ind = 1; } // IND-01: machines already built keep their schematics
   migrateMortal(state); // GEN-01: ages, background traits, company purses and owners
   state.voyages ||= []; placeSeaFinds(state); // VOY-01
   for (const civ of state.civs) if (!civ.scholars || civ.research.mysticism || !civ.research.nature) {
@@ -916,6 +919,7 @@ export function applyCommand(state, cmd) {
       setStance(state, civ, army, cmd);
       break;
     }
+    case 'refitFleet': { const f = (state.fleets || []).find(x => x.id === cmd.fleet); why = whyNotRefit(state, civ, f); if (!why) refitFleet(state, civ, f); break; } // IND-01
     case 'buildFleet': {
       why = whyNotBuildFleet(state, civ, cmd.port, cmd.ships, cmd.fleet ?? null); if (why) break;
       detail = { fleet: buildFleet(state, civ, cmd.port, cmd.ships, cmd.fleet ?? null).id };
@@ -2102,6 +2106,7 @@ function monthly(state) {
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyArcana(state); // MPA-01: the paths of magic, their decisions, the Binding, and corruption
+  monthlyIndustry(state); // IND-01: the first engine asks what the realm will become
   monthlyMind(state); // LIS-01: each court's values, ruler, memories, plan and reactions
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);

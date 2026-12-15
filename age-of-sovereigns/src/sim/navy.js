@@ -13,6 +13,7 @@ import { rand } from './rng.js';
 import { log, post, missingText } from './sim.js';
 import { atWar, warsOf, sideOf, other, killFrom } from './war.js';
 import { battleWreck } from './voyages.js';
+import { dreadQuality, dreadArmour } from './industry.js'; // IND-01
 
 const F = () => WAR.fleet;
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -26,7 +27,7 @@ export function inSeaBattle(state, f) { return (state.seaBattles || []).some(b =
 export function shipCost(n) { const c = F().shipCost; return { gold: c.gold * n, timber: c.timber * n, iron: c.iron * n }; }
 export function fleetQuality(state, f) {
   const civ = state.civs[f.civ];
-  return (0.5 + 0.5 * civ.readiness) * (0.75 + 0.5 * f.exp / 100) * (0.6 + 0.4 * f.morale / 100) * (seaFolk(civ.ancestry)?.fleet || 1); // a sea people fights better afloat
+  return (0.5 + 0.5 * civ.readiness) * (0.75 + 0.5 * f.exp / 100) * (0.6 + 0.4 * f.morale / 100) * (seaFolk(civ.ancestry)?.fleet || 1) * dreadQuality(f); // a sea people fights better afloat; an iron fleet far harder (IND-01)
 }
 export function fleetPower(state, f) { return Math.round(f.ships * fleetQuality(state, f) * 100); }
 
@@ -244,7 +245,7 @@ function sinkShips(state, fleets, n, b, side) {
   const total = fleets.reduce((s, f) => s + f.ships, 0);
   if (!total) return;
   for (const f of fleets) {
-    f.dmg += n * f.ships / total;
+    f.dmg += n * f.ships / total * dreadArmour(f); // IND-01: iron hulls shrug off half
     const sunk = Math.min(f.ships, Math.floor(f.dmg));
     if (!sunk) continue;
     f.dmg -= sunk;

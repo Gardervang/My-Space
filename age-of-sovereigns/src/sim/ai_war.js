@@ -17,6 +17,7 @@ import {
 } from './war.js';
 import { fleetsOf, fleetPower, fleetReady, inSeaBattle, homeSeas, portsOn, fleetPath, fleetsIn, blockaded, shipCost, whyNotBuildFleet } from './navy.js';
 import { warLean, perceived, diploLean } from './mind.js'; // LIS-01
+import { whyNotRefit, refitCost } from './industry.js'; // IND-01
 import { opinionOf, fearOf, marketBoard, tradeRoute, treatiesOf, diploCapacity, diploUsed, treatyUtility } from './diplo.js';
 
 function act(state, civ, cmd, reason) {
@@ -164,6 +165,12 @@ function navy(state, civ) {
     const afford = Math.min(12, Math.floor((civ.stock.gold - 120) / c.gold), Math.floor((civ.stock.timber - 40) / c.timber), Math.floor(civ.stock.iron / c.iron), Math.floor((civ.troops - 60) / WAR.fleet.crew));
     if (port && afford >= WAR.fleet.minShips && !whyNotBuildFleet(state, civ, port.id, afford))
       act(state, civ, { type: 'buildFleet', port: port.id, ships: afford }, `Build ${afford} ships at ${port.name}: the enemy shares our waters.`);
+  }
+  // IND-01: an iron fleet, once the Leviathan is understood and the treasury can bear it (keeping a reserve)
+  if (civ.known.dreadnoughts) for (const f of mine) {
+    if (f.dread || whyNotRefit(state, civ, f)) continue;
+    const c = refitCost(f);
+    if (civ.stock.gold - c.gold >= 200 && civ.stock.iron - c.iron >= 40) act(state, civ, { type: 'refitFleet', fleet: f.id }, `Rebuild the ${f.name} as dreadnoughts.`);
   }
   fleetOrders(state, civ);
 }

@@ -28,6 +28,7 @@ import { chars, grantXp, attrMod, effectiveAttr, profFor, situational, passChanc
 import { hasCap, needText, CAPS } from './capabilities.js';
 import { seaHopDays, seaRoutes, portsOn, homeSeas } from './navy.js';
 import { partyHas } from './talents.js';
+import { wreckEngine } from './industry.js'; // IND-01
 
 export const VOY = {
   charter: 40,            // gold for the ship, on top of the party's provisions
@@ -898,6 +899,7 @@ function salvage(state, v, actor, margin) {
     const names = TREASURE.names[rarity];
     const tname = names[Math.floor(rand(state, 'loot') * names.length)];
     find(state, v, actor, tname, rarity, TREASURE.value[rarity], TREASURE.lore[tname] || TREASURE.desc[rarity]);
+    if (wreckEngine(state, civ, w.name.replace(/^The wreck of the /, ''))) vlog(state, v, 'In her engine room, iron the old world forged: the divers bring up its plates and drawings.'); // IND-01
     if (w.chart != null) {
       const i = isleById(state, w.chart);
       if (i && i.known[civ.id] == null) { i.known[civ.id] = state.day; vlog(state, v, `In the captain's cabin, a sealed chart: the way to ${i.name}, past the edge of the known sea.`); log(state, civ.id, `A chart from ${w.name.replace(/^The /, 'the ')} shows the way to ${i.name}.`); }

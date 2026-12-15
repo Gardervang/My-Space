@@ -9,6 +9,7 @@ import {
   blockaded, seaClosed, closedBy, seaHopDays, fleetPathDays, seaBattleAt, homeSeas,
 } from '../sim/navy.js';
 import { atWar } from '../sim/war.js';
+import { whyNotRefit, refitCost } from '../sim/industry.js'; // IND-01
 
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const act = (a, arg = {}) => `data-act="${a}" data-arg='${esc(JSON.stringify(arg))}'`;
@@ -35,7 +36,7 @@ export function fleetCard(state, m, f) {
   const hold = portsOn(state, m, f.sea).length > 0 && !f.path.length;
   const whyD = whyNotDisbandFleet(state, m, f);
   const home = homeSeas(state, m);
-  let h = `<div class="card ${sel ? 'sel' : ''}"><div class="row"><b>⛵ ${esc(f.name)}</b><span class="small muted">${fleetStatus(state, f)}</span></div>
+  let h = `<div class="card ${sel ? 'sel' : ''}"><div class="row"><b>${f.dread ? '⚓' : '⛵'} ${esc(f.name)}</b>${f.dread ? '<span class="chip">Dreadnoughts</span>' : ''}<span class="small muted">${fleetStatus(state, f)}</span></div>
     <dl class="kv"><dt>Ships</dt><dd>${f.ships}</dd><dt>Crews</dt><dd>${n0(f.crew)} sailors</dd>
     <dt>Strength</dt><dd>${n0(fleetPower(state, f))}</dd><dt>Morale</dt><dd>${Math.round(f.morale)}</dd><dt>Experience</dt><dd>${Math.round(f.exp)}</dd>
     <dt>Upkeep</dt><dd>${(f.ships * WAR.fleet.upkeep.gold).toFixed(1)} gold, ${f.ships * WAR.fleet.upkeep.timber} timber a month</dd></dl>`;
@@ -44,6 +45,7 @@ export function fleetCard(state, m, f) {
     <button class="btn ${sel ? 'solid' : ''}" ${act('selFleet', { id: f.id })} ${!fleetReady(state, f) ? 'disabled' : ''}>${sel ? `Selected: ${rc} a sea` : 'Select to sail'}</button>
     ${home.length && !home.includes(f.sea) ? `<button class="btn" ${act('sailFleet', { fleet: f.id, to: home[0] })}>Home waters</button>` : ''}
     <button class="btn" ${act('disbandFleet', { fleet: f.id })} ${whyD ? 'disabled' : ''} title="${esc(whyD || 'Crews return to the reserve; a third of the timber is salvaged')}">Pay off</button></div>`;
+  if (m.known.dreadnoughts && !f.dread) { const whyR = whyNotRefit(state, m, f), c = refitCost(f); h += `<div class="row"><button class="btn" ${act('refitFleet', { fleet: f.id })} ${whyR ? 'disabled' : ''} title="${esc(whyR || 'Two months in the yards')}">⚓ Rebuild as dreadnoughts</button><span class="small muted">${c.gold} gold, ${c.iron} metal, ${c.coal} coal</span></div>`; } // IND-01
   if (hold) {
     const port = portsOn(state, m, f.sea)[0];
     h += shipForm(state, m, port, f);

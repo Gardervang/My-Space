@@ -2292,6 +2292,48 @@ Magic is found before it is learned. There are fifteen arts, from Arcane and Div
 
 The **Spellbook** (key Q) lists every art: unknown (with any sign at home), lore found, ready to found (with the Found button), or founded with its rank and seat. Computer-run realms found their schools as soon as they can. An origin or decision that teaches a founding technique (The Forbidden Art: Arcane theory) brings its lore, but the school must still be founded. Older saves keep the arts they practised: each school whose founding technique was known is founded at the capital, as adepts if an advanced art was known. The rules are in `src/sim/schools.js`.
 
+## Industry from the old world (IND-01)
+
+Basic metalwork is ordinary research. Bronze, iron, the blast furnace and steel need nothing special. **Industry does.** The machines that make an industrial age were built once before, by the old world, and must be found again before anyone can study them. The search works the way magic does.
+
+**Five schematics** lie in the ruins:
+
+| Schematic | Unlocks research of |
+|---|---|
+| ⚙ The Old Engine | Manufactories, Steam power |
+| 🛤 The Iron Road Plates | Rail transport |
+| 🛡 The Crawling Fortress | Steam tanks |
+| 🎈 The Sky-Hull Drawings | Aerial warships |
+| ⚓ The Iron Leviathan | Dreadnoughts |
+
+Until a realm holds a schematic, its techniques never appear among the research offers. They cannot spread by diffusion and cannot be taken from captured archives.
+
+**Finding them.** Your companies find schematics in the old world:
+
+- **Ruin sanctums:** 10% for each realm and site, doubled with an engineers', forgewrights', tidewrights' or starwatchers' relic.
+- **Treasures:** legendary 12%, epic 4%.
+- **Ancient wrecks** raised on voyages: 25%.
+
+The Old Engine is the likeliest first find, and a relic's own kind of machine is likelier to follow.
+
+**The industrial path** recognises the old works 2.5 times as readily as other realms. It also studies every industrial technique for three quarters of the work. A realm that knew these machines already, from an origin or an older save, keeps their schematics.
+
+**The age of steam.** When the first engine turns, the realm decides what the engines will make of it:
+
+- **Mills in every town:** factories +20, workshops +10, tax +3, happiness −1.
+- **Under guild charter:** factories +8, legitimacy +5, happiness +1.
+- **The arsenal first:** smithies +15, combat +5, siege +15.
+
+The choice lasts for good.
+
+**Machines of war:**
+
+- **Steam tanks** are iron hulls on chains: a heavily armoured front-line construct with siege 4, fire-resistant. Each costs 70 gold, 40 equipment and 30 coal, with upkeep of 2 gold and 2 coal.
+- **Aerial warships** now need the Sky-Hull schematic and Aerial warships studied.
+- **Dreadnoughts:** once they are studied, a fleet in a sea with one of your ports can be rebuilt in iron and steam. Each ship costs 60 gold, 40 metal and 30 coal, and the fleet takes two months in the yards. It then fights 2.5 times as hard and takes half the damage. The AI rebuilds its fleets when it can afford to.
+
+The Knowledge screen's **Engines of the old world** card shows each schematic: found or not, how it was found, and how far its study has come. The fleet panel has the **Rebuild as dreadnoughts** button.
+
 ## Living intelligence: the other courts (LIS-01)
 
 The other courts do not simply play against you: each plays its own campaign. Four layers decide

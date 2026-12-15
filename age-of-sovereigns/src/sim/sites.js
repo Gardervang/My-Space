@@ -11,6 +11,7 @@
 // partial progress persists on the site.
 
 import { drawArt, gainLore, schoolGate, SCHOOLS, MSC } from './schools.js'; // MSC-01
+import { sanctumEngine, treasureEngine } from './industry.js'; // IND-01
 import { rand, makeLocalRng, hashString } from './rng.js';
 import { PROFESSIONS as PROFS, FOUNDATIONAL, knowsProfession, needsText, rootsOf, related, skill } from './professions.js';
 import { hallTrained, foreignTrainers, tickTraining } from './training.js';
@@ -261,6 +262,7 @@ export function drawLesson(state, civ, relic) {
 function sanctumArt(state, civ, ev, relic, p) {
   if (ev.art === undefined) ev.art = drawArt(state, civ, relic);
   if (ev.art) gainLore(state, civ, ev.art, `In the sanctum of ${p.name}, ${civ.short}'s company read what the old world wrote`);
+  sanctumEngine(state, civ, ev, relic, p); // IND-01: the old works may hold a schematic too
 }
 const site_relic = (p) => (p.site ? relicOf(p.site) : null);
 // The lesson, once drawn, is this realm's for good (documenting then recovering teaches the same thing).
@@ -841,6 +843,9 @@ function findTreasure(state, exp, actor, margin) {
     const art = drawArt(state, state.civs[exp.civ], site_relic(p));
     if (art) { f.art = art; gainLore(state, state.civs[exp.civ], art, `Written inside the ${name} that ${actor.name} found in ${p.name}`); elog(state, exp, `Inside the ${name}: the lore of ${SCHOOLS[art].label}.`); }
   }
+  // IND-01: or the drawings of an old machine
+  const eng = treasureEngine(state, state.civs[exp.civ], rarity, site_relic(p), name, p);
+  if (eng) { f.engine = eng; elog(state, exp, `Inside the ${name}: the drawings of an old machine.`); }
   actor.deeds.push(`Found the ${name} in ${p.name}`);
 }
 

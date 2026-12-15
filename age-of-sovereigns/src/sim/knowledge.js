@@ -9,6 +9,7 @@
 // can be pursued deliberately, at half again its cost. Discoveries (hidden branches) cannot be
 // directed: they must be found first.
 import { schoolGate } from './schools.js'; // MSC-01
+import { engineStudyMult } from './industry.js'; // IND-01
 import { isAny } from './professions.js';
 import { TECHS, BRANCHES, FIELDS, SCHOLARS, LABEL } from './data.js';
 import { settledProvinces, techAvailable, log, has, hasNode } from './sim.js';
@@ -81,7 +82,7 @@ export function breadthMult(civ, id) {
 }
 // MPA-01: a realm devoted to an art studies its ranks faster (15% less for each step of devotion)
 const devotedMult = (civ, id) => (TECHS[id]?.mastery && civ.devotion?.art === TECHS[id].mastery ? 1 - 0.15 * Math.min(3, civ.devotion.depth || 0) : 1);
-export const studyCost = (civ, id) => Math.round(TECHS[id].cost * breadthMult(civ, id) * devotedMult(civ, id));
+export const studyCost = (civ, id) => Math.round(TECHS[id].cost * breadthMult(civ, id) * devotedMult(civ, id) * engineStudyMult(civ, id)); // IND-01: an industrial realm studies the machines for less
 export const directMult = (civ) => (hasNode(civ, 'ingenuity', 'patent_rolls') ? 1.25 : DIRECT_MULT);
 export function directCost(civ, id) { return Math.round(studyCost(civ, id) * directMult(civ)); }
 // research offers per field: one, so each field's next study is a single opportunity (Open Inquiry adds a second)
@@ -96,7 +97,7 @@ export function whyNotDirect(state, civ, field, id) {
   if (r.active) return 'A project is already running in this field';
   if (civ.known[id]) return 'Already known';
   if (r.offers.includes(id)) return 'Already on offer: choose it as an ordinary project';
-  if (!techAvailable(civ, id)) return T.evidence && !civ.magic?.[T.evidence] ? 'This branch of knowledge has not been found yet' : !schoolGate(civ, id) ? (T.mastery ? 'Found the school first' : 'Your companies have not found the lore of this art') : 'Its prerequisites are not known';
+  if (!techAvailable(civ, id)) return T.evidence && !civ.magic?.[T.evidence] ? 'This branch of knowledge has not been found yet' : !schoolGate(civ, id) ? (T.engine ? 'Your companies have not found the schematic in the old world\'s ruins' : T.mastery ? 'Found the school first' : 'Your companies have not found the lore of this art') : 'Its prerequisites are not known';
   return null;
 }
 

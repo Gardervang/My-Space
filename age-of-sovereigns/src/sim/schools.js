@@ -100,6 +100,7 @@ export function pathTechs(civ) {
 // The gate read by techAvailable (sim.js) and the catalogue
 export function schoolGate(civ, id) {
   const t = TECHS[id];
+  if (t.engine && !civ.schematics?.[t.engine]) return false; // IND-01: industry is found, like the arts
   if (t.mastery) return !!schoolOf(civ, t.mastery);
   if (t.schoolRoot) return pathTechs(civ).has(id);
   return true;

@@ -91,6 +91,7 @@ import { whyNotUnleash } from '../sim/legend.js';
 import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
 import { courtsPanel, mindDebugPanel } from './mind_ui.js'; // LIS-01
+import { enginesBlock } from './industry_ui.js'; // IND-01
 import { SPELLS, whyNotCast, costText, spellsKnown } from '../sim/magic.js';
 import { ascensionsOf, ascendCost, roadOf, whyNotAscend, upkeepOf } from '../sim/ascension.js';
 import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap, scholarSplit, drawsOnFields } from '../sim/knowledge.js';
@@ -1688,6 +1689,7 @@ function knowledgePanel() {
   let h = '<h2>Council of Knowledge</h2><p class="small muted">Four fields, four ways of understanding the world: Society, Natural Philosophy, Engineering and the Supernatural. One project and one offer each (two with Open Inquiry). The offer is drawn when a project completes; what your realm does (wars, coasts, mines, ruins, temples, forests, trade, libraries) makes related study more likely to be offered. Set the offer aside to draw another, or pursue any technique you could learn deliberately, at half again the cost. The strongest techniques draw on knowledge from other fields. Age I has no reliable magic: the Supernatural means folklore and documented anomalies.</p>';
   h += scholarBlock(m);
   h += milestoneSummary(state, m) + wishBlock(state, m) + hybridBlock(state, m); // ASP-5, ASP-11
+  h += enginesBlock(state, m); // IND-01: the old world's machines
   for (const f of FIELDS) {
     const r = m.research[f];
     const rate = m.lastGains?.[f] ?? 6;
@@ -2410,6 +2412,7 @@ function handle(a, arg) {
       panelDirty = inspDirty = true; updateHint(); break;
     }
     case 'sailFleet': if (cmd({ type: 'sailFleet', fleet: arg.fleet, to: arg.to })) toast(`The fleet sets sail for ${state.seas[arg.to].name}.`); break;
+    case 'refitFleet': if (cmd({ type: 'refitFleet', fleet: arg.fleet })) { panelDirty = hudDirty = true; toast('The fleet goes into the yards to be rebuilt in iron.'); } break; // IND-01
     case 'disbandFleet': if (cmd({ type: 'disbandFleet', fleet: arg.fleet })) { toast('The fleet is paid off; its crews return to the reserve.'); if (nui.selFleet === arg.fleet) { nui.selFleet = null; map.selFleet = null; } if (sel && sel.kind === 'fleet' && sel.id === arg.fleet) select(null); } break;
     case 'buildFleet': {
       const n = nui.ships[arg.key] ?? (arg.fleet != null ? 2 : 5);

@@ -6555,6 +6555,97 @@ console.log('Living intelligence (LIS-01): identity, rulers, memory, plans, perc
   }
 }
 
+console.log('Industry from the old world (IND-01): schematics, steam, tanks, airships, dreadnoughts');
+{
+  const IN = await import('../src/sim/industry.js'), { techAvailable, migrate } = await import('../src/sim/sim.js');
+  const { studyCost } = await import('../src/sim/knowledge.js'), { whyNotUnit } = await import('../src/sim/units.js'), NV = await import('../src/sim/navy.js');
+  const game = (seed = 42) => newGame(seed, { established: true }).state;
+  const prep = (c, ids) => { for (const id of ids) c.known[id] = true; };
+  const foundations = (id) => { const out = new Set(); const walk = (x) => { for (const r of TECHS[x].req || []) { if (!out.has(r)) { out.add(r); walk(r); } } }; walk(id); return [...out]; };
+  // 1. machines are gated behind schematics; basic metalwork is not
+  {
+    const s = game(), c = s.civs[1];
+    c.schematics = {}; for (const id of ['manufactories', 'steam_power', 'steam_tanks', 'war_airships', 'dreadnoughts', 'rail_transport']) delete c.known[id];
+    prep(c, foundations('steam_tanks').filter(x => !TECHS[x].engine)); prep(c, foundations('dreadnoughts').filter(x => !TECHS[x].engine));
+    const blocked = !techAvailable(c, 'manufactories');
+    const metal = ['blast_furnace', 'steel_making'].filter(id => TECHS[id]).every(id => !TECHS[id].engine);
+    const field = TECHS.manufactories.field, offers0 = c.research[field].offers.includes('manufactories');
+    IN.gainSchematic(s, c, 'engine', 'In a test vault');
+    const open = techAvailable(c, 'manufactories') && c.research[field].offers.includes('manufactories');
+    blocked && !offers0 && metal && open && !techAvailable(c, 'steam_tanks')
+      ? pass('manufactories cannot be researched until the Old Engine is found; finding it puts them among the offers; ordinary metalwork needs no schematic')
+      : fail(`gate ${blocked} ${offers0} ${metal} ${open} ${techAvailable(c, 'steam_tanks')}`);
+  }
+  // 2. the old world gives schematics: sanctums, treasures and wrecks, likelier for the industrial path
+  {
+    const base = game(7), trial = (path, fn, n = 600) => { let hit = 0; const s = base, c = s.civs[1]; c.path = path; for (let i = 0; i < n; i++) { c.schematics = {}; if (fn(s, c)) hit++; } return hit / n; };
+    const p = (s) => s.provinces[0];
+    const sanct = (path) => trial(path, (s, c) => { const ev = {}; IN.sanctumEngine(s, c, ev, 'engineers', p(s)); return !!ev.engine && IN.hasSchematic(c, ev.engine); });
+    const wreck = trial('industrial', (s, c) => !!IN.wreckEngine(s, c, 'Old Hull'));
+    const treas = trial('industrial', (s, c) => !!IN.treasureEngine(s, c, 'legendary', 'forgewrights', 'Iron Codex', p(s)));
+    const a = sanct('industrial'), b = sanct('arcane');
+    const s = game(), c = s.civs[1]; c.schematics = {}; const ev = { engine: 'tank' }; IN.sanctumEngine(s, c, ev, null, p(s)); const again = ev.engine === 'tank' && IN.hasSchematic(c, 'tank');
+    a > b * 1.8 && a > 0.3 && b > 0.05 && b < 0.35 && wreck > 0.4 && treas > 0.15 && again
+      ? pass(`schematics come from the old world: a sanctum with an engineers' relic ${Math.round(a * 100)}% for an industrial realm against ${Math.round(b * 100)}% for others; wrecks ${Math.round(wreck * 100)}%, legendary treasures ${Math.round(treas * 100)}%`)
+      : fail(`odds ${a} ${b} ${wreck} ${treas} ${again}`);
+    // the engine is likeliest first; a schematic is never drawn twice
+    let eng = 0; for (let i = 0; i < 300; i++) { const d = base.civs[2]; d.schematics = {}; if (IN.drawEngine(base, d) === 'engine') eng++; }
+    const t = game(), d = t.civs[1]; d.schematics = Object.fromEntries(IN.ENGINE_ORDER.filter(k => k !== 'rail').map(k => [k, {}]));
+    eng / 300 > 0.35 && IN.drawEngine(t, d) === 'rail' ? pass(`the Old Engine is the likeliest first find (${Math.round(eng / 3)}%), and a known schematic is never found again`) : fail(`draw ${eng} ${IN.drawEngine(t, d)}`);
+  }
+  // 3. an industrial realm studies the machines for less
+  {
+    const s = game(), c = s.civs[1];
+    c.path = 'arcane'; const a = studyCost(c, 'steam_power'); c.path = 'industrial'; const b = studyCost(c, 'steam_power');
+    Math.abs(b / a - IN.IND.study) < 0.02 ? pass(`an industrial realm studies Steam power for ${b} against ${a}`) : fail(`study ${a} ${b}`);
+  }
+  // 4. the age of steam: the first engine raises a decision whose choice lasts
+  {
+    const s = game(), c = s.civs[1];
+    c.known.steam_power = true; delete c.steamAsked; c.chainQ = [];
+    IN.monthlyIndustry(s);
+    const queued = c.chainQ.some(q => q.ev === 'ind_steam');
+    IN.monthlyIndustry(s);
+    const once = c.chainQ.filter(q => q.ev === 'ind_steam').length === 1;
+    const D = DECISIONS.ind_steam; const eff = D.options[0].eff;
+    const { EFFECT_HOOKS } = await import('../src/sim/decisions.js'); EFFECT_HOOKS.steam.apply(s, c, eff.steam);
+    const b0 = bonus(c, 'b_factory');
+    queued && once && c.steam === 'mills' && c.ib.b_factory === IN.IND.steam.mills.bonus.b_factory && b0 >= c.ib.b_factory
+      ? pass(`when the first engine turns the realm chooses what it becomes: mills in every town give factories +${c.ib.b_factory}`)
+      : fail(`steam ${queued} ${once} ${c.steam} ${JSON.stringify(c.ib)} ${b0}`);
+  }
+  // 5. steam tanks and airships need their own schematics studied
+  {
+    const s = game(), c = s.civs[1];
+    delete c.known.steam_tanks; delete c.known.war_airships;
+    const no = whyNotUnit(s, c, 'steam_tanks') && whyNotUnit(s, c, 'airships');
+    c.known.steam_tanks = true; c.known.war_airships = true;
+    const tank = whyNotUnit(s, c, 'steam_tanks'), air = whyNotUnit(s, c, 'airships');
+    no && !tank && !air ? pass('steam tanks and aerial warships can be raised once the Crawling Fortress and the Sky-Hull are studied') : fail(`units ${no} ${tank} ${air}`);
+  }
+  // 6. dreadnoughts: a fleet rebuilt in iron fights harder and takes less damage
+  {
+    const s = game(), c = s.civs.find(x => s.provinces.some(p => p.owner === x.id && p.settlement && (p.seas || []).length));
+    const port = s.provinces.find(p => p.owner === c.id && p.settlement && (p.seas || []).length);
+    const f = { id: 9001, civ: c.id, name: 'Test Squadron', ships: 4, sea: port.seas[0], readyDay: 0, morale: 80, exp: 20 };
+    (s.fleets ||= []).push(f);
+    const pre = IN.whyNotRefit(s, c, f);
+    c.known.dreadnoughts = true; c.stock.gold = 1000; c.stock.iron = 1000; c.stock.coal = 1000;
+    const ok = IN.whyNotRefit(s, c, f), cost = IN.refitCost(f), g0 = c.stock.gold;
+    const q0 = NV.fleetQuality(s, f);
+    applyCommand(s, { type: 'refitFleet', civ: c.id, fleet: f.id });
+    const q1 = NV.fleetQuality(s, f);
+    pre && !ok && f.dread && g0 - c.stock.gold === cost.gold && q1 / q0 > 2 && IN.dreadArmour(f) === 0.5 && IN.whyNotRefit(s, c, f)
+      ? pass(`a squadron of 4 refitted as dreadnoughts for ${cost.gold} gold, ${cost.iron} metal and ${cost.coal} coal fights ${(q1 / q0).toFixed(1)}× as hard and takes half the damage`)
+      : fail(`dread ${pre} ${ok} ${f.dread} ${g0 - c.stock.gold} ${q0} ${q1}`);
+  }
+  // 7. machines a realm knows already come with their schematics (old saves)
+  {
+    const s = game(), c = s.civs[1]; c.known.steam_power = true; c.schematics = {}; delete s.ind;
+    migrate(s);
+    IN.hasSchematic(c, 'engine') && !IN.hasSchematic(c, 'tank') ? pass('an old save keeps the machines it knows: their schematics are granted on loading') : fail(`migrate ${JSON.stringify(c.schematics)}`);
+  }
+}
 console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
 {
   const MG = await schooled(import('../src/sim/magic.js'));
