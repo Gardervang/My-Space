@@ -94,6 +94,7 @@ import { observe, lessonTechs, whyNotDoctrine, setDoctrine } from './doctrine.js
 import { settleMages, scholarFactor } from './specialists.js';
 import { whyNotAscend, ascend, monthlyAscension } from './ascension.js';
 import { weightedPick, whyNotDirect, directCost, monthlyBranches, revealBranch, studyCost, whyNotShelve, practiceGap, offerSlots, evenSplit, retrainScholars, scholarSplit, migrateFields, whyNotFocus, toggleFocus } from './knowledge.js';
+import { masteryWork } from './late.js'; // LATE-01: field mastery
 
 const r2 = (x) => Math.round(x * 100) / 100;
 // Transient (not saved): input fulfilment of each building in the last production pass.
@@ -966,7 +967,7 @@ export function applyCommand(state, cmd) {
     }
     case 'peace': {
       const war = state.wars.find(w => w.id === cmd.war);
-      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0, ...(cmd.vassal ? { vassal: true } : {}), ...(cmd.aim ? { aim: true } : {}) };
+      const terms = { from: cmd.from ?? null, cede: cmd.cede || [], gold: cmd.gold | 0, ...(cmd.vassal ? { vassal: true } : {}), ...(cmd.aim ? { aim: true } : {}), ...(cmd.annex ? { annex: true } : {}) }; // LATE-01: annexation
       why = whyNotPeace(state, civ, war, terms); if (why) break;
       const rec = state.civs[opponentLeader(war, civ.id)];
       if (!rec.ai) {
@@ -1740,6 +1741,7 @@ export function termsText(state, terms) {
   const g = state.civs[terms.from];
   const parts = (terms.cede || []).map(pid => state.provinces[pid].name);
   if (terms.gold) parts.push(`${terms.gold} gold`);
+  if (terms.annex) return `${g.short} is annexed: every town goes to its conqueror`; // LATE-01
   if (terms.vassal) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}swears fealty`; // ASP-7
   if (terms.aim) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}accepts the war's aim`; // WAR-AIM
   return `${g.short} gives ${parts.join(', ')}`;
@@ -2296,6 +2298,7 @@ function settleCiv(state, civ) {
     // an exhausted field (no offers, no discoveries waiting) turns to targeted investigation (RES-02)
     if (!r.active && !r.offers.length && !(civ.discoveries || []).some(d => TECHS[d.tech].field === f)) {
       if (!(state.rules && state.rules.noEvents)) investigate(state, civ, f, fieldsGain[f]);
+      masteryWork(state, civ, f, fieldsGain[f]); // LATE-01: an exhausted field deepens its mastery
       continue;
     }
     // no subject chosen yet: the scholars' notes are kept for the next project (up to a year's work)

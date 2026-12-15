@@ -13,7 +13,7 @@ import { aiComposition, aiAffordable } from './units.js';
 import {
   warsOf, atWar, sideOf, other, bordering, hasTreaty, truceUntil, armiesOf, armyPower, realmPower, inBattle,
   canField, availableDead, gunCost, warObjectives, whyNotDeclare, scoreFor, cedable, demandCost, opponentLeader,
-  armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween, demandAllowance,
+  armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween, demandAllowance, annexable,
 } from './war.js';
 import { fleetsOf, fleetPower, fleetReady, inSeaBattle, homeSeas, portsOn, fleetPath, fleetsIn, blockaded, shipCost, whyNotBuildFleet } from './navy.js';
 import { warLean, perceived, diploLean } from './mind.js'; // LIS-01
@@ -239,12 +239,16 @@ function considerWar(state, civ) {
     const restless = civ.authorityType === 'warchief' && state.day - (civ.lastWar ?? 0) > 4 * 365 ? 0.85 : 1;
     // a deep grievance (frontier pressure, land held) makes a limited border war worth less of an edge
     const dispute = op <= -20 ? 0.8 : 1;
-    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute * (hungry ? 0.7 : 1) * lean.mult || (!hungry && op > (restless < 1 ? 20 : 10) + lean.opinion)) continue;
-    const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
+    // LATE-01: old enemies fight again, and the late ages are ages of empires
+    const rival = rivalry(state, civ.id, o.id), late = (state.age || 1) >= 4 ? 0.9 : 1;
+    const riv = rival >= 2 ? 0.85 : 1, rivOp = (rival >= 2 ? 10 : 0) + (late < 1 && ratio >= 3 ? 25 : 0); // and a court three times its neighbour's strength sees a province not yet taken
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute * riv * late * (hungry ? 0.7 : 1) * lean.mult || (!hungry && op > (restless < 1 ? 20 : 10) + lean.opinion + rivOp)) continue;
+    const border = warObjectives(state, civ, o.id), rest = border.filter(p => p.id !== o.capital);
+    const objs = (rest.length ? rest : border) // LATE-01: a realm reduced to its capital can be fought for it, and conquered
       .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
       .sort((x, y) => y.v - x.v || x.p.id - y.p.id);
     if (!objs.length) continue;
-    cands.push({ o, obj: objs[0].p, score: ratio / lean.mult - op / 50, lean });
+    cands.push({ o, obj: objs[0].p, score: ratio / lean.mult - op / 50 + rival * 0.1, lean, rival });
   }
   if (!cands.length) return;
   cands.sort((x, y) => y.score - x.score || x.o.id - y.o.id);
@@ -252,7 +256,13 @@ function considerWar(state, civ) {
   if (rand(state, 'ai:war:' + civ.id) > (hungry ? 0.35 : Math.min(0.3, 0.08 * c.lean.chance))) return;
   const aim = aiAim(state, civ, c.o.id, c.obj.id); // WAR-AIM: what the dispute is about
   if (!whyNotDeclare(state, civ, c.o.id, c.obj.id, aim))
-    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id, aim }, `Declare war on ${c.o.short} (${AIMS[aim].label.toLowerCase()}) for ${c.obj.name}: we believe our forces ${(myPower / Math.max(1, perceived(state, civ, c.o, coalitionPower(state, c.o)))).toFixed(1)}× theirs${c.lean.why.length ? `; ${c.lean.why.join(', ')}` : ' and relations are poor'}.`);
+    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id, aim }, `Declare war on ${c.o.short} (${AIMS[aim].label.toLowerCase()}) for ${c.obj.name}: we believe our forces ${(myPower / Math.max(1, perceived(state, civ, c.o, coalitionPower(state, c.o)))).toFixed(1)}× theirs${c.lean.why.length ? `; ${c.lean.why.join(', ')}` : ' and relations are poor'}${c.rival >= 2 ? `; an old rivalry (${c.rival} wars between us)` : ''}.`);
+}
+// LATE-01: how many wars two courts have fought against each other
+export function rivalry(state, a, b) {
+  let n = 0;
+  for (const w of state.wars) if ((w.att.includes(a) && w.def.includes(b)) || (w.att.includes(b) && w.def.includes(a))) n++;
+  return n;
 }
 
 // "Not Today": a known rival close to restarting the World Engine is a reason for war on its own.
@@ -313,6 +323,7 @@ function considerPeace(state, civ) {
     const s = scoreFor(state, war, civ.id);
     const opp = opponentLeader(war, civ.id);
     const al = demandAllowance(state, war, civ.id).total; // war score, plus the enemy's exhaustion
+    if (annexable(state, war, opp) && !(war.att[0] === civ.id && war.aim?.kind === 'subjugate') && tryPeace(state, civ, war, { from: opp, cede: [], gold: 0, annex: true }, `Annex ${state.civs[opp].short}: every one of its towns is ours.`)) return; // LATE-01
     // WAR-AIM: the attacker asks first for what it went to war for
     if (war.att[0] === civ.id && war.aim && !AIMS[war.aim.kind].land) {
       const t = war.aim.kind === 'subjugate' ? { from: opp, cede: [], gold: 0, vassal: true } : { from: opp, cede: [], gold: 0, aim: true };

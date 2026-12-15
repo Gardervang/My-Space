@@ -92,6 +92,7 @@ import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
 import { courtsPanel, mindDebugPanel } from './mind_ui.js'; // LIS-01
 import { enginesBlock } from './industry_ui.js'; // IND-01
+import { masteryView } from '../sim/late.js'; // LATE-01
 import { SPELLS, whyNotCast, costText, spellsKnown } from '../sim/magic.js';
 import { ascensionsOf, ascendCost, roadOf, whyNotAscend, upkeepOf } from '../sim/ascension.js';
 import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap, scholarSplit, drawsOnFields } from '../sim/knowledge.js';
@@ -1708,7 +1709,7 @@ function knowledgePanel() {
       }).join('') + r.offers.map(id => techOffer(f, id, rate)).join('');
     } else if (r.offers.length) {
       h += r.offers.map(id => techOffer(f, id, rate)).join('');
-    } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>`;
+    } else h += `<p class="small">This field has exhausted ordinary study. Its scholars now run <b>targeted investigations</b>: old records and travellers' tales, each traced to something hidden in land you know.</p>${bar((r.investigation || 0) / INVESTIGATION.cost)}<p class="small muted">${Math.floor(r.investigation || 0)} / ${INVESTIGATION.cost} work · about ${Math.ceil((INVESTIGATION.cost - (r.investigation || 0)) / Math.max(1, rate))} months to the next lead</p>${(() => { const mv = masteryView(m, f); return mv ? `<p class="small"><b>${esc(mv.label)}</b> ${mv.n} of ${mv.max} (each level ${esc(mv.each)})${mv.n < mv.max ? `: ${Math.floor(mv.work)} / ${mv.cost} work to the next` : ''}. The same work deepens it.</p>` : ''; })()}`; // LATE-01
     if (!r.active && r.offers.length) h += `<div class="row small shelve">Set aside and draw another: ${r.offers.map(id => `<button class="btn" ${act('shelve', { field: f, tech: id })} title="Not offered again; it can still be pursued deliberately">${esc(TECHS[id].label)}</button>`).join('')}</div>`;
     if ((r.shelved || []).length) h += `<p class="small muted">Set aside: ${r.shelved.filter(id => !m.known[id]).map(id => esc(TECHS[id].label)).join(', ')}.</p>`;
     if (!r.active) {

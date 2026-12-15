@@ -140,6 +140,7 @@ export function termsLine(state, t) {
   const parts = (t.cede || []).map(pid => state.provinces[pid].name);
   if (t.gold) parts.push(`${t.gold} gold`);
   if (t.vassal) parts.push('fealty');
+  if (t.annex) return `${g.short} is annexed: the realm falls, and every town goes to its conqueror`; // LATE-01
   if (t.aim) return `${g.short} ${parts.length ? `gives ${parts.join(', ')} and ` : ''}accepts the war's aim`; // WAR-AIM
   return `${g.short} gives ${parts.join(', ')}`;
 }
@@ -350,7 +351,7 @@ function peaceBuilder(state, m, w, opp) {
   h += `<div class="allow"><div><span class="muted">You may demand</span> <b>${al.total}</b> <span class="muted">= war score ${Math.max(0, al.score)}${al.tired ? ` + ${al.tired} for ${esc(opp.short)}'s exhaustion` : ''}${al.score < 0 && al.tired ? ` − ${-al.score} behind` : ''}</span></div>`
     + `<div class="small muted">${al.border ? `${esc(opp.short)} is ${al.stage.name.toLowerCase()}: you may also claim unoccupied land on your border, at ×${WAR.exhaustion.unheld} the price.` : al.exhaustion >= WAR.exhaustion.tiredFrom ? `${esc(opp.short)} is tired of war: each point of exhaustion above ${WAR.exhaustion.tiredFrom} adds ½ to your demands. At ${WAR.exhaustion.borderAt} you may claim border land they still hold.` : `Wear ${esc(opp.short)} down: from ${WAR.exhaustion.tiredFrom} exhaustion they concede more than the score, from ${WAR.exhaustion.borderAt} border land they still hold.`}</div>`;
   const best = bestDemand(state, w, m.id);
-  h += best ? `<div class="row"><span class="small"><b class="up">They would accept now:</b> ${[...best.terms.cede.map(id => esc(state.provinces[id].name)), ...(best.terms.vassal ? ['fealty: a vassal kingdom'] : []), ...(best.terms.aim ? [`your war aim (${esc(AIMS[warAim(w)].label.toLowerCase())})`] : [])].join(', ')} <span class="muted">(${best.cost} of ${al.total})</span></span><button class="btn solid" ${act('peace', { war: w.id, ...best.terms })}>Demand this</button></div></div>`
+  h += best ? `<div class="row"><span class="small"><b class="up">They would accept now:</b> ${[...best.terms.cede.map(id => esc(state.provinces[id].name)), ...(best.terms.vassal ? ['fealty: a vassal kingdom'] : []), ...(best.terms.aim ? [`your war aim (${esc(AIMS[warAim(w)].label.toLowerCase())})`] : []), ...(best.terms.annex ? [`<b>annexation</b>: ${esc(opp.short)} holds no town of its own, and falls`] : [])].join(', ')} <span class="muted">(${best.cost} of ${al.total})</span></span><button class="btn solid" ${act('peace', { war: w.id, ...best.terms })}>Demand this</button></div></div>`
     : `<div class="small muted">No land they would yield yet: hold the objective, occupy their towns, or wear them down.</div></div>`;
   h += `<div class="row"><button class="btn ${P.mode === 'demand' ? 'solid' : ''}" ${act('peaceMode', { mode: 'demand' })}>Demand</button><button class="btn ${P.mode === 'offer' ? 'solid' : ''}" ${act('peaceMode', { mode: 'offer' })}>Offer concessions</button></div>`;
   if (P.mode === 'demand') h += `<p class="small muted">You may demand land your side holds (or the objective once the allowance covers it)${al.border ? ', and their border land' : ''}. Province ${WAR.cost.frontier}–${WAR.cost.base + WAR.cost.perTier * 3}, ${WAR.cost.goldPer} gold = 1.</p>`;

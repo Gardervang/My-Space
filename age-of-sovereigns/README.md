@@ -2292,6 +2292,39 @@ Magic is found before it is learned. There are fifteen arts, from Arcane and Div
 
 The **Spellbook** (key Q) lists every art: unknown (with any sign at home), lore found, ready to found (with the Found button), or founded with its rank and seat. Computer-run realms found their schools as soon as they can. An origin or decision that teaches a founding technique (The Forbidden Art: Arcane theory) brings its lore, but the school must still be founded. Older saves keep the arts they practised: each school whose founding technique was known is founded at the capital, as adepts if an advanced art was known. The rules are in `src/sim/schools.js`.
 
+## The late game (LATE-01)
+
+A 300-year game should end in a different world from the one it began in. Four rules keep the late ages moving.
+
+**Realms can fall.**
+
+- When every town of a computer-run realm is held by its enemies, the conqueror can demand **annexation** at the peace table. A realm with nothing left to defend cannot refuse.
+- Each province goes to whoever holds it, and the realm is gone from the world: its armies, fleets and companies with it.
+- A realm overrun for four months with no peace made falls all the same.
+- A realm reduced to its capital can now be fought for that capital.
+- Your own realm is never annexed. If every town you have is held for half a year, the game ends in defeat, as before.
+- When the peace screen can offer annexation, it says so ("They would accept now").
+
+**Old rivals.** Every war between two courts is remembered. After two wars, the rivals need less of an edge (×0.85) and tolerate warmer relations (+10 opinion) before fighting again. In the fourth age and after, every court needs 10% less of an edge, and a court three times as strong as its neighbour will fight it at relations 25 points warmer: the late ages are ages of empires.
+
+**Field mastery.** By about year 200 most realms have studied everything open to them. A field with nothing left to study keeps working: its targeted investigations still find hidden things, and the same work deepens the realm's **mastery** of the field, up to 10 levels. Each level costs 600 work plus 300 for each level already gained:
+
+- **Society:** +1 legitimacy, +1% taxes.
+- **Nature:** +1% growth, +2% farm output.
+- **Engineering:** +3% factory output, +2% mine output.
+- **The unseen:** +1% combat, +1 control.
+
+The Knowledge screen shows each field's mastery under its investigations.
+
+**The Binding is endgame.**
+
+- A devoted court can finish its path of magic early, but its grandmasters cannot attempt the Binding before the **Age of Ascendancy** (the fourth age).
+- Every year of waiting makes the Binding 2% likelier to hold, up to 20%.
+- The magic panel shows the waiting and what it has gained.
+- Courts that can afford wards now nearly always use them.
+
+**Pawns fight back.** The art defends the realm that serves it: a pawn has +10 defence.
+
 ## Industry from the old world (IND-01)
 
 Basic metalwork is ordinary research. Bronze, iron, the blast furnace and steel need nothing special. **Industry does.** The machines that make an industrial age were built once before, by the old world, and must be found again before anyone can study them. The search works the way magic does.

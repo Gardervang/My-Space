@@ -977,6 +977,66 @@ export function monthlyWar(state) {
     civ.monthLosses = 0;
   }
   state.truces = state.truces.filter(t => t.until > state.day);
+  monthlyConquest(state); // LATE-01
+}
+
+// ------------------------------------------------------------------ LATE-01: a realm can fall
+// A computer-run realm whose every town has been held by its enemies for some months is conquered:
+// its land goes to those who hold it, and it is gone from the world. (The player's realm falls as a defeat instead, ambition.js.)
+export const CONQUEST = { months: 4 };
+export function monthlyConquest(state) {
+  for (const civ of state.civs) {
+    if (civ.fallen || !civ.ai) { if (civ.overrun) civ.overrun = 0; continue; }
+    const towns = settledProvinces(state, civ);
+    const held = towns.length > 0 && towns.every(p => p.occupier != null && atWar(state, p.occupier, civ.id));
+    civ.overrun = held ? (civ.overrun || 0) + 1 : 0;
+    if (civ.overrun >= CONQUEST.months) conquer(state, civ);
+  }
+}
+export function conquer(state, civ) {
+  const cap = state.provinces[civ.capital];
+  const victor = cap.owner === civ.id && cap.occupier != null ? cap.occupier : (settledProvinces(state, civ).find(p => p.occupier != null)?.occupier ?? null);
+  if (victor == null) return false;
+  const w = activeWars(state).find(x => leaders(x).includes(civ.id) && [...x.att, ...x.def].includes(victor));
+  if (w) { makePeace(state, w, { from: civ.id, cede: [], gold: 0, annex: true }, 'by conquest'); return true; }
+  dissolve(state, civ, victor);
+  return true;
+}
+// A fully occupied realm may be annexed outright (the conqueror's demand; it cannot refuse).
+export function annexable(state, war, giverId) {
+  const giver = state.civs[giverId];
+  if (!giver || giver.fallen || !giver.ai) return false;
+  const takers = war[other(sideOf(war, giverId))];
+  const towns = settledProvinces(state, giver);
+  return towns.length > 0 && towns.every(p => p.occupier != null && takers.includes(p.occupier));
+}
+// The land of a conquered realm goes to those who hold it; the realm is gone from the world.
+function dissolve(state, civ, victor, war = null) {
+  const gains = {};
+  for (const p of state.provinces.filter(q => q.owner === civ.id)) {
+    const near = p.neighbors.map(n => state.provinces[n]).find(q => q.occupier != null && q.occupier !== civ.id && atWar(state, q.occupier, civ.id))?.occupier;
+    const to = p.occupier != null && p.occupier !== civ.id ? p.occupier : (near ?? victor);
+    transferProvince(state, p, to);
+    gains[to] = (gains[to] || 0) + 1;
+  }
+  civ.fallen = state.day || 1; civ.overrun = 0; civ.troops = 0; civ.troopsAway = 0;
+  for (const a of state.armies) if (a.civ === civ.id) { a.men = 0; a.dead = 0; a.guns = 0; }
+  dropEmpty(state);
+  state.fleets = (state.fleets || []).filter(f => f.civ !== civ.id);
+  state.seaBattles = (state.seaBattles || []).filter(b => b.fleets.every(id => state.fleets.some(f => f.id === id)));
+  state.expeditions = state.expeditions.filter(e => e.civ !== civ.id);
+  state.voyages = (state.voyages || []).filter(v => v.civ !== civ.id);
+  state.treaties = state.treaties.filter(t => t.a !== civ.id && t.b !== civ.id);
+  const by = Object.keys(gains).map(Number).map(id => state.civs[id].short);
+  for (const w of activeWars(state)) {
+    if (w === war || (!w.att.includes(civ.id) && !w.def.includes(civ.id))) continue;
+    const side = sideOf(w, civ.id);
+    if (w[side][0] === civ.id) { makePeace(state, w, { from: null }, 'with the fall of ' + civ.short); w.loser = civ.id; }
+    else w[side] = w[side].filter(id => id !== civ.id);
+  }
+  const text = `${civ.short} has fallen. Its last towns were held by its enemies; its land is divided between ${by.join(' and ') || state.civs[victor].short}, and the realm is no more.`;
+  for (const o of state.civs) if (!o.fallen || o === civ) log(state, o.id, text, o.id === victor);
+  return by;
 }
 
 // ------------------------------------------------------------------ war exhaustion (EU4-like, 0–100)
@@ -1084,6 +1144,7 @@ export function cedable(state, war, giver) {
 export function bestDemand(state, war, takerId) {
   const giver = opponentLeader(war, takerId);
   const al = demandAllowance(state, war, takerId);
+  if (annexable(state, war, giver) && warAim(war) !== 'subjugate') { const t = { from: giver, cede: [], gold: 0, annex: true }; return { terms: t, cost: 0, allowance: al.total }; } // LATE-01: a realm with nothing left is conquered
   // WAR-AIM: an attacker whose aim is an accord, or fealty, asks for that first
   if (takerId === war.att[0] && giver === war.def[0] && (aimCost(war) || warAim(war) === 'subjugate')) {
     const t = warAim(war) === 'subjugate' ? { from: giver, cede: [], gold: 0, vassal: true } : { from: giver, cede: [], gold: 0, aim: true };
@@ -1117,6 +1178,11 @@ export function whyNotPeace(state, civ, war, terms) {
   const cede = terms.cede || [], gold = terms.gold | 0;
   if (from === null) { if (cede.length || gold) return 'White peace has no terms'; return null; }
   if (from !== civ.id && from !== rec) return 'Terms must come from one of the two leaders';
+  if (terms.annex) { // LATE-01
+    if (from !== rec) return 'Only the conqueror can demand annexation';
+    if (!annexable(state, war, from)) return `${state.civs[from].short} still holds a town of its own${state.civs[from].ai ? '' : ' (and a player\'s realm is never annexed)'}`;
+    return null;
+  }
   if (!cede.length && !gold && !terms.vassal && !terms.aim) return 'Name a province or reparations, or propose white peace';
   if (terms.aim) { const w = whyNotAimTerm(war, terms); if (w) return w; }
   if (terms.vassal) {
@@ -1149,6 +1215,7 @@ export function peaceUtility(state, war, proposer, recipient, terms) {
   const factors = [];
   let u = 0;
   const add = (label, v) => { v = Math.round(v); if (v) { factors.push([label, v]); u += v; } };
+  if (terms.annex && terms.from === recipient) { add('Nothing left to defend: every town is held', 100); return { u, accept: true, factors }; } // LATE-01
   const sR = scoreFor(state, war, recipient);
   add('War score (from their side, reversed)', -sR);
   add(`War exhaustion (${exhaustionStage(R.exhaustion).name.toLowerCase()})`, clamp((R.exhaustion || 0) / 2, 0, 40));
@@ -1201,6 +1268,16 @@ export function makePeace(state, war, terms, how) {
   const giver = terms.from != null ? state.civs[terms.from] : null;
   const taker = giver ? state.civs[opponentLeader(war, giver.id)] : null;
   const names = [];
+  if (terms.annex) { // LATE-01: the realm is conquered
+    war.ended = state.day; war.loser = giver.id; noteWarEnd(state, war);
+    const by = dissolve(state, giver, taker.id, war);
+    war.result = `${giver.short} was conquered by ${by.join(' and ')}`; war.conquest = true; war.final = warScore(state, war);
+    for (const p of state.provinces) if (p.occupier != null && ((war.att.includes(p.occupier) && war.def.includes(p.owner)) || (war.def.includes(p.occupier) && war.att.includes(p.owner)))) p.occupier = null;
+    for (const a of war.att) for (const d of war.def) if (a !== giver.id && d !== giver.id) state.truces.push({ a, b: d, until: state.day + WAR.truceDays });
+    state.battles = state.battles.filter(b => b.war !== war.id);
+    for (const id of [...war.att, ...war.def]) if (id !== giver.id) log(state, id, `Peace by conquest: ${war.result}.`, id === war.att[0]);
+    return;
+  }
   for (const pid of terms.cede || []) { transferProvince(state, state.provinces[pid], taker.id); names.push(state.provinces[pid].name); }
   if (giver && terms.gold) { post(giver, 'gold', -terms.gold, 'reparations'); post(taker, 'gold', terms.gold, 'reparations'); }
   if (giver && terms.vassal) names.push('fealty'); // ASP-7

@@ -105,6 +105,7 @@ function pathRow(state, m, k) {
   if (!v) return '';
   if (v.over) return `<p class="small muted">Path: complete${m.devotion?.art === k ? '' : ' (one art among many)'}.</p>`;
   if (v.wait) return `<p class="small">Path, chapter ${v.ch} of ${v.chapters}: <b>a decision awaits</b> in your events.</p>`;
+  if (v.ripening) return `<p class="small">Path complete but for the Binding: the grandmasters wait for the ${esc(v.ripening.age)}. The waiting has made the Binding ${Math.round(v.ripening.ripe * 100)}% likelier to hold (at most ${Math.round(ARCANA.ripen.max * 100)}%).</p>`; // LATE-01
   return `<p class="small">Path, chapter ${v.ch + 1} of ${v.chapters}: <b>${esc(v.title)}</b>. ${v.steps.map(s => `<span class="${s.ok ? 'up' : 'muted'}">${s.ok ? '✓' : '○'} ${esc(s.text)}${s.n > 1 ? ` (${s.have}/${s.n})` : ''}</span>`).join(' ')}</p>`;
 }
 

@@ -61,10 +61,10 @@ export function advance(state) {
     if (exp.decision && exp.phase === 'site' && state.civs[exp.civ].ai) autoDecide(state, exp);
   }
   for (const v of state.voyages || []) if (v.decision && v.phase === 'sea' && state.civs[v.civ].ai) autoVoyage(state, v); // VOY-01
-  if (state.day % 7 === 3 && (state.fleets || []).length) for (const c of state.civs) if (c.ai && state.fleets.some(f => f.civ === c.id)) fleetOrders(state, c);
+  if (state.day % 7 === 3 && (state.fleets || []).length) for (const c of state.civs) if (c.ai && !c.fallen && state.fleets.some(f => f.civ === c.id)) fleetOrders(state, c);
   if (state._aiQueue) {
     const q = state._aiQueue; delete state._aiQueue;
-    for (const id of q) planCiv(state, state.civs[id]);
+    for (const id of q) if (!state.civs[id].fallen) planCiv(state, state.civs[id]); // LATE-01: a conquered realm makes no plans
     for (const c of state.civs) if (!c.ai && c.autoTrain) autoTrain(state, c);
   }
 }

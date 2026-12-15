@@ -44,6 +44,7 @@ import { addTaint, taintOf } from './infernal.js';
 import { rand } from './rng.js';
 import { atWar, killFrom } from './war.js';
 import { arcanaWeight } from './mind.js'; // LIS-01: a court answers the art by its nature
+import { AGES, currentAge } from './ages.js'; // LATE-01
 
 export const ARCANA = {
   practice: [0, 3, 8, 15],               // practice needed by chapter (II, III, IV)
@@ -57,7 +58,9 @@ export const ARCANA = {
     demandPop: 0.015, demandStability: 15, starvePop: 0.02, starveCorrupt: 3, starveLegit: 2,
     devourArmy: 0.15, devourStability: 25, surge: 10, afterDevour: 70 },
   reveal: { base: 0.01, perDepth: 0.015, study: 0.5 },
-  pawnBonus: { legit: -10, opinion: -25, happiness: -2 },
+  pawnBonus: { legit: -10, opinion: -25, happiness: -2, defence: 10 }, // LATE-01: the art defends its vessel
+  bindAge: 4,                            // LATE-01: the Binding is endgame: no court attempts it before the fourth age
+  ripen: { perYear: 0.02, max: 0.2 },    // LATE-01: each year a devoted court waits for the age, the Binding grows likelier
   controlBonus: { legit: 5, opinion: 5 },
   ashCleanse: 2,
 };
@@ -181,7 +184,7 @@ export const arcanaEventIds = () => { arcanaEvents(); return Object.keys(DECISIO
 export function bindOdds(civ, k, prep = 'will') {
   const d = civ.devotion?.art === k ? civ.devotion : { embraced: 0, tempered: 0 }, O = ARCANA.odds;
   const ward = schoolOf(civ, 'abjuration') || schoolOf(civ, 'exorcism') ? O.ward : 0;
-  const p = O.base + O.temper * (d.tempered || 0) + O.embrace * (d.embraced || 0) + (ARCANA.prep[prep] || 0) + ward;
+  const p = O.base + O.temper * (d.tempered || 0) + O.embrace * (d.embraced || 0) + (ARCANA.prep[prep] || 0) + ward + (d.ripe || 0);
   return Math.round(Math.max(O.min, Math.min(O.max, p)) * 100) / 100;
 }
 
@@ -419,6 +422,11 @@ export function monthlyArcana(state) {
       if (q.ch >= 1) revelation(state, civ, k, q);
       for (const x of steps) if (q.done[`${q.ch}:${x.id}`] == null && x.of(state, civ) >= x.n) q.done[`${q.ch}:${x.id}`] = state.day;
       if (!steps.every(x => q.done[`${q.ch}:${x.id}`] != null)) continue;
+      if (q.ch >= 3 && currentAge(state) < ARCANA.bindAge) { // LATE-01: the grandmasters wait for the age; the art ripens meanwhile
+        if (!q.ripening) { q.ripening = state.day || 1; log(state, civ.id, `${L(k)}: the grandmasters are ready, but the world is not. The Binding cannot be attempted before the ${AGES[ARCANA.bindAge].name}; every year of waiting makes it likelier to hold.`, true); }
+        civ.devotion.ripe = Math.round(Math.min(ARCANA.ripen.max, (civ.devotion.ripe || 0) + ARCANA.ripen.perYear / 12) * 10000) / 10000;
+        continue;
+      }
       const seat = schoolOf(civ, k)?.seat ?? civ.capital;
       const ev = q.ch >= 3 ? `arc_${k}_bind` : `arc_${k}_${q.ch + 1}`;
       log(state, civ.id, `${L(k)}: the chapter “${ch.title}” is complete.`);
@@ -440,7 +448,8 @@ export function pathView(state, civ, k) {
     const have = q.done[`${q.ch}:${x.id}`] != null ? x.n : Math.min(x.n, x.of(state, civ));
     return { text: x.t, have, n: x.n, ok: have >= x.n };
   });
-  return { k, ch: q.ch, title: ch.title, text: ch.text(k), steps, wait: q.wait, over: !!q.over, chapters: 4 };
+  return { k, ch: q.ch, title: ch.title, text: ch.text(k), steps, wait: q.wait, over: !!q.over, chapters: 4,
+    ripening: q.ripening && !q.wait && !q.over && currentAge(state) < ARCANA.bindAge ? { age: AGES[ARCANA.bindAge].name, ripe: civ.devotion?.ripe || 0 } : null }; // LATE-01
 }
 export function realmPath(state, civ) {
   const r = reflectionOf(civ);

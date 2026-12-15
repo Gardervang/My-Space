@@ -6212,7 +6212,7 @@ console.log('Paths of magic (MPA-01): questlines, devotion or breadth, the Bindi
   const SC = SCH, AR = await import('../src/sim/arcana.js'), MGr = await import('../src/sim/magic.js'), DC = await import('../src/sim/decisions.js'), { migrate } = await import('../src/sim/sim.js');
   const IN = await import('../src/sim/infernal.js');
   AR.arcanaEvents();
-  const fresh = (seed = 5) => { const { state } = newGame(seed, { established: true }); const c = state.civs[0]; c.stock.gold = 5000; c.authority = 300; c.stock.mana = 3000; c.known.systematic_inquiry = 1; return { state, c }; };
+  const fresh = (seed = 5) => { const { state } = newGame(seed, { established: true }); const c = state.civs[0]; c.stock.gold = 5000; c.authority = 300; c.stock.mana = 3000; c.known.systematic_inquiry = 1; state.age = 4; return { state, c }; }; // the Binding waits for the fourth age (LATE-01)
   const open = (state, c, k, seat = 'temple') => {
     SC.gainLore(state, c, k, 'Test'); c.known[SC.SCHOOLS[k].root] = 1;
     state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: seat, method: 'traditional' });
@@ -6275,6 +6275,18 @@ console.log('Paths of magic (MPA-01): questlines, devotion or breadth, the Bindi
     month(s2); const r = answer(s2, c2, 2);
     r.ev === 'arc_cryomancy_bind' && r.r.ok && ['control', 'pawn'].includes(c2.bound?.fate) && AR.pathView(s2, c2, 'cryomancy').over && AR.reflectionOf(c2).title === AR.PATH_ARTS.cryomancy[c2.bound.fate]
       ? pass(`the last attempt has two outcomes; this one: ${c2.bound.fate} (${AR.reflectionOf(c2).title})`) : fail(`bound ${JSON.stringify(c2.bound)} ${JSON.stringify(r)}`);
+  }
+  // 4b. LATE-01: the Binding is endgame: before the fourth age the grandmasters wait, and the waiting ripens it
+  {
+    const { state, c } = fresh(); state.age = 3; open(state, c, 'cryomancy', 'library');
+    for (let n = 1; n <= 3; n++) { month(state); answer(state, c, 0); c.known[`school_cryomancy_${n + 1}`] = 1; c.casts = { cryomancy: AR.ARCANA.practice[n] }; }
+    const o0 = AR.bindOdds(c, 'cryomancy', 'will');
+    for (let i = 0; i < 60; i++) month(state);
+    const none = !pending(c) && !(c.chainQ || []).some(q => q.ev === 'arc_cryomancy_bind'), v = AR.pathView(state, c, 'cryomancy'), o1 = AR.bindOdds(c, 'cryomancy', 'will');
+    state.age = 4; month(state); const pe = pending(c);
+    none && v.ripening && o1 - o0 >= 0.09 && pe?.ev === 'arc_cryomancy_bind'
+      ? pass(`the Binding waits for the ${v.ripening.age}: five years of waiting raise it from ${Math.round(o0 * 100)}% to ${Math.round(o1 * 100)}%, and it comes when the age turns`)
+      : fail(`ripen ${none} ${JSON.stringify(v?.ripening)} ${o0} ${o1} ${pe?.ev}`);
   }
   // 5. the pawn: corruption spreads from the seat through the realm and what it conquers, seeps across the border, feeds the art
   {
@@ -6555,6 +6567,83 @@ console.log('Living intelligence (LIS-01): identity, rulers, memory, plans, perc
   }
 }
 
+console.log('The late game (LATE-01): realms fall, old rivals, the Binding in its age');
+{
+  const W = await import('../src/sim/war.js'), AW = await import('../src/sim/ai_war.js'), AR = await import('../src/sim/arcana.js');
+  const setup = (seed = 3) => {
+    const { state } = newGame(seed, { allAI: true, mapSize: 'standard', established: true });
+    for (const c of state.civs) c.ai = true;
+    const v = state.civs[0], t = state.civs[1];
+    if (!W.bordering(state, v.id, t.id)) { // a frontier where the two realms meet
+      const q = state.provinces.find(p => p.owner === null && !p.threat && p.neighbors.some(n => state.provinces[n].owner === t.id && state.provinces[n].id !== t.capital) && !p.seaOnly);
+      q.owner = v.id; v.knowledge[q.id] = 2; for (const n of q.neighbors) v.knowledge[n] = Math.max(v.knowledge[n] || 0, 1);
+    }
+    v.authority = 500;
+    state.treaties = state.treaties.filter(x => !([x.a, x.b].includes(v.id) && [x.a, x.b].includes(t.id)));
+    const obj = W.warObjectives(state, v, t.id)[0].id;
+    W.declareWar(state, v, t.id, obj);
+    return { state, v, t, w: W.warBetween(state, v.id, t.id) };
+  };
+  // 1. a realm whose every town is held can be annexed: its land goes to those who hold it, and it is gone
+  {
+    const { state, v, t, w } = setup();
+    const before = W.annexable(state, w, t.id), whyEarly = W.whyNotPeace(state, v, w, { from: t.id, cede: [], gold: 0, annex: true });
+    for (const p of settledProvinces(state, t)) { p.occupier = v.id; p.siege = null; }
+    const now = W.annexable(state, w, t.id), terms = { from: t.id, cede: [], gold: 0, annex: true };
+    const ok = !W.whyNotPeace(state, v, w, terms) && W.peaceUtility(state, w, v.id, t.id, terms).accept && W.bestDemand(state, w, v.id)?.terms.annex;
+    const land = state.provinces.filter(p => p.owner === t.id).length, had = state.provinces.filter(p => p.owner === v.id).length;
+    W.makePeace(state, w, terms, 'by test');
+    !before && whyEarly && now && ok && t.fallen && !state.provinces.some(p => p.owner === t.id) && state.provinces.filter(p => p.owner === v.id).length === had + land && w.ended != null && w.conquest && !state.armies.some(a => a.civ === t.id)
+      ? pass(`a realm with no town of its own is annexed (“${whyEarly}” before): ${t.short} falls, and its ${land} provinces go to ${v.short} (${w.result})`)
+      : fail(`annex ${before} ${whyEarly} ${now} ${ok} ${t.fallen} ${w.result} ${state.provinces.filter(p => p.owner === v.id).length} ${had} ${land} ${w.ended} ${w.conquest} ${state.armies.filter(a => a.civ === t.id).length}`);
+  }
+  // 2. a court demands it: a computer-run conqueror annexes an overrun realm at the peace table; a player's realm is never annexed
+  {
+    const { state, v, t, w } = setup();
+    for (const p of settledProvinces(state, t)) { p.occupier = v.id; p.siege = null; }
+    w.start = state.day - 120;
+    AW.planWar(state, v);
+    const s2 = setup(), t2 = s2.t; t2.ai = false;
+    for (const p of settledProvinces(s2.state, t2)) { p.occupier = s2.v.id; p.siege = null; }
+    const player = W.annexable(s2.state, s2.w, t2.id);
+    t.fallen && w.conquest && !player ? pass(`${v.short} demands and takes all of ${t.short} once every town is held; a player's realm falls as a defeat instead, never annexed`) : fail(`ai annex ${t.fallen} ${w.result} ${player}`);
+  }
+  // 3. the world goes on without it, and a save remembers the fall
+  {
+    const { state, v, t, w } = setup();
+    for (const p of settledProvinces(state, t)) { p.occupier = v.id; p.siege = null; }
+    W.makePeace(state, w, { from: t.id, cede: [], gold: 0, annex: true }, 'by test');
+    advanceDays(state, 365 * 3);
+    const s2 = deserialize(serialize(state)).state; advanceDays(s2, 60);
+    s2.civs[t.id].fallen && !s2.provinces.some(p => p.owner === t.id) ? pass('three years on, and after a save, the fallen realm stays gone and the world runs on') : fail('after fall');
+  }
+  // 4. old enemies: each war between two courts is remembered, and after two they need less reason to fight again
+  {
+    const { state, v, t, w } = setup();
+    const r1 = AW.rivalry(state, v.id, t.id);
+    state.wars.push({ ...w, id: 99901, ended: 10 }, { ...w, id: 99902, ended: 20, att: [t.id], def: [v.id] });
+    r1 === 1 && AW.rivalry(state, v.id, t.id) === 3 && AW.rivalry(state, t.id, v.id) === 3 ? pass('wars between two courts make a rivalry (3 wars): old rivals go to war again with less of an edge and at better relations') : fail(`rivalry ${r1} ${AW.rivalry(state, v.id, t.id)}`);
+  }
+  // 4b. field mastery: an exhausted field keeps working, a level at a time
+  {
+    const LT = await import('../src/sim/late.js');
+    const { state } = newGame(5, { established: true }); const c = state.civs[0];
+    const b0 = bonus(c, 'b_factory');
+    LT.masteryWork(state, c, 'engineering', LT.masteryCost(0) - 1); const n0 = LT.masteryOf(c, 'engineering');
+    LT.masteryWork(state, c, 'engineering', 1); LT.masteryWork(state, c, 'engineering', LT.masteryCost(1)); const n2 = LT.masteryOf(c, 'engineering'), b2 = bonus(c, 'b_factory');
+    const v = LT.masteryView(c, 'engineering');
+    for (let i = 0; i < 40; i++) LT.masteryWork(state, c, 'engineering', 5000);
+    n0 === 0 && n2 === 2 && b2 - b0 === 6 && LT.masteryOf(c, 'engineering') === LT.LATE.mastery.max && /factory/.test(v.each)
+      ? pass(`a field with nothing left to study deepens its mastery: Mastery of engineering 2 for ${LT.masteryCost(0) + LT.masteryCost(1)} work (${v.each} each), at most ${LT.LATE.mastery.max}`)
+      : fail(`mastery ${n0} ${n2} ${b2 - b0} ${LT.masteryOf(c, 'engineering')}`);
+  }
+  // 5. a pawn is defended by the art it serves; the Binding waits for its age
+  {
+    const { state } = newGame(5, { established: true }); const c = state.civs[0];
+    c.devotion = { art: 'necromancy', depth: 3, embraced: 3, tempered: 0 }; c.bound = { art: 'necromancy', fate: 'pawn', day: 1, hunger: 30 }; AR.reflect(c);
+    bonus(c, 'defence') >= AR.ARCANA.pawnBonus.defence && AR.ARCANA.bindAge === 4 ? pass(`the pawn's art defends its vessel (defence +${bonus(c, 'defence')}); no Binding before the fourth age`) : fail(`pawn def ${bonus(c, 'defence')}`);
+  }
+}
 console.log('Industry from the old world (IND-01): schematics, steam, tanks, airships, dreadnoughts');
 {
   const IN = await import('../src/sim/industry.js'), { techAvailable, migrate } = await import('../src/sim/sim.js');

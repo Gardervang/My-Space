@@ -626,7 +626,7 @@ export function arcanaWeight(civ, pick) {
   if (pick === 'embrace') return Math.max(0.2, (v.ambition + v.risk) / 100 * (A?.steer.embrace || 1) * (scarred ? 0.3 : 1));
   if (pick === 'temper') return Math.max(0.2, (v.ambition + (100 - v.risk)) / 100);
   if (pick === 'broad') return Math.max(0.2, (100 - v.ambition + v.cooperation) / 100 * (scarred ? 2 : 1));
-  if (pick === 'wards') return Math.max(0.2, (100 - v.risk) / 50);
+  if (pick === 'wards') return Math.max(0.5, (100 - v.risk) / 20); // LATE-01: a court that can afford wards nearly always uses them
   if (pick === 'sacrifice') return Math.max(0.1, (100 - v.honour + v.control) / 100 - (hasTrait(civ, 'compassionate') ? 0.6 : 0));
   if (pick === 'will') return Math.max(0.2, v.risk / 50 + (hasTrait(civ, 'reckless') ? 1 : 0));
   return null;
