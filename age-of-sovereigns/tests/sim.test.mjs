@@ -8481,13 +8481,13 @@ console.log('War aims (WAR-AIM): what a war is for shapes its peace');
     ? pass(`a war to humble ${B.short} ends in white peace: the aim is not met (legitimacy ${WA.AIM.failed.legitimacy})`) : fail(`failed aim ${JSON.stringify(r2)} ${war2?.aimMet}`);
   // AI courts name aims and pursue them
   let all = 0, named = 0, met = 0, kinds = new Set();
-  for (const sd of [3, 9, 11]) {
+  for (const sd of [3, 9, 11, 5]) { // aims other than a claim follow from history (land lost, a realm reduced), so the sample spans four worlds
     const { state: s6 } = newGame(sd, { allAI: true });
     advanceDays(s6, 365 * 60);
     for (const w of s6.wars) { all++; if (w.aim) { named++; kinds.add(w.aim.kind); } if (w.aimMet) met++; }
     if (s6.violations.length) fail(`violations ${s6.violations.slice(0, 2)}`);
   }
-  all && named === all && met > 0 && kinds.size >= 2 ? pass(`AI wars over 3 worlds × 60 years: ${all} wars, every one with an aim (${[...kinds].join(', ')}), ${met} met`) : fail(`ai aims ${all} ${named} ${met} ${[...kinds]}`);
+  all && named === all && met > 0 && kinds.size >= 2 ? pass(`AI wars over 4 worlds × 60 years: ${all} wars, every one with an aim (${[...kinds].join(', ')}), ${met} met`) : fail(`ai aims ${all} ${named} ${met} ${[...kinds]}`);
 }
 
 console.log('Voyages (VOY-01): companies at sea, charts, wrecks and the far isles');
