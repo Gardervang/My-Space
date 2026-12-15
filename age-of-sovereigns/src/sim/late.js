@@ -13,7 +13,7 @@ export const MASTERY = {
   supernatural: { label: 'Mastery of the unseen', bonus: { combat: 1, control: 1 } },
 };
 export const masteryCost = (n) => LATE.mastery.base + LATE.mastery.step * n;
-export const masteryOf = (civ, f) => civ.mastery?.[f]?.n || 0;
+export const masteryOf = (civ, f) => civ.fieldMastery?.[f]?.n || 0;
 
 // the bonus layer of every mastered field
 export function masteryBonus(civ) {
@@ -28,7 +28,7 @@ export function masteryBonus(civ) {
 // a month's work of an exhausted field
 export function masteryWork(state, civ, f, work) {
   const M = MASTERY[f]; if (!M || !(work > 0)) return;
-  const m = ((civ.mastery ||= {})[f] ||= { n: 0, work: 0 });
+  const m = ((civ.fieldMastery ||= {})[f] ||= { n: 0, work: 0 });
   if (m.n >= LATE.mastery.max) return;
   m.work = Math.round((m.work + work) * 100) / 100;
   if (m.work < masteryCost(m.n)) return;
@@ -41,5 +41,5 @@ export const bonusWords = (b) => Object.entries(b).map(([k, v]) => `+${v}${/^%/.
 export function masteryView(civ, f) {
   const M = MASTERY[f]; if (!M) return null;
   const n = masteryOf(civ, f);
-  return { label: M.label, n, max: LATE.mastery.max, work: civ.mastery?.[f]?.work || 0, cost: masteryCost(n), each: bonusWords(M.bonus) };
+  return { label: M.label, n, max: LATE.mastery.max, work: civ.fieldMastery?.[f]?.work || 0, cost: masteryCost(n), each: bonusWords(M.bonus) };
 }
