@@ -591,6 +591,7 @@ console.log('Development paths: equal starts, measured outcomes (ch. 29)');
   const run = (seed, conventional) => {
     // wars would make the pair diverge for reasons unrelated to the path
     const { state } = newGame(seed, { allAI: true, noWar: true, established: true, mapSize: 'small', noEvents: true });
+    for (const c of state.civs) c.schematics = { engine: { day: 1, how: 'Test' } }; // IND-01: events are off, so no company finds the Old Engine; every realm holds it here
     if (conventional) for (const c of state.civs) c.path = 'conventional';
     const out = state.civs.map(() => ({ goods: 0, food: 0, farms: 0 }));
     for (let y = 0; y < Y; y++) {
