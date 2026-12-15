@@ -79,7 +79,9 @@ export function breadthMult(civ, id) {
   const b = TECHS[id]?.branch;
   return b ? 1 + BREADTH * branchesStudied(civ).filter(x => x !== b).length : 1;
 }
-export const studyCost = (civ, id) => Math.round(TECHS[id].cost * breadthMult(civ, id));
+// MPA-01: a realm devoted to an art studies its ranks faster (15% less for each step of devotion)
+const devotedMult = (civ, id) => (TECHS[id]?.mastery && civ.devotion?.art === TECHS[id].mastery ? 1 - 0.15 * Math.min(3, civ.devotion.depth || 0) : 1);
+export const studyCost = (civ, id) => Math.round(TECHS[id].cost * breadthMult(civ, id) * devotedMult(civ, id));
 export const directMult = (civ) => (hasNode(civ, 'ingenuity', 'patent_rolls') ? 1.25 : DIRECT_MULT);
 export function directCost(civ, id) { return Math.round(studyCost(civ, id) * directMult(civ)); }
 // research offers per field: one, so each field's next study is a single opportunity (Open Inquiry adds a second)

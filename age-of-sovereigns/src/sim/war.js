@@ -654,7 +654,7 @@ export function killFrom(state, a, kind, n) {
   if (n <= 0) return 0;
   const civ = state.civs[a.civ];
   a[kind] -= n;
-  if (kind === 'men') { syncMix(state, a); civ.troopsAway -= n; civ.stats.deaths += n; civ.monthLosses = (civ.monthLosses || 0) + n; }
+  if (kind === 'men') { syncMix(state, a); civ.troopsAway -= n; civ.stats.deaths += n; civ.monthLosses = (civ.monthLosses || 0) + n; civ.stats.fallen = (civ.stats.fallen || 0) + n; } // MPA-01: the war dead, all told
   else civ.stats.slain = (civ.stats.slain || 0) + n;
   return n;
 }
@@ -1184,6 +1184,7 @@ export function transferProvince(state, p, toId) {
   if (!(from.lost ||= []).includes(p.id)) from.lost.push(p.id);
   if (to.lost) to.lost = to.lost.filter(x => x !== p.id);
   p.owner = toId; p.occupier = null; p.siege = null;
+  if (to.bound?.fate === 'pawn') to.bound.feast = (to.bound.feast || 0) + (p.settlement ? 2 : 1); // MPA-01: a conquest feeds the art that rules the conqueror
   delete p.restore;
   to.knowledge[p.id] = 2;
   for (const n of p.neighbors) to.knowledge[n] = Math.max(to.knowledge[n], 1);

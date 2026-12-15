@@ -56,16 +56,17 @@ function keepArmy(state, civ) {
   // in peace, soldiers are kept at home to clear a camp or pack raiding our towns
   const menace = wars.length ? 0 : state.provinces.filter(p => p.threat && p.threat.kind !== 'haunting' && civ.knowledge[p.id] >= 2 &&
     [p.id, ...p.neighbors].some(id => state.provinces[id].owner === civ.id && state.provinces[id].settlement)).reduce((m, p) => Math.max(m, p.threat.strength), 0);
-  const keep = wars.length ? 150 : Math.max(250, menace ? Math.round(menace * 2.8) + 150 : 0);
+  const hungry = civ.bound?.fate === 'pawn' && (civ.bound.hunger || 0) >= 40; // MPA-01: a hungry art wants an army to feed it
+  const keep = wars.length ? 150 : hungry ? 100 : Math.max(250, menace ? Math.round(menace * 2.8) + 150 : 0);
   if (main && menace && civ.troops < keep && main.prov === civ.capital && !inBattle(state, main) && !main.dead) {
     act(state, civ, { type: 'disbandArmy', army: main.id }, `Stand down the ${main.name}: the soldiers are needed against the raiders at home.`);
     return;
   }
-  const broke = !wars.length && (civ.arrears || 0) > 0; // in peace, an unpaid army is not made larger
+  const broke = !wars.length && !hungry && (civ.arrears || 0) > 0; // in peace, an unpaid army is not made larger (unless the art demands war)
   const men = broke ? 0 : Math.max(0, civ.troops - keep);
   const units = men > 0 ? aiAffordable(civ, aiComposition(state, civ, men, wars.length > 0), guns ? gunCost(guns) : {}) : undefined;
   if (!main) {
-    if (men + dead >= 300) act(state, civ, { type: 'muster', men, dead, guns, units }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);
+    if (men + dead >= (hungry ? 150 : 300)) act(state, civ, { type: 'muster', men, dead, guns, units }, `Muster a field army: ${men} soldiers${dead ? `, ${dead} raised dead` : ''}${guns ? `, ${guns} batteries` : ''}.`);
     return;
   }
   if (main.prov === civ.capital && !inBattle(state, main) && (men >= 200 || dead >= 200 || guns > 0))
@@ -208,8 +209,10 @@ function warChest(civ) {
 function considerWar(state, civ) {
   if (state.rules?.noWar) return;
   if (stopTheEngine(state, civ)) return;
-  if (warsOf(state, civ.id).length || state.day < 8 * 365) return;
-  if (civ.authority < WAR.declareAuthority + 10 || (civ.exhaustion || 0) > 10 || warChest(civ) < WAR_CHEST) return;
+  // MPA-01: a realm whose mastered art hungers must feed it with war: sooner, with less of an edge, at any opinion
+  const hungry = civ.bound?.fate === 'pawn' && (civ.bound.hunger || 0) >= 40;
+  if (warsOf(state, civ.id).length || (state.day < 8 * 365 && !hungry)) return;
+  if (civ.authority < WAR.declareAuthority + (hungry ? 0 : 10) || (civ.exhaustion || 0) > (hungry ? 40 : 10) || (!hungry && warChest(civ) < WAR_CHEST)) return;
   if (!armiesOf(state, civ.id).length) return;
   const myPower = realmPower(state, civ);
   const cands = [];
@@ -226,7 +229,7 @@ function considerWar(state, civ) {
     const restless = civ.authorityType === 'warchief' && state.day - (civ.lastWar ?? 0) > 4 * 365 ? 0.85 : 1;
     // a deep grievance (frontier pressure, land held) makes a limited border war worth less of an edge
     const dispute = op <= -20 ? 0.8 : 1;
-    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute || op > (restless < 1 ? 20 : 10)) continue;
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute * (hungry ? 0.7 : 1) || (!hungry && op > (restless < 1 ? 20 : 10))) continue;
     const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
       .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
       .sort((x, y) => y.v - x.v || x.p.id - y.p.id);
@@ -235,7 +238,7 @@ function considerWar(state, civ) {
   }
   if (!cands.length) return;
   cands.sort((x, y) => y.score - x.score || x.o.id - y.o.id);
-  if (rand(state, 'ai:war:' + civ.id) > 0.08) return;
+  if (rand(state, 'ai:war:' + civ.id) > (hungry ? 0.35 : 0.08)) return;
   const c = cands[0];
   const aim = aiAim(state, civ, c.o.id, c.obj.id); // WAR-AIM: what the dispute is about
   if (!whyNotDeclare(state, civ, c.o.id, c.obj.id, aim))

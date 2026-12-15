@@ -20,10 +20,15 @@
 //    control  The art is mastered (Ascendancy). Its full power, stronger still, with no corruption:
 //             the realm's land is cleansed of corruption and demon-ash, and the courts respect it.
 //    pawn     The art masters the realm. Its power is greater yet, but the realm serves it: its other
-//             arts wither, its courts are feared, the art makes demands, and the land corrupts. The
-//             corruption starts at the school's seat, spreads through the realm's land and into all it
-//             conquers, and seeps across its borders. Corrupted land feeds the art mana but its
-//             people sicken and its fields fail.
+//             arts wither, its courts are feared, and the land corrupts. The corruption starts at the
+//             school's seat, spreads through the realm's land and into all it conquers, and seeps
+//             across its borders. Corrupted land feeds the art mana but its people sicken and its
+//             fields fail. And the art hungers: it must be fed with war and destruction (the dead of
+//             the realm's wars, the land it conquers), or it makes demands, then feeds on the realm,
+//             then devours its armies.
+//  Reaching the Binding is the work of a long reign, but devotion shortens it: each step makes the
+//  art's ranks 15% cheaper to study, and the devoted are likelier to receive a revelation (half the
+//  work of a rank under study, or a chapter's practice fulfilled at once).
 //  The odds: 45%, +10% for each step taken with safeguards, −10% for each embraced without, + the
 //  preparations made for the attempt, +5% with a school of Abjuration or Exorcism (10% to 90%).
 //
@@ -37,6 +42,7 @@ import { TECHS } from './data.js';
 import { log, post, settledProvinces } from './sim.js';
 import { addTaint, taintOf } from './infernal.js';
 import { rand } from './rng.js';
+import { atWar, killFrom } from './war.js';
 
 export const ARCANA = {
   practice: [0, 3, 8, 15],               // practice needed by chapter (II, III, IV)
@@ -46,7 +52,10 @@ export const ARCANA = {
   reflect: { control: 4.5, pawn: 6 },    // the reflection's strength once bound (devotion steps count 1 each)
   corrupt: { seat: 40, capital: 30, near: 4, far: 1, spreadAt: 30, fringeAt: 60, fringe: 1, fringeCap: 25,
     heal: 1, healExorcism: 3, cleanse: 8, cleanseNear: 4, min: 10, growth: 0.1, happy: 0.05, farm: 0.4, mana: 25 },
-  demand: { chance: 0.05, pop: 0.015, stability: 15 },
+  hunger: { start: 30, grow: 3, perTown: 0.2, perDead: 30, own: 0.5, perConquest: 10, restless: 50, starving: 80,
+    demandPop: 0.015, demandStability: 15, starvePop: 0.02, starveCorrupt: 3, starveLegit: 2,
+    devourArmy: 0.15, devourStability: 25, surge: 10, afterDevour: 70 },
+  reveal: { base: 0.01, perDepth: 0.015, study: 0.5 },
   pawnBonus: { legit: -10, opinion: -25, happiness: -2 },
   controlBonus: { legit: 5, opinion: 5 },
   ashCleanse: 2,
@@ -227,6 +236,7 @@ function bind(state, civ, e) {
   if (civ.bound || civ.devotion?.art !== k) return '';
   const odds = bindOdds(civ, k, e.prep), held = R(state, civ) < odds;
   civ.bound = { art: k, fate: held ? 'control' : 'pawn', day: state.day, odds };
+  if (!held) { civ.bound.hunger = ARCANA.hunger.start; civ.bound.seen = Object.fromEntries(state.civs.map(o => [o.id, fallenOf(o)])); }
   reflect(civ);
   const r = reflectionOf(civ), seat = schoolOf(civ, k)?.seat ?? civ.capital;
   if (held) {
@@ -236,7 +246,7 @@ function bind(state, civ, e) {
   }
   corruptAt(state, seat, ARCANA.corrupt.seat, k);
   if (civ.capital !== seat) corruptAt(state, civ.capital, ARCANA.corrupt.capital, k);
-  log(state, civ.id, `The Binding fails. ${L(k)} has mastered ${civ.short}: the realm is now known as ${r.title}. The art's power is greater than ever, but the realm serves it now, and ${PATH_ARTS[k].rot} spreads from ${state.provinces[seat].name}. ${bonusText(civ.ab)}.`, true);
+  log(state, civ.id, `The Binding fails. ${L(k)} has mastered ${civ.short}: the realm is now known as ${r.title}. The art's power is greater than ever, but the realm serves it now: ${PATH_ARTS[k].rot} spreads from ${state.provinces[seat].name}, and the art must be fed with war and destruction, or it will feed on the realm. ${bonusText(civ.ab)}.`, true);
   for (const o of state.civs) if (o.id !== civ.id && !o.fallen) log(state, o.id, `Something has gone wrong in ${civ.short}: ${L(k)} has taken hold of its court, and ${PATH_ARTS[k].rot} creeps across its land.`);
   return `the Binding fails: ${r.title}`;
 }
@@ -306,21 +316,87 @@ function monthlyAscendancy(state) {
   }
 }
 
-// A pawn's art makes demands of the realm that serves it
-function demands(state, civ) {
-  if (R(state, civ) >= ARCANA.demand.chance) return;
+// ------------------------------------------------------------------ the pawn's hunger
+// A mastered realm sustains the art that rules it, and the art feeds only on war and destruction:
+// the dead of the realm's wars (its enemies' in full, its own at half) and the land it conquers.
+// Its hunger (0–100) grows every month, faster the larger the realm. Sated, the art is stronger
+// still; restless, it makes demands; starving, it feeds on the realm itself; at 100 it devours.
+export const hungerOf = (civ) => (isPawn(civ) ? Math.round(civ.bound.hunger ?? 0) : 0);
+export const hungerStage = (h) => (h <= MPA.satedAt ? 'sated' : h < ARCANA.hunger.restless ? 'fed' : h < ARCANA.hunger.starving ? 'restless' : 'starving');
+const fallenOf = (c) => c.stats?.fallen || 0;
+function feed(state, civ) {
+  const b = civ.bound, H = ARCANA.hunger, seen = (b.seen ||= {});
+  let blood = 0;
+  for (const o of state.civs) {
+    const now = fallenOf(o), was = seen[o.id] ?? now;
+    seen[o.id] = now;
+    if (now <= was) continue;
+    if (o.id === civ.id) blood += (now - was) * H.own;
+    else if (atWar(state, civ.id, o.id)) blood += now - was;
+  }
+  const feast = b.feast || 0; b.feast = 0;
+  const fed = blood / H.perDead + feast * H.perConquest;
+  const grow = H.grow + settledProvinces(state, civ).length * H.perTown;
+  b.hunger = Math.round(Math.max(0, Math.min(100, (b.hunger ?? 0) + grow - fed)) * 10) / 10;
+  b.fedLast = Math.round(fed * 10) / 10;
+  return fed;
+}
+function hunger(state, civ) {
+  feed(state, civ);
+  const b = civ.bound, H = ARCANA.hunger, k = b.art, h = b.hunger;
   const towns = settledProvinces(state, civ);
   if (!towns.length) return;
-  const k = civ.bound.art;
-  if (R(state, civ) < 0.5) {
-    const p = [...towns].sort((a, b) => corruptOf(b) - corruptOf(a) || a.id - b.id)[0];
-    const n = Math.round(p.pop.civilians * ARCANA.demand.pop);
-    p.pop.civilians -= n; civ.stats.deaths = (civ.stats.deaths || 0) + n;
-    log(state, civ.id, `${L(k)} demands its due: ${n.toLocaleString('en')} people of ${p.name} are given to the art.`, true);
-  } else {
-    const p = towns[Math.floor(R(state, civ) * towns.length)];
-    p.stability = Math.max(0, (p.stability ?? 50) - ARCANA.demand.stability);
-    log(state, civ.id, `${L(k)} demands its due: the people of ${p.name} are made to serve it, and the town's stability falls by ${ARCANA.demand.stability}.`, true);
+  const worst = () => [...towns].sort((x, y) => corruptOf(y) - corruptOf(x) || x.id - y.id)[0];
+  if (h >= 100) {
+    // it devours: an army, or the soldiers at home, and the heart of the realm
+    const army = state.armies.filter(a => a.civ === civ.id && a.men > 0).sort((x, y) => y.men - x.men || x.id - y.id)[0];
+    let lost = 0;
+    if (army) lost = killFrom(state, army, 'men', Math.max(1, Math.floor(army.men * H.devourArmy)));
+    else { lost = Math.floor(civ.troops * H.devourArmy); civ.troops -= lost; civ.stats.deaths += lost; }
+    const cap = state.provinces[civ.capital];
+    if (cap) cap.stability = Math.max(0, (cap.stability ?? 50) - H.devourStability);
+    for (const p of towns) corruptAt(state, p.id, H.surge, k);
+    b.hunger = H.afterDevour;
+    log(state, civ.id, `${L(k)} has gone unfed too long and devours: ${lost.toLocaleString('en')} soldiers${army ? ` of the ${army.name}` : ''} are gone, the capital reels, and the corruption surges.`, true);
+    return;
+  }
+  if (h >= H.starving) {
+    // it feeds on the realm that will not feed it
+    const p = worst(), n = Math.round(p.pop.civilians * H.starvePop);
+    p.pop.civilians -= n; civ.stats.deaths += n;
+    for (const q of towns) corruptAt(state, q.id, H.starveCorrupt, k);
+    civ.legitimacy = Math.max(0, civ.legitimacy - H.starveLegit);
+    log(state, civ.id, `${L(k)} is starving and feeds on its own: ${n.toLocaleString('en')} people of ${p.name} are taken. Feed it with war, or it will devour the realm.`, true);
+    return;
+  }
+  if (h >= H.restless && R(state, civ) < (h - H.restless + 10) / 100) {
+    if (R(state, civ) < 0.5) {
+      const p = worst(), n = Math.round(p.pop.civilians * H.demandPop);
+      p.pop.civilians -= n; civ.stats.deaths += n;
+      log(state, civ.id, `${L(k)} grows restless and demands its due: ${n.toLocaleString('en')} people of ${p.name} are given to the art.`, true);
+    } else {
+      const p = towns[Math.floor(R(state, civ) * towns.length)];
+      p.stability = Math.max(0, (p.stability ?? 50) - H.demandStability);
+      log(state, civ.id, `${L(k)} grows restless and demands its due: the people of ${p.name} are made to serve it, and the town's stability falls by ${H.demandStability}.`, true);
+    }
+  }
+}
+
+// ------------------------------------------------------------------ revelations
+// Luck: now and then the art reveals itself to a realm that walks its path. The more devoted, the
+// likelier. A revelation fulfils the chapter's practice, or does half the work of a rank in study.
+function revelation(state, civ, k, q) {
+  const d = civ.devotion?.art === k ? civ.devotion.depth : 0;
+  if (R(state, civ) >= ARCANA.reveal.base + ARCANA.reveal.perDepth * d) return;
+  const steps = CHAPTERS[q.ch].steps(k), rank = steps[0], practice = steps[1];
+  const r = civ.research.supernatural, rankTech = q.ch >= 1 ? `school_${k}_${q.ch + 1}` : null;
+  if (rankTech && !civ.known[rankTech] && r?.active === rankTech) {
+    const add = Math.round((r.cost || TECHS[rankTech].cost) * ARCANA.reveal.study);
+    r.progress = Math.round((r.progress + add) * 100) / 100;
+    log(state, civ.id, `A revelation of ${L(k)}: the masters see in a night what years of study would have shown them (${TECHS[rankTech].label}: +${add}).`, true);
+  } else if (practice && q.done[`${q.ch}:${practice.id}`] == null && rank.of(state, civ) >= 1) {
+    q.done[`${q.ch}:${practice.id}`] = state.day;
+    log(state, civ.id, `A revelation of ${L(k)}: the art answers your adepts as if they had practised it all their lives. The chapter “${CHAPTERS[q.ch].title}” needs no more practice.`, true);
   }
 }
 
@@ -339,6 +415,7 @@ export function monthlyArcana(state) {
       if (q.over || q.wait || !SCHOOLS[k]) continue;
       if (q.ch >= 3 && !(civ.devotion?.art === k && civ.devotion.depth >= 3 && !civ.bound)) { q.over = state.day || 1; continue; }
       const ch = CHAPTERS[q.ch], steps = ch.steps(k);
+      if (q.ch >= 1) revelation(state, civ, k, q);
       for (const x of steps) if (q.done[`${q.ch}:${x.id}`] == null && x.of(state, civ) >= x.n) q.done[`${q.ch}:${x.id}`] = state.day;
       if (!steps.every(x => q.done[`${q.ch}:${x.id}`] != null)) continue;
       const seat = schoolOf(civ, k)?.seat ?? civ.capital;
@@ -347,7 +424,7 @@ export function monthlyArcana(state) {
       q.ch++; q.wait = true;
       (civ.chainQ ||= []).push({ ev, prov: seat, due: state.day });
     }
-    if (isPawn(civ)) demands(state, civ);
+    if (isPawn(civ)) hunger(state, civ);
   }
   monthlyCorruption(state);
   monthlyAscendancy(state);

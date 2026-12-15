@@ -6302,6 +6302,35 @@ console.log('Paths of magic (MPA-01): questlines, devotion or breadth, the Bindi
     advanceDays(state, 31 * 3);
     q && AR.corruptOf(q) < before ? pass(`without a pawn to feed it, corruption heals (${q.name} ${before} → ${AR.corruptOf(q)})`) : fail(`heal ${before} ${q && AR.corruptOf(q)}`);
   }
+  // 5b. the pawn's hunger: it grows every month, war and conquest feed it, and unfed it feeds on the realm
+  {
+    const { state, c } = fresh(9); open(state, c, 'necromancy'); const KN = await import('../src/sim/knowledge.js');
+    c.devotion = { art: 'necromancy', depth: 3, embraced: 3, tempered: 0 }; AR.reflect(c);
+    c.bound = { art: 'necromancy', fate: 'pawn', day: state.day, hunger: AR.ARCANA.hunger.start, seen: {} };
+    const h0 = AR.hungerOf(c); AR.monthlyArcana(state); const h1 = AR.hungerOf(c);
+    c.stats.fallen = (c.stats.fallen || 0) + 1200; // its own soldiers fall in its wars: half counts
+    const taken = state.provinces.find(p => p.owner !== c.id && !p.water && p.owner != null && p.settlement) || state.provinces.find(p => p.owner == null && !p.water);
+    if (taken.owner != null) transferProvince(state, taken, c.id); else { taken.owner = c.id; c.bound.feast = 1; }
+    AR.monthlyArcana(state); const h2 = AR.hungerOf(c);
+    h1 > h0 && h2 < h1 && c.bound.fedLast >= 20 ? pass(`a pawn's art hungers (${h0} → ${h1} in a month of peace) and is fed by war and conquest (fed ${c.bound.fedLast}: ${h1} → ${h2})`) : fail(`hunger ${h0}/${h1}/${h2} fed ${c.bound.fedLast}`);
+    c.bound.hunger = 50; const cut = SC.pathCut(c, 'necromancy'); c.bound.hunger = 10; const sated = SC.pathCut(c, 'necromancy');
+    sated > cut ? pass(`a sated art is stronger still (its spells ${Math.round(cut * 100)}% → ${Math.round(sated * 100)}% cheaper)`) : fail(`sated ${cut} ${sated}`);
+    c.bound.hunger = 85; const pop0 = settledProvinces(state, c).reduce((x, p) => x + p.pop.civilians, 0); AR.monthlyArcana(state);
+    const pop1 = settledProvinces(state, c).reduce((x, p) => x + p.pop.civilians, 0);
+    c.troops = 1000; c.bound.hunger = 99.9; const leg = c.legitimacy; AR.monthlyArcana(state);
+    pop1 < pop0 && c.troops < 1000 && AR.hungerOf(c) === AR.ARCANA.hunger.afterDevour && state.chronicle.some(e => e.civ === c.id && /devours/.test(e.text))
+      ? pass(`starving, it feeds on the realm (${(pop0 - pop1).toLocaleString('en')} people); at 100 it devours (${1000 - c.troops} soldiers) and settles back to ${AR.ARCANA.hunger.afterDevour}`) : fail(`starve ${pop0}/${pop1} troops ${c.troops} h ${AR.hungerOf(c)}`);
+    // devotion shortens the road: the art's ranks are cheaper to study, and revelations come to the devoted
+    const base = TECHS.school_necromancy_3.cost, dev = KN.studyCost(c, 'school_necromancy_3'), other = KN.studyCost(c, 'school_pyromancy_3');
+    dev === Math.round(base * 0.55) && other === TECHS.school_pyromancy_3.cost ? pass(`devotion makes the art's ranks cheaper to study (${TECHS.school_necromancy_3.label}: ${base} → ${dev})`) : fail(`study ${base} ${dev} ${other}`);
+  }
+  {
+    const { state, c } = fresh(); open(state, c, 'divination', 'library'); month(state); answer(state, c, 1);
+    c.devotion.depth = 3; c.known.school_divination_2 = 1; let months = 0;
+    while (months < 240 && AR.questOf(c, 'divination').done['1:practice'] == null) { AR.monthlyArcana(state); months++; }
+    const lucky = state.chronicle.some(e => e.civ === c.id && /A revelation of Divination/.test(e.text));
+    lucky && (c.casts?.divination || 0) === 0 ? pass(`luck: a revelation fulfils the practice of the devoted (after ${months} months, with no spell cast)`) : fail(`revelation ${months} ${lucky}`);
+  }
   // 6. Ascendancy: the art mastered; the realm's land cannot corrupt and is cleansed, with the land beside it
   {
     const { state, c } = fresh(); open(state, c, 'divine');

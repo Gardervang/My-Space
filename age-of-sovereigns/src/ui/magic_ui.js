@@ -3,7 +3,7 @@
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS, PATRONS, PATRON_ORDER, RULER_CLASS } from '../sim/data.js';
 import { schoolBar, schoolsView, MSC, LEVEL_NAMES, SCHOOLS, MPA, pathCut } from '../sim/schools.js'; // MSC-01
-import { realmPath, pathView, PATH_ARTS, corruptOf, ARCANA } from '../sim/arcana.js'; // MPA-01
+import { realmPath, pathView, PATH_ARTS, corruptOf, ARCANA, hungerOf, hungerStage } from '../sim/arcana.js'; // MPA-01
 import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
@@ -88,11 +88,17 @@ function pathsPanel(state, m) {
   const r = P.reflection, art = P.devotion?.art;
   const head = P.bound ? (P.bound.fate === 'control'
     ? `<p class="small"><b class="up">${esc(r.title)}</b>: the Binding held. ${esc(SCHOOLS[art].label)} is mastered completely. Its spells cost far less, your land cannot be corrupted, and corruption and demon-ash are cleansed from it and from the land beside it.</p>`
-    : `<p class="small"><b class="down">${esc(r.title)}</b>: the Binding failed, and ${esc(SCHOOLS[art].label)} has mastered your realm. Its power is greater than ever, but your other arts wither, the art makes demands, the courts fear you, and ${esc(PATH_ARTS[art].rot)} spreads through your land and everything you conquer. ${P.corrupted} of your provinces are corrupted.</p>`)
+    : `<p class="small"><b class="down">${esc(r.title)}</b>: the Binding failed, and ${esc(SCHOOLS[art].label)} has mastered your realm. Its power is greater than ever, but your other arts wither, the courts fear you, and ${esc(PATH_ARTS[art].rot)} spreads through your land and everything you conquer. ${P.corrupted} of your provinces are corrupted.</p>${hungerBar(m)}`)
     : r ? `<p class="small">Devoted to <b>${esc(SCHOOLS[art].label)}</b> (${r.depth} of 3): your realm is known as <b>${esc(r.title)}</b>. Its spells cost ${Math.round(pathCut(m, art) * 100)}% less, your other arts are weaker.${r.depth >= 3 ? ` The Binding waits at the end of its path: ${Math.round(P.odds * 100)}% to hold by will alone (better with preparations).` : ''}</p>`
     : '<p class="small muted">Your realm is devoted to no art.</p>';
-  return `<h3>Paths of magic</h3><p class="small">Each art your companies find opens a path. At the end of each chapter the court decides: <b>embrace</b> the art (only one art can be embraced; its spells grow stronger, your other arts weaker, and your realm changes to reflect it), embrace it <b>with safeguards</b> (dearer, but the final Binding is likelier to hold), or keep it <b>one art among many</b> (every art a little cheaper). A realm that walks all three steps with one art to grandmasters must make a last attempt to master it completely: it is mastered, or it masters the realm, and the land corrupts.</p>
+  return `<h3>Paths of magic</h3><p class="small">Each art your companies find opens a path. At the end of each chapter the court decides: <b>embrace</b> the art (only one art can be embraced; its spells grow stronger, your other arts weaker, and your realm changes to reflect it), embrace it <b>with safeguards</b> (dearer, but the final Binding is likelier to hold), or keep it <b>one art among many</b> (every art a little cheaper). A realm that walks all three steps with one art to grandmasters must make a last attempt to master it completely: it is mastered, or it masters the realm, and the land corrupts. It is the work of a long reign, but devotion shortens it (each step makes the art's ranks 15% cheaper to study), and the art sometimes reveals itself to the devoted.</p>
     ${head}${P.bonus ? `<p class="small">What it has made of the realm: ${esc(P.bonus)}.</p>` : ''}${P.breadth ? `<p class="small">Breadth ${P.breadth}: every art costs ${Math.round(Math.min(MPA.broadMax, MPA.broad * P.breadth) * 100)}% less.</p>` : ''}`;
+}
+function hungerBar(m) {
+  const h = hungerOf(m), st = hungerStage(h), H = ARCANA.hunger;
+  const say = { sated: 'Sated: the art is stronger still (its spells 10% cheaper).', fed: 'Fed, for now.', restless: 'Restless: it makes demands of your people.', starving: 'Starving: it feeds on your own people every month. At 100 it devours an army and the heart of the realm.' }[st];
+  return `<div class="pactdebt"><div class="pactdebt__bar" style="width:${h}%"></div><span>The art's hunger ${h} of 100</span></div>
+    <p class="small ${st === 'restless' || st === 'starving' ? 'down' : 'muted'}">${say} It grows by about ${H.grow} a month (more for a larger realm) and is fed only by war and destruction: the dead of your wars (${H.perDead} enemy dead for each point, your own count half) and the land you conquer (${H.perConquest} for each province, twice that for a town).${m.bound.fedLast ? ` Last month it was fed ${m.bound.fedLast}.` : ''}</p>`;
 }
 function pathRow(state, m, k) {
   const v = pathView(state, m, k);

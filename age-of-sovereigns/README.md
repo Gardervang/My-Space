@@ -2317,6 +2317,11 @@ Chapters I to III each end in a decision:
 
 Only one art can be embraced. A path that is not walked to full devotion ends after Mastery.
 
+The end of a path is usually endgame content, but a dedicated or lucky realm gets there sooner.
+Each step of devotion makes the art's ranks 15% cheaper to study, up to 45%. While the path runs,
+the art sometimes reveals itself: each month 1% plus 1.5% for each step of devotion. A revelation
+does half the work of the rank under study, or fulfils the chapter's practice at once.
+
 **The Binding** is the last attempt to master the art completely. The court prepares with wards
 (gold and mana, +15%), a great sacrifice (people, +10%) or will alone. The chance is 45%, +10% for
 each step taken with safeguards, −10% for each embraced without, +5% with a school of Abjuration or
@@ -2333,6 +2338,16 @@ Exorcism. It is never below 10% or above 90%. There are two outcomes:
   across its borders. Corrupted land loses growth, happiness and farm output, but it feeds the
   pawn's art mana. Each art corrupts in its own way: Necromancy's grave-rot, Pyromancy's cinders,
   Druidism's strangling growth. Corruption heals once no pawn feeds it, faster with Exorcism.
+- **The pawn's hunger.** A mastered realm must sustain the art that rules it, and the art feeds
+  only on war and destruction. Its hunger (0 to 100, starting at 30) grows about 3 a month, more
+  for a larger realm. It is fed by the dead of the realm's wars: 30 enemy dead for each point, the
+  realm's own dead counting half. Each province conquered feeds it 10, and each town 20. Sated (25
+  or less), its spells are another 10% cheaper. Restless (50 and up), it makes demands: people
+  given to it, towns made to serve it. Starving (80 and up), it feeds on the realm every month:
+  people taken, corruption deepened, legitimacy lost. At 100 it devours 15% of the largest army,
+  shakes the capital and surges the corruption, then settles back to 70. Computer-run pawns that
+  hunger keep fewer soldiers home, raise armies even when broke, and go to war sooner, with less of
+  an edge, whatever they think of their neighbours.
 
 Rival realms walk the paths too. Their choices are drawn on their own random stream (`arcana`), so
 the other events of the world are unchanged. Older saves open the paths of the arts they already hold.

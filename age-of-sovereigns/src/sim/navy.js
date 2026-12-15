@@ -254,7 +254,7 @@ function sinkShips(state, fleets, n, b, side) {
     f.ships -= sunk; f.crew -= drowned + saved;
     const civ = state.civs[f.civ];
     civ.troopsAway -= drowned + saved; civ.troops += saved;
-    civ.stats.deaths += drowned; civ.monthLosses = (civ.monthLosses || 0) + drowned;
+    civ.stats.deaths += drowned; civ.monthLosses = (civ.monthLosses || 0) + drowned; civ.stats.fallen = (civ.stats.fallen || 0) + drowned;
     b.lost[side] += sunk; b.crew[side] += drowned;
   }
 }

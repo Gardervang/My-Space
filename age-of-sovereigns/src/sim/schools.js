@@ -173,13 +173,13 @@ export function schoolBar(civ, spell) {
 // MPA-01: the path the realm took with its magic (arcana.js) moves the cut too. A devoted art grows
 // stronger with each step of devotion, and stronger still once bound; the realm's other arts weaken,
 // most of all in a realm the magic has made its pawn. Breadth (one art among many) eases every art.
-export const MPA = { devote: 0.1, other: 0.05, broad: 0.04, broadMax: 0.2, control: 0.2, pawn: 0.35, pawnOther: 0.25, cutMax: 0.8 };
+export const MPA = { devote: 0.1, other: 0.05, broad: 0.04, broadMax: 0.2, control: 0.2, pawn: 0.35, pawnOther: 0.25, sated: 0.1, satedAt: 25, cutMax: 0.85 };
 export function pathCut(civ, k) {
   const d = civ.devotion, b = civ.bound;
   let c = Math.min(MPA.broadMax, MPA.broad * (civ.breadth || 0));
   if (d?.art === k) c += d.depth * MPA.devote;
   else if (d?.art) c -= d.depth * MPA.other;
-  if (b?.art === k) c += b.fate === 'control' ? MPA.control : MPA.pawn;
+  if (b?.art === k) c += (b.fate === 'control' ? MPA.control : MPA.pawn) + (b.fate === 'pawn' && (b.hunger ?? 100) <= MPA.satedAt ? MPA.sated : 0); // a well-fed art is stronger still
   else if (b?.fate === 'pawn') c -= MPA.pawnOther;
   return Math.round(c * 100) / 100;
 }
