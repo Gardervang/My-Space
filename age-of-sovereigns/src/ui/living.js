@@ -235,6 +235,11 @@ export function drawLiving(map, ctx, X, Y, s, z, ls, now) {
       ctx.fillStyle = `rgba(35,28,24,${0.18 + 0.3 * k})`; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 5, ls * 2.6, 0, 0, Math.PI * 2); ctx.fill(); // scorched ground
       for (let i = 0; i < 8 + Math.round(k * 12); i++) { const t = ((now / 2600) + i * 0.29) % 1, ax = x + ((i * 53) % 40 - 20) / 20 * ls * 4.5, ay = y - ls * 1.2 + t * ls * 4; ctx.fillStyle = `rgba(${p.taint >= 60 && i % 3 === 0 ? '230,110,40' : '170,165,158'},${(0.35 + 0.55 * k) * Math.sin(t * Math.PI)})`; ctx.beginPath(); ctx.arc(ax, ay, ls * 0.2, 0, Math.PI * 2); ctx.fill(); }
     }
+    if (p.corrupt >= 10) { // MPA-01 corrupted land: a violet stain, and wisps rising from it
+      const k = Math.min(1, p.corrupt / 100);
+      ctx.fillStyle = `rgba(90,30,110,${0.15 + 0.3 * k})`; ctx.beginPath(); ctx.ellipse(x, y + ls * 1.2, ls * 5, ls * 2.6, 0, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 5 + Math.round(k * 9); i++) { const t = ((now / 3200) + i * 0.37) % 1, ax = x + ((i * 47) % 40 - 20) / 20 * ls * 4 + Math.sin(now / 700 + i) * ls * 0.6, ay = y + ls * 1.5 - t * ls * 4; ctx.fillStyle = `rgba(190,90,230,${(0.3 + 0.5 * k) * Math.sin(t * Math.PI)})`; ctx.beginPath(); ctx.arc(ax, ay, ls * 0.25, 0, Math.PI * 2); ctx.fill(); }
+    }
     if (p.threat?.kind === 'demons') { // the torn Veil: a burning green rent
       const g = 0.6 + 0.4 * Math.sin(now / 300);
       ctx.strokeStyle = `rgba(110,220,90,${g})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y - ls * 1.2, ls * 0.35, ls * 1.1, 0.2, 0, Math.PI * 2); ctx.stroke();

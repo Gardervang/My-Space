@@ -1175,12 +1175,14 @@ function autoChoice(state, civ, pe) {
   for (let i = opts.length - 1; i >= 0; i--) if (!whyNotOption(state, civ, pe, i)) return i;
   return -1;
 }
+// MPA-01: effects other modules own, registered by them (arcana.js), so decisions need not import them
+export const EFFECT_HOOKS = {};
 function aiChoice(state, civ, ev, prov) {
-  const pe = { ev, prov }, opts = DECISIONS[ev].options;
+  const pe = { ev, prov }, opts = DECISIONS[ev].options, stream = DECISIONS[ev].stream || 'decisions';
   const ok = opts.map((o, i) => whyNotOption(state, civ, pe, i) ? 0 : (o.ai || 1));
   const tot = ok.reduce((a, b) => a + b, 0);
   if (!tot) return -1;
-  let r = rand(state, 'decisions') * tot;
+  let r = rand(state, stream) * tot;
   for (let i = 0; i < ok.length; i++) { r -= ok[i]; if (r < 0 && ok[i]) return i; }
   return ok.findIndex(x => x > 0);
 }
@@ -1281,6 +1283,7 @@ function apply(state, civ, e, p, d) {
   }
   if (e.doom) { const w = answerDemand(state, civ, e.doom); if (!w) notes.push({ halt: 'the works are taken down', inspect: 'the inspectors arrive', refuse: 'the courts answer with sanctions' }[e.doom]); } // ASP-3
   if (e.legacy && ORIGIN_LEGACIES[e.legacy]) { endStory(civ, e.legacy); notes.push(`the realm's legacy: ${ORIGIN_LEGACIES[e.legacy].label}`); }
+  for (const [k, h] of Object.entries(EFFECT_HOOKS)) if (e[k] != null) { const n = h.apply(state, civ, e[k], p, d); if (n) notes.push(n); } // MPA-01
   if (e.next && DECISIONS[e.next.ev]) {
     (civ.chainQ ||= []).push({ ev: e.next.ev, prov: p ? p.id : null, due: state.day + e.next.days });
   }
@@ -1356,6 +1359,7 @@ export function effectText(eff, civ) {
   if (eff.classOpen) t.push(`${eff.classOpen.replace(/_/g, ' ')}s may join the hall`);
   if (eff.doom) t.push({ halt: 'the doom weapon is given up (half its stone and timber back); the courts think better of you for years', inspect: 'a year without progress; the courts\' anger halves meanwhile', refuse: 'the work goes on; the angry courts cut their trade and may make war on the site' }[eff.doom]);
   if (eff.legacy && ORIGIN_LEGACIES[eff.legacy]) t.push(`legacy: ${ORIGIN_LEGACIES[eff.legacy].label} (${ORIGIN_LEGACIES[eff.legacy].desc})`);
+  for (const [k, h] of Object.entries(EFFECT_HOOKS)) if (eff[k] != null) t.push(h.text(eff[k], civ)); // MPA-01
   if (eff.next) t.push('the story goes on');
   return t.length ? t.join(', ') : 'no effect';
 }

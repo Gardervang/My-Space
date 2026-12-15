@@ -2292,6 +2292,51 @@ Magic is found before it is learned. There are fifteen arts, from Arcane and Div
 
 The **Spellbook** (key Q) lists every art: unknown (with any sign at home), lore found, ready to found (with the Found button), or founded with its rank and seat. Computer-run realms found their schools as soon as they can. An origin or decision that teaches a founding technique (The Forbidden Art: Arcane theory) brings its lore, but the school must still be founded. Older saves keep the arts they practised: each school whose founding technique was known is founded at the capital, as adepts if an advanced art was known. The rules are in `src/sim/schools.js`.
 
+## Paths of magic (MPA-01)
+
+Every art a realm finds opens a **path**: a questline that asks, step by step, what the art is to
+become in the realm (`src/sim/arcana.js`).
+
+| Chapter | Objectives |
+|---|---|
+| I. First Lessons | research the art's founding technique; found its school |
+| II. The Deeper Art | adepts (rank II); practice (3: spells of the art cast, plus each full year of the school) |
+| III. Mastery | masters (rank III); practice 8 |
+| IV. The Binding | grandmasters (rank IV); practice 15. Only for a realm wholly devoted to the art |
+
+Chapters I to III each end in a decision:
+
+- **Embrace** the art. The realm becomes devoted to it, one step deeper each time (1 to 3). The art's
+  spells cost 10% less per step and its casters rest less. Every other art costs 5% more per step.
+  The realm changes to reflect the art: a standing bonus that grows with each step, and a new name
+  (Pyromancy: Flame-touched, Children of the flame, The Pyre Realm). It also gives mana and research.
+- **Embrace it, with safeguards.** The same devotion, at a price in gold. It makes the Binding
+  likelier to hold.
+- **Keep it one art among many.** Breadth: every art costs 4% less, up to 20%. Choosing this on the
+  devoted art releases the devotion, and the change it made fades.
+
+Only one art can be embraced. A path that is not walked to full devotion ends after Mastery.
+
+**The Binding** is the last attempt to master the art completely. The court prepares with wards
+(gold and mana, +15%), a great sacrifice (people, +10%) or will alone. The chance is 45%, +10% for
+each step taken with safeguards, −10% for each embraced without, +5% with a school of Abjuration or
+Exorcism. It is never below 10% or above 90%. There are two outcomes:
+
+- **Control (Ascendancy).** The art is mastered. Its spells are 20% cheaper still, its reflection
+  is at 4.5× strength, and the courts respect the realm. The realm's land cannot be corrupted.
+  Corruption and demon-ash are cleansed from it and from the land beside it.
+- **Pawn.** The art masters the realm. Its spells are 35% cheaper still and its reflection is at 6×
+  strength, but every other art costs 25% more and the courts fear the realm (−25 opinion,
+  −10 legitimacy). The art makes demands: people given to it, towns made to serve it. **Corruption**
+  starts at the school's seat and spreads through the realm's land. Each province corrupts slowly,
+  and faster beside corrupted land. It reaches everything the realm conquers, and seeps up to 25
+  across its borders. Corrupted land loses growth, happiness and farm output, but it feeds the
+  pawn's art mana. Each art corrupts in its own way: Necromancy's grave-rot, Pyromancy's cinders,
+  Druidism's strangling growth. Corruption heals once no pawn feeds it, faster with Exorcism.
+
+Rival realms walk the paths too. Their choices are drawn on their own random stream (`arcana`), so
+the other events of the world are unchanged. Older saves open the paths of the arts they already hold.
+
 ## The strategic spellbook (ASP-2)
 
 Magic is now a set of verbs, not just a column of bonuses. Each art of magic your scholars master opens a **spell**: something you cast on a place or an army on the map. Open the **Spellbook** (Knowledge window, key **Q**), press **Cast…** and click a target; or right-click a town or an army and pick a spell from the menu. The hover tip says what the spell will do there, or why it can't.

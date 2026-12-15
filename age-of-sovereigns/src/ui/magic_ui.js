@@ -2,7 +2,8 @@
 // realm can cast now, and the magic at work in the world you know (wards, veils, rain, blessings).
 import { SPELLS, SPELL_ORDER, whyNotCast, costText, warded, canAfford, goodOmen, TITHES, TITHE, titheMana } from '../sim/magic.js';
 import { TECHS, PATRONS, PATRON_ORDER, RULER_CLASS } from '../sim/data.js';
-import { schoolBar, schoolsView, MSC, LEVEL_NAMES } from '../sim/schools.js'; // MSC-01
+import { schoolBar, schoolsView, MSC, LEVEL_NAMES, SCHOOLS, MPA, pathCut } from '../sim/schools.js'; // MSC-01
+import { realmPath, pathView, PATH_ARTS, corruptOf, ARCANA } from '../sim/arcana.js'; // MPA-01
 import { fortune, FORTUNE, d20Luck, shelter, woundShare } from '../sim/fortune.js';
 import { INFERNAL, whyNotPact, taintOf } from '../sim/infernal.js';
 import { burning, firewalled, scorched } from '../sim/pyro.js';
@@ -34,6 +35,7 @@ export function spellbookPanel(state) {
   }
   for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && p.threat?.kind === 'demons') work.push(`🜍 A demon rift burns at ${esc(p.name)} (${p.threat.strength} strong)`);
   for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && taintOf(p) >= INFERNAL.minTaint) work.push(`🜍 ${esc(p.name)} lies ashen (${Math.round(taintOf(p))})`);
+  for (const p of state.provinces) if ((m.knowledge[p.id] || 0) > 0 && corruptOf(p) >= ARCANA.corrupt.min) work.push(`☣ ${esc(p.name)} is corrupted by ${esc(PATH_ARTS[p.corruptArt]?.rot || 'magic')} (${Math.round(corruptOf(p))})`); // MPA-01
   for (const a of state.armies) if (a.civ === m.id && a.mix?.possessed > 0) work.push(`♆ ${a.mix.possessed.toLocaleString('en')} Possessed march with the ${esc(a.name)}`);
   for (const p of state.provinces) {
     if (!((m.knowledge[p.id] || 0) > 0)) continue;
@@ -54,6 +56,7 @@ export function spellbookPanel(state) {
   return `<h2>Spellbook</h2>
     <p class="lore">Each art your scholars master opens a spell: a new thing the realm can do, cast on a place or an army on the map like an order. Spells cost mana crystals (from crystal works, after Crystal lore), some cost soul essence, and the haruspices pay in beasts (food) instead. The casters must rest between castings.</p>
     <div class="spellkv"><span>Mana crystals</span><b>${Math.floor(m.stock.mana)}</b><span>Soul essence</span><b>${Math.floor(m.stock.essence || 0)}</b><span>Spells known</span><b>${known.length} of ${SPELL_ORDER.length}</b>${m.known.arcane_theory ? `<span>Trained mages</span><b>${Math.round(m.mageBase ?? 100)} (Arcane spells −${Math.round(scholarship(m) * 100)}%)</b>` : ''}</div>
+    ${pathsPanel(state, m)}
     ${schoolsPanel(state, m)}
     ${tithePanel(state, m)}
     ${pactPanel(state, m)}
@@ -72,10 +75,31 @@ function schoolsPanel(state, m) {
     : x.stage === 'path' ? `Lore found (${esc(x.lore?.how || '')}). Research ${esc(TECHS[x.root].label)}`
     : `Unknown${x.sign ? `: signs in your land (${esc(x.sign)}) make its lore easier to recognise` : ''}`;
   const rows = v.filter(x => x.stage !== 'unknown' || x.sign).map(x => `<div class="spell ${x.stage === 'unknown' ? 'spell--locked' : ''}"><div class="spell__h"><b>${x.stage === 'unknown' ? '?' : esc(x.label)}</b><span class="spell__school">${x.stage === 'unknown' ? 'An art not yet found' : 'School of magic'}</span></div>
-    <div class="spell__f"><span class="small">${stage(x)}</span>${x.stage === 'ready' ? `<button class="btn solid" ${x.why ? 'disabled' : act('foundSchool', { school: x.k })}>Found (${MSC.found.gold} gold, ${MSC.found.authority} Authority)</button>` : ''}</div></div>`).join('');
+    ${pathRow(state, m, x.k)}<div class="spell__f"><span class="small">${stage(x)}</span>${x.stage === 'ready' ? `<button class="btn solid" ${x.why ? 'disabled' : act('foundSchool', { school: x.k })}>Found (${MSC.found.gold} gold, ${MSC.found.authority} Authority)</button>` : ''}</div></div>`).join('');
   const n = v.filter(x => x.stage !== 'unknown').length;
   return `<h3>Schools of magic</h3><p class="small">Magic is found before it is learned. Your companies bring the lore of an art home from ruins, far isles and rare treasures; it opens the art's founding technique to research. When that is known, found the school at a ${esc('library, academy or temple')} (each art names its seat): only then can its spells be cast. Deeper study raises it to ${LEVEL_NAMES.slice(2).join(', ')}: adepts cast its advanced spells, masters and grandmasters cast for less and rest less.</p>
     <p class="small muted">${n} of ${v.length} arts found.</p>${rows}${v.length - n - v.filter(x => x.stage === 'unknown' && x.sign).length > 0 ? `<p class="small muted">${v.length - n - v.filter(x => x.stage === 'unknown' && x.sign).length} more arts are not yet found. Send your company into ruins and across the sea.</p>` : ''}`;
+}
+
+// MPA-01: what the realm's magic has made of it: devotion, breadth, the Binding and its fate
+function pathsPanel(state, m) {
+  const P = realmPath(state, m);
+  if (!Object.keys(m.arcana || {}).length) return '';
+  const r = P.reflection, art = P.devotion?.art;
+  const head = P.bound ? (P.bound.fate === 'control'
+    ? `<p class="small"><b class="up">${esc(r.title)}</b>: the Binding held. ${esc(SCHOOLS[art].label)} is mastered completely. Its spells cost far less, your land cannot be corrupted, and corruption and demon-ash are cleansed from it and from the land beside it.</p>`
+    : `<p class="small"><b class="down">${esc(r.title)}</b>: the Binding failed, and ${esc(SCHOOLS[art].label)} has mastered your realm. Its power is greater than ever, but your other arts wither, the art makes demands, the courts fear you, and ${esc(PATH_ARTS[art].rot)} spreads through your land and everything you conquer. ${P.corrupted} of your provinces are corrupted.</p>`)
+    : r ? `<p class="small">Devoted to <b>${esc(SCHOOLS[art].label)}</b> (${r.depth} of 3): your realm is known as <b>${esc(r.title)}</b>. Its spells cost ${Math.round(pathCut(m, art) * 100)}% less, your other arts are weaker.${r.depth >= 3 ? ` The Binding waits at the end of its path: ${Math.round(P.odds * 100)}% to hold by will alone (better with preparations).` : ''}</p>`
+    : '<p class="small muted">Your realm is devoted to no art.</p>';
+  return `<h3>Paths of magic</h3><p class="small">Each art your companies find opens a path. At the end of each chapter the court decides: <b>embrace</b> the art (only one art can be embraced; its spells grow stronger, your other arts weaker, and your realm changes to reflect it), embrace it <b>with safeguards</b> (dearer, but the final Binding is likelier to hold), or keep it <b>one art among many</b> (every art a little cheaper). A realm that walks all three steps with one art to grandmasters must make a last attempt to master it completely: it is mastered, or it masters the realm, and the land corrupts.</p>
+    ${head}${P.bonus ? `<p class="small">What it has made of the realm: ${esc(P.bonus)}.</p>` : ''}${P.breadth ? `<p class="small">Breadth ${P.breadth}: every art costs ${Math.round(Math.min(MPA.broadMax, MPA.broad * P.breadth) * 100)}% less.</p>` : ''}`;
+}
+function pathRow(state, m, k) {
+  const v = pathView(state, m, k);
+  if (!v) return '';
+  if (v.over) return `<p class="small muted">Path: complete${m.devotion?.art === k ? '' : ' (one art among many)'}.</p>`;
+  if (v.wait) return `<p class="small">Path, chapter ${v.ch} of ${v.chapters}: <b>a decision awaits</b> in your events.</p>`;
+  return `<p class="small">Path, chapter ${v.ch + 1} of ${v.chapters}: <b>${esc(v.title)}</b>. ${v.steps.map(s => `<span class="${s.ok ? 'up' : 'muted'}">${s.ok ? '✓' : '○'} ${esc(s.text)}${s.n > 1 ? ` (${s.have}/${s.n})` : ''}</span>`).join(' ')}</p>`;
 }
 
 // Demonology: the pact, its debt, and the ways to pay it down

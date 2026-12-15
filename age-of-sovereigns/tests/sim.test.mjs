@@ -6206,6 +6206,130 @@ console.log('Schools of magic (MSC-01): found by companies, studied, founded, ma
   }
 }
 
+console.log('Paths of magic (MPA-01): questlines, devotion or breadth, the Binding, corruption');
+{
+  const SC = SCH, AR = await import('../src/sim/arcana.js'), MGr = await import('../src/sim/magic.js'), DC = await import('../src/sim/decisions.js'), { migrate } = await import('../src/sim/sim.js');
+  const IN = await import('../src/sim/infernal.js');
+  AR.arcanaEvents();
+  const fresh = (seed = 5) => { const { state } = newGame(seed, { established: true }); const c = state.civs[0]; c.stock.gold = 5000; c.authority = 300; c.stock.mana = 3000; c.known.systematic_inquiry = 1; return { state, c }; };
+  const open = (state, c, k, seat = 'temple') => {
+    SC.gainLore(state, c, k, 'Test'); c.known[SC.SCHOOLS[k].root] = 1;
+    state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: seat, method: 'traditional' });
+    return applyCommand(state, { civ: c.id, type: 'foundSchool', school: k, prov: c.capital });
+  };
+  const month = (state) => advanceDays(state, 31);
+  const pending = (c) => (c.pending || []).find(e => e.ev.startsWith('arc_'));
+  const answer = (state, c, i) => { const pe = pending(c); return pe ? { ev: pe.ev, r: applyCommand(state, { civ: c.id, type: 'chooseEvent', id: pe.id, option: i }) } : { ev: null, r: { ok: false } }; };
+  const spellOf = (label) => Object.keys(MGr.SPELLS).find(id => MGr.SPELLS[id].school === label && (MGr.SPELLS[id].mana > 0 || MGr.SPELLS[id].timber > 0) && SC.spellTier(MGr.SPELLS[id]) === 1);
+  const cost = (state, c, id) => MGr.manaCost(state, c, id) + MGr.timberCost(c, id);
+  // 1. the lore opens a path; the first chapter asks for the founding technique and the school, then a decision
+  {
+    const { state, c } = fresh();
+    SC.gainLore(state, c, 'pyromancy', 'Test'); month(state);
+    const begun = AR.pathView(state, c, 'pyromancy'), first = begun && begun.steps.map(s => s.ok);
+    c.known.pyromancy = 1; state.provinces[c.capital].settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+    applyCommand(state, { civ: c.id, type: 'foundSchool', school: 'pyromancy' }); month(state);
+    const pe = pending(c), opts = pe && DECISIONS[pe.ev].options.map(o => o.label);
+    begun && begun.title === 'First Lessons' && first.join() === 'false,false' && pe?.ev === 'arc_pyromancy_1' && opts.length === 3 && AR.pathView(state, c, 'pyromancy').wait
+      ? pass(`finding the lore of Pyromancy opens its path (${begun.title}: ${begun.steps.map(s => s.text).join(' ')}); once the school stands the court decides: ${opts.join(' / ')}`) : fail(`path ${JSON.stringify(begun)} ${pe?.ev} ${opts}`);
+  }
+  // 2. embracing: the realm is devoted; its art grows stronger, the others weaker, and the realm changes
+  {
+    const { state, c } = fresh(); open(state, c, 'pyromancy'); open(state, c, 'necromancy'); month(state);
+    const pyro = spellOf('Pyromancy'), necro = spellOf('Necromancy'), p0 = cost(state, c, pyro), n0 = cost(state, c, necro), c0 = bonus(c, 'combat');
+    const a = answer(state, c, 0);
+    const p1 = cost(state, c, pyro), n1 = cost(state, c, necro);
+    const r = AR.reflectionOf(c);
+    a.ev === 'arc_pyromancy_1' && a.r.ok && c.devotion?.art === 'pyromancy' && c.devotion.depth === 1 && p1 < p0 && n1 > n0 && bonus(c, 'combat') > c0 && r.title === AR.PATH_ARTS.pyromancy.steps[0]
+      ? pass(`embracing Pyromancy: ${MGr.SPELLS[pyro].label} costs ${p0} → ${p1}, ${MGr.SPELLS[necro].label} ${n0} → ${n1}; the realm becomes known as ${r.title} (${AR.bonusText(c.ab)})`) : fail(`embrace ${a.ev} ${JSON.stringify(a.r)} ${JSON.stringify(c.devotion)} ${p0}/${p1} ${n0}/${n1}`);
+    const pe = pending(c), why = pe && DC.whyNotOption(state, c, pe, 0);
+    pe?.ev === 'arc_necromancy_1' && /devoted to Pyromancy/.test(why || '') && !DC.whyNotOption(state, c, pe, 2) ? pass(`only one art can be embraced (“${why}”); Necromancy can still be kept as one art among many`) : fail(`second ${pe?.ev} ${why}`);
+    answer(state, c, 2);
+    c.breadth === 1 && SC.pathCut(c, 'necromancy') === Math.round((SC.MPA.broad - SC.MPA.other) * 100) / 100 ? pass(`breadth eases every art (${Math.round(SC.MPA.broad * 100)}% for each art kept among many), set against the devotion elsewhere`) : fail(`breadth ${c.breadth} ${SC.pathCut(c, 'necromancy')}`);
+  }
+  // 3. stepping back releases the devotion, and what it made of the realm fades; a broad path ends after Mastery
+  {
+    const { state, c } = fresh(); open(state, c, 'druidism', 'grove'); month(state); answer(state, c, 1);
+    const g = c.stock.gold, dep = c.devotion?.depth, grew = bonus(c, 'growth');
+    c.known.school_druidism_2 = 1; c.casts = { druidism: AR.ARCANA.practice[1] }; month(state);
+    const pe = pending(c), txt = pe && DC.effectText(DECISIONS[pe.ev].options[2].eff, c);
+    answer(state, c, 2);
+    c.known.school_druidism_3 = 1; c.casts.druidism = AR.ARCANA.practice[2]; month(state); answer(state, c, 2);
+    dep === 1 && grew > 0 && /release the devotion/.test(txt) && !c.devotion && !c.ab && AR.pathView(state, c, 'druidism').over && c.breadth === 2
+      ? pass(`a temperate devotion to Druidism (${AR.ARCANA.practice[1]} practice to go deeper) is released by stepping back (“${txt}”): the change fades, and the path ends after Mastery`) : fail(`step back dep ${dep} grew ${grew} txt ${txt} dev ${JSON.stringify(c.devotion)} over ${AR.pathView(state, c, 'druidism').over}`);
+  }
+  // 4. three steps with one art to grandmasters bring the Binding; its odds follow the safeguards and preparations
+  {
+    const { state, c } = fresh(); open(state, c, 'cryomancy', 'library');
+    const evs = [];
+    for (let n = 1; n <= 3; n++) { month(state); evs.push(answer(state, c, 1).ev); c.known[`school_cryomancy_${n + 1}`] = 1; c.casts = { cryomancy: AR.ARCANA.practice[n] }; }
+    month(state); const pe = pending(c);
+    const odds = ['wards', 'sacrifice', 'will'].map(x => AR.bindOdds(c, 'cryomancy', x));
+    const words = pe && DC.effectText(DECISIONS[pe.ev].options[2].eff, c);
+    evs.join() === 'arc_cryomancy_1,arc_cryomancy_2,arc_cryomancy_3' && pe?.ev === 'arc_cryomancy_bind' && c.devotion.tempered === 3 && odds[0] === 0.9 && odds[2] === 0.75 && /75%/.test(words)
+      ? pass(`three steps with safeguards bring the Binding of Cryomancy: ${odds.map(x => Math.round(x * 100) + '%').join(' / ')} to hold with wards, sacrifice or will alone (“${words}”)`) : fail(`binding ${evs} ${pe?.ev} ${odds} ${words}`);
+    const { state: s2, c: c2 } = fresh(); open(s2, c2, 'cryomancy', 'library');
+    for (let n = 1; n <= 3; n++) { month(s2); answer(s2, c2, 0); c2.known[`school_cryomancy_${n + 1}`] = 1; c2.casts = { cryomancy: AR.ARCANA.practice[n] }; }
+    AR.bindOdds(c2, 'cryomancy', 'will') === 0.15 ? pass('embraced without safeguards, the Binding holds only 15% of the time by will alone') : fail(`odds ${AR.bindOdds(c2, 'cryomancy', 'will')}`);
+    month(s2); const r = answer(s2, c2, 2);
+    r.ev === 'arc_cryomancy_bind' && r.r.ok && ['control', 'pawn'].includes(c2.bound?.fate) && AR.pathView(s2, c2, 'cryomancy').over && AR.reflectionOf(c2).title === AR.PATH_ARTS.cryomancy[c2.bound.fate]
+      ? pass(`the last attempt has two outcomes; this one: ${c2.bound.fate} (${AR.reflectionOf(c2).title})`) : fail(`bound ${JSON.stringify(c2.bound)} ${JSON.stringify(r)}`);
+  }
+  // 5. the pawn: corruption spreads from the seat through the realm and what it conquers, seeps across the border, feeds the art
+  {
+    const { state, c } = fresh(9); open(state, c, 'necromancy');
+    c.devotion = { art: 'necromancy', depth: 3, embraced: 3, tempered: 0 }; c.bound = { art: 'necromancy', fate: 'pawn', day: state.day }; AR.reflect(c);
+    AR.corruptAt(state, c.capital, AR.ARCANA.corrupt.seat, 'necromancy');
+    const pyro = spellOf('Pyromancy'); c.known.pyromancy = 1; c.lore.pyromancy = { day: 1 }; c.schools.pyromancy = { level: 1, seat: c.capital, day: 0 };
+    const pc = SC.pathCut(c, 'pyromancy'), nc = SC.pathCut(c, 'necromancy');
+    const own = state.provinces.filter(p => p.owner === c.id);
+    const taken = state.provinces.find(p => p.owner !== c.id && !p.water && p.neighbors.some(n => state.provinces[n].owner === c.id));
+    const m0 = c.stock.mana;
+    advanceDays(state, 365 * 2);
+    const ownC = own.filter(p => p.owner === c.id && AR.corruptOf(p) >= 30).length;
+    const near = state.provinces.filter(p => p.owner !== c.id && AR.corruptOf(p) > 0).map(p => AR.corruptOf(p));
+    taken.owner = c.id; const t0 = AR.corruptOf(taken);
+    advanceDays(state, 365);
+    const mods = (c.mods || []).filter(m => m.src === 'Corrupted land');
+    ownC >= Math.min(2, own.length) && near.length && near.every(n => n <= AR.ARCANA.corrupt.fringeCap + AR.ARCANA.corrupt.fringe) && AR.corruptOf(taken) > t0 + 10 && mods.some(m => m.key === 'b_farm') && nc > 0.3 && pc < 0 && bonus(c, 'opinion') < 0
+      ? pass(`a pawn of Necromancy: ${ownC} of its provinces corrupted in two years, ${near.length} beyond its borders (at most ${AR.ARCANA.corrupt.fringeCap}), conquered ${taken.name} ${t0} → ${AR.corruptOf(taken)}; its art ${Math.round(nc * 100)}% cheaper, Pyromancy ${Math.round(-pc * 100)}% dearer, the courts fear it (${bonus(c, 'opinion')})`) : fail(`pawn own ${ownC}/${own.length} near ${near} taken ${t0}→${AR.corruptOf(taken)} mods ${mods.length} nc ${nc} pc ${pc} op ${bonus(c, 'opinion')}`);
+    const demands = state.chronicle.filter(e => e.civ === c.id && /demands its due/.test(e.text)).length;
+    demands > 0 ? pass(`the art makes its demands of the realm that serves it (${demands} in three years)`) : fail(`demands ${demands}`);
+    // the land heals once its master is gone
+    const q = state.provinces.find(p => AR.corruptOf(p) > 0 && p.owner !== c.id);
+    const before = q ? AR.corruptOf(q) : 0; c.bound = null; c.devotion = null; AR.reflect(c);
+    advanceDays(state, 31 * 3);
+    q && AR.corruptOf(q) < before ? pass(`without a pawn to feed it, corruption heals (${q.name} ${before} → ${AR.corruptOf(q)})`) : fail(`heal ${before} ${q && AR.corruptOf(q)}`);
+  }
+  // 6. Ascendancy: the art mastered; the realm's land cannot corrupt and is cleansed, with the land beside it
+  {
+    const { state, c } = fresh(); open(state, c, 'divine');
+    const own = state.provinces.filter(p => p.owner === c.id), out = state.provinces.find(p => p.owner !== c.id && p.neighbors.some(n => state.provinces[n].owner === c.id));
+    for (const p of own) { AR.corruptAt(state, p.id, 60, 'necromancy'); IN.addTaint(state, p.id, 30); }
+    AR.corruptAt(state, out.id, 20, 'necromancy');
+    c.devotion = { art: 'divine', depth: 3, embraced: 0, tempered: 3 }; c.bound = { art: 'divine', fate: 'control', day: state.day }; AR.reflect(c);
+    AR.corruptAt(state, c.capital, 30, 'necromancy'); const blocked = AR.corruptOf(state.provinces[c.capital]) === 60;
+    advanceDays(state, 31 * 8);
+    own.every(p => !AR.corruptOf(p)) && AR.corruptOf(out) < 20 && own.every(p => IN.taintOf(p) < 30) && blocked && bonus(c, 'legit') > 0 && AR.reflectionOf(c).title === AR.PATH_ARTS.divine.control
+      ? pass(`Ascendancy (${AR.reflectionOf(c).title}): no corruption takes hold in its land; its corrupted land is cleansed in months, the land beside it (${out.name} 20 → ${AR.corruptOf(out)}) and its demon-ash too (${AR.bonusText(c.ab)})`) : fail(`control ${own.map(p => AR.corruptOf(p))} out ${AR.corruptOf(out)} taint ${own.map(p => IN.taintOf(p))} blocked ${blocked}`);
+  }
+  // 7. rival courts walk the paths too, on their own random stream; saves and older saves keep it all
+  {
+    const { state, c } = fresh(); const ai = state.civs[1];
+    ai.known.systematic_inquiry = 1; SC.gainLore(state, ai, 'evocation', 'Test'); ai.known.elemental_binding = 1; ai.stock.gold = 3000; ai.authority = 300;
+    state.provinces[ai.capital].settlement.buildings.push({ id: state.nextId++, type: 'library', method: 'traditional' });
+    applyCommand(state, { civ: ai.id, type: 'foundSchool', school: 'evocation', prov: ai.capital });
+    const d0 = state.rng?.decisions; month(state); month(state);
+    const chose = ai.devotion?.art === 'evocation' || ai.breadth >= 1;
+    chose && !(ai.pending || []).length ? pass(`a computer-run realm answers its path at once (${ai.devotion ? `devoted to ${SC.SCHOOLS[ai.devotion.art].label}` : 'one art among many'})`) : fail(`ai ${JSON.stringify(ai.devotion)} ${ai.breadth} ${JSON.stringify(ai.pending)}`);
+    const back = JSON.parse(JSON.stringify(state));
+    back.civs[1].arcana?.evocation && (back.civs[1].devotion || back.civs[1].breadth) ? pass('paths, devotion and breadth are plain data and survive a save') : fail('save');
+    const { state: old, c: o } = fresh(); open(old, o, 'pyromancy', 'library'); delete o.arcana; delete old.mpa;
+    migrate(old); month(old);
+    AR.questOf(o, 'pyromancy') && pending(o)?.ev === 'arc_pyromancy_1' ? pass('an older save opens the paths of the arts it already holds, and asks its first decision') : fail(`old ${JSON.stringify(o.arcana)}`);
+  }
+}
+
 console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
 {
   const MG = await schooled(import('../src/sim/magic.js'));

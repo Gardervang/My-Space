@@ -1,3 +1,4 @@
+import { PATH_ARTS, ARCANA } from '../sim/arcana.js'; // MPA-01
 import { CAPS as CAPABILITY } from '../sim/capabilities.js';
 import { relicOwner, relicPrice, whyNotBuyRelic, findOwner, MORTAL, licenceFactor } from '../sim/mortal.js';
 import { cue } from './sound.js';
@@ -949,6 +950,7 @@ function provOverview(p) {
     if (p.deposits.iron) facts.push(['⛏', `Iron ore: room for ${p.deposits.iron} mine${p.deposits.iron > 1 ? 's' : ''}${has(me(), 'ironworking') ? '' : ' (needs Ironworking)'}`]);
     if (p.deposits.stone) facts.push(['🪨', 'Good building stone']);
     if (p.taint >= 1) facts.push(`Ashen land (${Math.round(p.taint)}): demon-fire has scorched it; farms yield ${Math.round(p.taint * 0.6)}% less and its people are miserable`); // Demonology
+    if (p.corrupt >= 1) facts.push(`Corrupted land (${Math.round(p.corrupt)}): ${PATH_ARTS[p.corruptArt]?.rot || 'a mastered art'} has taken it; growth ${Math.round(p.corrupt * ARCANA.corrupt.growth)}% lower, farms ${Math.round(p.corrupt * ARCANA.corrupt.farm)}% poorer, its people sicken${p.owner != null && state.civs[p.owner]?.bound?.fate === 'pawn' ? ', and it feeds the art that rules its realm' : ''}`); // MPA-01
   if (p.threat?.kind === 'demons') facts.push('A demon rift: the Veil is torn here. Clear it with an army, or cleanse it (Exorcism)');
   if (p.envActor) facts.push([p.envActor === 'grove' ? '♣' : '⚱', p.envActor === 'grove' ? 'An ancient grove' : 'A barrow field']);
     if (p.threat) facts.push(['⚔', `${THREATS[p.threat.kind].label}, about ${roundStrength(p.threat.strength)} strong <button class="linkbtn" ${act('itab', { tab: 'land' })}>deal with it</button>`]);

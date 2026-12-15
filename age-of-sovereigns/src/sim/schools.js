@@ -170,7 +170,20 @@ export function schoolBar(civ, spell) {
   if (spellTier(spell) >= 2 && n < MSC.advanced) return `Needs a school of ${SCHOOLS[k].label} of adepts (${TECHS[`school_${k}_2`].label})`;
   return null;
 }
-export const schoolCut = (civ, spell) => { const k = schoolKey(spell.school); return k ? MSC.cut[schoolLevel(civ, k)] || 0 : 0; };
+// MPA-01: the path the realm took with its magic (arcana.js) moves the cut too. A devoted art grows
+// stronger with each step of devotion, and stronger still once bound; the realm's other arts weaken,
+// most of all in a realm the magic has made its pawn. Breadth (one art among many) eases every art.
+export const MPA = { devote: 0.1, other: 0.05, broad: 0.04, broadMax: 0.2, control: 0.2, pawn: 0.35, pawnOther: 0.25, cutMax: 0.8 };
+export function pathCut(civ, k) {
+  const d = civ.devotion, b = civ.bound;
+  let c = Math.min(MPA.broadMax, MPA.broad * (civ.breadth || 0));
+  if (d?.art === k) c += d.depth * MPA.devote;
+  else if (d?.art) c -= d.depth * MPA.other;
+  if (b?.art === k) c += b.fate === 'control' ? MPA.control : MPA.pawn;
+  else if (b?.fate === 'pawn') c -= MPA.pawnOther;
+  return Math.round(c * 100) / 100;
+}
+export const schoolCut = (civ, spell) => { const k = schoolKey(spell.school); return k ? Math.min(MPA.cutMax, (MSC.cut[schoolLevel(civ, k)] || 0) + pathCut(civ, k)) : 0; };
 
 // The computer's crown founds a school as soon as it can.
 export function aiSchools(state, civ, act) {

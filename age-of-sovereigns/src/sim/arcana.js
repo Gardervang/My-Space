@@ -1,0 +1,374 @@
+// Paths of magic (MPA-01): every art a realm finds opens a questline, and the questline asks the
+// crown, step by step, what the art is to become in the realm.
+//
+//  The questline. When the lore of an art reaches the realm (schools.js), its path begins:
+//    I   First Lessons    research the founding technique and found the school
+//    II  The Deeper Art   adepts (rank II) and practice: spells of the art cast, years of the school
+//    III Mastery          masters (rank III) and more practice
+//    IV  The Binding      grandmasters (rank IV) and long practice: only for a realm wholly devoted
+//  Each of the first three chapters ends in a decision: embrace the art (devotion), embrace it with
+//  safeguards (devotion, at a price, and a likelier binding), or keep it one art among many (breadth).
+//
+//  Devotion. A realm can be devoted to one art only. Each step deepens it (1 to 3): the art's spells
+//  grow cheaper and its casters rest less; the realm's other arts grow weaker; and the realm itself
+//  changes into a reflection of the art (standing bonuses and a new name for its people). Stepping
+//  back (breadth on the devoted art) releases the devotion and the change fades.
+//  Breadth. Each art kept as one among many makes every spell a little cheaper (at most 20%).
+//
+//  The Binding. A realm that walked all three steps of one art's path with it, to grandmasters, makes
+//  a last attempt to master the art completely. It has two outcomes:
+//    control  The art is mastered (Ascendancy). Its full power, stronger still, with no corruption:
+//             the realm's land is cleansed of corruption and demon-ash, and the courts respect it.
+//    pawn     The art masters the realm. Its power is greater yet, but the realm serves it: its other
+//             arts wither, its courts are feared, the art makes demands, and the land corrupts. The
+//             corruption starts at the school's seat, spreads through the realm's land and into all it
+//             conquers, and seeps across its borders. Corrupted land feeds the art mana but its
+//             people sicken and its fields fail.
+//  The odds: 45%, +10% for each step taken with safeguards, −10% for each embraced without, + the
+//  preparations made for the attempt, +5% with a school of Abjuration or Exorcism (10% to 90%).
+//
+// State, all plain data: civ.arcana = { art: { ch, done: {step: day}, wait, over, began } },
+// civ.devotion = { art, depth, embraced, tempered }, civ.breadth, civ.bound = { art, fate, day },
+// civ.casts = { art: n }, civ.ab (the reflection's bonuses, read by bonus.js),
+// p.corrupt (0–100) and p.corruptArt on provinces.
+import { SCHOOLS, SCHOOL_ORDER, hasLore, schoolOf, MPA, pathCut } from './schools.js';
+import { DECISIONS, EFFECT_HOOKS } from './decisions.js';
+import { TECHS } from './data.js';
+import { log, post, settledProvinces } from './sim.js';
+import { addTaint, taintOf } from './infernal.js';
+import { rand } from './rng.js';
+
+export const ARCANA = {
+  practice: [0, 3, 8, 15],               // practice needed by chapter (II, III, IV)
+  odds: { base: 0.45, temper: 0.1, embrace: -0.1, ward: 0.05, min: 0.1, max: 0.9 },
+  prep: { wards: 0.15, sacrifice: 0.1, will: 0 },
+  breadthMax: 5,
+  reflect: { control: 4.5, pawn: 6 },    // the reflection's strength once bound (devotion steps count 1 each)
+  corrupt: { seat: 40, capital: 30, near: 4, far: 1, spreadAt: 30, fringeAt: 60, fringe: 1, fringeCap: 25,
+    heal: 1, healExorcism: 3, cleanse: 8, cleanseNear: 4, min: 10, growth: 0.1, happy: 0.05, farm: 0.4, mana: 25 },
+  demand: { chance: 0.05, pop: 0.015, stability: 15 },
+  pawnBonus: { legit: -10, opinion: -25, happiness: -2 },
+  controlBonus: { legit: 5, opinion: 5 },
+  ashCleanse: 2,
+};
+
+// What each art makes of a devoted realm: what its people become at each step, what they are once the
+// art is mastered or masters them, the standing bonus of one step, and what its corruption looks like.
+export const PATH_ARTS = {
+  arcane: { steps: ['Scholar-mages', 'A court of sorcerers', 'The Arcane Commonwealth'], control: 'The Archmagisterium', pawn: 'Thralls of the Weave', bonus: { research: 2 }, rot: 'unravelling', glyph: '✧' },
+  conjuration: { steps: ['Gate-openers', 'A realm of many doors', 'The Gated Realm'], control: 'Lords of the Threshold', pawn: 'Doorways for Others', bonus: { siege: 4, authority: 0.3 }, rot: 'gate-wounds', glyph: '⌂' },
+  abjuration: { steps: ['Ward-keepers', 'A warded people', 'The Unbreachable'], control: 'The Ward Eternal', pawn: 'Prisoners of the Circle', bonus: { defence: 4 }, rot: 'smothering wards', glyph: '⛉' },
+  divination: { steps: ['Seers', 'A people who see far', 'The Watching Realm'], control: 'The All-Seeing Court', pawn: 'Slaves of the Vision', bonus: { research: 1, control: 2 }, rot: 'sleepless visions', glyph: '◉' },
+  evocation: { steps: ['Storm-callers', 'A people of the storm', 'The Tempest Realm'], control: 'Masters of the Elements', pawn: 'Vessels of the Storm', bonus: { combat: 3 }, rot: 'storm-scar', glyph: 'ϟ' },
+  pyromancy: { steps: ['Flame-touched', 'Children of the flame', 'The Pyre Realm'], control: 'The Kindled Throne', pawn: 'Fuel for the Fire', bonus: { combat: 2, siege: 3 }, rot: 'cinders', glyph: '🔥' },
+  cryomancy: { steps: ['Frost-born', 'A people of the long winter', 'The Winter Realm'], control: 'The Winter Crown', pawn: 'Frozen Hearts', bonus: { defence: 3, upkeep: -3 }, rot: 'creeping rime', glyph: '❄' },
+  necromancy: { steps: ['Grave-speakers', 'A people at peace with death', 'The Deathless Realm'], control: 'Masters of Death', pawn: 'Servants of the Grave', bonus: { upkeep: -4, recruitCost: -4 }, rot: 'grave-rot', glyph: '☠' },
+  haruspicy: { steps: ['Omen-readers', 'A people of signs', 'The Augur Realm'], control: 'Keepers of Fate', pawn: 'Bound by the Entrails', bonus: { combat: 2, authority: 0.3 }, rot: 'bleeding omens', glyph: '☽' },
+  druidism: { steps: ['Grove-kin', 'A people of root and leaf', 'The Green Realm'], control: 'The Wildwood Accord', pawn: 'Swallowed by the Green', bonus: { growth: 3, b_farm: 5 }, rot: 'strangling growth', glyph: '🌿' },
+  divine: { steps: ['The Blessed', 'A people of answered prayer', 'The Holy Realm'], control: 'The Radiant Throne', pawn: 'Zealots of a Hungry Light', bonus: { legit: 3, happiness: 1 }, rot: 'blinding zeal', glyph: '☀' },
+  illusion: { steps: ['Veil-weavers', 'A people of masks', 'The Veiled Realm'], control: 'Masters of the Veil', pawn: 'Lost in the Dream', bonus: { tax: 3, control: 2 }, rot: 'false light', glyph: '◐' },
+  demonology: { steps: ['Rift-touched', 'A people who bargain', 'The Infernal Court'], control: 'Chainers of Demons', pawn: 'The Possessed', bonus: { combat: 4, opinion: -3 }, rot: 'hellscar', glyph: '⛧' },
+  exorcism: { steps: ['Cleansers', 'A people of the pure flame', 'The Purified Realm'], control: 'Wardens of the Pure', pawn: 'Hunters Who Burn All', bonus: { happiness: 1, legit: 2 }, rot: 'scouring fire', glyph: '✠' },
+  transmutation: { steps: ['Changers', 'A people who reshape the world', 'The Remade Realm'], control: 'Masters of Substance', pawn: 'The Unmade', bonus: { tax: 4, b_mine: 5 }, rot: 'unmaking', glyph: '⚗' },
+};
+
+const R = (state, civ) => rand(state, 'arcana:' + civ.id);
+const L = (k) => SCHOOLS[k].label;
+export const questOf = (civ, k) => civ.arcana?.[k] || null;
+export const devotedTo = (civ) => civ.devotion?.art || null;
+export const boundTo = (civ) => civ.bound || null;
+export const isPawn = (civ) => civ?.bound?.fate === 'pawn';
+export const isAscendant = (civ) => civ?.bound?.fate === 'control';
+
+// practice: spells of the art cast, and each full year its school has worked
+export function practiceOf(state, civ, k) {
+  const s = schoolOf(civ, k);
+  return (civ.casts?.[k] || 0) + (s ? Math.floor(Math.max(0, state.day - (s.day || 0)) / 365) : 0);
+}
+
+// ------------------------------------------------------------------ the chapters
+const st = (id, t, n, of) => ({ id, t, n, of });
+export const CHAPTERS = [
+  { title: 'First Lessons', text: (k) => `The lore of ${L(k)} is only words until scholars master it and a school is founded to teach it.`,
+    steps: (k) => [st('root', `Research ${TECHS[SCHOOLS[k].root].label}.`, 1, (s, c) => (c.known[SCHOOLS[k].root] ? 1 : 0)),
+      st('school', `Found a school of ${L(k)}.`, 1, (s, c) => (schoolOf(c, k) ? 1 : 0))] },
+  { title: 'The Deeper Art', text: (k) => `The school of ${L(k)} has its first students. To go deeper, it needs adepts, and practice.`,
+    steps: (k) => [st('adept', `Raise the school to adepts (${TECHS[`school_${k}_2`].label}).`, 1, (s, c) => (c.known[`school_${k}_2`] ? 1 : 0)),
+      st('practice', `Practise the art: cast its spells (each full year of the school counts too).`, ARCANA.practice[1], (s, c) => practiceOf(s, c, k))] },
+  { title: 'Mastery', text: (k) => `The adepts of ${L(k)} want masters, and the art wants to be used.`,
+    steps: (k) => [st('master', `Raise the school to masters (${TECHS[`school_${k}_3`].label}).`, 1, (s, c) => (c.known[`school_${k}_3`] ? 1 : 0)),
+      st('practice', 'Practise the art further.', ARCANA.practice[2], (s, c) => practiceOf(s, c, k))] },
+  { title: 'The Binding', text: (k) => `The realm has given itself to ${L(k)}. Only one step is left: to master the art completely, or be mastered by it.`,
+    steps: (k) => [st('grand', `Raise the school to grandmasters (${TECHS[`school_${k}_4`].label}).`, 1, (s, c) => (c.known[`school_${k}_4`] ? 1 : 0)),
+      st('practice', 'Practise the art until it answers like breath.', ARCANA.practice[3], (s, c) => practiceOf(s, c, k))] },
+];
+
+// ------------------------------------------------------------------ the decisions
+const devNeed = (k) => (s, c) => (c.bound ? `Your realm is already bound to ${L(c.bound.art)}`
+  : c.devotion?.art && c.devotion.art !== k ? `Your realm is devoted to ${L(c.devotion.art)}: only one art can be embraced` : null);
+const TEXT = [
+  null,
+  (k) => `The first students of ${L(k)} in {prov} have learned enough to be dangerous. Their masters ask {ruler} how far {realm} means to go with the art: give the realm to it, or keep it one craft among many?`,
+  (k) => `The adepts of ${L(k)} in {prov} can do things no one in {realm} has seen. They ask for more: more students, more freedom, more of the realm's heart. What will {ruler} allow?`,
+  (k) => `Masters of ${L(k)} walk the streets of {prov}, and the people have begun to change around them. Will {ruler} let the art remake the realm, or step back while there is time?`,
+];
+// The decisions are made once every module has loaded (schools.js and decisions.js take part in an
+// import cycle with sim.js, so nothing of theirs is touched while this module is being evaluated).
+let made = false;
+export function arcanaEvents() {
+  if (made) return;
+  made = true;
+  hooks();
+  for (const k of SCHOOL_ORDER) {
+    const P = PATH_ARTS[k];
+    for (let n = 1; n <= 3; n++) {
+      DECISIONS[`arc_${k}_${n}`] = {
+        title: `${L(k)}: ${['', 'the art stirs', 'the adepts ask', 'the art remakes'][n]}`, glyph: P.glyph, scope: 'settled', chain: true, wait: 120, stream: 'arcana', arcana: k,
+        text: TEXT[n](k),
+        options: [
+          { label: `Embrace ${L(k)}`, eff: { mana: 40 * n, research: { supernatural: 40 * n }, arcana: { art: k, pick: 'embrace', n } }, need: devNeed(k), ai: 1 },
+          { label: 'Embrace it, with safeguards', eff: { gold: -60 * n, arcana: { art: k, pick: 'temper', n } }, need: devNeed(k), ai: 2 },
+          { label: n === 1 ? 'Keep it one art among many' : 'Step back: one art among many', eff: { research: { supernatural: 30 * n }, arcana: { art: k, pick: 'broad', n } }, ai: 2, auto: true },
+        ],
+      };
+    }
+    DECISIONS[`arc_${k}_bind`] = {
+      title: `${L(k)}: the Binding`, glyph: P.glyph, scope: 'settled', chain: true, wait: 365, stream: 'arcana', arcana: k,
+      text: `The grandmasters of ${L(k)} gather in {prov}. The art has grown too strong to be left half-held: {ruler} must try to master it completely. If the attempt fails, the art will master {realm} instead.`,
+      options: [
+        { label: 'Bind it with wards and long preparation', eff: { gold: -200, mana: -100, binding: { art: k, prep: 'wards' } }, ai: 2 },
+        { label: 'Bind it with a great sacrifice', eff: { pop: -0.03, binding: { art: k, prep: 'sacrifice' } }, ai: 1 },
+        { label: 'Bind it by will alone', eff: { binding: { art: k, prep: 'will' } }, ai: 1, auto: true },
+      ],
+    };
+  }
+}
+queueMicrotask(arcanaEvents);
+function hooks() {
+  EFFECT_HOOKS.arcana = {
+    apply: (state, civ, e) => choose(state, civ, e),
+    text: (e, civ) => {
+      const k = e.art, d = civ?.devotion?.art === k ? civ.devotion.depth : 0;
+      if (e.pick === 'broad') {
+        const b = Math.min(ARCANA.breadthMax, (civ?.breadth || 0) + 1), out = [];
+        if (d && !civ.bound) out.push(`release the devotion to ${L(k)} (its strength and the change it made fade)`);
+        out.push(`breadth: every art ${Math.round(Math.min(MPA.broadMax, MPA.broad * b) * 100)}% cheaper`);
+        if (e.n >= 3) out.push(`the path of ${L(k)} ends here`);
+        return out.join('; ');
+      }
+      const next = Math.min(3, d + 1);
+      return `devotion to ${L(k)} ${next} of 3: its spells cost ${Math.round(next * MPA.devote * 100)}% less, other arts ${Math.round(next * MPA.other * 100)}% more; the realm becomes known as ${PATH_ARTS[k].steps[next - 1]}${e.pick === 'temper' ? '; safeguards: the Binding +10% likelier to hold' : '; the Binding 10% less likely to hold'}`;
+    },
+  };
+  EFFECT_HOOKS.binding = {
+    apply: (state, civ, e) => bind(state, civ, e),
+    text: (e, civ) => `the last attempt to master ${L(e.art)}: ${Math.round(bindOdds(civ || {}, e.art, e.prep) * 100)}% it holds (Ascendancy, no corruption), otherwise the realm becomes its pawn and its land corrupts`,
+  };
+}
+export const arcanaEventIds = () => { arcanaEvents(); return Object.keys(DECISIONS).filter(id => DECISIONS[id].arcana); };
+
+// the chance the Binding holds
+export function bindOdds(civ, k, prep = 'will') {
+  const d = civ.devotion?.art === k ? civ.devotion : { embraced: 0, tempered: 0 }, O = ARCANA.odds;
+  const ward = schoolOf(civ, 'abjuration') || schoolOf(civ, 'exorcism') ? O.ward : 0;
+  const p = O.base + O.temper * (d.tempered || 0) + O.embrace * (d.embraced || 0) + (ARCANA.prep[prep] || 0) + ward;
+  return Math.round(Math.max(O.min, Math.min(O.max, p)) * 100) / 100;
+}
+
+// ------------------------------------------------------------------ what the art makes of the realm
+export function reflectionOf(civ) {
+  const d = civ.devotion;
+  if (!d?.art || !d.depth) return null;
+  const P = PATH_ARTS[d.art], b = civ.bound?.art === d.art ? civ.bound.fate : null;
+  return { art: d.art, depth: d.depth, fate: b, title: b ? P[b] : P.steps[Math.min(3, d.depth) - 1], mult: b ? ARCANA.reflect[b] : d.depth };
+}
+export function reflect(civ) {
+  const r = reflectionOf(civ);
+  if (!r) { civ.ab = null; return; }
+  const ab = {};
+  for (const [key, v] of Object.entries(PATH_ARTS[r.art].bonus)) ab[key] = Math.round(v * r.mult * 100) / 100;
+  for (const [key, v] of Object.entries(r.fate === 'pawn' ? ARCANA.pawnBonus : r.fate === 'control' ? ARCANA.controlBonus : {})) ab[key] = Math.round(((ab[key] || 0) + v) * 100) / 100;
+  civ.ab = ab;
+}
+const BONUS_WORDS = { research: 'research a month', siege: '% siege', authority: 'Authority a month', defence: '% defence', control: 'control', combat: '% combat', upkeep: '% army upkeep', recruitCost: '% recruiting cost', growth: '% growth', b_farm: '% farm output', legit: 'legitimacy', happiness: 'happiness', tax: '% taxes', opinion: 'opinion of other courts', b_mine: '% mine output' };
+export const bonusText = (ab) => Object.entries(ab || {}).map(([k, v]) => `${v > 0 ? '+' : ''}${v}${/^[%]/.test(BONUS_WORDS[k] || '') ? '' : ' '}${BONUS_WORDS[k] || k}`).join(', ');
+
+function choose(state, civ, e) {
+  const k = e.art, q = questOf(civ, k), n = e.n || 1;
+  let note = '';
+  if (e.pick === 'embrace' || e.pick === 'temper') {
+    if (civ.bound || (civ.devotion?.art && civ.devotion.art !== k)) return '';
+    const d = (civ.devotion?.art === k ? civ.devotion : (civ.devotion = { art: k, depth: 0, embraced: 0, tempered: 0 }));
+    d.depth = Math.min(3, d.depth + 1);
+    d[e.pick === 'embrace' ? 'embraced' : 'tempered']++;
+    reflect(civ);
+    const r = reflectionOf(civ);
+    note = `${civ.short} gives itself to ${L(k)} (devotion ${d.depth} of 3): the realm becomes known as ${r.title}`;
+    log(state, civ.id, `${note}. ${bonusText(civ.ab)}; the art's spells cost ${Math.round(pathCut(civ, k) * 100)}% less, the realm's other arts grow weaker.`, true);
+  } else {
+    if (civ.devotion?.art === k && !civ.bound) {
+      note = `the devotion to ${L(k)} is released, and what it made of the realm fades`;
+      civ.devotion = null; reflect(civ);
+    }
+    civ.breadth = Math.min(ARCANA.breadthMax, (civ.breadth || 0) + 1);
+    note = [note, `breadth ${civ.breadth}: every art costs ${Math.round(Math.min(MPA.broadMax, MPA.broad * civ.breadth) * 100)}% less`].filter(Boolean).join('; ');
+  }
+  if (q) {
+    q.wait = false;
+    const full = civ.devotion?.art === k && civ.devotion.depth >= 3 && !civ.bound;
+    if (n >= 3 && !full) { q.over = state.day || 1; note += `. The path of ${L(k)} ends here: the art settles into the realm`; }
+  }
+  return note;
+}
+
+function bind(state, civ, e) {
+  const k = e.art, q = questOf(civ, k);
+  if (q) { q.wait = false; q.over = state.day || 1; }
+  if (civ.bound || civ.devotion?.art !== k) return '';
+  const odds = bindOdds(civ, k, e.prep), held = R(state, civ) < odds;
+  civ.bound = { art: k, fate: held ? 'control' : 'pawn', day: state.day, odds };
+  reflect(civ);
+  const r = reflectionOf(civ), seat = schoolOf(civ, k)?.seat ?? civ.capital;
+  if (held) {
+    log(state, civ.id, `The Binding holds. ${civ.short} has mastered ${L(k)} completely: the realm is now known as ${r.title}. ${bonusText(civ.ab)}. Its land will know no corruption.`, true);
+    for (const o of state.civs) if (o.id !== civ.id && !o.fallen) log(state, o.id, `${civ.short} has mastered ${L(k)} completely. Its court is spoken of with awe.`);
+    return `the Binding holds: ${r.title}`;
+  }
+  corruptAt(state, seat, ARCANA.corrupt.seat, k);
+  if (civ.capital !== seat) corruptAt(state, civ.capital, ARCANA.corrupt.capital, k);
+  log(state, civ.id, `The Binding fails. ${L(k)} has mastered ${civ.short}: the realm is now known as ${r.title}. The art's power is greater than ever, but the realm serves it now, and ${PATH_ARTS[k].rot} spreads from ${state.provinces[seat].name}. ${bonusText(civ.ab)}.`, true);
+  for (const o of state.civs) if (o.id !== civ.id && !o.fallen) log(state, o.id, `Something has gone wrong in ${civ.short}: ${L(k)} has taken hold of its court, and ${PATH_ARTS[k].rot} creeps across its land.`);
+  return `the Binding fails: ${r.title}`;
+}
+
+// ------------------------------------------------------------------ corruption
+export const corruptOf = (p) => (p && p.corrupt) || 0;
+export function corruptAt(state, pid, n, art) {
+  const p = state.provinces[pid]; if (!p) return;
+  const owner = p.owner != null ? state.civs[p.owner] : null;
+  if (n > 0 && isAscendant(owner)) return; // a land whose art is mastered does not corrupt
+  p.corrupt = Math.max(0, Math.min(100, Math.round(((p.corrupt || 0) + n) * 10) / 10));
+  if (n > 0 && art) p.corruptArt = art;
+  if (!p.corrupt) { delete p.corrupt; delete p.corruptArt; }
+}
+
+function monthlyCorruption(state) {
+  const C = ARCANA.corrupt, add = new Map(), up = (id, n, art) => { const x = add.get(id) || { n: 0, art }; x.n += n; add.set(id, x); };
+  const any = state.provinces.some(p => p.corrupt) || state.civs.some(c => isPawn(c) && !c.fallen);
+  if (!any) return;
+  for (const p of state.provinces) {
+    const owner = p.owner != null ? state.civs[p.owner] : null;
+    if (isPawn(owner)) {
+      // the realm's own land: it spreads from corrupted land, slowly everywhere else; what it conquers too
+      const k = owner.bound.art, seat = schoolOf(owner, k)?.seat;
+      const near = p.id === seat || corruptOf(p) >= C.spreadAt || p.neighbors.some(n => corruptOf(state.provinces[n]) >= C.spreadAt);
+      up(p.id, near ? C.near : C.far, k);
+      // and it seeps across the border
+      if (corruptOf(p) >= C.fringeAt) for (const n of p.neighbors) {
+        const q = state.provinces[n];
+        if (q.owner !== owner.id && corruptOf(q) < C.fringeCap) up(n, C.fringe, k);
+      }
+    }
+  }
+  for (const p of state.provinces) {
+    const a = add.get(p.id);
+    if (!a && !p.corrupt) continue;
+    const owner = p.owner != null ? state.civs[p.owner] : null;
+    if (a) { corruptAt(state, p.id, a.n, a.art); continue; }
+    corruptAt(state, p.id, -(owner?.known?.exorcism || schoolOf(owner || {}, 'exorcism') ? C.healExorcism : C.heal));
+  }
+  // the ledger: corrupted land sickens its people and fails its fields; a pawn's art drinks from it
+  for (const civ of state.civs) {
+    if (civ.mods) civ.mods = civ.mods.filter(m => m.src !== 'Corrupted land');
+    let mana = 0;
+    for (const p of state.provinces) {
+      if (p.owner !== civ.id || corruptOf(p) < C.min) continue;
+      const n = corruptOf(p);
+      (civ.mods ||= []).push({ key: 'growth', amt: -Math.round(n * C.growth), until: state.day + 40, prov: p.id, src: 'Corrupted land' });
+      (civ.mods ||= []).push({ key: 'happiness', amt: -Math.max(1, Math.round(n * C.happy)), until: state.day + 40, prov: p.id, src: 'Corrupted land' });
+      (civ.mods ||= []).push({ key: 'b_farm', amt: -Math.round(n * C.farm), until: state.day + 40, prov: p.id, src: 'Corrupted land' });
+      if (isPawn(civ)) mana += n / C.mana;
+    }
+    if (mana >= 1) post(civ, 'mana', Math.round(mana), 'corruption');
+  }
+}
+
+// Ascendancy: the realm's land, and the land beside it, is cleansed
+function monthlyAscendancy(state) {
+  for (const civ of state.civs) {
+    if (!isAscendant(civ) || civ.fallen) continue;
+    for (const p of state.provinces) {
+      if (p.owner !== civ.id) continue;
+      if (p.corrupt) corruptAt(state, p.id, -ARCANA.corrupt.cleanse);
+      if (taintOf(p)) addTaint(state, p.id, -ARCANA.ashCleanse);
+      for (const n of p.neighbors) if (state.provinces[n].corrupt && state.provinces[n].owner !== civ.id) corruptAt(state, n, -ARCANA.corrupt.cleanseNear);
+    }
+  }
+}
+
+// A pawn's art makes demands of the realm that serves it
+function demands(state, civ) {
+  if (R(state, civ) >= ARCANA.demand.chance) return;
+  const towns = settledProvinces(state, civ);
+  if (!towns.length) return;
+  const k = civ.bound.art;
+  if (R(state, civ) < 0.5) {
+    const p = [...towns].sort((a, b) => corruptOf(b) - corruptOf(a) || a.id - b.id)[0];
+    const n = Math.round(p.pop.civilians * ARCANA.demand.pop);
+    p.pop.civilians -= n; civ.stats.deaths = (civ.stats.deaths || 0) + n;
+    log(state, civ.id, `${L(k)} demands its due: ${n.toLocaleString('en')} people of ${p.name} are given to the art.`, true);
+  } else {
+    const p = towns[Math.floor(R(state, civ) * towns.length)];
+    p.stability = Math.max(0, (p.stability ?? 50) - ARCANA.demand.stability);
+    log(state, civ.id, `${L(k)} demands its due: the people of ${p.name} are made to serve it, and the town's stability falls by ${ARCANA.demand.stability}.`, true);
+  }
+}
+
+// ------------------------------------------------------------------ monthly
+export function monthlyArcana(state) {
+  arcanaEvents();
+  for (const civ of state.civs) {
+    if (civ.fallen) continue;
+    // a path opens with every art whose lore the realm holds
+    for (const k of SCHOOL_ORDER) if (hasLore(civ, k) && !questOf(civ, k)) {
+      (civ.arcana ||= {})[k] = { ch: 0, done: {}, wait: false, over: 0, began: state.day };
+      log(state, civ.id, `A path of magic opens: ${L(k)}. ${CHAPTERS[0].text(k)}`);
+    }
+    for (const k of Object.keys(civ.arcana || {})) {
+      const q = civ.arcana[k];
+      if (q.over || q.wait || !SCHOOLS[k]) continue;
+      if (q.ch >= 3 && !(civ.devotion?.art === k && civ.devotion.depth >= 3 && !civ.bound)) { q.over = state.day || 1; continue; }
+      const ch = CHAPTERS[q.ch], steps = ch.steps(k);
+      for (const x of steps) if (q.done[`${q.ch}:${x.id}`] == null && x.of(state, civ) >= x.n) q.done[`${q.ch}:${x.id}`] = state.day;
+      if (!steps.every(x => q.done[`${q.ch}:${x.id}`] != null)) continue;
+      const seat = schoolOf(civ, k)?.seat ?? civ.capital;
+      const ev = q.ch >= 3 ? `arc_${k}_bind` : `arc_${k}_${q.ch + 1}`;
+      log(state, civ.id, `${L(k)}: the chapter “${ch.title}” is complete.`);
+      q.ch++; q.wait = true;
+      (civ.chainQ ||= []).push({ ev, prov: seat, due: state.day });
+    }
+    if (isPawn(civ)) demands(state, civ);
+  }
+  monthlyCorruption(state);
+  monthlyAscendancy(state);
+}
+
+// For the interface: the path of one art, with each objective's progress.
+export function pathView(state, civ, k) {
+  const q = questOf(civ, k);
+  if (!q) return null;
+  const ch = CHAPTERS[Math.min(3, q.ch)];
+  const steps = q.over || q.wait ? [] : ch.steps(k).map(x => {
+    const have = q.done[`${q.ch}:${x.id}`] != null ? x.n : Math.min(x.n, x.of(state, civ));
+    return { text: x.t, have, n: x.n, ok: have >= x.n };
+  });
+  return { k, ch: q.ch, title: ch.title, text: ch.text(k), steps, wait: q.wait, over: !!q.over, chapters: 4 };
+}
+export function realmPath(state, civ) {
+  const r = reflectionOf(civ);
+  return {
+    devotion: civ.devotion || null, breadth: civ.breadth || 0, bound: civ.bound || null, reflection: r,
+    bonus: bonusText(civ.ab), corrupted: state.provinces.filter(p => p.owner === civ.id && corruptOf(p) >= ARCANA.corrupt.min).length,
+    odds: civ.devotion?.art && !civ.bound ? bindOdds(civ, civ.devotion.art) : null,
+  };
+}

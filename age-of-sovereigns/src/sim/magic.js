@@ -31,7 +31,7 @@
 
 import { fortune, FORTUNE } from './fortune.js'; // Fortune
 import { post, log, settledProvinces } from './sim.js';
-import { schoolBar, schoolCut } from './schools.js'; // MSC-01
+import { schoolBar, schoolCut, schoolKey } from './schools.js'; // MSC-01
 import { atWar, inBattle, killFrom } from './war.js';
 import { syncMix } from './units.js';
 import { rand } from './rng.js';
@@ -276,6 +276,7 @@ export function castSpell(state, civ, id, t = {}) {
   state.fx.push({ spell: id, prov: t.prov ?? (t.army != null ? armyOf(state, t.army)?.prov : null), to: t.to ?? null, day: state.day });
   (civ.spellCd ||= {})[id] = state.day + Math.round(S.cd * (id === 'arcane_gateway' && civ.known.spatial_manipulation ? 0.5 : 1) * (1 - schoolCut(civ, S))); // MSC-01: masters rest less // ASP-5: space folded
   civ.stats ||= {}; civ.stats.spells = (civ.stats.spells || 0) + 1;
+  { const sk = schoolKey(S.school); if (sk) (civ.casts ||= {})[sk] = (civ.casts[sk] || 0) + 1; } // MPA-01: practice on the art's path
   const p = t.prov != null ? state.provinces[t.prov] : null, a = t.army != null ? armyOf(state, t.army) : null;
   let what = '';
   switch (id) {

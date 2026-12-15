@@ -72,6 +72,7 @@ import { placeSeaFinds, tickVoyages, monthlyVoyages, whyNotVoyage, launchVoyage,
 import { legacyOf } from './professions.js';
 import { whyNotAdvance, startAdvance } from './training.js';
 import { schoolGate, foundSchool, migrateSchools, loreFromKnown } from './schools.js'; // MSC-01
+import { monthlyArcana, arcanaEvents } from './arcana.js'; // MPA-01
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -287,6 +288,7 @@ export function newGame(seed, opts = {}) {
   state.age = 1; state.ageBegan = { 1: 0 };
   log(state, null, 'The old world fell long ago. Four realms rise from the ruin of the Sundering.', true);
   state.msc = 1; // MSC-01: schools of magic begin with the world
+  arcanaEvents(); // MPA-01
   return { state, geo };
 }
 
@@ -376,6 +378,7 @@ export function migrate(state) {
   placeCrisis(state);
   placeReckoning(state); // older saves: the dangers and their omen sites
   if (!state.envRegions || state.provinces.some(p => !p.land)) initLand(state); // LGS-01: older saves read their land from the seed
+  arcanaEvents(); // MPA-01: the paths' decisions exist before any pending one is shown
   if (!state.msc) { migrateSchools(state); state.msc = 1; } // MSC-01: arts already practised keep their schools
   migrateMortal(state); // GEN-01: ages, background traits, company purses and owners
   state.voyages ||= []; placeSeaFinds(state); // VOY-01
@@ -2097,6 +2100,7 @@ function monthly(state) {
   if (Math.floor(state.day / 30) % 12 === 6) for (const c of state.civs) if (c.ai) aiPatterns(state, c, state.armies.some(a => a.dead > 0 && atWar(state, a.civ, c.id))); // ASP-6
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
+  monthlyArcana(state); // MPA-01: the paths of magic, their decisions, the Binding, and corruption
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);
