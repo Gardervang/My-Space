@@ -4183,7 +4183,9 @@ console.log('Long campaigns: people follow work, research bands, world ages, inv
     // a guard against starving away: war and emigration may still shrink a beaten realm (LOR-01 moved
     // this chaotic run so that one lost realm ends near 4,900 people, well fed), so the floor is 4,000
     // and every realm must still have food in store
-    pops.every(n => n > 4000) && g.civs.every(c => c.stock.food > 0) ? pass(`after 120 years every realm still holds over 4,000 people and food in store (min ${Math.min(...pops)})`) : fail(`a realm collapsed: ${pops.join(', ')} food ${g.civs.map(c => Math.round(c.stock.food)).join(', ')}`);
+    // LATE-01: a realm conquered in war is gone; every realm still standing must be fed and peopled
+    const alive = g.civs.filter(c => !c.fallen), alivePops = alive.map(c => S.totalPopulation(g, c));
+    alive.length >= 2 && alivePops.every(n => n > 4000) && alive.every(c => c.stock.food > 0) ? pass(`after 120 years every realm still standing (${alive.length} of ${g.civs.length}) holds over 4,000 people and food in store (min ${Math.min(...alivePops)})`) : fail(`a realm collapsed: ${pops.join(', ')} food ${g.civs.map(c => Math.round(c.stock.food)).join(', ')} fallen ${g.civs.map(c => c.fallen ? 1 : 0).join('')}`);
     const leads = g.civs.reduce((s, c) => s + (c.leads || []).length, 0);
     leads > leads60 + 50 && g.age >= 4 ? pass(`exhausted fields turn to investigation: ${leads60} leads by year 60, ${leads} by year 120; the world is in the ${['', 'Embers', 'Awakening', 'Wonders', 'Ascendancy', 'Reckoning'][g.age]}`) : fail(`leads ${leads60} → ${leads}, age ${g.age}`);
   }

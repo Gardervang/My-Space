@@ -1019,8 +1019,13 @@ export function dissolve(state, civ, victor, war = null, how = null) {
     transferProvince(state, p, to);
     gains[to] = (gains[to] || 0) + 1;
   }
+  // the realm's soldiers, crews and settlers on the road die or scatter with it (booked as deaths)
+  const ops = state.operations.filter(o => o.civ === civ.id);
+  const onRoad = ops.filter(o => o.type === 'settle' || o.type === 'recruit').reduce((t, o) => t + (o.people || 0), 0);
+  civ.stats.deaths += civ.troops + civ.troopsAway + onRoad;
+  state.operations = state.operations.filter(o => o.civ !== civ.id);
   civ.fallen = state.day || 1; civ.overrun = 0; civ.troops = 0; civ.troopsAway = 0;
-  for (const a of state.armies) if (a.civ === civ.id) { a.men = 0; a.dead = 0; a.guns = 0; }
+  for (const a of state.armies) if (a.civ === civ.id) { civ.stats.slain = (civ.stats.slain || 0) + a.dead; a.men = 0; a.dead = 0; a.guns = 0; }
   dropEmpty(state);
   state.fleets = (state.fleets || []).filter(f => f.civ !== civ.id);
   state.seaBattles = (state.seaBattles || []).filter(b => b.fleets.every(id => state.fleets.some(f => f.id === id)));
