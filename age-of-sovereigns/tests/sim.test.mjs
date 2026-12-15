@@ -7689,6 +7689,26 @@ console.log('Military identity (ASP-6): forty archetypes and regiments of renown
     (dc.bone_colossus || dc.wraiths) && (vc.treants || vc.druids) && (vc.beast_riders || 0) > 0
       ? pass(`rival courts field their path's own formations (deathly: ${U.mixText(dc)}; verdant: ${U.mixText(vc)})`) : fail(`ai comp ${JSON.stringify(dc)} ${JSON.stringify(vc)}`);
   }
+  // GUN-01: shotguns and marksman rifles, for the industrial path only
+  {
+    const { state, A } = setup();
+    A.path = 'conventional'; const why = U.whyNotUnit(state, A, 'shotgunners');
+    A.path = 'industrial'; const ok = !U.whyNotUnit(state, A, 'shotgunners') && !U.whyNotUnit(state, A, 'sharpshooters');
+    delete A.known.marksman_rifles; const needs = U.whyNotUnit(state, A, 'sharpshooters'); A.known.marksman_rifles = 1;
+    const ic = U.aiComposition(state, A, 4000);
+    /industrial path/.test(why || '') && ok && /Marksman rifles/.test(needs || '') && ic.shotgunners > 0 && ic.sharpshooters > 0
+      ? pass(`shotguns and marksman rifles belong to the industrial path (“${why}”); an industrial court fields both (${U.mixText(ic)})`) : fail(`guns gate ${why} ${ok} ${needs} ${JSON.stringify(ic)}`);
+  }
+  {
+    const ind = (st, a, b) => { a.path = 'industrial'; b.path = 'industrial'; };
+    const vsShot = day1({ lancers: 1500 }, { shotgunners: 1500 }, 1, ind), vsSpear = day1({ lancers: 1500 }, { spearmen: 1500 }, 1, ind);
+    const snipe = day1({ sharpshooters: 1500 }, { spearmen: 1500 }, 1, ind), rifle = day1({ riflemen: 1500 }, { spearmen: 1500 }, 1, ind);
+    vsShot.aLost > vsSpear.aLost && snipe.bLost > rifle.bLost
+      ? pass(`a charge into shotgunners dies in the smoke (${vsShot.aLost} lancers lost, ${vsSpear.aLost} against spearmen); sharpshooters out-shoot riflemen (${snipe.bLost} against ${rifle.bLost})`) : fail(`guns fight ${vsShot.aLost} ${vsSpear.aLost} ${snipe.bLost} ${rifle.bLost}`);
+    const e = { dmg: 1.2, coh: 10, reads: true }, cut = U.marksCut([{ men: 1000, mix: { sharpshooters: 100, spearmen: 900 } }]), m = W.marked(e, cut);
+    cut === 0.5 && Math.abs(m.dmg - 1.1) < 1e-9 && m.coh === 5 && !m.reads && U.marksCut([{ men: 1000, mix: { spearmen: 1000 } }]) === 0
+      ? pass(`marksmen pick off officers: a tenth of an army in sharpshooters halves the other commander's tactics and grip (+20% → +${Math.round((m.dmg - 1) * 100)}%), and may shoot that commander down, win or lose`) : fail(`marks ${cut} ${JSON.stringify(m)}`);
+  }
   // the regiment designer
   {
     const PT = await import('../src/sim/patterns.js');

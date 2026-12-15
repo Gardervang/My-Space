@@ -36,7 +36,7 @@ import { commandEffects, commanderOf, syncCommanders, COMMAND } from './command.
 import { grantXp } from './sites.js';
 import { patternCost, patternUpkeep } from './patterns.js';
 import { noteBattle, noteSiege, noteWarEnd, renownQ, renownSiege, retire, found } from './renown.js';
-import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep } from './units.js';
+import { UNITS, unitCost, whyNotUnit, defaultUnit, syncMix, addToMix, mixProfile, speedFactor, powerFactor, mixUpkeep, marksCut, MARKS } from './units.js';
 import { breakShift, doctrineOrders, battleLessons } from './doctrine.js';
 import { magePool } from './specialists.js';
 import { doomSiteKnown } from './legend.js'; // ASP-3
@@ -547,7 +547,7 @@ export function fightDay(state, b) {
   const holder = other(b.mover);
   // the day's standing modifiers: plan, ground, walls, living woods, guns, chance
   const ctx = { p, arm, S, stats: (a) => sideStats(state, a), mod: {}, rnd: {}, taken: {}, gunMul: {}, consecrate: {},
-    cmd: { att: commandEffects(state, arm.att), def: commandEffects(state, arm.def) } };
+    cmd: { att: marked(commandEffects(state, arm.att), marksCut(arm.def)), def: marked(commandEffects(state, arm.def), marksCut(arm.att)) } };
   for (const X of ['att', 'def']) {
     formationNotes(state, b, X, M[X], M[Y_(X)], p);
     ctx.rnd[X] = 1 + (luckyRoll(state.civs[arm[X][0].civ], rand(state, 'battle:' + b.id)) * 2 - 1) * WAR.variation; // Fortune leans the roll
@@ -704,10 +704,11 @@ function endBattle(state, b, war, winner, why, stalemate = false) {
     rec.cmd[s] ||= c.name;
     grantXp(c, winner === s ? COMMAND.battleXp.win : COMMAND.battleXp.other, `battle:${b.id}:${c.id}`);
     // a beaten commander may fall wounded in the rout and leave the command
-    if (winner && winner !== s && rand(state, 'battle:' + b.id) < COMMAND.woundRisk * woundShare(state.civs[a.civ])) {
+    const shot = marksCut(arm[other(s)]) * MARKS.wound; // GUN-01: the enemy's marksmen hunt officers, win or lose
+    if (((winner && winner !== s) || shot > 0) && rand(state, 'battle:' + b.id) < ((winner && winner !== s ? COMMAND.woundRisk : 0) + shot) * woundShare(state.civs[a.civ])) {
       c.health = 'injured'; c.healDays = 90;
       a.commander = null; c.status = 'home';
-      log(state, c.civ, `${c.name} was wounded in the rout at ${p.name} and carried from the field.`, true);
+      log(state, c.civ, shot > 0 && !(winner && winner !== s) ? `${c.name} was shot by a marksman at ${p.name} and carried from the field.` : `${c.name} was wounded in the rout at ${p.name} and carried from the field.`, true);
     }
   }
   war.battles.push(rec);
@@ -1044,6 +1045,12 @@ export function dissolve(state, civ, victor, war = null, how = null) {
   for (const o of state.civs) if (!o.fallen || o === civ) log(state, o.id, text, o.id === victor);
   if (civ.id !== state.playerCiv) notify(state, state.playerCiv, { kind: 'fall', civ: civ.id, by: Object.keys(gains).map(Number), integrated: !!how, text }); // LATE-02
   return by;
+}
+
+// GUN-01: marksmen in the enemy's line cut a commander's tactics and grip (cut 0..0.5)
+export function marked(e, cut) {
+  if (!(cut > 0)) return e;
+  return { ...e, marked: cut, dmg: 1 + (e.dmg - 1) * (1 - cut), coh: e.coh * (1 - cut), reads: e.reads && cut < 0.3 };
 }
 
 // ------------------------------------------------------------------ war exhaustion (EU4-like, 0–100)

@@ -49,6 +49,9 @@ Object.assign(UNITS, {
   clockwork_constructs: { label: 'Clockwork constructs', family: 'Construct', size: 'standard', role: 'front', melee: { B: 140, acc: 0.6, pen: 0.2, ch: { blunt: 0.6, slashing: 0.4 } }, armour: 0.55, evasion: 0, mindless: true, res: { poison: 0, disease: 0, psychic: 0, necrotic: 0 }, m: 1.3, d: 1.5, needs: 'automata', cost: { gold: 10, equipment: 25 }, upkeep: { gold: 0.5 }, eats: false, desc: 'Wound brass soldiers: they need no bread and feel no fear, but they never learn.' },
   airships: { label: 'Aerial warships', family: 'Air', size: 'large', role: 'support', ranged: { B: 260, acc: 0.5, pen: 0.5, del: 'explosive', area: true, reach: ['ground', 'air'], ch: { fire: 0.5, blunt: 0.5 } }, melee: { B: 40, acc: 0.5, ch: { blunt: 1 } }, armour: 0.2, evasion: 0.1, m: 0.4, r: 2.2, d: 1.1, speed: 1.2, needs: 'war_airships', cost: { gold: 60, equipment: 30, timber: 40, coal: 20 }, upkeep: { gold: 3, coal: 1 }, eats: false, desc: 'Gasbags and gondolas: bombs from above on any formation, and guns that can meet a wyrm in the air.' },
   steam_tanks: { label: 'Steam tanks', family: 'Construct', size: 'large', role: 'front', ranged: { B: 180, acc: 0.55, pen: 0.9, del: 'ballistic', ch: { fire: 0.4, blunt: 0.6 } }, melee: { B: 380, acc: 0.6, pen: 0.6, ch: { blunt: 1 } }, armour: 0.85, evasion: 0, res: { fire: 0.6, piercing: 0.3, slashing: 0.2, poison: 0, disease: 0, psychic: 0.5 }, m: 2.6, r: 1.2, s: 1.4, d: 2.6, speed: 0.75, siege: 4, needs: 'steam_tanks', cost: { gold: 70, equipment: 40, coal: 30 }, upkeep: { gold: 2, coal: 2 }, eats: false, desc: 'The Crawling Fortress rebuilt: iron hulls on chains with a gun in the bow. They break lines and gates alike, and little short of a dragon stops them.' }, // IND-01
+  // GUN-01: the manufactories' guns, for an industrial realm only
+  shotgunners: { label: 'Shotgunners', family: 'Infantry', size: 'standard', role: 'front', path: 'industrial', ranged: { B: 170, acc: 0.75, pen: 0.35, del: 'ballistic', area: true, ch: { piercing: 0.8, blunt: 0.2 } }, melee: { B: 150, acc: 0.7, pen: 0.4, ch: { piercing: 0.6, blunt: 0.4 } }, brace: 0.9, armour: 0.2, evasion: 0.04, m: 1.45, r: 0.7, al: 0.7, d: 1.0, siege: 1.5, needs: 'scatterguns', cost: { gold: 6, equipment: 20 }, upkeep: { equipment: 0.5 }, desc: 'Short barrels and a fistful of shot: useless at a distance, murderous at arm\'s length. A charge into them dies in the smoke, and they clear a breach or a street like nothing else.' },
+  sharpshooters: { label: 'Sharpshooters', family: 'Ranged', size: 'standard', role: 'support', path: 'industrial', ranged: { B: 260, acc: 0.85, pen: 0.95, del: 'ballistic', ch: { piercing: 1 } }, melee: { B: 50, acc: 0.5, ch: { piercing: 0.6, blunt: 0.4 } }, armour: 0.08, evasion: 0.14, m: 0.5, r: 2.4, pen: 0.9, d: 0.9, needs: 'marksman_rifles', cost: { gold: 12, equipment: 26 }, upkeep: { gold: 0.5, equipment: 0.5 }, desc: 'Long rifles with glass sights, fired from cover: one shot, one officer. An army facing them loses its commanders\' grip, and its commander may not leave the field.' },
   // Deathbound (by law)
   wraiths: { label: 'Wraiths', family: 'Undead', size: 'standard', role: 'front', melee: { B: 110, acc: 0.7, pen: 0.9, ch: { necrotic: 0.7, psychic: 0.3 } }, armour: 0, evasion: 0.3, mindless: true, res: { piercing: 0.3, slashing: 0.3, blunt: 0.3, radiant: 3, necrotic: 0, poison: 0, disease: 0, psychic: 0 }, m: 1.1, d: 1.3, needs: 'soul_binding', law: 'reanimation', cost: { essence: 20 }, upkeep: { essence: 0.8 }, eats: false, desc: 'Bound souls without bodies: arrows and blades pass through them, but holy light unmakes them.' },
   death_knights: { label: 'Death knights', family: 'Undead', size: 'large', role: 'front', wings: true, melee: { B: 330, acc: 0.7, pen: 0.35, ch: { slashing: 0.5, necrotic: 0.3, piercing: 0.2 } }, charge: 1.4, armour: 0.55, evasion: 0.03, res: { radiant: 2, necrotic: 0, poison: 0, disease: 0, psychic: 0 }, m: 1.5, s: 1.6, d: 1.5, mounted: true, pursuit: 2, speed: 1.1, needs: 'soul_binding', law: 'reanimation', cost: { essence: 30, equipment: 20 }, upkeep: { essence: 1.5 }, eats: false, desc: 'Dead champions on dead horses who remember every lesson of war: a charge that does not tire.' },
@@ -77,7 +80,7 @@ export const PHYSICAL = {
   men_at_arms: { mass: 1.2 }, swordsmen: { mass: 1.1 }, engineers: { mass: 0.9 },
   light_horse: { mass: 2.4, run: 1 }, lancers: { mass: 3, run: 0.9, reach: 2 }, knights: { mass: 3.6, run: 0.8, reach: 1.5 },
   bound_dead: { mass: 1.15, run: 0.25 }, dragon_riders: { mass: 8, run: 1, reach: 2 },
-  royal_guards: { mass: 1.2 }, horse_archers: { mass: 2.4, run: 1 }, grenadiers: { mass: 1.1 }, steam_armour: { mass: 6, run: 0.3 }, steam_tanks: { mass: 9, run: 0.2 },
+  royal_guards: { mass: 1.2 }, horse_archers: { mass: 2.4, run: 1 }, grenadiers: { mass: 1.1 }, steam_armour: { mass: 6, run: 0.3 }, steam_tanks: { mass: 9, run: 0.2 }, shotgunners: { mass: 1.1 }, sharpshooters: { mass: 0.9, run: 0.8 },
   clockwork_constructs: { mass: 1.4, run: 0.3 }, wraiths: { mass: 0.6, run: 0.6 }, death_knights: { mass: 3.6, run: 0.8, reach: 1.5 },
   bone_colossus: { mass: 10, run: 0.3 }, giant_beetles: { mass: 1.3, run: 0.6 }, beast_riders: { mass: 4, run: 0.9 }, treants: { mass: 8, run: 0.3, reach: 2 },
   spellblades: { mass: 1.05 }, elementals: { mass: 6, run: 0.5 }, templars: { mass: 1.15 }, paladins: { mass: 3.6, run: 0.8, reach: 1.5 },
@@ -114,6 +117,7 @@ export function whyNotUnit(state, civ, id) {
   if (!U) return 'Unknown formation';
   if (U.needs && !has(civ, U.needs) && !(U.alt && has(civ, U.alt))) return `Needs ${TECHS[U.needs].label}${U.alt ? ` or ${TECHS[U.alt].label}` : ''}`;
   if (U.horse && !has(civ, 'horse_breeding')) return `Needs ${TECHS.horse_breeding.label}`;
+  if (U.path && civ.path !== U.path) return `Only a realm on the ${U.path} path fields them`; // GUN-01
   if (U.law === 'reanimation' && !permits(civ)) return 'Raising the dead for war needs a law that permits it';
   return null;
 }
@@ -204,6 +208,8 @@ export function aiComposition(state, civ, men, wantSiege = false) {
   const martial = civ.path === 'martial';
   const line = pick(martial ? ['royal_guards', 'swordsmen', 'templars', 'halberdiers', 'men_at_arms', 'pikemen', 'spearmen'] : ['templars', 'halberdiers', 'men_at_arms', 'pikemen', 'spearmen']);
   const shot = pick(['riflemen', 'musketeers', 'longbowmen', 'crossbowmen', 'archers']);
+  // GUN-01: an industrial realm stiffens its line with scatterguns and posts marksmen behind it
+  const guns = civ.path === 'industrial' ? [['shotgunners', wantSiege ? 0.2 : 0.12], ['sharpshooters', 0.06]].filter(([id]) => av.has(id)) : [];
   const horse = pick([
     'dragon_riders',
     ...(civ.path === 'deathly' ? ['death_knights'] : civ.path === 'verdant' ? ['beast_riders'] : ['paladins']),
@@ -219,7 +225,7 @@ export function aiComposition(state, civ, men, wantSiege = false) {
   const special = pick(SPECIAL[civ.path] || ['elementals', 'war_priests', 'battle_mages', 'bound_dead']);
   const own = SPECIAL[civ.path] && SPECIAL[civ.path].indexOf(special) < 2;
   const sf = special === 'battle_mages' && civ.path === 'magical' ? 0.15 : special === 'bound_dead' && civ.path === 'deathly' ? 0.2 : own ? 0.15 : 0.08;
-  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1], [special, sf]];
+  const plan = [[shot, martial ? 0.2 : 0.25], [horse, martial ? 0.2 : 0.1], [siege, 0.1], [special, sf], ...guns];
   const out = {};
   let left = men;
   for (const [id, f] of plan) if (id) { const n = Math.floor(men * f / 50) * 50; if (n > 0 && n < left) { out[id] = (out[id] || 0) + n; left -= n; } }
@@ -238,4 +244,14 @@ export function aiAffordable(civ, units, extra = {}, reserve = { gold: 50, equip
     u.spearmen = (u.spearmen || 0) + u[costly]; delete u[costly];
   }
   return u;
+}
+
+// GUN-01: marksmen pick off officers. The share of sharpshooters in an army list, and what it costs the
+// other side's command: its commander's tactics and grip on the line are cut (at most by half), and
+// that commander may be shot down whatever the outcome.
+export const MARKS = { per: 6, max: 0.5, wound: 0.3 };
+export function marksCut(armies) {
+  let n = 0, men = 0;
+  for (const a of armies) { men += a.men; n += a.mix?.sharpshooters || 0; }
+  return men > 0 ? Math.min(MARKS.max, MARKS.per * n / men) : 0;
 }

@@ -2335,6 +2335,19 @@ The Knowledge screen shows each field's mastery under its investigations.
 
 **Pawns fight back.** The art defends the realm that serves it: a pawn has +10 defence.
 
+## Guns of the industrial path (GUN-01)
+
+Two firearms only a realm on the **industrial path** can field. Any other realm is told "Only a realm on the industrial path fields them".
+- **Shotgunners** (*Scatterguns*, after Manufactories). Front-line infantry with short barrels and a fistful of shot.
+  - Weak at a distance and murderous up close.
+  - They brace hard against a charge: in a test, lancers charging them lost about eight times as many as against spearmen.
+  - They help to batter a siege.
+- **Sharpshooters** (*Marksman rifles*, after Steam power). Long rifles with glass sights, firing from the support line.
+  - They out-range and out-shoot riflemen.
+  - Their purpose is the enemy's officers. Each share of sharpshooters in an army cuts the opposing commander's tactics and grip on the line, by up to half when they make a tenth of the army. That commander then no longer reads the battle.
+  - The commander may also be shot and carried from the field, win or lose.
+- An industrial computer-run realm adds both to its armies: more shotgunners when it means to storm walls.
+
 ## The late game, part two (LATE-02)
 
 - **The fall is told.** When a realm falls, by conquest or by being integrated into its overlord, a story pop-up tells you, with a painting of a toppled king's statue and the names of the realms that took its land. Show me the land jumps to its old capital.
