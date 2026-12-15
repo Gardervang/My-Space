@@ -1040,7 +1040,7 @@ export function dissolve(state, civ, victor, war = null, how = null) {
     if (w[side][0] === civ.id) { makePeace(state, w, { from: null }, 'with the fall of ' + civ.short); w.loser = civ.id; }
     else w[side] = w[side].filter(id => id !== civ.id);
   }
-  const text = how || `${civ.short} has fallen. Its last towns were held by its enemies; its land is divided between ${by.join(' and ') || state.civs[victor].short}, and the realm is no more.`;
+  const text = how || `${civ.short} has fallen. Its last towns were held by its enemies; ${by.length > 1 ? `its land is divided between ${by.join(' and ')}` : `its land passes to ${by[0] || state.civs[victor].short}`}, and the realm is no more.`;
   for (const o of state.civs) if (!o.fallen || o === civ) log(state, o.id, text, o.id === victor);
   if (civ.id !== state.playerCiv) notify(state, state.playerCiv, { kind: 'fall', civ: civ.id, by: Object.keys(gains).map(Number), integrated: !!how, text }); // LATE-02
   return by;
