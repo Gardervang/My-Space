@@ -8913,6 +8913,11 @@ console.log('Dread (DRD-01): anomalies that cost something and come back');
   const settleMissing = [...SETTLE_IMAGES].filter(t => !fsx.existsSync(new URL('../' + settleImage(t), import.meta.url)));
   !settleMissing.length && settleImage(1).endsWith('settle_1.webp') && [0, 6].every(t => settleImage(t) === null)
     ? pass(`settlement tiers with a painting (${[...SETTLE_IMAGES].join(', ')}) show it atop the Settlement tab`) : fail(`settlement art missing ${settleMissing}`);
+  const tales = ['story_gate_prison', 'story_gate_road', 'story_gate_lie', 'story_tyrant', 'story_swords', 'story_shattered_crown', 'story_exiled', 'story_nameless', 'story_one_banner', 'migrants'];
+  const talePics = tales.map(k => eventImage(k));
+  tales.every(k => Dd[k]) && talePics.every(f => f && fsx.existsSync(new URL('../' + f, import.meta.url))) && new Set(talePics).size === 6
+    && eventImage('story_gate_lie') === eventImage('story_gate_road') && eventImage('migrants') === eventImage('story_nameless')
+    ? pass(`${tales.length} story turning points show one of ${new Set(talePics).size} paintings (the sealed gate, the fallen tyrant, swords to ploughshares, the empty throne, the many peoples, the council)`) : fail(`story art ${talePics}`);
 }
 
 console.log('Vertical slice campaigns: 20 seeded worlds, 150 provinces, all realms AI-run');

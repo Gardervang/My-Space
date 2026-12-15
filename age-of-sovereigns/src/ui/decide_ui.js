@@ -21,9 +21,12 @@ export const EVENT_IMAGES = new Set(['a_answering_well', 'a_lake_footprints', 'a
   'a_camp', 'a_hermit', 'a_lair', 'a_wild_grain', 'a_tar_pit',
   'a_amber', 'a_wreck', 'a_salt_pans', 'a_bee_trees', 'a_old_road', 'a_cave', 'a_ore_vein', 'a_herd', 'a_seahall',
   // society events
-  'great_fire', 'inventor', 'heresy', 'guild_dispute', 'bandits', 'comet', 'intrigue', 'plague', 'harvest_festival']);
+  'great_fire', 'inventor', 'heresy', 'guild_dispute', 'bandits', 'comet', 'intrigue', 'plague', 'harvest_festival',
+  // the turning points of an origin's story
+  'story_gate_prison', 'story_tyrant', 'story_swords', 'story_shattered_crown', 'story_nameless', 'story_one_banner']);
 // anomalies that share a scene, and those with more than one (chosen by the province, so a place keeps its look)
-const SAME_SCENE = { a_bones: 'a_strata' };
+const SAME_SCENE = { a_bones: 'a_strata', story_gate_road: 'story_gate_prison', story_gate_lie: 'story_gate_prison',
+  story_exiled: 'story_shattered_crown', migrants: 'story_nameless' };
 const VARIANTS = { a_lost_village: ['a_lost_village', 'a_lost_village_2'],
   guild_dispute: ['guild_dispute', 'guild_dispute_2', 'guild_dispute_3'] };
 const CHAIN_IMAGE = { dread_well: 'a_answering_well', dread_lake: 'a_lake_footprints', dread_field: 'a_hungry_field', dread_rows: 'a_grave_rows',

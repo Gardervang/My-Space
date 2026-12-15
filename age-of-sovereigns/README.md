@@ -1014,6 +1014,14 @@ age turns, the world pauses on a full-screen card with its painting, name, quest
 (`assets/settlements/settle_N.webp`, 1 Village to 5 Great City). Tiers listed in `SETTLE_IMAGES`
 (`src/ui/decide_ui.js`) have one for every tier, Village to Great City, all from the same hilltop by the carved stone ring, so a settlement is seen growing.
 
+**Story turning points.** Six origin finales have their own painting:
+- the sealed gate in the cliff, for all three truths of the Keepers of the Gate;
+- the toppled tyrant's statue, for *A new order*;
+- the war camp with its plough, for *Captains or councillors*;
+- the empty throne with its torn banner, for *One crown or many*, which *The truth of the fall* of the Exiled shares;
+- the many peoples at the village gate, for *What we are called*, which *Strangers at the gates* shares;
+- the council of four peoples among the standing stones, for *Crown or council*.
+
 **The Reckoning: pressure and omens** (`src/sim/reckoning.js`). Three dangers sleep in every world,
 each with its own pressure (0–100) fed only by causes truly connected to it:
 
