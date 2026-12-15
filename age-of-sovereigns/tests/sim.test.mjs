@@ -6637,6 +6637,20 @@ console.log('The late game (LATE-01): realms fall, old rivals, the Binding in it
       ? pass(`a field with nothing left to study deepens its mastery: Mastery of engineering 2 for ${LT.masteryCost(0) + LT.masteryCost(1)} work (${v.each} each), at most ${LT.LATE.mastery.max}`)
       : fail(`mastery ${n0} ${n2} ${b2 - b0} ${LT.masteryOf(c, 'engineering')}`);
   }
+  // 4c. a long and loyal vassal, much smaller than its overlord, is integrated
+  {
+    const UN = await import('../src/sim/unions.js');
+    const { state } = newGame(42, { established: true }); for (const c of state.civs) c.ai = true;
+    const head = state.civs[0], sub = state.civs[1];
+    let k = 0; for (const p of state.provinces) if (p.owner === null && !p.threat && k < 20) { p.owner = head.id; k++; }
+    const x = UN.makeUnion(state, 'vassal', [head.id, sub.id], head.id, 90);
+    x.start = state.day - 41 * 365; x.loyalty[sub.id] = 95;
+    const subLand = state.provinces.filter(p => p.owner === sub.id).length, headLand = state.provinces.filter(p => p.owner === head.id).length;
+    UN.monthlyUnions(state, { opinion: () => 100 });
+    sub.fallen && state.provinces.filter(p => p.owner === head.id).length === headLand + subLand && !state.accords.includes(x)
+      ? pass(`after ${UN.UNION.integrate.years} years of loyal fealty a vassal half its overlord's size or less is integrated (${sub.short}'s ${subLand} provinces join ${head.short})`)
+      : fail(`integrate ${sub.fallen} ${subLand} ${headLand} ${JSON.stringify(x.loyalty)}`);
+  }
   // 5. a pawn is defended by the art it serves; the Binding waits for its age
   {
     const { state } = newGame(5, { established: true }); const c = state.civs[0];

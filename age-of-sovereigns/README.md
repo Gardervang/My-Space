@@ -2304,8 +2304,10 @@ A 300-year game should end in a different world from the one it began in. Four r
 - A realm reduced to its capital can now be fought for that capital.
 - Your own realm is never annexed. If every town you have is held for half a year, the game ends in defeat, as before.
 - When the peace screen can offer annexation, it says so ("They would accept now").
+- A vassal that has stayed loyal (loyalty 70 or more) for 40 years, and is half its overlord's size or less, is **integrated**: its crown yields, and its land becomes the overlord's.
+- No court allies against its own ally, and a court already in two alliances is slow to sign a third. This keeps the world from locking itself into a web of alliances in which no one can fight.
 
-**Old rivals.** Every war between two courts is remembered. After two wars, the rivals need less of an edge (×0.85) and tolerate warmer relations (+10 opinion) before fighting again. In the fourth age and after, every court needs 10% less of an edge, and a court three times as strong as its neighbour will fight it at relations 25 points warmer: the late ages are ages of empires.
+**Old rivals.** Every war between two courts is remembered. After two wars, the rivals need less of an edge (×0.85) and tolerate warmer relations (+10 opinion) before fighting again. In the fourth age and after, every court needs 10% less of an edge, and a court three times as strong as its neighbour will fight it at relations 25 points warmer: the late ages are ages of empires. From the third age, two neighbouring realms of a size (each at least 8 provinces, the smaller at least 60% of the larger) eye each other as **rivals for mastery of the world**: −15 opinion, −30 from the fourth age, unless they are allied.
 
 **Field mastery.** By about year 200 most realms have studied everything open to them. A field with nothing left to study keeps working: its targeted investigations still find hidden things, and the same work deepens the realm's **mastery** of the field, up to 10 levels. Each level costs 600 work plus 300 for each level already gained:
 

@@ -18,7 +18,7 @@
 // balance of power, the burden of the levy and whether the head kept its word; a vassal with little
 // loyalty and enough strength renounces its fealty (a breach, seen by every court).
 // Union bonuses are kept on the civ (`civ.ub`) and read by bonus.js; every union is in state.accords.
-import { realmPower } from './war.js';
+import { realmPower, dissolve } from './war.js';
 import { log, post } from './sim.js';
 import { accordsOf, makeAccord, breachAccord, accordName } from './accords.js';
 import { religiosity } from './order.js';
@@ -37,6 +37,7 @@ export const UNION = {
   councilEvery: 12,     // the federal council votes once a year
   aiEvery: 12,          // an AI court weighs one union a year
   vassalPower: 3,       // a court fears to refuse fealty to one this much stronger
+  integrate: { years: 40, loyalty: 70, size: 0.5 }, // LATE-01: a long and loyal vassal, half the overlord's size or less, is absorbed
 };
 
 export const FORMS = {
@@ -289,6 +290,16 @@ function vassalMonth(state, x, hooks) {
   const g = r2(Math.min(Math.max(0, s.stock.gold), taxes * UNION.levies[x.levy || 'standard']));
   if (g > 0) { post(s, 'gold', -g, 'fealty'); post(head, 'gold', g, 'vassals'); x.paid = r2((x.paid || 0) + g); }
   const l = drift(state, x, sub, hooks);
+  const I = UNION.integrate;
+  if (s.ai && !s.fallen && !head.fallen && l >= I.loyalty && state.day - x.start >= I.years * 365) { // LATE-01: integration
+    let ns = 0, nh = 0; for (const p of state.provinces) { if (p.owner === sub) ns++; else if (p.owner === x.head) nh++; }
+    if (ns <= I.size * nh && !state.wars.some(w => !w.ended && (w.att.includes(sub) || w.def.includes(sub)))) {
+      state.accords = state.accords.filter(a => a !== x);
+      dissolve(state, s, x.head, null, `${s.short} is integrated into ${head.short}: after ${Math.floor((state.day - x.start) / 365)} years of loyal fealty its court yields its crown, and its ${ns} provinces become ${head.short}'s.`);
+      refreshBonuses(state);
+      return;
+    }
+  }
   if (l < UNION.secede && realmPower(state, s) >= UNION.secedeStrength * realmPower(state, head)) {
     breachAccord(state, x, sub, 'it renounced its fealty');
     for (const id of [sub, x.head]) log(state, id, `${s.short} renounces its fealty to ${head.short} and stands alone.`, true);

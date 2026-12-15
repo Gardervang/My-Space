@@ -73,6 +73,11 @@ export function opinionFactors(state, civ, other) {
     const press = state.provinces.filter(p => p.owner === b && !p.settlement && p.neighbors.some(n => state.provinces[n].owner === a && state.provinces[n].settlement)).length;
     if (press) f.push(['Their frontier presses on our towns', -Math.min(20, 5 * press)]);
   }
+  // LATE-01: in the later ages two neighbouring realms of a size are rivals for mastery of the world
+  if ((state.age || 1) >= 3 && bordering(state, a, b) && !hasTreaty(state, 'alliance', a, b)) {
+    let na = 0, nb = 0; for (const p of state.provinces) { if (p.owner === a) na++; else if (p.owner === b) nb++; }
+    if (na >= 8 && nb >= 8 && Math.min(na, nb) / Math.max(na, nb) >= 0.6) f.push(['Rival for mastery of the world', (state.age || 1) >= 4 ? -30 : -15]);
+  }
   const held = (civ.lost || []).filter(id => state.provinces[id]?.owner === b).length;
   if (held) f.push(['Holds land taken from us', -Math.min(30, 15 * held)]);
   const shared = warsOf(state, a).some(w => { const s = sideOf(w, a); const enemy = s === 'att' ? w.def : w.att; return enemy.some(e => atWar(state, b, e)); });
@@ -226,11 +231,14 @@ export function treatyUtility(state, civ, other, o) {
     // a common threat: a third realm both fear, or both fight
     let threat = 0;
     for (const x of state.civs) {
-      if (x === civ || x === other) continue;
+      if (x === civ || x === other || x.fallen) continue;
+      if (hasTreaty(state, 'alliance', x.id, civ.id) || hasTreaty(state, 'alliance', x.id, other.id)) continue; // LATE-01: no alliance against one's own ally
       if (atWar(state, x.id, civ.id) && atWar(state, x.id, other.id)) threat = Math.max(threat, 20);
       threat = Math.max(threat, Math.min(fearOf(state, other, x), fearOf(state, civ, x)) / 4);
     }
     add('Common threat', threat);
+    const allied = state.treaties.filter(t => t.kind === 'alliance' && (t.a === civ.id || t.b === civ.id)).length;
+    if (allied >= 2) add('Already bound to two alliances', -15 * (allied - 1)); // LATE-01: no web of alliances binding the whole world
     const shared = sharedConcern(state, other, civ); // ORD-01: a rival both courts have reason to fear
     if (shared) add(`Shared concern: ${state.civs[shared.rival].short}`, shared.w / 5);
     add('Risk of their wars', -10 * warsOf(state, civ.id).length);

@@ -1011,7 +1011,7 @@ export function annexable(state, war, giverId) {
   return towns.length > 0 && towns.every(p => p.occupier != null && takers.includes(p.occupier));
 }
 // The land of a conquered realm goes to those who hold it; the realm is gone from the world.
-function dissolve(state, civ, victor, war = null) {
+export function dissolve(state, civ, victor, war = null, how = null) {
   const gains = {};
   for (const p of state.provinces.filter(q => q.owner === civ.id)) {
     const near = p.neighbors.map(n => state.provinces[n]).find(q => q.occupier != null && q.occupier !== civ.id && atWar(state, q.occupier, civ.id))?.occupier;
@@ -1034,7 +1034,7 @@ function dissolve(state, civ, victor, war = null) {
     if (w[side][0] === civ.id) { makePeace(state, w, { from: null }, 'with the fall of ' + civ.short); w.loser = civ.id; }
     else w[side] = w[side].filter(id => id !== civ.id);
   }
-  const text = `${civ.short} has fallen. Its last towns were held by its enemies; its land is divided between ${by.join(' and ') || state.civs[victor].short}, and the realm is no more.`;
+  const text = how || `${civ.short} has fallen. Its last towns were held by its enemies; its land is divided between ${by.join(' and ') || state.civs[victor].short}, and the realm is no more.`;
   for (const o of state.civs) if (!o.fallen || o === civ) log(state, o.id, text, o.id === victor);
   return by;
 }

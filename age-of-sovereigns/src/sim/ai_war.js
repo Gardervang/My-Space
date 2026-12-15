@@ -392,7 +392,7 @@ function considerDiplomacy(state, civ) {
   // one alliance at a time, and only against a threat both courts genuinely fear
   for (const o of others) {
     if (!room() || allies(state, civ).length >= 1 || opinionOf(state, civ, o) < 20 - dl.ally) continue;
-    const threat = state.civs.find(x => x !== civ && x !== o && fearOf(state, civ, x) >= 70 && fearOf(state, o, x) >= 60);
+    const threat = state.civs.find(x => x !== civ && x !== o && !x.fallen && !hasTreaty(state, 'alliance', x.id, civ.id) && !hasTreaty(state, 'alliance', x.id, o.id) && fearOf(state, civ, x) >= 70 && fearOf(state, o, x) >= 60); // LATE-01: never against one's own ally
     if (threat) act(state, civ, { type: 'treaty', to: o.id, kind: 'alliance' }, `Ally with ${o.short} against ${threat.short}.`);
   }
 }
