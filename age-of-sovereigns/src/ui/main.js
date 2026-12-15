@@ -90,6 +90,7 @@ import { landHab } from '../sim/land.js';
 import { whyNotUnleash } from '../sim/legend.js';
 import { GREAT_WORKS } from '../sim/data.js';
 import { spellbookPanel } from './magic_ui.js';
+import { courtsPanel, mindDebugPanel } from './mind_ui.js'; // LIS-01
 import { SPELLS, whyNotCast, costText, spellsKnown } from '../sim/magic.js';
 import { ascensionsOf, ascendCost, roadOf, whyNotAscend, upkeepOf } from '../sim/ascension.js';
 import { offerReason, directable, directCost, directMult, studyCost, breadthMult, branchesStudied, branchView, BREADTH, practiceGap, scholarSplit, drawsOnFields } from '../sim/knowledge.js';
@@ -151,6 +152,8 @@ const SCREENS = {
   admin: { label: 'Administration', tab: 'Administration', key: 'KeyJ', fn: () => adminPanel() },
   regions: { label: 'Regions', tab: 'Regions', key: 'KeyZ', fn: () => regionsPanel(state) }, // ASP-12
   atlas: { label: 'Province Atlas', tab: 'Atlas', key: 'KeyS', fn: () => atlasPanel(state) }, // LGS-01
+  courts: { label: 'Foreign courts', tab: 'Courts', key: 'Digit5', fn: () => courtsPanel(state) }, // LIS-01
+  minds: { label: 'AI minds (debug)', tab: 'AI minds', key: 'Digit0', fn: () => mindDebugPanel(state) }, // LIS-01
 };
 // UX-02: eight windows, each a set of tabs over the screens above (one look, one way to move about)
 const WINDOWS = {
@@ -159,7 +162,7 @@ const WINDOWS = {
   population: { label: 'Population', tabs: ['people', 'faith'] },
   knowledge: { label: 'Knowledge', tabs: ['knowledge', 'spells'] },
   military: { label: 'Military', tabs: ['war', 'battle'] },
-  diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'minors', 'order'] },
+  diplomacy: { label: 'Diplomacy', tabs: ['diplomacy', 'courts', 'minors', 'order', 'minds'] },
   adventuring: { label: 'Adventuring', tabs: ['companies', 'ops'] },
   chronicle: { label: 'Chronicle', tabs: ['story', 'chronicle', 'world', 'ambition'] },
 };
@@ -522,7 +525,7 @@ function renderHud() {
   // windows open on the left as their first tab comes to matter (the guide); a newly opened one is announced
   for (const [id, scr] of Object.entries(SCREENS)) {
     const open = tabOpen(id), was = shownTabs[id];
-    if (was === false && open) toast(`New in ${WINDOWS[winOf(id)]?.label || 'the windows'}: ${SCREENS[id].label} (${SCREENS[id].key.replace('Key', '')}), opened because ${PANEL_RULES[id]?.why || 'it now matters'}.`);
+    if (was === false && open) toast(`New in ${WINDOWS[winOf(id)]?.label || 'the windows'}: ${SCREENS[id].label} (${SCREENS[id].key.replace(/Key|Digit/, '')}), opened because ${PANEL_RULES[id]?.why || 'it now matters'}.`);
     shownTabs[id] = open; void scr;
   }
   for (const b of document.querySelectorAll('#dock [data-win]')) b.hidden = !WINDOWS[b.dataset.win].tabs.some(t => shownTabs[t]);
@@ -559,7 +562,7 @@ function renderScreen() {
   const W = WINDOWS[winOf(screen)];
   $('#screen-title').textContent = W ? W.label : SCREENS[screen].label;
   const tabs = W ? W.tabs.filter(t => t === screen || tabOpen(t)) : [];
-  $('#screen-tabs').innerHTML = tabs.length > 1 ? tabs.map(t => `<button class="${t === screen ? 'on' : ''}" data-wtab="${t}" ${tabDots[t] ? 'data-dot="1"' : ''} title="${esc(SCREENS[t].label)} (${SCREENS[t].key.replace('Key', '')})">${esc(t === 'politics' ? politicsTitle(me()) : SCREENS[t].tab || SCREENS[t].label)}</button>`).join('') : '';
+  $('#screen-tabs').innerHTML = tabs.length > 1 ? tabs.map(t => `<button class="${t === screen ? 'on' : ''}" data-wtab="${t}" ${tabDots[t] ? 'data-dot="1"' : ''} title="${esc(SCREENS[t].label)} (${SCREENS[t].key.replace(/Key|Digit/, '')})">${esc(t === 'politics' ? politicsTitle(me()) : SCREENS[t].tab || SCREENS[t].label)}</button>`).join('') : '';
   el.innerHTML = SCREENS[screen].fn();
   el.scrollTop = scroll;
   win.hidden = false;

@@ -384,8 +384,14 @@ export function whyNotDeclare(state, civ, targetId, objective, aim = null) {
   if (!stop && !p.neighbors.some(n => state.provinces[n].owner === civ.id)) return 'The objective must border your land';
   return null;
 }
+// LIS-01: a betrayal is kept for the wronged courts' memory (read by mind.js each month)
+export function noteBetrayal(state, by, victims, what) {
+  (state.betrayals ||= []).push({ n: (state.betrayalSeq = (state.betrayalSeq || 0) + 1), by, to: [...victims], day: state.day, what });
+  if (state.betrayals.length > 60) state.betrayals.shift();
+}
 // Breaking a pact is observable by every court (reputation, ch. 13).
-function breach(state, civ, what) {
+function breach(state, civ, what, victims = []) {
+  noteBetrayal(state, civ.id, victims, what); // LIS-01: the wronged remember
   for (const o of state.civs) if (o !== civ) { o.trust ||= {}; o.trust[civ.id] = clamp((o.trust[civ.id] || 0) + WAR.breachTrust, -100, 100); }
   civ.legitimacy = Math.max(0, civ.legitimacy + WAR.breachLegitimacy);
   civ.breaches = (civ.breaches || 0) + 1;
@@ -395,7 +401,7 @@ export function declareWar(state, civ, targetId, objective, aim = null) {
   const target = state.civs[targetId];
   const kind = aim || defaultAim(state, civ, targetId, objective);
   post(civ, 'authority', -declareAuthority(WAR.declareAuthority, kind), 'war');
-  if (hasTreaty(state, 'nap', civ.id, targetId)) breach(state, civ, `its non-aggression pact with ${target.short}`);
+  if (hasTreaty(state, 'nap', civ.id, targetId)) breach(state, civ, `its non-aggression pact with ${target.short}`, [targetId]);
   const war = {
     id: state.nextId++, att: [civ.id], def: [targetId], goal: { prov: objective }, start: state.day,
     objDays: 0, losses: { att: 0, def: 0 }, base: 0, battles: [], ended: null, result: null, aim: { kind },

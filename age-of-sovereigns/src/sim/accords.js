@@ -211,6 +211,8 @@ export function breachAccord(state, x, civId, what) {
     const o = state.civs[id]; o.trust ||= {}; o.trust[civId] = clamp((o.trust[civId] || 0) + ACCORD.breachTrust, -100, 100);
   }
   civ.breaches = (civ.breaches || 0) + 1;
+  (state.betrayals ||= []).push({ n: (state.betrayalSeq = (state.betrayalSeq || 0) + 1), by: civId, to: x.parties.filter(id => id !== civId), day: state.day, what }); // LIS-01
+  if (state.betrayals.length > 60) state.betrayals.shift();
   civ.legitimacy = Math.max(0, civ.legitimacy + WAR.breachLegitimacy);
   for (const id of x.parties) log(state, id, `${civ.short} broke the ${accordName(state, x)}: ${what}.`, true);
   x.broken = { by: civId, day: state.day, what };

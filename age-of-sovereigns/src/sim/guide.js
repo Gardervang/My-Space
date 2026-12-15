@@ -40,6 +40,8 @@ export function currentAim(state, m) {
 export const PANEL_RULES = {
   ops: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 },
   diplomacy: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 },
+  courts: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 }, // LIS-01
+  minds: { why: 'debugging', open: () => false }, // LIS-01: shown only with 'All panels from the start'
   order: { why: 'another court is met', open: (s, m) => metCourts(s, m).size > 0 }, // ORD-01
   war: { why: 'there is a neighbour, an army or a threat', open: (s, m) => metCourts(s, m).size > 0 || s.armies.some(a => a.civ === m.id) || s.wars.some(w => !w.ended && (w.att.includes(m.id) || w.def.includes(m.id))) || ownedProvinces(s, m).some(p => p.threat || p.neighbors.some(n => s.provinces[n].threat && (m.knowledge[n] || 0) >= 2)) },
   politics: { why: 'your form of rule has a political life of its own', open: (s, m) => !!polKind(m) },

@@ -6360,6 +6360,201 @@ console.log('Paths of magic (MPA-01): questlines, devotion or breadth, the Bindi
   }
 }
 
+console.log('Living intelligence (LIS-01): identity, rulers, memory, plans, perception, courts');
+{
+  const MD = await import('../src/sim/mind.js'), { migrate } = await import('../src/sim/sim.js');
+  const game = (seed = 42, o = {}) => { const { state } = newGame(seed, { established: true, ...o }); for (const c of state.civs) MD.ensureMind(state, c); return state; };
+  const setVals = (c, v) => { c.mind.base = Object.fromEntries(MD.VALUE_KEYS.map(k => [k, v[k] ?? 50])); c.mind.drift = {}; c.mind.traits = []; };
+  // 1. identity: the same seed makes the same court; path, form of rule and ancestry shape it
+  {
+    const a = game(42), b = game(42);
+    const same = a.civs.every((c, i) => JSON.stringify(MD.values(c)) === JSON.stringify(MD.values(b.civs[i])) && c.mind.traits.join() === b.civs[i].mind.traits.join());
+    const s = game(42), c = s.civs[1];
+    c.mind = null; c.authorityType = 'merchant_republic'; MD.ensureMind(s, c); const merchant = c.mind.base;
+    c.mind = null; c.authorityType = 'warchief'; MD.ensureMind(s, c); const chief = c.mind.base;
+    const inRange = a.civs.every(x => Object.values(MD.values(x)).every(v => v >= 0 && v <= 100));
+    same && inRange && merchant.commerce - chief.commerce >= 20 && chief.aggression - merchant.aggression >= 20
+      ? pass(`a court's identity is seeded and shaped by its rule: as a merchant republic commerce ${merchant.commerce}, aggression ${merchant.aggression}; as a warchief's horde commerce ${chief.commerce}, aggression ${chief.aggression}`)
+      : fail(`identity ${same} ${inRange} ${JSON.stringify(merchant)} ${JSON.stringify(chief)}`);
+    const arch = MD.archetypesOf(a.civs[1], 3);
+    arch.length === 3 && arch[0].s >= arch[2].s ? pass(`archetypes are not exclusive: ${a.civs[1].short} is ${arch.map(x => `${x.label} (${x.s})`).join(', ')}`) : fail('archetypes');
+  }
+  // 2. rulers: two or three traits, never contradictory, drawn again at each succession, and they bend the values
+  {
+    const s = game(42); const c = s.civs[1];
+    let ok = true, seen = new Set(), sizes = new Set();
+    for (let n = 0; n < 40; n++) {
+      c.reign = { ...(c.reign || {}), n: (c.reign?.n || 0) + 1 }; MD.monthlyMind(s);
+      const t = c.mind.traits; sizes.add(t.length); t.forEach(x => seen.add(x));
+      if (t.length < 2 || t.length > 3 || (t.includes('honourable') && t.includes('deceitful')) || (t.includes('cautious') && t.includes('reckless'))) ok = false;
+    }
+    setVals(c, {}); const h0 = MD.values(c).honour; c.mind.traits = ['honourable']; const h1 = MD.values(c).honour;
+    ok && seen.size >= 9 && sizes.has(2) && sizes.has(3) && c.mind.rulers.length === 8 && h1 - h0 === 25
+      ? pass(`over 40 successions rulers drew ${seen.size} of the 12 traits, 2 or 3 at a time, never Honourable and Deceitful together; an Honourable ruler lifts the court's honour ${h0} → ${h1}`)
+      : fail(`traits ${ok} ${[...seen]} ${[...sizes]} ${c.mind.rulers.length} ${h0} ${h1}`);
+  }
+  // 3. memory: a broken pact is remembered by the wronged court, weighs on its opinion, fades over decades
+  {
+    const s = game(42); const [A, B] = s.civs;
+    makeTreaty(s, A, B, { kind: 'nap', to: B.id });
+    const obj = s.provinces.find(p => p.owner === B.id && p.id !== B.capital);
+    declareWar(s, A, B.id, obj.id); MD.monthlyMind(s);
+    const m = B.mind.mem.find(x => x.kind === 'betrayed' && x.who === A.id);
+    const f = opinionFactors(s, B, A).find(x => /Remembers: betrayed us/.test(x[0]));
+    const w0 = m?.w;
+    s.day += 40 * 365; MD.decayMemories(s, B);
+    const w40 = B.mind.mem.find(x => x.kind === 'betrayed' && x.who === A.id)?.w;
+    m && f && f[1] < 0 && Math.abs(w40 - w0 / 2) < 1
+      ? pass(`${B.short} remembers that ${A.short} broke its pact (opinion ${f[1]}); forty years on the memory weighs ${w40} of ${w0}`)
+      : fail(`memory ${JSON.stringify(m)} ${f} ${w40}`);
+    // a vengeful ruler holds the same wrong twice as hard
+    const s2 = game(42); const [A2, B2] = s2.civs; B2.mind.traits = ['vengeful'];
+    MD.remember(s2, B2, 'betrayed', A2.id);
+    B2.mind.mem.at(-1).w === 2 * MD.MEMORY.betrayed.w ? pass(`a vengeful ruler remembers a betrayal at ${B2.mind.mem.at(-1).w}, not ${MD.MEMORY.betrayed.w}`) : fail('vengeful');
+  }
+  // 4. cultural imprint: the same lesson three times becomes the people's character, within bounds
+  {
+    const s = game(42); const c = s.civs[2]; setVals(c, {});
+    const before = MD.values(c).cooperation;
+    for (let i = 0; i < 3; i++) { s.day += 6 * 365; MD.remember(s, c, 'betrayed', s.civs[(i % 3) + (i % 3 >= 2 ? 1 : 0)].id); }
+    const after = MD.values(c).cooperation, culture = MD.cultureOf(c).map(x => x.k);
+    for (let i = 0; i < 30; i++) { s.day += 6 * 365; MD.remember(s, c, 'betrayed', s.civs[0].id); }
+    const floor = MD.values(c).cooperation;
+    culture.includes('betrayed') && after < before - 5 && before - floor <= MD.MIND.driftMax
+      ? pass(`betrayed three times, ${c.short} becomes "${MD.MEMORY.betrayed.culture.toLowerCase()}" (cooperation ${before} → ${after}); thirty more betrayals move it no further than ${MD.MIND.driftMax} (${floor})`)
+      : fail(`imprint ${culture} ${before} ${after} ${floor}`);
+  }
+  // 5. the same situation, different answers: a neighbour bound to its art as a pawn
+  {
+    const s = game(42); const pawn = s.civs[0]; pawn.bound = { art: 'necromancy', fate: 'pawn', hunger: 50 };
+    for (const c of s.civs.slice(1)) c.knowledge[pawn.capital] = 2; // their envoys have been to its court
+    const others = s.civs.slice(1).filter(c => MD.knows(s, c, pawn));
+    const kinds = { guardian: { honour: 95, cooperation: 90, risk: 5, aggression: 10, ambition: 10, curiosity: 10, commerce: 10, spirituality: 10, control: 10 },
+      seeker: { curiosity: 99, cooperation: 60, honour: 50, aggression: 10, ambition: 10, risk: 10, commerce: 10, spirituality: 10, control: 10 },
+      opportunist: { risk: 99, ambition: 90, honour: 0, aggression: 30, cooperation: 10, curiosity: 10, commerce: 10, spirituality: 10, control: 10 } };
+    const got = [];
+    others.slice(0, 3).forEach((c, i) => { const k = Object.keys(kinds)[i]; setVals(c, kinds[k]); delete c.mind.stances[pawn.id]; got.push([c, k]); });
+    MD.monthlyMind(s);
+    const st = got.map(([c, k]) => [k, c.mind.stances[pawn.id]?.kind]);
+    const want = { guardian: 'coalition', seeker: 'covet', opportunist: 'exploit' };
+    got.length >= 2 && st.every(([k, x]) => x === want[k]) && new Set(st.map(x => x[1])).size === st.length
+      ? pass(`the same event, a neighbour enslaved to its art, draws different answers: ${st.map(([k, x]) => `${k} → ${x}`).join(', ')}`)
+      : fail(`stances ${JSON.stringify(st)} (${others.length} know it)`);
+    const [g] = got[0]; const lean = MD.warLean(s, g, pawn), plain = MD.warLean(s, g, s.civs.find(x => x !== g && x !== pawn));
+    lean.mult < plain.mult && lean.why.length ? pass(`and it changes the war sums: against ${pawn.short} an edge of ×${lean.mult.toFixed(2)} will do (${lean.why.join(', ')}), against others ×${plain.mult.toFixed(2)}`) : fail('stance lean');
+  }
+  // 6. the plan: chosen by utility from the values and the moment, measured, revised when it stops making sense
+  {
+    const s = game(42); const c = s.civs[1];
+    setVals(c, { commerce: 95, cooperation: 85, aggression: 10, curiosity: 20, spirituality: 20, ambition: 20, risk: 20, honour: 50, control: 20, environment: 50 });
+    c.mind.agenda = null; MD.monthlyMind(s);
+    const first = c.mind.agenda?.kind, view = MD.agendaView(s, c);
+    c.lastMonth = { ...(c.lastMonth || {}), foodFulfil: 0.5 }; MD.monthlyMind(s);
+    const then = c.mind.agenda?.kind, why = c.mind.log.at(-1)?.text || '';
+    first === 'trade' && view.goals.length >= 1 && view.goals.every(g => g.need > 0) && view.obstacle && then === 'recovery' && c.mind.agenda.revised === 1 && /no longer serves/.test(why)
+      ? pass(`a mercantile court plans "${view.label}" (${view.goals.map(g => `${g.text}: ${g.have}/${g.need}`).join('; ')}; obstacle: ${view.obstacle}); when famine strikes it revises: "${why}"`)
+      : fail(`agenda ${first} ${JSON.stringify(view)} ${then} ${why}`);
+    const u = MD.utilities(s, c), cur = u.find(x => x.k === c.mind.agenda.kind);
+    cur && cur.u >= MD.AGENDAS[cur.k].fit(MD.values(c), {}) ? pass(`a standing plan keeps an advantage of ${MD.MIND.stick} over a new one: a court does not change course lightly`) : fail('stickiness');
+  }
+  // 7. imperfect information: unknown, rumoured, estimated, confirmed; and the ruler's bias
+  {
+    const s = game(42); const [A, B] = s.civs;
+    for (const k of Object.keys(A.knowledge)) A.knowledge[k] = 0;
+    const far = MD.intelLevel(s, A, B);
+    makeTreaty(s, A, B, { kind: 'alliance', to: B.id });
+    const ally = MD.intelLevel(s, A, B);
+    const truth = 1000;
+    A.mind.traits = []; const plain = MD.perceived(s, A, B, truth);
+    A.mind.traits = ['paranoid']; const para = MD.perceived(s, A, B, truth);
+    A.mind.traits = ['reckless']; const reck = MD.perceived(s, A, B, truth);
+    far === 'unknown' && ally === 'confirmed' && Math.abs(plain - truth) <= truth * 0.06 && para > plain && reck < plain
+      ? pass(`a court reads others by what it knows (${far} before contact, ${ally} as allies, within 5% of the truth); a paranoid ruler sees ${Math.round(para)} where a plain one sees ${Math.round(plain)} and a reckless one ${Math.round(reck)}`)
+      : fail(`intel ${far} ${ally} ${plain} ${para} ${reck}`);
+    // spread by sight: the unknown are misread more widely than the confirmed
+    const spread = (lv) => { let mx = 0; for (let y = 0; y < 40; y++) { const e = Math.abs(MD.perceived({ ...s, day: y * 365, rules: s.rules }, { ...A, mind: { ...A.mind, traits: [] }, intel: {}, knowledge: lv === 'unknown' ? {} : A.knowledge }, B, truth) - truth); mx = Math.max(mx, e); } return mx; };
+    const tr = s.treaties.splice(0); const wide = spread('unknown'); s.treaties.push(...tr); const near = spread('confirmed');
+    wide > near * 3 ? pass(`over forty years a court that has never met another misjudges it by up to ${Math.round(wide / 10)}%; an ally by up to ${Math.round(near / 10)}%`) : fail(`spread ${wide} ${near}`);
+  }
+  // 8. relationships are not exclusive
+  {
+    const s = game(42); const [A, B] = s.civs;
+    makeTreaty(s, A, B, { kind: 'nap', to: B.id });
+    if (tradeRoute(s, A.id, B.id)) makeTreaty(s, A, B, { kind: 'trade', to: B.id, good: 'iron', qty: 30, sell: true });
+    MD.remember(s, A, 'saved', B.id);
+    const r = MD.relationsOf(s, A, B, 10).map(k => MD.RELATIONS[k]);
+    r.includes('Historical ally') && r.includes('Strategic partner') && r.length >= 2 ? pass(`${A.short} sees ${B.short} as ${r.join(', ')}`) : fail(`relations ${r}`);
+  }
+  // 9. the foreign court: what the player sees depends on what the player knows
+  {
+    const s = game(42); MD.monthlyMind(s); const me = s.civs[s.playerCiv], o = s.civs.find(c => c !== me);
+    const saved = { ...me.knowledge }; for (const k of Object.keys(me.knowledge)) me.knowledge[k] = 0;
+    const blind = MD.courtView(s, me, o, 0);
+    Object.assign(me.knowledge, saved); me.knowledge[o.capital] = 2;
+    const env = MD.courtView(s, me, o, 0);
+    makeTreaty(s, me, o, { kind: 'alliance', to: o.id });
+    const full = MD.courtView(s, me, o, 0);
+    const rounded = env.values && Object.values(env.values).every(v => v % 20 === 0);
+    blind.level === 'unknown' && !blind.values && !blind.traits.length && blind.threat == null && env.level === 'estimated' && rounded && !env.agenda && env.agendaHint
+      && full.level === 'confirmed' && full.agenda && full.agenda.goals.length && typeof full.assessment === 'string'
+      ? pass(`the foreign court: unknown shows nothing; envoys give rounded values and a hint of the plan ("${env.agendaHint}"); allies open the council (plan, progress, obstacle). Assessment: "${full.assessment}"`)
+      : fail(`court view ${JSON.stringify(blind)} ${JSON.stringify(env)} ${JSON.stringify(full?.agenda)}`);
+  }
+  // 10. the planners read the mind: war, magic, expeditions, diplomacy
+  {
+    const s = game(42); const [A, B] = s.civs;
+    setVals(A, { aggression: 90, risk: 90, ambition: 90 }); A.mind.agenda = null;
+    setVals(B, { aggression: 10, risk: 10, ambition: 10, curiosity: 95, cooperation: 90, commerce: 90 }); B.mind.agenda = null;
+    const la = MD.warLean(s, A, null), lb = MD.warLean(s, B, null);
+    const ea = MD.arcanaWeight(A, 'embrace'), eb = MD.arcanaWeight(B, 'embrace');
+    const ra = MD.expeditionReserve(A), rb = MD.expeditionReserve(B);
+    const da = MD.diploLean(A), db = MD.diploLean(B);
+    la.mult < 1 && lb.mult > 1 && la.chance > lb.chance && ea > eb && rb < ra && db.ally > da.ally && db.trade > da.trade
+      ? pass(`a warlike, daring court needs an edge of ×${la.mult.toFixed(2)} and embraces its art at weight ${ea.toFixed(2)}; a peaceable, curious one ×${lb.mult.toFixed(2)} and ${eb.toFixed(2)}, keeps ${rb} gold (not ${ra}) before an expedition and allies at opinion ${20 - db.ally}`)
+      : fail(`planners ${JSON.stringify([la, lb, ea, eb, ra, rb, da, db])}`);
+    A.mind.imprint.magic = 1; const scar = MD.arcanaWeight(A, 'embrace');
+    scar < ea / 2 ? pass(`a people scarred by a magical disaster embraces an art far less readily (${scar.toFixed(2)} vs ${ea.toFixed(2)})`) : fail('scar');
+  }
+  // 11. the council argues: hawks and doves move the plan
+  {
+    const s = game(42); const c = s.civs[1];
+    c.pol = { kind: 'court', blocs: [0, 1, 2].map(i => ({ id: `h${i}`, name: `House ${i}`, loyalty: 55, influence: 30 })) };
+    {
+      for (const b of c.pol.blocs) { b.trait = 'martial'; b.influence = 30; }
+      const hawk = MD.debate(s, c);
+      for (const b of c.pol.blocs) b.trait = 'mercantile';
+      const dove = MD.debate(s, c);
+      hawk.lean < 0 && dove.lean > 0 ? pass(`a court's blocs argue: ${hawk.text.toLowerCase()} when its houses are martial, ${dove.text.toLowerCase()} when they are mercantile`) : fail('debate');
+    }
+  }
+  // 12. difficulty changes how well courts plan, never what they are given
+  {
+    const e = newGame(42, { established: true, aiSkill: 'hard' }).state, n = newGame(42, { established: true }).state;
+    const sameStock = e.civs.every((c, i) => JSON.stringify(c.stock) === JSON.stringify(n.civs[i].stock) && c.troops === n.civs[i].troops);
+    MD.skillOf(e) === 'hard' && MD.skillOf(n) === 'normal' && sameStock && MD.MIND.review.hard < MD.MIND.review.normal && MD.MIND.noise.hard < MD.MIND.noise.normal
+      ? pass(`hard courts review their plans every ${MD.MIND.review.hard} months and misread others ${Math.round((1 - MD.MIND.noise.hard) * 100)}% less; they start with exactly the same goods and soldiers`) : fail('skill');
+  }
+  // 13. minds survive a save, and a court of an old save grows one in its first month
+  {
+    const s = game(42); advanceDays(s, 400);
+    const back = deserialize(serialize(s)).state;
+    const same = back.civs.every((c, i) => JSON.stringify(c.mind) === JSON.stringify(s.civs[i].mind));
+    const old = newGame(43, { established: true }).state; for (const c of old.civs) delete c.mind; migrate(old); advanceDays(old, 31);
+    same && old.civs.every(c => c.mind && c.mind.traits.length >= 2) ? pass('a court\'s mind is saved and loaded whole; an old save\'s courts grow minds in their first month') : fail('save');
+  }
+  // 14. the courts play their own campaigns: over thirty years they hold plans, revise them and remember
+  {
+    const s = newGame(11, { allAI: true }).state; advanceDays(s, 30 * 365);
+    const minds = s.civs.filter(c => !c.fallen).map(c => c.mind);
+    const kinds = new Set(minds.map(m => m.agenda?.kind));
+    const remembered = minds.reduce((t, m) => t + m.mem.length, 0);
+    minds.every(m => m.agenda) && kinds.size >= 2 && remembered > 0
+      ? pass(`after thirty years the courts pursue ${kinds.size} different plans (${[...kinds].map(k => MD.AGENDAS[k].label).join('; ')}) and hold ${remembered} memories between them`)
+      : fail(`campaigns ${[...kinds]} ${remembered}`);
+    checkInvariants(s, 'LIS-01 thirty years');
+  }
+}
+
 console.log('The strategic spellbook (ASP-2): magic as new verbs on the map');
 {
   const MG = await schooled(import('../src/sim/magic.js'));

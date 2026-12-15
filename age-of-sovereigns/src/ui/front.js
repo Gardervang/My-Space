@@ -95,7 +95,7 @@ const sizeOf = (d) => d.size || opts.mapSize() || 'standard';
 const courtsFor = (d) => CIV_DEFS.slice(0, civCountFor(sizeOf(d)));
 function renderCreate() {
   const d = draft;
-  if (d.slot >= courtsFor(d).length) { const keep = d; draft = presetDraft(0); Object.assign(draft, { seed: keep.seed, origin: keep.origin, size: keep.size, years: keep.years, crisis: keep.crisis, sandbox: keep.sandbox, peoples: keep.peoples, topology: keep.topology }); return renderCreate(); }
+  if (d.slot >= courtsFor(d).length) { const keep = d; draft = presetDraft(0); Object.assign(draft, { seed: keep.seed, origin: keep.origin, size: keep.size, years: keep.years, crisis: keep.crisis, sandbox: keep.sandbox, aiSkill: keep.aiSkill, peoples: keep.peoples, topology: keep.topology }); return renderCreate(); }
   const A = ANCESTRIES[d.ancestry];
   $('#create-form').innerHTML = `
     <div class="fset"><h4>Start position</h4>
@@ -148,6 +148,8 @@ function renderCreate() {
       <div class="presets">${[[60, 'Year 60'], [100, 'Year 100'], [150, 'Year 150'], [300, 'Year 300'], [0, 'None']].map(([y, l]) => `<button class="${(d.years ?? 100) === y ? 'on' : ''}" data-years="${y}" type="button" title="${y ? `In year ${y} the chronicle weighs the realms if no Grand Ambition has decided the age. You may play on. The five world ages begin in years ${ageStarts({ closure: { targetYear: y } }).slice(1).join(', ')}.` : 'Play until a Grand Ambition decides the age. The five world ages follow the Standard 300-year calendar.'}">${l}</button>`).join('')}</div>
       <p class="sub">Regional crisis</p>
       <div class="presets">${[[true, 'On'], [false, 'Off']].map(([v, l]) => `<button class="${(d.crisis ?? true) === v ? 'on' : ''}" data-crisis="${v}" type="button" title="${v ? 'Years in, a hidden danger wakes somewhere in the world.' : 'No regional crisis.'}">${l}</button>`).join('')}</div>
+      <p class="sub">Rival courts</p>
+      <div class="presets">${[['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']].map(([v, l]) => `<button class="${(d.aiSkill || 'normal') === v ? 'on' : ''}" data-aiskill="${v}" type="button" title="${{ easy: 'The other courts review their plans every two years and misread others badly.', normal: 'The other courts review their plans each year.', hard: 'The other courts review their plans twice a year and read others closely. None of them is given anything you are not.' }[v]}">${l}</button>`).join('')}</div>
       <p class="sub">The Reckoning</p>
       <div class="presets">${[[false, 'The world is tested'], [true, 'Sandbox']].map(([v, l]) => `<button class="${!!d.sandbox === v ? 'on' : ''}" data-sandbox="${v}" type="button" title="${v ? 'The omens come, but in the last age the seals hold: no world crisis rises.' : 'In the last age one of three hidden dangers rises against the whole world.'}">${l}</button>`).join('')}</div></div>`;
   renderPreview();
@@ -176,11 +178,12 @@ function onCreateClick(e) {
   if (!b) return;
   const d = draft;
   if (b.id === 'create-begin') return begin();
-  if (b.dataset.preset !== undefined) { draft = presetDraft(+b.dataset.preset); Object.assign(draft, { seed: d.seed, origin: d.origin, size: d.size, years: d.years, crisis: d.crisis, sandbox: d.sandbox, peoples: d.peoples, topology: d.topology }); return renderCreate(); }
+  if (b.dataset.preset !== undefined) { draft = presetDraft(+b.dataset.preset); Object.assign(draft, { seed: d.seed, origin: d.origin, size: d.size, years: d.years, crisis: d.crisis, sandbox: d.sandbox, aiSkill: d.aiSkill, peoples: d.peoples, topology: d.topology }); return renderCreate(); }
   if (b.dataset.size) { d.size = b.dataset.size; if (d.size === 'vertical' && (d.years ?? 100) === 100) d.years = 150; return renderCreate(); }
   if (b.dataset.topo) { d.topology = b.dataset.topo; return renderCreate(); }
   if (b.dataset.years) { d.years = +b.dataset.years; return renderCreate(); }
   if (b.dataset.sandbox) { d.sandbox = b.dataset.sandbox === 'true'; return renderCreate(); }
+  if (b.dataset.aiskill) { d.aiSkill = b.dataset.aiskill; return renderCreate(); }
   if (b.dataset.crisis) { d.crisis = b.dataset.crisis === 'true'; return renderCreate(); }
   if (b.dataset.peoples) { d.peoples = b.dataset.peoples; return renderCreate(); }
   if (b.dataset.anc) { d.ancestry = b.dataset.anc; if (!RULERS[d.ancestry].includes(d.ruler)) d.ruler = rnd(RULERS[d.ancestry]); return renderCreate(); }
@@ -249,7 +252,7 @@ async function begin() {
       busy('Founding the realms…');
       await new Promise(r => setTimeout(r, 20));
     }
-    g = newGame(seed, { mapSize: sizeOf(d), topology: topoOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, sandbox: !!d.sandbox, playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
+    g = newGame(seed, { mapSize: sizeOf(d), topology: topoOf(d), peoples: d.peoples || 'mixed', campaignYears: d.years ?? 100, crisis: d.crisis ?? true, sandbox: !!d.sandbox, aiSkill: d.aiSkill || 'normal', playerCiv: d.slot, faction: { name, short, ruler: d.ruler.trim(), ancestry: d.ancestry, color: d.color, heraldry: d.arms.charge, arms: d.arms, origin: d.origin, authority: d.authority, civics: d.civics } });
   } catch (e) {
     // the generator gives up after a bounded number of attempts and says why
     busy(null); clearGeoCache(); beginning = false;

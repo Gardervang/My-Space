@@ -1179,7 +1179,7 @@ function autoChoice(state, civ, pe) {
 export const EFFECT_HOOKS = {};
 function aiChoice(state, civ, ev, prov) {
   const pe = { ev, prov }, opts = DECISIONS[ev].options, stream = DECISIONS[ev].stream || 'decisions';
-  const ok = opts.map((o, i) => whyNotOption(state, civ, pe, i) ? 0 : (o.ai || 1));
+  const ok = opts.map((o, i) => whyNotOption(state, civ, pe, i) ? 0 : ((typeof o.ai === 'function' ? o.ai(state, civ) : o.ai) || 1)); // LIS-01: a weight may read the court's mind
   const tot = ok.reduce((a, b) => a + b, 0);
   if (!tot) return -1;
   let r = rand(state, stream) * tot;

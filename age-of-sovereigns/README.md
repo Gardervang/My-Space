@@ -2292,6 +2292,82 @@ Magic is found before it is learned. There are fifteen arts, from Arcane and Div
 
 The **Spellbook** (key Q) lists every art: unknown (with any sign at home), lore found, ready to found (with the Found button), or founded with its rank and seat. Computer-run realms found their schools as soon as they can. An origin or decision that teaches a founding technique (The Forbidden Art: Arcane theory) brings its lore, but the school must still be founded. Older saves keep the arts they practised: each school whose founding technique was known is founded at the capital, as adepts if an advanced art was known. The rules are in `src/sim/schools.js`.
 
+## Living intelligence: the other courts (LIS-01)
+
+The other courts do not simply play against you: each plays its own campaign. Four layers decide
+what a court does.
+
+**I · Identity.** Ten values from 0 to 100: aggression, commerce, curiosity, spirituality, care for
+the land, ambition, honour, risk tolerance, cooperation and desire for control. They come from the
+realm's path, its form of rule and its people, plus a seeded touch of its own. From them come its
+**archetypes**, which are not exclusive: a court can be Mercantilist and Seekers of Knowledge at once
+(Conquerors, Mercantilists, Seekers of Knowledge, the Devout, Guardians, Industrialists,
+Isolationists, Unifiers, Ascendants, Opportunists).
+
+**II · The ruler.** Each ruler has two or three of twelve traits, drawn again at every succession:
+Ambitious, Paranoid, Compassionate, Greedy, Curious, Honourable, Deceitful, Zealous, Vengeful,
+Cautious, Reckless, Pragmatic. A ruler's calling makes some traits likelier, and contradictory traits
+never come together. Traits bend the values while the ruler lives: an Honourable ruler adds 25 to
+honour. Some bend perception too: a Paranoid ruler believes others stronger than they are, a
+Reckless one weaker. A Vengeful ruler holds grievances twice as hard and forgets them slowly. A
+Pragmatic one changes plans more readily.
+
+**III · The plan.** Each court holds one long-term agenda, chosen by utility (its values and its
+situation) with an advantage for the standing plan, since a court does not change course lightly. The
+agendas are: expansion by the sword, wealth through trade, the pursuit of knowledge, a realm of the
+faithful, keeper of the balance, mills and forges, a closed and safe realm, many courts under one
+banner, mastery of the arts, and profit from others' troubles. Two situational plans, **Recovery**
+(famine, exhaustion, empty coffers) and **Survival** (invaded, or a far stronger neighbour), set
+identity aside for a while. Each plan has objectives measured against where the court started, the
+obstacle in its way and the court's planned answer. It is reviewed every year (on the courts' skill),
+at once in a crisis, and with every new ruler; a fulfilled plan is followed by the next step.
+
+**IV · The moment.** When a court weighs war, trade, an alliance, an expedition or a step on a path of
+magic, it reads:
+
+- its values and plan (a warlike, daring court needs a smaller edge and rolls for war more often; a
+  curious court keeps less gold back before sending a company to a ruin; an ambitious, daring court
+  embraces its art);
+- **power as it believes it**: confirmed (a fresh report from its agents, or an ally's open
+  council), estimated (envoys: the capital known, a shared border or a treaty), rumoured (some land
+  known) or unknown, each misread by up to 5%, 20%, 40% or 60%, steady for a year, and through the
+  ruler's bias;
+- **what it remembers**: betrayal, invasion, defeat, defeat by the dead, victory, allies who stood
+  with it, land lost, famine, magical disaster, learning shared, rescue by adventurers. Memories weigh
+  on opinion ("Remembers: betrayed us") and fade by half in forty years (seventy under a vengeful
+  ruler). The same thing again within five years deepens one memory. The same lesson three times (a
+  defeat by the dead, twice) becomes the people's **culture**: "a people that has been betrayed: slow
+  to trust a treaty". Each lesson moves the values a little, never more than 15 from what the people
+  were;
+- **the council**: the blocs of the realm's politics are hawks (martial houses, the Legion party, the
+  Hammer of the Faith) or doves (merchants, the popular party, scholars, mendicants, mystics). The
+  side that holds the council slows or quickens the march to war.
+
+**The same situation draws different answers.** When a neighbour binds itself to an art as its
+pawn, a Guardian court gathers others against it, the Devout denounce it, an Opportunist or Conqueror
+sees a realm to exploit, Seekers and Ascendants covet its mastery (unless their own people were once
+scarred by magic), and Isolationists and Mercantilists shut their doors. Each stance shows in opinion
+and in the war sums, and the reaction is announced.
+
+**Relationships are not exclusive**: historical ally, strategic partner, commercial partner,
+ideological rival, historical enemy, feared power, useful counterweight, dependent state, respected
+competitor.
+
+**Foreign courts** (Diplomacy → Courts, <kbd>5</kbd>): each court's character, ruler and traits,
+what it wants, its plan, the history it has learned, what it remembers of you, its opinion and trust,
+its strength as you see it, how it sees you, its council, and an assessment. What you see depends on
+what you know: unknown courts show nothing, envoys give rounded values and a hint of the plan, and
+agents or an alliance open the council (exact values, the plan with its progress and obstacle, and
+its memories of you).
+
+**Difficulty without cheating.** New game → Rival courts: Easy, Normal or Hard. The courts review
+their plans every 24, 12 or 6 months and misread others by 150%, 100% or 60% of the usual margin. No
+court is ever given goods, soldiers or knowledge you are not.
+
+**AI minds (debug)** (<kbd>0</kbd>, shown with *All panels from the start*): every court's values
+(base and drift), traits, archetype scores, plan with its utilities, war and diplomacy leanings,
+expedition reserve, council, memories, culture, stances, recent thoughts and recent acts.
+
 ## Paths of magic (MPA-01)
 
 Every art a realm finds opens a **path**: a questline that asks, step by step, what the art is to

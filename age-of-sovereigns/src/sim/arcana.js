@@ -43,6 +43,7 @@ import { log, post, settledProvinces } from './sim.js';
 import { addTaint, taintOf } from './infernal.js';
 import { rand } from './rng.js';
 import { atWar, killFrom } from './war.js';
+import { arcanaWeight } from './mind.js'; // LIS-01: a court answers the art by its nature
 
 export const ARCANA = {
   practice: [0, 3, 8, 15],               // practice needed by chapter (II, III, IV)
@@ -135,9 +136,9 @@ export function arcanaEvents() {
         title: `${L(k)}: ${['', 'the art stirs', 'the adepts ask', 'the art remakes'][n]}`, glyph: P.glyph, scope: 'settled', chain: true, raised: true, wait: 120, stream: 'arcana', arcana: k, // raised by the path, not by a choice
         text: TEXT[n](k),
         options: [
-          { label: `Embrace ${L(k)}`, eff: { mana: 40 * n, research: { supernatural: 40 * n }, arcana: { art: k, pick: 'embrace', n } }, need: devNeed(k), ai: 1 },
-          { label: 'Embrace it, with safeguards', eff: { gold: -60 * n, arcana: { art: k, pick: 'temper', n } }, need: devNeed(k), ai: 2 },
-          { label: n === 1 ? 'Keep it one art among many' : 'Step back: one art among many', eff: { research: { supernatural: 30 * n }, arcana: { art: k, pick: 'broad', n } }, ai: 2, auto: true },
+          { label: `Embrace ${L(k)}`, eff: { mana: 40 * n, research: { supernatural: 40 * n }, arcana: { art: k, pick: 'embrace', n } }, need: devNeed(k), ai: (st, c) => arcanaWeight(c, 'embrace') ?? 1 },
+          { label: 'Embrace it, with safeguards', eff: { gold: -60 * n, arcana: { art: k, pick: 'temper', n } }, need: devNeed(k), ai: (st, c) => arcanaWeight(c, 'temper') ?? 2 },
+          { label: n === 1 ? 'Keep it one art among many' : 'Step back: one art among many', eff: { research: { supernatural: 30 * n }, arcana: { art: k, pick: 'broad', n } }, ai: (st, c) => arcanaWeight(c, 'broad') ?? 2, auto: true },
         ],
       };
     }
@@ -145,9 +146,9 @@ export function arcanaEvents() {
       title: `${L(k)}: the Binding`, glyph: P.glyph, scope: 'settled', chain: true, raised: true, wait: 365, stream: 'arcana', arcana: k,
       text: `The grandmasters of ${L(k)} gather in {prov}. The art has grown too strong to be left half-held: {ruler} must try to master it completely. If the attempt fails, the art will master {realm} instead.`,
       options: [
-        { label: 'Bind it with wards and long preparation', eff: { gold: -200, mana: -100, binding: { art: k, prep: 'wards' } }, ai: 2 },
-        { label: 'Bind it with a great sacrifice', eff: { pop: -0.03, binding: { art: k, prep: 'sacrifice' } }, ai: 1 },
-        { label: 'Bind it by will alone', eff: { binding: { art: k, prep: 'will' } }, ai: 1, auto: true },
+        { label: 'Bind it with wards and long preparation', eff: { gold: -200, mana: -100, binding: { art: k, prep: 'wards' } }, ai: (st, c) => arcanaWeight(c, 'wards') ?? 2 },
+        { label: 'Bind it with a great sacrifice', eff: { pop: -0.03, binding: { art: k, prep: 'sacrifice' } }, ai: (st, c) => arcanaWeight(c, 'sacrifice') ?? 1 },
+        { label: 'Bind it by will alone', eff: { binding: { art: k, prep: 'will' } }, ai: (st, c) => arcanaWeight(c, 'will') ?? 1, auto: true },
       ],
     };
   }

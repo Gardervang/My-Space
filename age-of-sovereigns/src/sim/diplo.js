@@ -26,6 +26,7 @@ import { worksOpinion, sanctionedBy } from './legend.js'; // ASP-3
 import { minorOpinion } from './minors.js'; // ASP-4
 import { horrorOf } from './magic.js'; // Haruspicy
 import { demonOpinion } from './infernal.js'; // Demonology
+import { mindOpinion } from './mind.js'; // LIS-01
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const r2 = (x) => Math.round(x * 100) / 100;
@@ -102,6 +103,7 @@ export function opinionFactors(state, civ, other) {
   const clash = ascensionClash(civ, other);
   if (clash) f.push([`Their ${clash[1]} offends our ${clash[0]}`, -20]);
   if ((civ.pacts || {})[b] > state.day) f.push(['Secret understanding', 15]);
+  f.push(...mindOpinion(state, civ, other)); // LIS-01: what this court remembers, and its ruler's nature
   const envoys = bonus(other, 'opinion');
   if (envoys) f.push([envoys > 0 ? 'Envoys and good name' : 'Distrusted institutions', envoys]);
   if ((civ.authorityType || 'hereditary_monarchy') === (other.authorityType || 'hereditary_monarchy')) f.push(['Kindred rule', 8]);

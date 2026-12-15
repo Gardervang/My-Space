@@ -73,6 +73,7 @@ import { legacyOf } from './professions.js';
 import { whyNotAdvance, startAdvance } from './training.js';
 import { schoolGate, foundSchool, migrateSchools, loreFromKnown } from './schools.js'; // MSC-01
 import { monthlyArcana, arcanaEvents } from './arcana.js'; // MPA-01
+import { monthlyMind } from './mind.js'; // LIS-01
 import { rosterOf, sellFind, whyNotBuyRelic, buyRelic, whyNotRetire, retire, licenceFactor, migrateMortal } from './mortal.js';
 import { initLand, landCap, landGraze, landAqueduct, landHab, landMood, landWhy, surveyLand, monthlyLand, landCommand } from './land.js';
 import { monthlyReigns, whyNotAim, chooseAim } from './reigns.js';
@@ -172,7 +173,7 @@ export function newGame(seed, opts = {}) {
     ...(topology !== 'classic' ? { topology, worldAttempt: world.attempt, worldGen: world.worldGen, regions: world.regions, landmasses: world.landmasses, strategy: world.strategy, landmarks: world.landmarks } : {}),
     armies: [], battles: [], wars: [], treaties: [], truces: [], offers: [], fleets: [], seaBattles: [], accords: [], situations: [],
     companies: [], ops: [], suspicion: {}, suspEst: {},
-    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
+    rules: { noWar: !!opts.noWar, noEvents: !!opts.noEvents, sandbox: !!opts.sandbox, ...(opts.aiSkill && opts.aiSkill !== 'normal' ? { aiSkill: opts.aiSkill } : {}) }, peoples: opts.peoples === 'mixed' ? 'mixed' : 'classic',
     characters: [], expeditions: [], voyages: [], items: [], finds: [], pairs: {},
     rng: {},
     provinces: world.provinces.map(p => ({
@@ -2101,6 +2102,7 @@ function monthly(state) {
   monthlyMinors(state); // ASP-4: the free peoples weigh the courts, ask for help, and raid
   monthlyStories(state); // ASP-1: the opening story's chapters, and its concluding decision
   monthlyArcana(state); // MPA-01: the paths of magic, their decisions, the Binding, and corruption
+  monthlyMind(state); // LIS-01: each court's values, ruler, memories, plan and reactions
   monthlyDecisions(state, dateOf(state.day).month);
   monthlyAmbitions(state);
   monthlyGovernment(state);

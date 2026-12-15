@@ -26,6 +26,7 @@ import { aiPickTalent } from './talents.js';
 import { whyNotLaw, permits } from './paths.js';
 import { stageOf, envOf, methodEnvOk } from './env.js';
 import { planWar, fleetOrders } from './ai_war.js';
+import { expeditionReserve } from './mind.js'; // LIS-01
 import { planOps } from './ai_ops.js';
 import { warsOf, whyNotDisband } from './war.js';
 import { aiAmbition, aiJoinCoalition, precursorKnown, ambitionOf } from './ambition.js';
@@ -590,7 +591,7 @@ function planAdventurers(state, civ) {
     const idx = ci >= 0 ? ci : civ.hall.findIndex(c => !have.has(c.profession));
     if (idx >= 0 && civ.stock.gold - hireCost(civ.hall[idx]) > 120) act(state, civ, { type: 'hire', index: idx }, `Hire ${civ.hall[idx].name}, a ${civ.hall[idx].profession.replace(/_/g, " ")}.`);
   }
-  if (civ.stock.gold < 200) return;
+  if (civ.stock.gold < expeditionReserve(civ)) return; // LIS-01: a curious court sends its companies sooner
   const idle = () => companiesOf(state, civ.id).filter(x => !x.assignment && readyMembers(state, x).length >= 2)
     .sort((a, b) => readyMembers(state, b).length - readyMembers(state, a).length)[0];
   // one expedition at a time: the company with the most fit members goes, as one group

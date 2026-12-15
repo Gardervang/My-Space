@@ -16,6 +16,7 @@ import {
   armyPath, controller, peaceUtility, pathDays, whyNotPeace, warBetween, demandAllowance,
 } from './war.js';
 import { fleetsOf, fleetPower, fleetReady, inSeaBattle, homeSeas, portsOn, fleetPath, fleetsIn, blockaded, shipCost, whyNotBuildFleet } from './navy.js';
+import { warLean, perceived, diploLean } from './mind.js'; // LIS-01
 import { opinionOf, fearOf, marketBoard, tradeRoute, treatiesOf, diploCapacity, diploUsed, treatyUtility } from './diplo.js';
 
 function act(state, civ, cmd, reason) {
@@ -221,28 +222,30 @@ function considerWar(state, civ) {
     if (truceUntil(state, civ.id, o.id) || hasTreaty(state, 'alliance', civ.id, o.id) || hasTreaty(state, 'nap', civ.id, o.id)) continue;
     if ((civ.pacts || {})[o.id] > state.day) continue; // a secret understanding holds
     // a court already at war elsewhere has its forces committed
-    const ratio = myPower / Math.max(1, coalitionPower(state, o) * (warsOf(state, o.id).length ? 0.6 : 1));
+    // LIS-01: the enemy's strength as our spies and envoys report it, read through the ruler's nature
+    const ratio = myPower / Math.max(1, perceived(state, civ, o, coalitionPower(state, o)) * (warsOf(state, o.id).length ? 0.6 : 1));
     const op = opinionOf(state, civ, o);
+    const lean = warLean(state, civ, o); // LIS-01: values, plan, memories, stances and the council
     // land lost in an earlier war is a standing grievance: reconquest needs less of an edge
     const lostHere = warObjectives(state, civ, o.id).some(p => (civ.lost || []).includes(p.id));
     // a warchief's warriors grow restless in a long peace: the horde wants a war
     const restless = civ.authorityType === 'warchief' && state.day - (civ.lastWar ?? 0) > 4 * 365 ? 0.85 : 1;
     // a deep grievance (frontier pressure, land held) makes a limited border war worth less of an edge
     const dispute = op <= -20 ? 0.8 : 1;
-    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute * (hungry ? 0.7 : 1) || (!hungry && op > (restless < 1 ? 20 : 10))) continue;
+    if (ratio < AGGRESSION[civ.path || 'conventional'] * (lostHere ? 0.8 : 1) * restless * dispute * (hungry ? 0.7 : 1) * lean.mult || (!hungry && op > (restless < 1 ? 20 : 10) + lean.opinion)) continue;
     const objs = warObjectives(state, civ, o.id).filter(p => p.id !== o.capital)
       .map(p => ({ p, v: (p.settlement ? 10 * p.settlement.tier + p.pop.civilians / 1000 : 2) + (p.deposits.coal || 0) * (civ.path === 'industrial' ? 4 : 0) + (p.envActor ? 3 : 0) + ((civ.lost || []).includes(p.id) ? 30 : 0) }))
       .sort((x, y) => y.v - x.v || x.p.id - y.p.id);
     if (!objs.length) continue;
-    cands.push({ o, obj: objs[0].p, score: ratio - op / 50 });
+    cands.push({ o, obj: objs[0].p, score: ratio / lean.mult - op / 50, lean });
   }
   if (!cands.length) return;
   cands.sort((x, y) => y.score - x.score || x.o.id - y.o.id);
-  if (rand(state, 'ai:war:' + civ.id) > (hungry ? 0.35 : 0.08)) return;
   const c = cands[0];
+  if (rand(state, 'ai:war:' + civ.id) > (hungry ? 0.35 : Math.min(0.3, 0.08 * c.lean.chance))) return;
   const aim = aiAim(state, civ, c.o.id, c.obj.id); // WAR-AIM: what the dispute is about
   if (!whyNotDeclare(state, civ, c.o.id, c.obj.id, aim))
-    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id, aim }, `Declare war on ${c.o.short} (${AIMS[aim].label.toLowerCase()}) for ${c.obj.name}: our forces are ${(myPower / Math.max(1, coalitionPower(state, c.o))).toFixed(1)}× theirs and relations are poor.`);
+    act(state, civ, { type: 'declare', target: c.o.id, objective: c.obj.id, aim }, `Declare war on ${c.o.short} (${AIMS[aim].label.toLowerCase()}) for ${c.obj.name}: we believe our forces ${(myPower / Math.max(1, perceived(state, civ, c.o, coalitionPower(state, c.o)))).toFixed(1)}× theirs${c.lean.why.length ? `; ${c.lean.why.join(', ')}` : ' and relations are poor'}.`);
 }
 
 // "Not Today": a known rival close to restarting the World Engine is a reason for war on its own.
@@ -342,13 +345,14 @@ function considerDiplomacy(state, civ) {
     if (t.kind === 'trade' && t.a === civ.id && board.wants.includes(t.good)) act(state, civ, { type: 'cancelTreaty', id: t.id }, `End the ${t.good} contract: we need it ourselves.`);
   }
   const others = state.civs.filter(o => o !== civ && !atWar(state, civ.id, o.id));
+  const dl = diploLean(civ); // LIS-01: how readily this court trades, signs pacts and allies
   // trade: buy what we lack from those with a surplus; sell our surplus to those who want it
   for (const g of board.wants) {
     if (!room()) break;
     for (const o of others) {
       if (!marketBoard(state, o).surplus.includes(g) || !tradeRoute(state, o.id, civ.id) || (o.trust?.[civ.id] || 0) < -5) continue;
       const qty = g === 'food' ? 6000 : 30;
-      if (civ.stock.gold < qty * MARKET.ref[g] * 6) continue;
+      if (civ.stock.gold < qty * MARKET.ref[g] * 6 / dl.trade) continue;
       if (act(state, civ, { type: 'treaty', to: o.id, kind: 'trade', good: g, qty, sell: false }, `Contract to buy ${qty} ${g} a month from ${o.short}.`).ok) break;
     }
   }
@@ -364,12 +368,12 @@ function considerDiplomacy(state, civ) {
   // pacts with feared neighbours; alliances against common threats
   for (const o of others) {
     if (!room()) break;
-    if (bordering(state, civ.id, o.id) && !hasTreaty(state, 'nap', civ.id, o.id) && fearOf(state, civ, o) >= 55 && opinionOf(state, civ, o) >= -15)
+    if (bordering(state, civ.id, o.id) && !hasTreaty(state, 'nap', civ.id, o.id) && fearOf(state, civ, o) >= 55 - dl.nap && opinionOf(state, civ, o) >= -15)
       act(state, civ, { type: 'treaty', to: o.id, kind: 'nap' }, `Seek a non-aggression pact with ${o.short}: they are strong.`);
   }
   // one alliance at a time, and only against a threat both courts genuinely fear
   for (const o of others) {
-    if (!room() || allies(state, civ).length >= 1 || opinionOf(state, civ, o) < 20) continue;
+    if (!room() || allies(state, civ).length >= 1 || opinionOf(state, civ, o) < 20 - dl.ally) continue;
     const threat = state.civs.find(x => x !== civ && x !== o && fearOf(state, civ, x) >= 70 && fearOf(state, o, x) >= 60);
     if (threat) act(state, civ, { type: 'treaty', to: o.id, kind: 'alliance' }, `Ally with ${o.short} against ${threat.short}.`);
   }
