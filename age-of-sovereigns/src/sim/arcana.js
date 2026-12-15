@@ -123,7 +123,7 @@ export function arcanaEvents() {
     const P = PATH_ARTS[k];
     for (let n = 1; n <= 3; n++) {
       DECISIONS[`arc_${k}_${n}`] = {
-        title: `${L(k)}: ${['', 'the art stirs', 'the adepts ask', 'the art remakes'][n]}`, glyph: P.glyph, scope: 'settled', chain: true, wait: 120, stream: 'arcana', arcana: k,
+        title: `${L(k)}: ${['', 'the art stirs', 'the adepts ask', 'the art remakes'][n]}`, glyph: P.glyph, scope: 'settled', chain: true, raised: true, wait: 120, stream: 'arcana', arcana: k, // raised by the path, not by a choice
         text: TEXT[n](k),
         options: [
           { label: `Embrace ${L(k)}`, eff: { mana: 40 * n, research: { supernatural: 40 * n }, arcana: { art: k, pick: 'embrace', n } }, need: devNeed(k), ai: 1 },
@@ -133,7 +133,7 @@ export function arcanaEvents() {
       };
     }
     DECISIONS[`arc_${k}_bind`] = {
-      title: `${L(k)}: the Binding`, glyph: P.glyph, scope: 'settled', chain: true, wait: 365, stream: 'arcana', arcana: k,
+      title: `${L(k)}: the Binding`, glyph: P.glyph, scope: 'settled', chain: true, raised: true, wait: 365, stream: 'arcana', arcana: k,
       text: `The grandmasters of ${L(k)} gather in {prov}. The art has grown too strong to be left half-held: {ruler} must try to master it completely. If the attempt fails, the art will master {realm} instead.`,
       options: [
         { label: 'Bind it with wards and long preparation', eff: { gold: -200, mana: -100, binding: { art: k, prep: 'wards' } }, ai: 2 },
